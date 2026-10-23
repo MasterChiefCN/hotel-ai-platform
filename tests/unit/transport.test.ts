@@ -1,0 +1,112 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createServer, request as httpRequest, type IncomingMessage } from 'node:http';
+import type { RequestOptions } from 'node:https';
+const state = vi.hoisted(() => ({
+  addresses: [{ address: '8.8.8.8', family: 4 }],
+  port: 0,
+  options: [] as unknown[],
+  stallDns: false,
+}));
+vi.mock('node:dns/promises', () => ({
+  lookup: async () => (state.stallDns ? new Promise(() => {}) : state.addresses),
+}));
+vi.mock('node:https', () => ({
+  request: (options: RequestOptions, callback: (res: IncomingMessage) => void) => {
+    state.options.push(options);
+    // TLS 由显式真实渠道测试验证；这里保留生产请求参数并接入本机真实 HTTP 故障上游。
+    return httpRequest(
+      { ...options, protocol: 'http:', hostname: '127.0.0.1', port: state.port, family: 4 },
+      callback,
+    );
+  },
+}));
+import { OpenAiTransport } from '../../packages/providers/src/transport';
+describe('出站 DNS 固定、重定向、大小和超时保护', () => {
+  let mode = 'json';
+  let calls = 0;
+  const server = createServer((req, res) => {
+    calls++;
+    if (mode === 'timeout') return;
+    if (mode === 'redirect') {
+      res.writeHead(302, { Location: 'http://169.254.169.254/latest/meta-data' });
+      res.end();
+    } else if (mode === 'html') {
+      res.end('<html>fixture-secret</html>');
+    } else if (mode === 'huge') {
+      res.end('x'.repeat(3 * 1024 * 1024));
+    } else if (mode === 'error') {
+      res.writeHead(401);
+      res.end('fixture-secret');
+    } else {
+      res.end(JSON.stringify({ ok: true, auth: Boolean(req.headers.authorization) }));
+    }
+  });
+  const input = {
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'fixture-secret',
+    timeoutMs: 1000,
+    endpoint: 'models' as const,
+  };
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('no address');
+    state.port = address.port;
+  });
+  beforeEach(() => {
+    mode = 'json';
+    calls = 0;
+    state.options = [];
+    state.addresses = [{ address: '8.8.8.8', family: 4 }];
+    state.stallDns = false;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  it('检查所有 DNS 结果；混入私网时不建立连接', async () => {
+    state.addresses.push({ address: '127.0.0.1', family: 4 });
+    await expect(new OpenAiTransport().json(input)).rejects.toThrow('UNSAFE_URL');
+    expect(calls).toBe(0);
+    expect(state.options).toHaveLength(0);
+  });
+  it('实际连接固定已校验地址，TLS SNI 和 Host 保留原域名', async () => {
+    expect(await new OpenAiTransport().json(input)).toEqual({ ok: true, auth: true });
+    expect(state.options).toHaveLength(1);
+    expect(state.options[0]).toMatchObject({
+      hostname: '8.8.8.8',
+      servername: 'api.example.com',
+      path: '/v1/models',
+      agent: false,
+      headers: { Host: 'api.example.com' },
+    });
+    expect(calls).toBe(1);
+  });
+  it('不跟随重定向、不回显上游错误，拒绝 HTML 和超大正文', async () => {
+    for (const [next, code] of [
+      ['redirect', 'REDIRECT_BLOCKED'],
+      ['error', 'HTTP_401'],
+      ['html', 'INVALID_RESPONSE'],
+      ['huge', 'RESPONSE_TOO_LARGE'],
+    ]) {
+      mode = next!;
+      try {
+        await new OpenAiTransport().json(input);
+        throw new Error('expected failure');
+      } catch (error) {
+        expect(String(error)).toContain(code);
+        expect(String(error)).not.toContain('fixture-secret');
+      }
+    }
+    expect(calls).toBe(4);
+  });
+  it('DNS 解析和等待响应均受总超时约束', async () => {
+    state.stallDns = true;
+    await expect(new OpenAiTransport().json(input)).rejects.toThrow('TIMEOUT');
+    expect(calls).toBe(0);
+    state.stallDns = false;
+    mode = 'timeout';
+    await expect(new OpenAiTransport().json(input)).rejects.toThrow('TIMEOUT');
+    expect(calls).toBe(1);
+  });
+});

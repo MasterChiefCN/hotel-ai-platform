@@ -49,6 +49,66 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.screenshot({ path: testInfo.outputPath('workspace.png'), fullPage: true });
 });
 
+test('后台保存渠道后自动拉取、确认模型、测试连接并配置平台路由和价格', async ({
+  page,
+}, testInfo) => {
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
+  const { channelFixture } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+    channelFixture: { baseUrl: string; apiKey: string };
+  };
+  await page.getByRole('button', { name: '新增渠道', exact: true }).click();
+  await page.getByLabel('渠道名称', { exact: true }).fill('浏览器测试渠道');
+  await page.getByLabel('渠道 API 地址', { exact: true }).fill(channelFixture.baseUrl);
+  await page.getByLabel('API 密钥', { exact: true }).fill(channelFixture.apiKey);
+  await page.getByRole('switch', { name: '启用渠道', exact: true }).click();
+  await page.getByRole('button', { name: '保存渠道', exact: true }).click();
+  await expect(page.getByText('待确认的同步差异', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '确认同步差异', exact: true }).click();
+  await page.getByRole('button', { name: '配置 auto', exact: true }).click();
+  await page.getByLabel('模型协议与能力').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('Chat Completions · 文本', { exact: true }).last().click();
+  await page.getByRole('switch', { name: '启用上游模型', exact: true }).click();
+  await page.getByRole('button', { name: '保存模型配置', exact: true }).click();
+  await expect(page.getByText('模型能力与状态已保存。', { exact: true })).toBeVisible();
+  const textRow = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: '配置 auto', exact: true }) });
+  await textRow.getByRole('button', { name: '测试连接', exact: true }).click();
+  await page.getByRole('checkbox', { name: '我确认使用渠道额度进行测试' }).check();
+  await page.getByLabel('测试操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '执行连接测试' }).click();
+  await expect(page.getByText(/上游响应验证通过/)).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
+  await page.getByRole('button', { name: '新增平台模型', exact: true }).click();
+  await page.getByLabel('平台模型名称').fill('酒店文本');
+  await page.getByLabel('平台调用标识').fill('hotel-text');
+  await page.getByRole('button', { name: '创建平台模型', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新增平台模型', exact: true })).toBeHidden();
+  await page.getByRole('combobox', { name: '选择路由渠道', exact: true }).press('ArrowDown');
+  await page.getByText('浏览器测试渠道', { exact: true }).last().click();
+  await page.getByLabel('路由上游模型').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('auto', { exact: true }).last().click();
+  await page.getByRole('button', { name: '保存路由' }).click();
+  await expect(page.getByText('路由已保存。', { exact: true })).toBeVisible();
+  await page.getByLabel('每百万输入 Token 积分').fill('100');
+  await page.getByLabel('每百万缓存输入 Token 积分').fill('10');
+  await page.getByLabel('每百万输出 Token 积分').fill('200');
+  await page.getByRole('button', { name: '追加价格版本' }).click();
+  await expect(
+    page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('switch', { name: '启用平台模型 酒店文本' }).click();
+  await expect(page.getByRole('switch', { name: '启用平台模型 酒店文本' })).toBeChecked();
+  await page.screenshot({ path: testInfo.outputPath('channels-models.png'), fullPage: true });
+});
+
 test('两个酒店账号通过站内邀请协作，仅被分配酒店可见，成员不能提权', async ({ page, browser }) => {
   await login(page, 'hotel_owner');
   await expect(page.getByRole('heading', { name: '你好，hotel_owner' })).toBeVisible();

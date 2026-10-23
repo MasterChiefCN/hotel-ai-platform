@@ -6,10 +6,16 @@ import { InfrastructureService } from '../../apps/api/src/infrastructure.service
 import { HttpErrorFilter } from '../../apps/api/src/http-error.filter';
 import { loadEnvironment } from '../../packages/config/src';
 import { freePort, testDatabase } from './database';
+import { OpenAiTransport } from '../../packages/providers/src/transport';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
-  options: { webOrigin?: string; adminOrigin?: string; production?: boolean } = {},
+  options: {
+    webOrigin?: string;
+    adminOrigin?: string;
+    production?: boolean;
+    transport?: OpenAiTransport;
+  } = {},
 ) {
   const db = await testDatabase();
   const messages: { to: string; text: string }[] = [];
@@ -71,7 +77,9 @@ export async function testApplication(
         }
       : {}),
   });
-  const module = await Test.createTestingModule({ imports: [AppModule] })
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.transport) builder.overrideProvider(OpenAiTransport).useValue(options.transport);
+  const module = await builder
     .overrideProvider(InfrastructureService)
     .useValue({
       env,

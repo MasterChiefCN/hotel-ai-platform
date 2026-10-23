@@ -33,6 +33,7 @@
     "test:watch": "vitest --project unit --project api",
     "test:integration": "vitest run --project database",
     "test:e2e": "playwright test",
+    "test:live:channel": "node --import tsx tests/support/live-channel.ts",
     "build": "tsc -p tsconfig.build.json && pnpm --filter @hotel/web build && pnpm --filter @hotel/admin build",
     "check": "pnpm db:validate && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build"
   },

@@ -14,9 +14,18 @@ import { MailService } from './modules/mail/mail.service';
 import { WorkspacesController } from './modules/workspaces/workspaces.controller';
 import { WorkspacesService } from './modules/workspaces/workspaces.service';
 import { PlatformController } from './modules/platform/platform.controller';
+import { ChannelsController } from './modules/channels/channels.controller';
+import { ChannelsService } from './modules/channels/channels.service';
+import { OpenAiTransport } from '../../../packages/providers/src/transport';
 
 @Module({
-  controllers: [HealthController, IdentityController, WorkspacesController, PlatformController],
+  controllers: [
+    HealthController,
+    IdentityController,
+    WorkspacesController,
+    PlatformController,
+    ChannelsController,
+  ],
   providers: [
     InfrastructureService,
     IdentityService,
@@ -27,6 +36,8 @@ import { PlatformController } from './modules/platform/platform.controller';
     CsrfGuard,
     SessionGuard,
     PlatformGuard,
+    ChannelsService,
+    OpenAiTransport,
   ],
 })
 export class AppModule {}

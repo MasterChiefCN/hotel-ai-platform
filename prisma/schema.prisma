@@ -218,6 +218,10 @@ model Provider {
   enabled              Boolean         @default(false)
   timeoutMs            Int             @default(60000)
   lastSyncedAt         DateTime?       @db.Timestamptz(3)
+  configurationVersion Int             @default(1)
+  pendingModels        Json?
+  pendingSyncedAt      DateTime?       @db.Timestamptz(3)
+  archivedAt           DateTime?       @db.Timestamptz(3)
   createdAt            DateTime        @default(now()) @db.Timestamptz(3)
   models               ProviderModel[]
 }
@@ -230,6 +234,8 @@ model ProviderModel {
   capabilities Json         @default("[]")
   enabled      Boolean      @default(false)
   lastSeenAt   DateTime?    @db.Timestamptz(3)
+  available    Boolean      @default(true)
+  source       String       @default("manual") @db.VarChar(20)
   provider     Provider     @relation(fields: [providerId], references: [id], onDelete: Restrict)
   routes       ModelRoute[]
   attempts     AiAttempt[]

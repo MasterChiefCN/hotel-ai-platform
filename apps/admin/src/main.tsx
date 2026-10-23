@@ -21,6 +21,7 @@ import './styles.css';
 const Users = lazy(() => import('./users'));
 const Smtp = lazy(() => import('./smtp'));
 const Workspaces = lazy(() => import('./workspaces'));
+const Channels = lazy(() => import('./channels'));
 const modules = [
   { key: 'users', label: '用户管理' },
   { key: 'workspaces', label: '工作空间概览' },
@@ -205,6 +206,8 @@ function App() {
               <Workspaces />
             ) : selected === 'smtp' ? (
               <Smtp user={user} onRefresh={reload} />
+            ) : selected === 'channels' ? (
+              <Channels />
             ) : (
               <Alert type="info" message="待实现" description="此模块将在后续阶段接入。" />
             )}

@@ -13,7 +13,8 @@ flowchart TB
   queue --> worker[Worker]
   worker --> db
   worker --> cos[腾讯云 COS 私有桶]
-  worker --> llm[模型渠道：后续接入]
+  api --> llm[模型渠道：目录与连接测试已实现]
+  worker -. 后续完整生成任务 .-> llm
 ```
 
 ## 目录
@@ -27,7 +28,8 @@ packages/config    启动配置校验
 packages/contracts 共享协议与模型适配接口
 packages/database  Prisma Client 工厂
 packages/storage   ObjectStore、COS 与内存适配器
-prisma             34 张表、三份有序迁移及约束
+packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
+prisma             34 张表、四份有序迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```
@@ -35,7 +37,7 @@ docs               数据库、计费、COS、实施状态
 ## 模块顺序
 
 identity → workspaces → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
-API 模块放 apps/api/src/modules。identity、workspaces、platform、mail 和 health 已实现；模型 contracts 不代表已有网关实现。认证与权限规则见 docs/IDENTITY.md。
+API 模块放 apps/api/src/modules。identity、workspaces、platform、mail、channels 和 health 已实现；channels 提供目录、路由、价格版本和受限连接测试，用户计费生成网关仍待实现，见 docs/CHANNELS.md。认证与权限规则见 docs/IDENTITY.md。
 
 ## 接口规则
 

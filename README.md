@@ -1,6 +1,6 @@
 # Hotel AI Platform
 
-面向酒店管理者与从业者的 AI SaaS。已完成基础工程，以及账号、会话、工作空间、酒店成员权限和可选 SMTP 邮件验证。模型网关、OTA/营销工具和积分业务按后续阶段接入。
+面向酒店管理者与从业者的 AI SaaS。已完成基础工程，以及账号、会话、工作空间、酒店成员权限和可选 SMTP 邮件验证。已接通渠道、模型同步审核、平台模型路由和价格版本；用户生成入口、OTA/营销工具和积分业务按后续阶段接入。
 
 ## 先看哪里
 
@@ -9,6 +9,7 @@
 - [数据库与 ER 图](docs/DATABASE.md)
 - [账号、权限分级与可选邮件验证](docs/IDENTITY.md)
 - [积分与订阅规则](docs/BILLING.md)
+- [渠道、模型与连接测试](docs/CHANNELS.md)
 - [COS 接入](docs/COS.md)
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
@@ -103,6 +104,6 @@ pnpm --filter @hotel/web start
 
 把此目录作为 Codex 项目打开。建议第一条任务：
 
-> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/IDENTITY.md，实施 Phase 2 渠道与模型目录。复用现有会话、平台管理员守卫、租户权限和密钥认证加密；完成验证并更新状态文档。
+> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/IDENTITY.md，实施 Phase 3 套餐、订阅与积分事务。阅读 docs/BILLING.md 和 docs/CHANNELS.md，复用权限、模型目录和不可变价格版本；完成验证并更新状态文档。
 
 若本机没有 Docker，仍可执行 `pnpm test`、`pnpm test:integration`、`pnpm build` 和前端开发；API 就绪与 Worker 需要真实 PostgreSQL/Redis。
