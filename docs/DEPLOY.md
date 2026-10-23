@@ -1,5 +1,7 @@
 # Bash 一键部署
 
+**仅支持全新环境部署：本版本重建了数据库基线，旧版工作空间/酒店数据库及数据卷不可复用；不要对旧安装执行 update。后续更新命令仅适用于本基线创建的新安装。**
+
 Linux 服务器只需上传 `deploy.sh`，首次配置后由脚本生成 Compose 和环境文件，拉取 GHCR 镜像并启动整个平台。无需 Git、Node.js、pnpm、源码或 Dockerfile。
 
 ## 前提和下载
@@ -54,7 +56,7 @@ bash deploy.sh update --tag sha-完整提交SHA --dir /opt/hotel-ai
 
 ## 更新和失败处理
 
-升级前先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update；可以同时通过 --web-origin / --admin-origin 修正外部入口。旧版 SETUP_TOKEN 会兼容读取并在成功保存时移除，旧 setup-code.txt 清理；已有数据库密码、加密密钥、账号和数据保留，已初始化的平台不会再次开放管理员创建。
+对于本基线创建的新安装，升级前先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update；可以同时通过 --web-origin / --admin-origin 修正外部入口。已有数据库密码、加密密钥、账号和数据保留，已初始化的平台不会再次开放管理员创建。
 
 更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
 
@@ -74,7 +76,7 @@ bash deploy.sh update --tag sha-失败版本SHA --dir /opt/hotel-ai
 
 首次交互可选择 preview 或 cos。preview 使用 development/memory，无需云账号；Next.js 始终运行编译好的 production 产物。cos 模式引导填写地域、含 APPID 的桶名、SecretId、SecretKey 和可选 SecurityToken，服务端设置 production/cos。
 
-密钥输入隐藏；配置不作为 shell 脚本 source。配置值用单引号保存，拒绝换行、单引号和反斜杠等不支持字符，避免读取配置时执行代码。生产 COS 的真实上传仍需另行验证。账号、管理员鉴权和酒店成员授权已实现。
+密钥输入隐藏；配置不作为 shell 脚本 source。配置值用单引号保存，拒绝换行、单引号和反斜杠等不支持字符，避免读取配置时执行代码。生产 COS 的真实上传仍需另行验证。账号与普通用户/管理员鉴权已实现。
 
 非交互首次部署示例：
 

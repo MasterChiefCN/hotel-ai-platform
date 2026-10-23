@@ -11,28 +11,19 @@ import {
 } from './modules/identity/security.service';
 import { VerificationService } from './modules/identity/verification.service';
 import { MailService } from './modules/mail/mail.service';
-import { WorkspacesController } from './modules/workspaces/workspaces.controller';
-import { WorkspacesService } from './modules/workspaces/workspaces.service';
 import { PlatformController } from './modules/platform/platform.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
 import { ChannelsService } from './modules/channels/channels.service';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
 
 @Module({
-  controllers: [
-    HealthController,
-    IdentityController,
-    WorkspacesController,
-    PlatformController,
-    ChannelsController,
-  ],
+  controllers: [HealthController, IdentityController, PlatformController, ChannelsController],
   providers: [
     InfrastructureService,
     IdentityService,
     SecurityService,
     VerificationService,
     MailService,
-    WorkspacesService,
     CsrfGuard,
     SessionGuard,
     PlatformGuard,

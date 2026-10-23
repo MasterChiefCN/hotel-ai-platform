@@ -26,42 +26,6 @@ export type LoginResult =
       email?: string;
       message?: string;
     };
-export type WorkspaceRole = 'OWNER' | 'ADMIN' | 'MEMBER';
-export type HotelRole = 'ADMIN' | 'MEMBER' | 'VIEWER';
-export interface WorkspaceView {
-  id: string;
-  name: string;
-  role: WorkspaceRole;
-  _count: { memberships: number; hotels: number };
-}
-export interface MemberView {
-  userId: string;
-  role: WorkspaceRole;
-  user: Pick<UserView, 'id' | 'username' | 'displayName' | 'status'>;
-}
-export interface HotelView {
-  id: string;
-  name: string;
-  timezone: string;
-  role: HotelRole;
-}
-export interface HotelMemberView {
-  userId: string;
-  role: HotelRole;
-  user: Pick<UserView, 'id' | 'username' | 'displayName' | 'status'>;
-}
-export interface InvitationView {
-  id: string;
-  workspaceId: string;
-  email: string | null;
-  inviteeId: string | null;
-  role: WorkspaceRole;
-  hotelRole: HotelRole | null;
-  hotelId: string | null;
-  expiresAt: string;
-  workspace?: { name: string };
-  hotel?: { name: string } | null;
-}
 export interface SessionView {
   id: string;
   createdAt: string;

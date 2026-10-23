@@ -43,7 +43,7 @@ export class PlatformController {
     const [items, total] = await Promise.all([
       this.infra.database.user.findMany({
         where,
-        select: { ...userSelect, _count: { select: { memberships: true } } },
+        select: userSelect,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * 20,
         take: 20,
@@ -110,27 +110,6 @@ export class PlatformController {
       });
     });
     return { message: '账号已更新，原有会话已吊销' };
-  }
-  @Get('workspaces') async workspaces(@Query() query: unknown) {
-    const { page, search } = parse(pageSchema, query);
-    const where = { name: { contains: search } };
-    const [items, total] = await Promise.all([
-      this.infra.database.workspace.findMany({
-        where,
-        include: {
-          _count: { select: { memberships: true, hotels: true } },
-          memberships: {
-            where: { role: 'OWNER' },
-            select: { user: { select: { id: true, username: true } } },
-          },
-        },
-        skip: (page - 1) * 20,
-        take: 20,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      }),
-      this.infra.database.workspace.count({ where }),
-    ]);
-    return { items, total, page };
   }
   @Get('smtp') smtp() {
     return this.mail.getSettings();

@@ -74,7 +74,7 @@ jobs:
         run: pnpm db:seed
       - name: Install Chromium and system dependencies
         run: pnpm exec playwright install --with-deps chromium
-      - name: Browser setup, channels, authentication, hotel permissions and SMTP tests
+      - name: Browser setup, channels, authentication, user roles and SMTP tests
         run: pnpm test:e2e
       - name: Upload browser failure artifacts
         if: failure()

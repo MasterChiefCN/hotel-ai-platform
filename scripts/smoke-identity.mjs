@@ -118,20 +118,8 @@ assert.equal(
   200,
 );
 assert.equal((await administrator('/admin/models')).body[0].routes[0].usable, false);
-const workspaceId = (await first('/workspaces')).body[0].id;
-assert.equal(
-  (await first(`/workspaces/${workspaceId}/hotels`, 'POST', { name: 'CI tenant hotel' })).status,
-  201,
-);
-assert.equal((await second(`/workspaces/${workspaceId}/hotels`)).status, 404);
-const invite = await first(`/workspaces/${workspaceId}/invitations`, 'POST', {
-  identifier: 'ci_hotel_two',
-});
-assert.equal(invite.status, 201);
-assert.equal((await second(`/invitations/${invite.body.id}/accept`, 'POST')).status, 201);
-assert.equal((await second(`/workspaces/${workspaceId}/hotels`)).body.length, 0);
 assert.equal((await second('/auth/logout', 'POST')).status, 200);
 assert.equal((await second('/auth/me')).status, 401);
 console.log(
-  'Compiled identity, channel/model/price catalog, both frontend proxies, tenant isolation and session revocation passed.',
+  'Compiled identity, channel/model/price catalog, both frontend proxies, user roles and session revocation passed.',
 );

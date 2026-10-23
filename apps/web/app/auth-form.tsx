@@ -204,7 +204,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                 : mode === 'setup'
                   ? '创建平台管理员'
                   : mode === 'register'
-                    ? '注册并进入工作空间'
+                    ? '注册并登录'
                     : challenge
                       ? '验证并登录'
                       : '登录'}

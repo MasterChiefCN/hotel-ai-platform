@@ -51,8 +51,8 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
       {error && <Alert type="error" message={error} />}
       <Alert
         type="info"
-        message="平台权限和酒店权限独立"
-        description="平台管理员管理账号和平台配置；工作空间角色由酒店组织的所有者分配。账号状态或平台角色调整后，原有登录会话立即失效。"
+        message="普通用户与管理员"
+        description="普通用户管理自己的账号；管理员管理全平台用户、渠道、模型和 SMTP。账号状态或角色调整后，原有登录会话立即失效。"
       />
       <Input.Search
         aria-label="搜索用户"

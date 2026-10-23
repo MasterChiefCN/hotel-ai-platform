@@ -17,7 +17,7 @@ export default function Home() {
           已有账号，去登录 →
         </Link>
       </div>
-      <aside>账号、工作空间与酒店成员管理已开放；OTA 运营和营销工具将逐步接入。</aside>
+      <aside>账号注册、登录与会话管理已开放；OTA 运营和营销工具将逐步接入。</aside>
     </section>
   );
 }

@@ -29,19 +29,19 @@ packages/contracts 共享协议与模型适配接口
 packages/database  Prisma Client 工厂
 packages/storage   ObjectStore、COS 与内存适配器
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
-prisma             34 张表、四份有序迁移及约束
+prisma             29 张表、两份全新安装基线迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```
 
 ## 模块顺序
 
-identity → workspaces → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
-API 模块放 apps/api/src/modules。identity、workspaces、platform、mail、channels 和 health 已实现；channels 提供目录、路由、价格版本和受限连接测试，用户计费生成网关仍待实现，见 docs/CHANNELS.md。认证与权限规则见 docs/IDENTITY.md。
+identity → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
+API 模块放 apps/api/src/modules。identity、platform、mail、channels 和 health 已实现；channels 提供目录、路由、价格版本和受限连接测试，用户计费生成网关仍待实现，见 docs/CHANNELS.md。认证与权限规则见 docs/IDENTITY.md。
 
 ## 接口规则
 
-前缀 /api/v1；开发环境提供 OpenAPI。认证使用 HttpOnly Cookie，会话凭证只存哈希；平台和租户权限在服务端独立校验。默认用户名密码，SMTP 开启后注册和登录增加邮箱验证；网页初始化保护首次管理员。BigInt 对外传字符串。后续文本输出采用 SSE，图片通过异步任务获取结果。
+前缀 /api/v1；开发环境提供 OpenAPI。认证使用 HttpOnly Cookie，会话凭证只存哈希；服务端只区分 USER/ADMIN，个人业务数据按 userId 校验归属。默认用户名密码，SMTP 开启后注册和登录增加邮箱验证；网页初始化保护首次管理员。BigInt 对外传字符串。后续文本输出采用 SSE，图片通过异步任务获取结果。
 
 ## 外部调用与一致性
 

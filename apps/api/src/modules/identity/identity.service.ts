@@ -77,16 +77,9 @@ export class IdentityService {
         platformRole: administrator ? 'ADMIN' : 'USER',
       },
     });
-    const workspace = await tx.workspace.create({
-      data: {
-        name: `${username} 的工作空间`,
-        memberships: { create: { userId: user.id, role: 'OWNER' } },
-        account: { create: {} },
-      },
-    });
+    await tx.creditAccount.create({ data: { userId: user.id } });
     await tx.auditLog.create({
       data: {
-        workspaceId: workspace.id,
         actorId: user.id,
         action: administrator ? 'platform.initialize' : 'user.register',
         targetType: 'User',

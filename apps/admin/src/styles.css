@@ -9,14 +9,14 @@ body {
   padding: 30px 24px;
   font-size: 24px;
   font-weight: 750;
-  color: #155f50;
+  color: #2563eb;
 }
 .logo small {
   display: block;
   font-size: 12px;
   margin-top: 5px;
   font-weight: 400;
-  color: #687c74;
+  color: #64748b;
 }
 .topbar {
   background: white;
@@ -24,7 +24,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #e6ebe7;
+  border-bottom: 1px solid #e2e8f0;
 }
 .content {
   padding: 40px;

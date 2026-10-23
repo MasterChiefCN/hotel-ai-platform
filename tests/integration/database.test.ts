@@ -11,8 +11,8 @@ describe('PostgreSQL 数据完整性', () => {
   const schema = `test_${randomUUID().replaceAll('-', '')}`;
   const query = async (sql: string, values: unknown[] = []) =>
     pg ? pg.query(sql, values) : embedded!.query(sql, values);
-  const workspaceA = randomUUID();
-  const workspaceB = randomUUID();
+  const userA = randomUUID();
+  const userB = randomUUID();
   const grantId = randomUUID();
   beforeAll(async () => {
     if (process.env.TEST_DATABASE_URL) {
@@ -27,19 +27,14 @@ describe('PostgreSQL 数据完整性', () => {
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
     }
-    await query('INSERT INTO "Workspace" (id, name) VALUES ($1, $2), ($3, $4)', [
-      workspaceA,
-      'A',
-      workspaceB,
-      'B',
-    ]);
-    await query('INSERT INTO "CreditAccount" ("workspaceId") VALUES ($1), ($2)', [
-      workspaceA,
-      workspaceB,
-    ]);
     await query(
-      'INSERT INTO "CreditGrant" (id,"workspaceId",source,"sourceKey",amount,remaining,"validFrom","expiresAt") VALUES ($1,$2,\'MANUAL\',\'initial\',100,100,now(),now()+interval \'1 month\')',
-      [grantId, workspaceA],
+      'INSERT INTO "User" (id,username,"passwordHash","updatedAt") VALUES ($1,$2,\'hash\',now()),($3,$4,\'hash\',now())',
+      [userA, 'user_a', userB, 'user_b'],
+    );
+    await query('INSERT INTO "CreditAccount" ("userId") VALUES ($1), ($2)', [userA, userB]);
+    await query(
+      'INSERT INTO "CreditGrant" (id,"userId",source,"sourceKey",amount,remaining,"validFrom","expiresAt") VALUES ($1,$2,\'MANUAL\',\'initial\',100,100,now(),now()+interval \'1 month\')',
+      [grantId, userA],
     );
   });
   afterAll(async () => {
@@ -53,13 +48,23 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(34);
+    expect(result.rows[0]?.count).toBe(29);
+  });
+  it('新环境没有组织或酒店表，数据库只允许两种用户角色', async () => {
+    const retired = await query(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()
+       AND table_name IN ('Workspace', 'Membership', 'Hotel', 'HotelMembership', 'WorkspaceInvitation')`,
+    );
+    expect(retired.rows).toHaveLength(0);
+    await expect(
+      query('UPDATE "User" SET "platformRole" = \'OWNER\' WHERE id=$1', [userA]),
+    ).rejects.toThrow();
   });
   it('发放来源幂等，拒绝重复发放', async () => {
     await expect(
       query(
-        'INSERT INTO "CreditGrant" (id,"workspaceId",source,"sourceKey",amount,remaining,"validFrom","expiresAt") VALUES ($1,$2,\'MANUAL\',\'initial\',100,100,now(),now()+interval \'1 month\')',
-        [randomUUID(), workspaceA],
+        'INSERT INTO "CreditGrant" (id,"userId",source,"sourceKey",amount,remaining,"validFrom","expiresAt") VALUES ($1,$2,\'MANUAL\',\'initial\',100,100,now(),now()+interval \'1 month\')',
+        [randomUUID(), userA],
       ),
     ).rejects.toThrow();
   });
@@ -71,19 +76,19 @@ describe('PostgreSQL 数据完整性', () => {
       query('UPDATE "CreditGrant" SET held=101 WHERE id=$1', [grantId]),
     ).rejects.toThrow();
   });
-  it('数据库拒绝跨工作空间账本关联', async () => {
+  it('数据库拒绝跨用户账本关联', async () => {
     await expect(
       query(
-        'INSERT INTO "CreditLedger" (id,"workspaceId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'GRANT\',100,0,\'cross-tenant\',\'test\')',
-        [randomUUID(), workspaceB, grantId],
+        'INSERT INTO "CreditLedger" (id,"userId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'GRANT\',100,0,\'cross-tenant\',\'test\')',
+        [randomUUID(), userB, grantId],
       ),
     ).rejects.toThrow();
   });
   it('账本只能追加，拒绝改写与删除', async () => {
     const id = randomUUID();
     await query(
-      'INSERT INTO "CreditLedger" (id,"workspaceId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'GRANT\',100,0,\'grant-initial\',\'test\')',
-      [id, workspaceA, grantId],
+      'INSERT INTO "CreditLedger" (id,"userId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'GRANT\',100,0,\'grant-initial\',\'test\')',
+      [id, userA, grantId],
     );
     await expect(
       query('UPDATE "CreditLedger" SET reason=\'rewritten\' WHERE id=$1', [id]),
@@ -95,8 +100,8 @@ describe('PostgreSQL 数据完整性', () => {
   it('拒绝不符合流水类型的资金变化', async () => {
     await expect(
       query(
-        'INSERT INTO "CreditLedger" (id,"workspaceId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'HOLD\',-1,1,\'bad-hold\',\'test\')',
-        [randomUUID(), workspaceA, grantId],
+        'INSERT INTO "CreditLedger" (id,"userId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'HOLD\',-1,1,\'bad-hold\',\'test\')',
+        [randomUUID(), userA, grantId],
       ),
     ).rejects.toThrow();
   });

@@ -9,12 +9,12 @@
 3. 初始化测试配置与随机密钥，生成 Prisma Client；检查格式、Bash 语法和 ShellCheck。
 4. 校验 Prisma 模型、ESLint 和全部应用 TypeScript。
 5. `pnpm test`：28 项配置、存储、密码/加密和健康 API 测试。
-6. `pnpm test:integration`：43 项，执行四份完整迁移，验证 34 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种认证模式、会话吊销、后台守卫、邀请、跨租户/跨酒店权限和并发所有权移交。
+6. `pnpm test:integration`：39 项，执行两份完整基线迁移，验证 29 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种认证模式、会话吊销、后台守卫、普通用户/管理员授权及撤销、删除接口不可用和跨用户账本关联拒绝。
 7. `pnpm build`：编译 API/Worker、Next.js 和 Vite 后台。
-8. 通过 Prisma 正式迁移入口应用四份 SQL 到临时 public schema；连续两次 seed，验证幂等。
-9. 安装 Chromium，`pnpm test:e2e` 执行 5 项浏览器纵向流程：网页初始化与后台隔离、渠道同步/模型配置/连接测试/路由/价格、多酒店邀请和分配、设备会话退出、后台 SMTP 配置及邮件注册登录。
+8. 通过 Prisma 正式迁移入口应用两份基线 SQL 到临时 public schema；连续两次 seed，验证幂等。
+9. 安装 Chromium，`pnpm test:e2e` 执行 4 项浏览器纵向流程：网页初始化与后台隔离、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、后台 SMTP 配置及邮件注册登录。
 
-共 76 项测试。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱和两个前端，不需要真实邮件服务或 Redis。首次安装测试有依赖顺序，不在同一数据库上自动重试。
+共 71 项测试。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱和两个前端，不需要真实邮件服务或 Redis。首次安装测试有依赖顺序，不在同一数据库上自动重试。
 
 浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。verify 最长 20 分钟。
 
@@ -28,8 +28,8 @@ verify 成功后构建并加载 server、web、admin 三个 linux/amd64 镜像�
 
 - 启动全部 Compose 服务，等待 PostgreSQL/Redis、迁移成功和应用健康；编译后的 seed 执行两次。
 - `smoke-compose.mjs` 检查页面/静态资源、两个前端 API 代理、未认证请求拒绝、Redis → BullMQ → Worker 心跳。
-- `smoke-identity.mjs` 只在临时 Compose 数据库中显式创建测试管理员和两个酒店用户，通过编译后的 API 与两个真实前端代理验证注册、会话、后台保护、酒店隔离与邀请、渠道/模型/路由/价格目录及归档；不会调用外部模型。部署脚本不会自动创建这些账号。
-- 停止源码栈，从只有 deploy.sh 的空目录运行真实部署生命周期：初始部署、重复部署、停止/重启、配置/凭据/数据持久化、版本一致性、备份和实际恢复、迁移失败/恢复、COS 配置、端口冲突、移除旧安装码配置，以及配置外部域名/IP 后通过真实前端代理校验来源与 Cookie。
+- `smoke-identity.mjs` 只在临时 Compose 数据库中显式创建测试管理员和两个普通用户，通过编译后的 API 与两个真实前端代理验证注册、会话、后台保护、普通用户后台拒绝、渠道/模型/路由/价格目录及归档；不会调用外部模型。部署脚本不会自动创建这些账号。
+- 停止源码栈，从只有 deploy.sh 的空目录运行真实部署生命周期：初始部署、重复部署、停止/重启、配置/凭据/数据持久化、版本一致性、备份和实际恢复、迁移失败/恢复、COS 配置、端口冲突，以及配置外部域名/IP 后通过真实前端代理校验来源与 Cookie。
 - 全通过才上传部署脚本 artifact，并以 GITHUB_TOKEN 发布 main 的 sha-完整提交 与 latest 标签。PR/其他分支只构建验证，不推送镜像。没有服务器自动更新。
 
 失败上传容器日志与部署测试输出，保留 7 天；不上传配置/数据库备份。最后始终清理容器。完整运行方式见 docs/DOCKER.md 和 docs/DEPLOY.md。

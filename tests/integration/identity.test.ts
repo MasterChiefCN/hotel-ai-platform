@@ -3,7 +3,7 @@ import request from 'supertest';
 type TestAgent = ReturnType<typeof request.agent>;
 import { fixturePassword, testApplication } from '../support/application';
 
-describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP）', () => {
+describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + SMTP）', () => {
   let fixture: Awaited<ReturnType<typeof testApplication>>;
   let owner: TestAgent;
   let member: TestAgent;
@@ -11,9 +11,6 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
   let ownerId: string;
   let memberId: string;
   let outsiderId: string;
-  let workspaceId: string;
-  let hotelA: string;
-  let hotelB: string;
   const agent = () => request.agent(fixture.app.getHttpServer());
   async function post(
     client: TestAgent,
@@ -65,7 +62,7 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
     );
     expect(await fixture.database.user.count({ where: { platformRole: 'ADMIN' } })).toBe(1);
   });
-  it('默认仅用户名密码注册，自动创建隔离的工作空间与零积分账户', async () => {
+  it('默认用户名密码注册，只有普通用户角色及个人零积分账户', async () => {
     const registered = await post(member, '/auth/register', {
       username: 'Member_One',
       password: fixturePassword,
@@ -82,17 +79,16 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
     expect(registered.body.user.passwordHash).toBeUndefined();
     const record = await fixture.database.user.findUniqueOrThrow({
       where: { id: memberId },
-      include: { memberships: true },
+      include: { account: true },
     });
     expect(record.passwordHash).toMatch(/^\$argon2id/);
-    expect(record.memberships[0]?.role).toBe('OWNER');
+    expect(record.account?.userId).toBe(memberId);
     expect(
       await fixture.database.creditAccount.count({
-        where: { workspaceId: record.memberships[0]!.workspaceId },
+        where: { userId: memberId },
       }),
     ).toBe(1);
     expect(await fixture.database.creditGrant.count()).toBe(0);
-    workspaceId = (await owner.get('/api/v1/workspaces').expect(200)).body[0].id;
   });
   it('拒绝重复用户名、弱密码与注册时伪造平台角色', async () => {
     await post(
@@ -127,19 +123,19 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
       'post',
       401,
     );
-    await device.post('/api/v1/workspaces').send({ name: 'csrf' }).expect(403);
+    await device.post('/api/v1/auth/logout').send({}).expect(403);
     const csrf = (await device.get('/api/v1/auth/csrf')).body.csrfToken;
     await device
-      .post('/api/v1/workspaces')
+      .post('/api/v1/auth/logout')
       .set('Origin', 'https://evil.example')
       .set('x-csrf-token', csrf)
-      .send({ name: 'csrf' })
+      .send({})
       .expect(403);
     await device
-      .post('/api/v1/workspaces')
+      .post('/api/v1/auth/logout')
       .set('Origin', 'http://localhost:3000')
       .set('x-csrf-token', `${csrf}x`)
-      .send({ name: 'csrf' })
+      .send({})
       .expect(403);
   });
   it('会话仅保存哈希，支持设备吊销、过期和退出', async () => {
@@ -188,156 +184,75 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
     await post(device, '/auth/logout', {}, 'post', 200);
     await device.get('/api/v1/auth/me').expect(401);
   });
-  it('普通用户及其他酒店所有者均不能访问平台后台', async () => {
+  it('普通用户不能访问后台，管理员可管理用户', async () => {
     await member.get('/api/v1/admin/users').expect(403);
     await outsider.get('/api/v1/admin/smtp').expect(403);
-    await agent().get('/api/v1/admin/workspaces').expect(401);
+    await agent().get('/api/v1/admin/users').expect(401);
     await owner.get('/api/v1/admin/users').expect(200);
   });
-  it('工作空间与酒店 ID 必须同时匹配租户，平台角色也不绕过租户权限', async () => {
-    hotelA = (await post(owner, `/workspaces/${workspaceId}/hotels`, { name: 'A 酒店' })).body.id;
-    hotelB = (await post(owner, `/workspaces/${workspaceId}/hotels`, { name: 'B 酒店' })).body.id;
-    await outsider.get(`/api/v1/workspaces/${workspaceId}/hotels`).expect(404);
-    await post(outsider, `/workspaces/${workspaceId}/hotels`, { name: '越权' }, 'post', 404);
-    const otherSpace = (await outsider.get('/api/v1/workspaces')).body[0].id;
-    await owner.get(`/api/v1/workspaces/${otherSpace}/members`).expect(404);
+  it('工作空间、酒店与邀请接口已移除，管理员也不能再调用', async () => {
+    for (const client of [owner, member]) {
+      for (const path of ['/workspaces', '/invitations', '/admin/workspaces']) {
+        await client.get(`/api/v1${path}`).expect(404);
+        await post(client, path, {}, 'post', 404);
+      }
+    }
+  });
+  it('只能授予普通用户或管理员角色，变更后旧会话立即失效', async () => {
+    const path = `/admin/users/${outsiderId}`;
+    await post(
+      member,
+      path,
+      { platformRole: 'ADMIN', currentPassword: fixturePassword },
+      'patch',
+      403,
+    );
     await post(
       owner,
-      `/workspaces/${workspaceId}/hotels/${otherSpace}`,
-      { name: '混用 ID' },
-      'patch',
-      404,
-    );
-  });
-  it('站内邀请只能由目标账号接受，接受前没有权限', async () => {
-    const invite = (
-      await post(owner, `/workspaces/${workspaceId}/invitations`, { identifier: 'member_one' })
-    ).body;
-    await post(outsider, `/invitations/${invite.id}/accept`, {}, 'post', 403);
-    await member.get(`/api/v1/workspaces/${workspaceId}/members`).expect(404);
-    await post(member, `/invitations/${invite.id}/accept`);
-    await post(member, `/invitations/${invite.id}/accept`, {}, 'post', 400);
-    expect((await member.get(`/api/v1/workspaces/${workspaceId}/members`)).body).toHaveLength(1);
-  });
-  it('普通成员仅看到被分配酒店；只读成员与酒店管理员均不能提升工作空间权限', async () => {
-    expect((await member.get(`/api/v1/workspaces/${workspaceId}/hotels`)).body).toHaveLength(0);
-    await post(owner, `/workspaces/${workspaceId}/hotels/${hotelA}/members/${memberId}`, {
-      role: 'VIEWER',
-    });
-    expect(
-      (await member.get(`/api/v1/workspaces/${workspaceId}/hotels`)).body.map(
-        (h: { id: string }) => h.id,
-      ),
-    ).toEqual([hotelA]);
-    await member.get(`/api/v1/workspaces/${workspaceId}/hotels/${hotelB}/members`).expect(403);
-    await post(
-      member,
-      `/workspaces/${workspaceId}/hotels/${hotelA}`,
-      { name: '不能修改' },
-      'patch',
-      403,
-    );
-    await post(
-      member,
-      `/workspaces/${workspaceId}/members/${memberId}`,
-      { role: 'ADMIN' },
-      'patch',
-      403,
-    );
-    await post(owner, `/workspaces/${workspaceId}/hotels/${hotelA}/members/${memberId}`, {
-      role: 'ADMIN',
-    });
-    await post(
-      member,
-      `/workspaces/${workspaceId}/hotels/${hotelA}`,
-      { name: 'A 酒店更新' },
-      'patch',
-      200,
-    );
-    await post(
-      member,
-      `/workspaces/${workspaceId}/hotels/${hotelA}/members/${memberId}`,
-      { role: 'ADMIN' },
-      'post',
-      403,
-    );
-    await post(
-      member,
-      `/workspaces/${workspaceId}/invitations`,
-      { identifier: 'other_hotel', role: 'ADMIN' },
-      'post',
-      403,
-    );
-  });
-  it('同一工作空间不能有第二个所有者，所有者不可被移除或直接降级', async () => {
-    await expect(
-      fixture.database.membership.update({
-        where: { workspaceId_userId: { workspaceId, userId: memberId } },
-        data: { role: 'OWNER' },
-      }),
-    ).rejects.toThrow();
-    await post(owner, `/workspaces/${workspaceId}/members/${ownerId}`, {}, 'delete', 400);
-    await post(
-      owner,
-      `/workspaces/${workspaceId}/members/${ownerId}`,
-      { role: 'MEMBER' },
+      path,
+      { platformRole: 'OWNER', currentPassword: fixturePassword },
       'patch',
       400,
     );
-    await post(member, `/workspaces/${workspaceId}/transfer`, { userId: memberId }, 'post', 403);
-  });
-  it('并发移交序列化，始终只存在一个所有者且旧所有者降为管理员', async () => {
-    const invite = (
-      await post(owner, `/workspaces/${workspaceId}/invitations`, { identifier: 'other_hotel' })
-    ).body;
-    await post(outsider, `/invitations/${invite.id}/accept`);
-    const csrf = (await owner.get('/api/v1/auth/csrf')).body.csrfToken;
-    const send = (id: string) =>
-      owner
-        .post(`/api/v1/workspaces/${workspaceId}/transfer`)
-        .set('Origin', 'http://localhost:3000')
-        .set('x-csrf-token', csrf)
-        .send({ userId: id });
-    const results = await Promise.all([send(memberId), send(outsiderId)]);
-    expect(results.map((r) => r.status).sort()).toEqual([201, 403]);
-    const nextOwner = await fixture.database.membership.findFirstOrThrow({
-      where: { workspaceId, role: 'OWNER' },
-    });
-    await post(
-      nextOwner.userId === memberId ? member : outsider,
-      `/workspaces/${workspaceId}/transfer`,
-      { userId: ownerId },
-    );
-    expect(await fixture.database.membership.count({ where: { workspaceId, role: 'OWNER' } })).toBe(
-      1,
-    );
-  });
-  it('降级或移除成员会使旧邀请失效，酒店权限同时回收', async () => {
     await post(
       owner,
-      `/workspaces/${workspaceId}/members/${memberId}`,
-      { role: 'ADMIN' },
+      path,
+      { platformRole: 'ADMIN', currentPassword: 'wrong-password' },
+      'patch',
+      400,
+    );
+    await post(
+      owner,
+      path,
+      { platformRole: 'ADMIN', currentPassword: fixturePassword },
       'patch',
       200,
     );
-    const extra = agent();
-    await post(extra, '/auth/register', { username: 'new_colleague', password: fixturePassword });
-    const invite = (
-      await post(member, `/workspaces/${workspaceId}/invitations`, { identifier: 'new_colleague' })
-    ).body;
+    await outsider.get('/api/v1/admin/users').expect(401);
+    await post(
+      outsider,
+      '/auth/login',
+      { identifier: 'other_hotel', password: fixturePassword },
+      'post',
+      200,
+    );
+    await outsider.get('/api/v1/admin/users').expect(200);
     await post(
       owner,
-      `/workspaces/${workspaceId}/members/${memberId}`,
-      { role: 'MEMBER' },
+      path,
+      { platformRole: 'USER', currentPassword: fixturePassword },
       'patch',
       200,
     );
-    await post(extra, `/invitations/${invite.id}/accept`, {}, 'post', 400);
-    await post(owner, `/workspaces/${workspaceId}/members/${memberId}`, {}, 'delete', 200);
-    expect(
-      await fixture.database.hotelMembership.count({ where: { workspaceId, userId: memberId } }),
-    ).toBe(0);
-    await member.get(`/api/v1/workspaces/${workspaceId}/hotels`).expect(404);
+    await outsider.get('/api/v1/admin/users').expect(401);
+    await post(
+      outsider,
+      '/auth/login',
+      { identifier: 'other_hotel', password: fixturePassword },
+      'post',
+      200,
+    );
+    await outsider.get('/api/v1/admin/users').expect(403);
   });
   it('SMTP 配置需平台权限，密码加密且不会回显；未验证管理员邮箱不能开启验证', async () => {
     await post(member, '/admin/smtp', fixture.smtpConfig, 'post', 403);
@@ -560,42 +475,6 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
       200,
     );
     await device.get('/api/v1/auth/me').expect(200);
-  });
-  it('数据库拒绝跨组织酒店成员关联，API 拒绝未加入组织的目标成员', async () => {
-    const otherSpace = await outsider.get('/api/v1/workspaces').expect(401);
-    expect(otherSpace.status).toBe(401); // SMTP 开关已吊销此前设备，不能复用旧会话。
-    await post(
-      outsider,
-      '/auth/login',
-      { identifier: 'other_hotel', password: fixturePassword },
-      'post',
-      200,
-    );
-    const separate = (await outsider.get('/api/v1/workspaces')).body.find(
-      (w: { id: string }) => w.id !== workspaceId,
-    ).id;
-    await expect(
-      fixture.database.hotelMembership.create({
-        data: { hotelId: hotelA, workspaceId: separate, userId: outsiderId, role: 'MEMBER' },
-      }),
-    ).rejects.toThrow();
-    const colleague = await fixture.database.user.findUniqueOrThrow({
-      where: { username: 'new_colleague' },
-    });
-    await post(
-      owner,
-      `/workspaces/${workspaceId}/hotels/${hotelA}/members/${colleague.id}`,
-      { role: 'ADMIN' },
-      'post',
-      404,
-    );
-    await post(
-      owner,
-      `/workspaces/${workspaceId}/invitations`,
-      { identifier: 'new_colleague', role: 'OWNER' },
-      'post',
-      400,
-    );
   });
   it('密码变化后即使验证码记录重新出现，也不能使用旧密码签发的登录凭证', async () => {
     await fixture.database.authRateLimit.deleteMany({});

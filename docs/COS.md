@@ -21,11 +21,11 @@ Bucket 填实际名称及 APPID 后缀。使用私有桶和受限 CAM 子账号/
 
 ## 对象与访问
 
-对象键：hotel-ai/workspaces/<workspaceId>/<随机 UUID>.<扩展名>。数据库保存 bucket、region、objectKey、contentType、sizeBytes；不保存临时签名 URL。
+对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。数据库保存 bucket、region、objectKey、contentType、sizeBytes；不保存临时签名 URL。
 
-上传由服务端生成键。素材访问 API 必须先验证登录、workspace 成员与资产归属，再请求签名。存储适配器只校验应用前缀，不负责用户权限。签名 URL 默认 300 秒，最大 3600 秒。
+上传由服务端生成键。素材访问 API 必须先验证登录并核对 Asset.userId 与当前会话用户，再请求签名。存储适配器只校验应用前缀，不负责用户权限。签名 URL 默认 300 秒，最大 3600 秒。
 
-当前没有公开上传/删除接口，避免在身份模块完成前暴露操作。未来浏览器直传需单独实现受限 STS 和上传完成确认；不要把永久密钥放到前端。
+当前没有公开上传/删除接口，将在生成模块接入用户归属校验。未来浏览器直传需单独实现受限 STS 和上传完成确认；不要把永久密钥放到前端。
 
 ## 验证状态
 

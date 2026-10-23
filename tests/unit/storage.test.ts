@@ -17,10 +17,8 @@ const env = loadEnvironment({
   COS_BUCKET: 'test-1250000000',
 });
 describe('COS 存储适配边界', () => {
-  it('素材键包含工作空间并拒绝路径穿越', () => {
-    expect(assetKey('hotel-ai', 'workspace-a', 'png')).toMatch(
-      /^hotel-ai\/workspaces\/workspace-a\/.+\.png$/,
-    );
+  it('素材键包含用户并拒绝路径穿越', () => {
+    expect(assetKey('hotel-ai', 'user-a', 'png')).toMatch(/^hotel-ai\/users\/user-a\/.+\.png$/);
     expect(() => assetKey('hotel-ai', '../other', 'png')).toThrow();
     expect(() => assertObjectKey('hotel-ai/../secret')).toThrow();
   });
@@ -42,7 +40,7 @@ describe('COS 存储适配边界', () => {
       return '' as never;
     });
     const store = new CosObjectStore(env, client);
-    const key = 'hotel-ai/workspaces/a/test.png';
+    const key = 'hotel-ai/users/a/test.png';
     await store.put(key, Buffer.from('test'), 'image/png');
     expect(put).toHaveBeenCalledWith(
       expect.objectContaining({ Bucket: 'test-1250000000', ContentType: 'image/png', Key: key }),

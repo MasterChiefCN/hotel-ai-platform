@@ -139,8 +139,6 @@ load_config() {
     [[ -z $line || $line == \#* ]] && continue
     [[ $line == *=* ]] || die 'Invalid configuration format.'
     key=${line%%=*}; value=${line#*=}; allowed=0
-    # 兼容读取旧配置；安装码已移除，后续保存时不再保留。
-    [[ $key != SETUP_TOKEN ]] || continue
     for known in "${CONFIG_KEYS[@]}"; do [[ $key != "$known" ]] || allowed=1; done
     ((allowed)) || die 'Unknown configuration field.'
     [[ $value == \'*\' && ${#value} -ge 2 ]] || die "Invalid quoting for $key"
@@ -223,7 +221,7 @@ save_config() {
 
 dc() {
   local key
-  local clean=(env -u SETUP_TOKEN)
+  local clean=(env)
   for key in "${CONFIG_KEYS[@]}"; do clean+=(-u "$key"); done
   "${clean[@]}" docker compose --project-directory "$DEPLOY_DIR" --env-file "$ENV_FILE" -p "${CFG[COMPOSE_PROJECT_NAME]}" -f "$DEPLOY_DIR/compose.yaml" "$@"
 }
@@ -519,7 +517,6 @@ main() {
       dc up -d --no-deps --no-build --pull never --wait --wait-timeout 180 api worker web admin
       dc exec -T api node scripts/smoke-compose.mjs
       mv -- "$DEPLOY_DIR/.env.pending" "$DEPLOY_DIR/.env"
-      rm -f -- "$DEPLOY_DIR/setup-code.txt"
       say "Browser URLs configured: Web ${CFG[WEB_ORIGIN]}; Admin ${CFG[ADMIN_ORIGIN]}"
       return ;;
   esac
@@ -561,7 +558,6 @@ main() {
   record_version
   rm -f -- "$DEPLOY_DIR/.failed-version"
   ROLLOUT_DONE=1
-  rm -f -- "$DEPLOY_DIR/setup-code.txt"
   say "Ready: $ACTUAL_TAG; directory: $DEPLOY_DIR"
   say "Web ${CFG[WEB_ORIGIN]}; Admin ${CFG[ADMIN_ORIGIN]}; API http://localhost:${CFG[API_PUBLISH_PORT]}"
   say 'Ports listen on server loopback. Use an SSH tunnel or a configured reverse proxy.'

@@ -16,10 +16,10 @@ export function assertObjectKey(key: string): void {
     throw new Error('无效对象键');
   }
 }
-export function assetKey(prefix: string, workspaceId: string, extension: string): string {
-  if (!/^[a-zA-Z0-9_-]+$/.test(workspaceId) || !/^[a-z0-9]{1,8}$/.test(extension))
+export function assetKey(prefix: string, userId: string, extension: string): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(userId) || !/^[a-z0-9]{1,8}$/.test(extension))
     throw new Error('无效素材标识');
-  const key = `${prefix}/workspaces/${workspaceId}/${randomUUID()}.${extension}`;
+  const key = `${prefix}/users/${userId}/${randomUUID()}.${extension}`;
   assertObjectKey(key);
   return key;
 }
@@ -60,7 +60,7 @@ export class CosObjectStore implements ObjectStore {
   }
   private location(key: string) {
     assertObjectKey(key);
-    if (!key.startsWith(`${this.env.COS_PREFIX}/workspaces/`))
+    if (!key.startsWith(`${this.env.COS_PREFIX}/users/`))
       throw new Error('对象键不属于当前应用前缀');
     return { Bucket: this.env.COS_BUCKET, Region: this.env.COS_REGION, Key: key };
   }

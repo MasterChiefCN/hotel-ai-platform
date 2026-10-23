@@ -1,9 +1,9 @@
 :root {
   color-scheme: light;
-  --ink: #152c2b;
-  --muted: #5b706d;
-  --accent: #155f50;
-  --bg: #f6f7f3;
+  --ink: #172b4d;
+  --muted: #5b6b82;
+  --accent: #2563eb;
+  --bg: #f4f7fc;
 }
 * {
   box-sizing: border-box;
@@ -89,7 +89,7 @@ button {
 aside {
   font-size: 13px;
   color: var(--muted);
-  border-top: 1px solid #dbe3de;
+  border-top: 1px solid #dbe4f0;
   padding-top: 24px;
   margin-top: 60px;
 }
@@ -105,7 +105,7 @@ footer {
   margin: 32px auto;
   padding: 32px;
   background: white;
-  border: 1px solid #dde5e0;
+  border: 1px solid #dbe4f0;
   border-radius: 16px;
 }
 .auth h1 {
@@ -129,7 +129,7 @@ footer {
 input {
   width: 100%;
   padding: 12px;
-  border: 1px solid #cbd7cf;
+  border: 1px solid #cbd5e1;
   border-radius: 6px;
   font-size: 16px;
 }
@@ -142,7 +142,7 @@ button {
 }
 .outline {
   background: white;
-  border: 1px solid #bdd1c6;
+  border: 1px solid #bfcef0;
   color: var(--accent);
 }
 .text-button {
@@ -175,14 +175,9 @@ small {
   gap: 20px;
   flex-wrap: wrap;
 }
-.tabs {
-  display: flex;
-  gap: 12px;
-  margin: 28px 0;
-}
 .panel {
   background: white;
-  border: 1px solid #dde5e0;
+  border: 1px solid #dbe4f0;
   border-radius: 12px;
   padding: 28px;
   margin: 24px 0;
@@ -208,29 +203,11 @@ small {
 }
 select {
   padding: 12px;
-  border: 1px solid #cbd7cf;
+  border: 1px solid #cbd5e1;
   border-radius: 6px;
   font-size: 14px;
   background: white;
   max-width: 100%;
-}
-.hotel-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 16px;
-  margin: 24px 0;
-}
-.hotel-card {
-  color: var(--ink);
-  background: #f6f7f3;
-  border: 1px solid #dde5e0;
-  text-align: left;
-  display: grid;
-  gap: 12px;
-}
-.hotel-card.selected {
-  border-color: var(--accent);
-  background: #ecf4ef;
 }
 .table-scroll {
   overflow-x: auto;
@@ -244,12 +221,12 @@ table {
 th,
 td {
   padding: 14px 10px;
-  border-bottom: 1px solid #e6ebe7;
+  border-bottom: 1px solid #e2e8f0;
   white-space: nowrap;
 }
 .session {
   padding: 18px 0;
-  border-bottom: 1px solid #e6ebe7;
+  border-bottom: 1px solid #e2e8f0;
   overflow-wrap: anywhere;
 }
 .session span {

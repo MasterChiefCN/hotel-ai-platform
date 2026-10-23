@@ -11,4 +11,3 @@ test-results/
 *.log
 .DS_Store
 .dev-data/
-setup-code.txt

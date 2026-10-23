@@ -8,7 +8,7 @@ async function register(page: Page, username: string) {
   await page.goto(`${web}/register`);
   await page.getByLabel('用户名', { exact: true }).fill(username);
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-  await page.getByRole('button', { name: '注册并进入工作空间' }).click();
+  await page.getByRole('button', { name: '注册并登录' }).click();
   await expect(page.getByRole('heading', { name: `你好，${username}` })).toBeVisible();
 }
 async function login(page: Page, identifier: string) {
@@ -38,15 +38,18 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.getByRole('button', { name: '创建平台管理员' }).click();
   await expect(page.getByRole('heading', { name: '你好，platform_admin' })).toBeVisible();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
-  await register(page, 'hotel_owner');
+  await register(page, 'regular_user');
   await expect(page.getByLabel('邮箱', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('普通用户', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('当前工作空间')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '创建酒店' })).toHaveCount(0);
   await page.goto(admin);
   await expect(page.getByText('没有平台管理员权限', { exact: true })).toBeVisible();
   await page.goto(`${web}/dashboard`);
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
-  await login(page, 'HOTEL_OWNER');
-  await expect(page.getByRole('heading', { name: '你好，hotel_owner' })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('workspace.png'), fullPage: true });
+  await login(page, 'REGULAR_USER');
+  await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('account.png'), fullPage: true });
 });
 
 test('后台保存渠道后自动拉取、确认模型、测试连接并配置平台路由和价格', async ({
@@ -109,54 +112,14 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await page.screenshot({ path: testInfo.outputPath('channels-models.png'), fullPage: true });
 });
 
-test('两个酒店账号通过站内邀请协作，仅被分配酒店可见，成员不能提权', async ({ page, browser }) => {
-  await login(page, 'hotel_owner');
-  await expect(page.getByRole('heading', { name: '你好，hotel_owner' })).toBeVisible();
-  await page.getByLabel('新酒店名称').fill('临江酒店');
-  await page.getByRole('button', { name: '创建酒店', exact: true }).click();
-  await expect(page.getByRole('button', { name: /临江酒店/ })).toBeVisible();
-  await page.getByLabel('新酒店名称').fill('山景酒店');
-  await page.getByRole('button', { name: '创建酒店', exact: true }).click();
-  await expect(page.getByRole('button', { name: /山景酒店/ })).toBeVisible();
-  const context = await browser.newContext();
-  const colleague = await context.newPage();
-  try {
-    await register(colleague, 'hotel_staff');
-    await page.getByLabel('用户名或邮箱', { exact: true }).fill('hotel_staff');
-    await page.getByRole('button', { name: '发送邀请', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('站内邀请');
-    await colleague.reload();
-    await colleague.getByRole('button', { name: '接受邀请' }).click();
-    await expect(colleague.getByRole('status')).toContainText('已加入');
-    await page.reload();
-    await page.getByRole('button', { name: /临江酒店/ }).click();
-    await page.getByLabel('分配工作空间成员').selectOption({ label: 'hotel_staff' });
-    await page.getByLabel('酒店权限', { exact: true }).selectOption('VIEWER');
-    await page.getByRole('button', { name: '分配到酒店' }).click();
-    await expect(page.getByRole('status')).toContainText('操作已完成');
-    await colleague.reload();
-    await colleague
-      .getByLabel('当前工作空间')
-      .selectOption({ label: 'hotel_owner 的工作空间 · 成员' });
-    await expect(colleague.getByRole('button', { name: /临江酒店/ })).toBeVisible();
-    await expect(colleague.getByRole('button', { name: /山景酒店/ })).toHaveCount(0);
-    await expect(colleague.getByRole('button', { name: '创建酒店', exact: true })).toHaveCount(0);
-    await colleague.getByRole('button', { name: /临江酒店/ }).click();
-    await expect(colleague.getByRole('button', { name: '编辑酒店名称' })).toHaveCount(0);
-  } finally {
-    await context.close();
-  }
-});
-
 test('账号安全展示设备会话并可退出其他设备', async ({ page, browser }) => {
-  await login(page, 'hotel_owner');
-  await expect(page.getByRole('heading', { name: '你好，hotel_owner' })).toBeVisible();
+  await login(page, 'regular_user');
+  await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   const context = await browser.newContext();
   const other = await context.newPage();
   try {
-    await login(other, 'hotel_owner');
-    await expect(other.getByRole('heading', { name: '你好，hotel_owner' })).toBeVisible();
-    await page.getByRole('button', { name: '账号安全与会话', exact: true }).click();
+    await login(other, 'regular_user');
+    await expect(other.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
     await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '退出其他设备', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('操作成功');
@@ -175,6 +138,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
   await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '工作空间概览' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'SMTP 与邮件验证' }).click();
   const { smtpConfig } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
     smtpConfig: { port: number };
@@ -211,7 +175,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByRole('button', { name: '发送邮箱验证码' }).click();
   await expect(page.getByRole('status')).toContainText('验证码已发送');
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));
-  await page.getByRole('button', { name: '注册并进入工作空间' }).click();
+  await page.getByRole('button', { name: '注册并登录' }).click();
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
   await login(page, 'verified@example.test');

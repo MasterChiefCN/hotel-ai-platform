@@ -26,12 +26,12 @@ ORIGINAL_CONFIG=$(sha256sum "$INSTALL/.env")
 [[ $(grep -c '^CHANNEL_ENCRYPTION_KEY=' "$INSTALL/.env") -eq 1 ]]
 while IFS= read -r field; do
   case "$field" in
-    POSTGRES_PASSWORD=*|CHANNEL_ENCRYPTION_KEY=*|SETUP_TOKEN=*)
+    POSTGRES_PASSWORD=*|CHANNEL_ENCRYPTION_KEY=*)
       secret=${field#*=}; secret=${secret:1:${#secret}-2}
       if grep -Fq -- "$secret" "$TEST_ROOT/initial.log"; then echo 'Credential leaked in deployment output' >&2; exit 1; fi ;;
   esac
 done < "$INSTALL/.env"
-dc exec -T postgres psql -U hotel -d hotel_ai -v ON_ERROR_STOP=1 -c "INSERT INTO \"Workspace\" (id,name) VALUES ('00000000-0000-4000-8000-000000000123','deployment-persistence');"
+dc exec -T postgres psql -U hotel -d hotel_ai -v ON_ERROR_STOP=1 -c "INSERT INTO \"User\" (id,username,\"passwordHash\",\"updatedAt\") VALUES ('00000000-0000-4000-8000-000000000123','deployment_persistence','not-a-valid-password-hash',now());"
 
 # Repeat, stop and restart must preserve credentials and actual database rows.
 deploy
@@ -41,7 +41,7 @@ deploy logs --no-follow > "$TEST_ROOT/logs.txt"
 deploy stop
 deploy
 [[ $(sha256sum "$INSTALL/.env") == "$ORIGINAL_CONFIG" ]]
-[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
+[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
 
 # A missing/mixed-version request must fail before stopping the active service.
 BEFORE_VERSION=$(sha256sum "$INSTALL/deployed-version")
@@ -63,9 +63,9 @@ BACKUP=$(find "$INSTALL/backups" -name database.dump -type f -print -quit)
 [[ -n $BACKUP && -s $BACKUP && $(stat -c '%a' "$BACKUP") == 600 ]]
 dc exec -T postgres createdb -U hotel deployment_restore_check
 dc exec -T postgres pg_restore -U hotel --dbname=deployment_restore_check --no-owner --exit-on-error < "$BACKUP"
-[[ $(dc exec -T postgres psql -U hotel -d deployment_restore_check -Atc 'SELECT name FROM "Workspace"') == deployment-persistence ]]
+[[ $(dc exec -T postgres psql -U hotel -d deployment_restore_check -Atc 'SELECT username FROM "User"') == deployment_persistence ]]
 dc exec -T postgres dropdb -U hotel deployment_restore_check
-[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
+[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
 
 # Inject a migration failure and verify explicit same-version recovery is required.
 FAIL_TAG=sha-1111111111111111111111111111111111111111
@@ -91,23 +91,14 @@ printf 'FROM %s\nLABEL org.opencontainers.image.revision="1111111111111111111111
 deploy update --tag "$FAIL_TAG"
 [[ ! -f $INSTALL/.failed-version ]]
 [[ $(grep -E '^(POSTGRES_PASSWORD|CHANNEL_ENCRYPTION_KEY)=' "$INSTALL/.env" | sha256sum) == "$SECRETS_BEFORE" ]]
-[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
-
-# Simulate the previous installer configuration, which included a setup token.
-printf "SETUP_TOKEN='%s'\n" '7777777777777777777777777777777777777777777777777777777777777777' >> "$INSTALL/.env"
-printf '%s\n' legacy > "$INSTALL/setup-code.txt"
-deploy update --tag "$FAIL_TAG"
-if grep -q '^SETUP_TOKEN=' "$INSTALL/.env"; then echo 'Legacy setup token must not be persisted' >&2; exit 1; fi
-[[ ! -e $INSTALL/setup-code.txt ]]
-[[ $(grep -E '^(POSTGRES_PASSWORD|CHANNEL_ENCRYPTION_KEY)=' "$INSTALL/.env" | sha256sum) == "$SECRETS_BEFORE" ]]
-[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
+[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
 
 # Configure actual public entrypoints, preserving images, credentials and data.
 BEFORE_CONFIGURE_VERSION=$(sha256sum "$INSTALL/deployed-version")
 deploy configure --web-origin http://192.168.200.200:1000 --admin-origin https://admin.hotel.example
 [[ $(sha256sum "$INSTALL/deployed-version") == "$BEFORE_CONFIGURE_VERSION" ]]
 [[ $(grep -E '^(POSTGRES_PASSWORD|CHANNEL_ENCRYPTION_KEY)=' "$INSTALL/.env" | sha256sum) == "$SECRETS_BEFORE" ]]
-[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
+[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
 CONFIGURED_HASH=$(sha256sum "$INSTALL/.env")
 if deploy configure --web-origin 'https://hotel.example/path' > "$TEST_ROOT/invalid-origin.log" 2>&1; then echo 'Expected invalid public URL rejection' >&2; exit 1; fi
 [[ $(sha256sum "$INSTALL/.env") == "$CONFIGURED_HASH" ]]
@@ -120,4 +111,4 @@ if DEPLOY_MODE=cos COS_SECRET_ID='' COS_SECRET_KEY='' COS_BUCKET='' bash "$CONFL
 if WEB_PORT=3100 ADMIN_PORT=3101 API_PUBLISH_PORT=4100 bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --project-name hotel-ai-port-check --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/port-conflict.log" 2>&1; then echo 'Expected occupied port rejection' >&2; exit 1; fi
 [[ ! -f $CONFLICT/deployed-version ]]
 curl -fsS --output /dev/null http://127.0.0.1:4000/api/v1/health/ready
-echo 'Installer lifecycle, backup/restore, failed migration/recovery, legacy configuration upgrade, credential and port guards passed.'
+echo 'Installer lifecycle, backup/restore, failed migration/recovery, credential and port guards passed.'

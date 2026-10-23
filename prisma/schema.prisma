@@ -12,18 +12,6 @@ enum UserStatus {
   DISABLED
 }
 
-enum MemberRole {
-  OWNER
-  ADMIN
-  MEMBER
-}
-
-enum HotelRole {
-  ADMIN
-  MEMBER
-  VIEWER
-}
-
 enum SubscriptionStatus {
   ACTIVE
   PAST_DUE
@@ -56,20 +44,22 @@ enum LedgerKind {
 }
 
 model User {
-  id               String            @id @default(uuid()) @db.Uuid
-  username         String            @unique @db.VarChar(32)
-  email            String?           @unique @db.VarChar(254)
-  passwordHash     String
-  displayName      String?           @db.VarChar(100)
-  status           UserStatus        @default(ACTIVE)
-  platformRole     String            @default("USER") @db.VarChar(30)
-  emailVerifiedAt  DateTime?         @db.Timestamptz(3)
-  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
-  sessions         Session[]
-  memberships      Membership[]
-  requests         AiRequest[]
-  hotelMemberships HotelMembership[]
+  id              String         @id @default(uuid()) @db.Uuid
+  username        String         @unique @db.VarChar(32)
+  email           String?        @unique @db.VarChar(254)
+  passwordHash    String
+  displayName     String?        @db.VarChar(100)
+  status          UserStatus     @default(ACTIVE)
+  platformRole    String         @default("USER") @db.VarChar(30)
+  emailVerifiedAt DateTime?      @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  sessions        Session[]
+  requests        AiRequest[]
+  subscriptions   Subscription[]
+  account         CreditAccount?
+  assets          Asset[]
+  orders          Order[]
 }
 
 model Session {
@@ -86,80 +76,6 @@ model Session {
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
-}
-
-model Workspace {
-  id            String                @id @default(uuid()) @db.Uuid
-  name          String                @db.VarChar(120)
-  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
-  memberships   Membership[]
-  hotels        Hotel[]
-  subscriptions Subscription[]
-  account       CreditAccount?
-  requests      AiRequest[]
-  assets        Asset[]
-  orders        Order[]
-  invitations   WorkspaceInvitation[]
-}
-
-model Membership {
-  workspaceId      String            @db.Uuid
-  userId           String            @db.Uuid
-  role             MemberRole        @default(MEMBER)
-  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
-  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  hotelMemberships HotelMembership[]
-
-  @@id([workspaceId, userId])
-  @@index([userId])
-}
-
-model Hotel {
-  id          String                @id @default(uuid()) @db.Uuid
-  workspaceId String                @db.Uuid
-  name        String                @db.VarChar(200)
-  timezone    String                @default("Asia/Shanghai") @db.VarChar(64)
-  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
-  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  memberships HotelMembership[]
-  invitations WorkspaceInvitation[]
-
-  @@unique([id, workspaceId])
-  @@index([workspaceId])
-}
-
-model HotelMembership {
-  hotelId     String     @db.Uuid
-  workspaceId String     @db.Uuid
-  userId      String     @db.Uuid
-  role        HotelRole  @default(MEMBER)
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  hotel       Hotel      @relation(fields: [hotelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
-  membership  Membership @relation(fields: [workspaceId, userId], references: [workspaceId, userId], onDelete: Cascade)
-  user        User       @relation(fields: [userId], references: [id], onDelete: Restrict)
-
-  @@id([hotelId, userId])
-  @@index([workspaceId, userId])
-}
-
-model WorkspaceInvitation {
-  id          String     @id @default(uuid()) @db.Uuid
-  workspaceId String     @db.Uuid
-  email       String?    @db.VarChar(254)
-  inviteeId   String?    @db.Uuid
-  role        MemberRole @default(MEMBER)
-  hotelId     String?    @db.Uuid
-  hotelRole   HotelRole?
-  invitedBy   String     @db.Uuid
-  expiresAt   DateTime   @db.Timestamptz(3)
-  acceptedAt  DateTime?  @db.Timestamptz(3)
-  revokedAt   DateTime?  @db.Timestamptz(3)
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  hotel       Hotel?     @relation(fields: [hotelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
-
-  @@index([workspaceId, expiresAt])
 }
 
 // 邮箱验证码仅保存带密钥哈希；错误次数和冷却时间跨 API 实例共享。
@@ -310,7 +226,7 @@ model PlanVersion {
 
 model Subscription {
   id                String               @id @default(uuid()) @db.Uuid
-  workspaceId       String               @db.Uuid
+  userId            String               @db.Uuid
   planVersionId     String               @db.Uuid
   status            SubscriptionStatus   @default(ACTIVE)
   anchorDay         Int
@@ -318,37 +234,37 @@ model Subscription {
   startedAt         DateTime             @db.Timestamptz(3)
   paidThrough       DateTime             @db.Timestamptz(3)
   cancelAtPeriodEnd Boolean              @default(false)
-  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
   planVersion       PlanVersion          @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   periods           SubscriptionPeriod[]
 
-  @@unique([id, workspaceId])
-  @@index([workspaceId, status])
+  @@unique([id, userId])
+  @@index([userId, status])
 }
 
 model SubscriptionPeriod {
   id             String        @id @default(uuid()) @db.Uuid
-  workspaceId    String        @db.Uuid
+  userId         String        @db.Uuid
   subscriptionId String        @db.Uuid
   startsAt       DateTime      @db.Timestamptz(3)
   endsAt         DateTime      @db.Timestamptz(3)
-  subscription   Subscription  @relation(fields: [subscriptionId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  subscription   Subscription  @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
   grants         CreditGrant[]
 
   @@unique([subscriptionId, startsAt])
-  @@unique([id, workspaceId])
+  @@unique([id, userId])
 }
 
 model CreditAccount {
-  workspaceId String        @id @db.Uuid
-  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
-  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  grants      CreditGrant[]
+  userId    String        @id @db.Uuid
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  grants    CreditGrant[]
 }
 
 model CreditGrant {
   id          String                  @id @default(uuid()) @db.Uuid
-  workspaceId String                  @db.Uuid
+  userId      String                  @db.Uuid
   periodId    String?                 @unique @db.Uuid
   source      String                  @db.VarChar(30)
   sourceKey   String                  @unique @db.VarChar(200)
@@ -357,45 +273,45 @@ model CreditGrant {
   held        BigInt                  @default(0)
   validFrom   DateTime                @db.Timestamptz(3)
   expiresAt   DateTime                @db.Timestamptz(3)
-  account     CreditAccount           @relation(fields: [workspaceId], references: [workspaceId], onDelete: Restrict)
-  period      SubscriptionPeriod?     @relation(fields: [periodId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  account     CreditAccount           @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  period      SubscriptionPeriod?     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
   allocations ReservationAllocation[]
   entries     CreditLedger[]
 
-  @@unique([id, workspaceId])
-  @@index([workspaceId, expiresAt])
+  @@unique([id, userId])
+  @@index([userId, expiresAt])
 }
 
 model CreditReservation {
   id          String                  @id @default(uuid()) @db.Uuid
-  workspaceId String                  @db.Uuid
+  userId      String                  @db.Uuid
   requestId   String                  @unique @db.Uuid
   status      ReservationStatus       @default(HELD)
   amount      BigInt
   settled     BigInt                  @default(0)
   createdAt   DateTime                @default(now()) @db.Timestamptz(3)
   resolvedAt  DateTime?               @db.Timestamptz(3)
-  request     AiRequest               @relation(fields: [requestId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  request     AiRequest               @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
   allocations ReservationAllocation[]
 
-  @@unique([id, workspaceId])
-  @@unique([requestId, workspaceId])
+  @@unique([id, userId])
+  @@unique([requestId, userId])
 }
 
 model ReservationAllocation {
   reservationId String            @db.Uuid
   grantId       String            @db.Uuid
-  workspaceId   String            @db.Uuid
+  userId        String            @db.Uuid
   amount        BigInt
-  reservation   CreditReservation @relation(fields: [reservationId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
-  grant         CreditGrant       @relation(fields: [grantId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  reservation   CreditReservation @relation(fields: [reservationId, userId], references: [id, userId], onDelete: Restrict)
+  grant         CreditGrant       @relation(fields: [grantId, userId], references: [id, userId], onDelete: Restrict)
 
   @@id([reservationId, grantId])
 }
 
 model CreditLedger {
+  userId         String      @db.Uuid
   id             String      @id @default(uuid()) @db.Uuid
-  workspaceId    String      @db.Uuid
   grantId        String      @db.Uuid
   kind           LedgerKind
   deltaRemaining BigInt
@@ -406,15 +322,14 @@ model CreditLedger {
   actorId        String?     @db.Uuid
   requestId      String?     @db.Uuid
   createdAt      DateTime    @default(now()) @db.Timestamptz(3)
-  grant          CreditGrant @relation(fields: [grantId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  grant          CreditGrant @relation(fields: [grantId, userId], references: [id, userId], onDelete: Restrict)
 
-  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
 }
 
 model AiRequest {
   id              String             @id @default(uuid()) @db.Uuid
-  workspaceId     String             @db.Uuid
-  actorId         String             @db.Uuid
+  userId          String             @db.Uuid
   platformModelId String             @db.Uuid
   priceVersionId  String             @db.Uuid
   idempotencyKey  String             @db.VarChar(200)
@@ -422,22 +337,21 @@ model AiRequest {
   payloadHash     String             @db.Char(64)
   status          RequestStatus      @default(PENDING)
   createdAt       DateTime           @default(now()) @db.Timestamptz(3)
-  workspace       Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  actor           User               @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  user            User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   platformModel   PlatformModel      @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
   priceVersion    ModelPriceVersion  @relation(fields: [priceVersionId, platformModelId], references: [id, platformModelId], onDelete: Restrict)
   reservation     CreditReservation?
   attempts        AiAttempt[]
   job             GenerationJob?
 
-  @@unique([id, workspaceId])
-  @@unique([workspaceId, idempotencyKey])
-  @@index([workspaceId, createdAt])
+  @@unique([id, userId])
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
 }
 
 model AiAttempt {
   id                String        @id @default(uuid()) @db.Uuid
-  workspaceId       String        @db.Uuid
+  userId            String        @db.Uuid
   requestId         String        @db.Uuid
   providerModelId   String        @db.Uuid
   sequence          Int
@@ -446,17 +360,17 @@ model AiAttempt {
   latencyMs         Int?
   errorCode         String?
   createdAt         DateTime      @default(now()) @db.Timestamptz(3)
-  request           AiRequest     @relation(fields: [requestId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  request           AiRequest     @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
   providerModel     ProviderModel @relation(fields: [providerModelId], references: [id], onDelete: Restrict)
   usage             UsageRecord?
 
   @@unique([requestId, sequence])
-  @@unique([id, workspaceId])
+  @@unique([id, userId])
 }
 
 model UsageRecord {
   id                String    @id @default(uuid()) @db.Uuid
-  workspaceId       String    @db.Uuid
+  userId            String    @db.Uuid
   attemptId         String    @unique @db.Uuid
   inputTokens       BigInt?
   cachedInputTokens BigInt?
@@ -468,30 +382,30 @@ model UsageRecord {
   priceSnapshot     Json
   rawUsage          Json?
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
-  attempt           AiAttempt @relation(fields: [attemptId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  attempt           AiAttempt @relation(fields: [attemptId, userId], references: [id, userId], onDelete: Restrict)
 
-  @@unique([attemptId, workspaceId])
-  @@index([workspaceId, createdAt])
+  @@unique([attemptId, userId])
+  @@index([userId, createdAt])
 }
 
 model GenerationJob {
-  id          String        @id @default(uuid()) @db.Uuid
-  workspaceId String        @db.Uuid
-  requestId   String        @unique @db.Uuid
-  queueJobId  String        @unique
-  status      RequestStatus @default(PENDING)
-  parameters  Json
-  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
-  request     AiRequest     @relation(fields: [requestId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
-  assets      Asset[]
+  id         String        @id @default(uuid()) @db.Uuid
+  userId     String        @db.Uuid
+  requestId  String        @unique @db.Uuid
+  queueJobId String        @unique
+  status     RequestStatus @default(PENDING)
+  parameters Json
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+  request    AiRequest     @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
+  assets     Asset[]
 
-  @@unique([id, workspaceId])
-  @@unique([requestId, workspaceId])
+  @@unique([id, userId])
+  @@unique([requestId, userId])
 }
 
 model Asset {
   id          String         @id @default(uuid()) @db.Uuid
-  workspaceId String         @db.Uuid
+  userId      String         @db.Uuid
   jobId       String?        @db.Uuid
   bucket      String
   region      String
@@ -499,23 +413,23 @@ model Asset {
   contentType String
   sizeBytes   BigInt
   createdAt   DateTime       @default(now()) @db.Timestamptz(3)
-  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  job         GenerationJob? @relation(fields: [jobId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  user        User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  job         GenerationJob? @relation(fields: [jobId, userId], references: [id, userId], onDelete: Restrict)
 
   @@unique([bucket, objectKey])
-  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
 }
 
 model Order {
   id            String         @id @default(uuid()) @db.Uuid
-  workspaceId   String         @db.Uuid
+  userId        String         @db.Uuid
   planVersionId String         @db.Uuid
   orderNo       String         @unique
   amountMinor   BigInt
   currency      String         @default("CNY") @db.Char(3)
   status        String         @default("PENDING") @db.VarChar(30)
   createdAt     DateTime       @default(now()) @db.Timestamptz(3)
-  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
   planVersion   PlanVersion    @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   events        PaymentEvent[]
 }
@@ -534,16 +448,15 @@ model PaymentEvent {
 }
 
 model AuditLog {
-  id          String   @id @default(uuid()) @db.Uuid
-  workspaceId String?  @db.Uuid
-  actorId     String?  @db.Uuid
-  action      String   @db.VarChar(100)
-  targetType  String   @db.VarChar(80)
-  targetId    String
-  detail      Json
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(100)
+  targetType String   @db.VarChar(80)
+  targetId   String
+  detail     Json
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
-  @@index([workspaceId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 model OutboxEvent {

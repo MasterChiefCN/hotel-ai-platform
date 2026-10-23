@@ -20,11 +20,9 @@ import type { AuthOptions, LoginResult, UserView } from '../../../packages/contr
 import './styles.css';
 const Users = lazy(() => import('./users'));
 const Smtp = lazy(() => import('./smtp'));
-const Workspaces = lazy(() => import('./workspaces'));
 const Channels = lazy(() => import('./channels'));
 const modules = [
   { key: 'users', label: '用户管理' },
-  { key: 'workspaces', label: '工作空间概览' },
   { key: 'smtp', label: 'SMTP 与邮件验证' },
   { key: 'channels', label: '渠道与模型' },
   { key: 'billing', label: '套餐与积分' },
@@ -169,7 +167,7 @@ function App() {
         <Alert
           type="error"
           message="没有平台管理员权限"
-          description="酒店所有者与酒店管理员仅管理自己的工作空间，不能访问平台后台。"
+          description="普通用户不能访问平台后台，请使用管理员账号登录。"
         />
         <Button onClick={logout}>退出并更换账号</Button>
       </Card>
@@ -202,8 +200,6 @@ function App() {
           <Suspense fallback={<Spin />}>
             {selected === 'users' ? (
               <Users currentUser={user} />
-            ) : selected === 'workspaces' ? (
-              <Workspaces />
             ) : selected === 'smtp' ? (
               <Smtp user={user} onRefresh={reload} />
             ) : selected === 'channels' ? (
@@ -219,7 +215,10 @@ function App() {
 }
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ConfigProvider locale={zhCN} theme={{ token: { colorPrimary: '#155f50', borderRadius: 8 } }}>
+    <ConfigProvider
+      locale={zhCN}
+      theme={{ token: { colorPrimary: '#2563eb', colorBgLayout: '#f4f7fc', borderRadius: 8 } }}
+    >
       <App />
     </ConfigProvider>
   </StrictMode>,
