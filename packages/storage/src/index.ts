@@ -104,7 +104,14 @@ export class CosObjectStore implements ObjectStore {
       Bucket: this.config.bucket,
       Region: this.config.region,
     });
-    if (acl.ACL !== 'private' || acl.Grants.some((grant) => 'URI' in grant.Grantee))
+    if (
+      acl.ACL !== 'private' ||
+      acl.Grants.some(
+        (grant) =>
+          'URI' in grant.Grantee ||
+          ('ID' in grant.Grantee && grant.Grantee.ID === 'qcs::cam::anyone:anyone'),
+      )
+    )
       throw new Error('存储桶必须为私有');
     const key = assetKey(this.config.prefix, userId, 'txt');
     const bytes = Buffer.from(`Hotel AI storage check ${randomUUID()}`);

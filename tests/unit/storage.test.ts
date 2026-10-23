@@ -74,6 +74,11 @@ describe('COS 存储适配边界', () => {
     );
     acl.mockResolvedValue({ ACL: 'public-read', Grants: [] } as never);
     await expect(new CosObjectStore(env, client).testConnection('admin-a')).rejects.toThrow('私有');
+    acl.mockResolvedValue({
+      ACL: 'private',
+      Grants: [{ Grantee: { ID: 'qcs::cam::anyone:anyone' }, Permission: 'WRITE' }],
+    } as never);
+    await expect(new CosObjectStore(env, client).testConnection('admin-a')).rejects.toThrow('私有');
     expect(put).toHaveBeenCalledTimes(1);
   });
   it('COS 测试读取失败也尝试清理，清理失败不能显示测试通过', async () => {
