@@ -37,6 +37,10 @@ verify 作业不启动 Redis；后续 containers 作业启动完整 Compose，�
 
 COS 仍使用模拟 SDK，不访问腾讯云。没有真实 LLM 调用、付费、认证、积分扣费事务或酒店业务测试。登录注册尚为禁用的页面骨架，浏览器测试通过只证明界面流程可导航。没有覆盖率门槛、负载测试或自动部署。完整容器过程见 docs/DOCKER.md。
 
+## Bash 部署入口验证
+
+verify 运行 Bash 语法与 ShellCheck。containers 在原 Compose 冒烟后停止该栈，再从仅有 deploy.sh 的空目录运行 tests/deploy/lifecycle.sh，测试真实部署、重复执行、停止/重启、凭据和数据保持、版本一致性、备份及实际恢复、迁移失败保护与重试、COS 配置和端口冲突。镜像加入 revision 标签用于同版本校验，全部检查完成才发布 GHCR 和部署脚本 artifact。详情见 docs/DEPLOY.md。
+
 ## 首次失败的原因与修复
 
 首次运行在 Initialize containers 步骤失败，错误为 `unknown shorthand flag: 'U' in -U`。`services.postgres.options` 原本使用单引号包裹多参数健康检查命令；GitHub runner 的进程参数处理没有按预期将其组成一个参数。现改为折叠 YAML 字符串并使用双引号包裹命令，保留用户和数据库检查。不能据首次失败判断测试代码有问题，因为当时测试全部被跳过。

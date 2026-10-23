@@ -11,6 +11,7 @@
 - 本地 PostgreSQL/Redis Compose、随机本地密钥初始化脚本、环境检查脚本、Git 忽略规则与编辑器配置。
 - Vitest 单元/API 测试、完整 SQL 迁移集成测试、Playwright 浏览器测试、GitHub Actions 配置。
 - 多阶段 Dockerfile、完整 Compose、GHCR 构建发布与真实 Worker 心跳冒烟；运行说明见 docs/DOCKER.md。云端构建与发布结果以当前提交的 Actions 为准。
+- deploy.sh 一键部署入口：交互配置、GHCR 登录、版本一致性、启动检查、凭据保留、更新备份和失败重试保护。新增 ShellCheck 与真实部署生命周期 CI，见 docs/DEPLOY.md；云端结果以当前提交的 Actions 为准。
 - 独立 Git 仓库已初始化；项目仓库为 [MasterChiefCN/hotel-ai-platform](https://github.com/MasterChiefCN/hotel-ai-platform)。
 
 ## 本机已验证

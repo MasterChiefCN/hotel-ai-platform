@@ -1,5 +1,7 @@
 # Docker Compose 与 GHCR
 
+Linux 服务器可只上传根目录 deploy.sh，由脚本生成运行配置并管理启动、备份更新。详见 [Bash 一键部署](DEPLOY.md)。下文为已有源码目录的直接 Compose 操作。
+
 ## 只安装 Docker 即可运行
 
 需要 Docker Engine / Docker Desktop，Compose v2.24 或更新版本。无需在宿主机安装 Node.js、pnpm、PostgreSQL 或 Redis。

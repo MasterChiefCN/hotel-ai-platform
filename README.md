@@ -13,6 +13,17 @@
 - [当前验证结果](docs/STATUS.md)
 - [CI 检查流程与覆盖范围](docs/CI.md)
 - [Docker Compose 运行与 GHCR 镜像](docs/DOCKER.md)
+- [Bash 一键部署到 Linux](docs/DEPLOY.md)
+
+## Linux 服务器一键部署
+
+下载根目录 deploy.sh，上传到安装了 Docker/Compose 的 Linux amd64 服务器，执行：
+
+```sh
+bash deploy.sh
+```
+
+脚本交互配置、自动生成密码与运行文件、拉取镜像并检查服务；以后用 status、logs、stop、update 管理。服务器无需源码、Git 或 Node.js。目录、COS、更新备份和非交互参数见 [一键部署说明](docs/DEPLOY.md)。
 
 ## Docker Compose 快速运行
 
