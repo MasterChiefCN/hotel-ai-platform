@@ -54,23 +54,26 @@ Worker 每分钟通过 BullMQ 固定调度调用共用维护服务，按批次�
 
 ## 接口
 
-全部前缀 /api/v1。个人入口需会话及写操作 CSRF；管理入口额外 ADMIN，账务写入事务内再次复核。
+全部前缀 /api/v1。公开套餐目录仅返回已上架套餐当前公开版本；个人入口需会话及写操作 CSRF；管理入口额外 ADMIN，账务写入事务内再次复核。
 
-| 路径                                            | 用途                                            |
-| ----------------------------------------------- | ----------------------------------------------- |
-| GET /billing/plans                              | 上架套餐及当前版本                              |
-| GET /billing/summary                            | 当前个人订阅、可用与冻结积分、下期额度          |
-| GET /billing/ledger、/billing/orders            | 个人流水/订单，page 分页                        |
-| POST /billing/orders                            | 提交申请；不支付、不发积分                      |
-| POST /billing/orders/:id/cancel                 | 取消自己的待确认申请                            |
-| GET/POST /admin/billing/plans                   | 历史版本、创建套餐                              |
-| PATCH /admin/billing/plans/:id                  | 携带 expectedVersion 编辑，防并发覆盖           |
-| GET /admin/billing/orders                       | 全平台订单分页                                  |
-| POST /admin/billing/orders/:id/confirm、/refund | 人工收款/退款登记；密码、金额、备注             |
-| GET /admin/billing/users/:id/summary、/ledger   | 管理员查询指定用户积分                          |
-| GET /admin/billing/payments                     | 支付接入能力，微信 implemented/enabled 均 false |
+| 路径                                            | 用途                                                |
+| ----------------------------------------------- | --------------------------------------------------- |
+| GET /public/billing/plans                       | 匿名读取上架套餐的当前价格与积分公开字段            |
+| GET /billing/plans                              | 上架套餐及当前版本                                  |
+| GET /billing/summary                            | 当前个人订阅、可用/冻结积分、当月结算用量、下期额度 |
+| GET /billing/ledger、/billing/orders            | 个人流水/订单，page 分页                            |
+| POST /billing/orders                            | 提交申请；不支付、不发积分                          |
+| POST /billing/orders/:id/cancel                 | 取消自己的待确认申请                                |
+| GET/POST /admin/billing/plans                   | 历史版本、创建套餐                                  |
+| PATCH /admin/billing/plans/:id                  | 携带 expectedVersion 编辑，防并发覆盖               |
+| GET /admin/billing/orders                       | 全平台订单分页                                      |
+| POST /admin/billing/orders/:id/confirm、/refund | 人工收款/退款登记；密码、金额、备注                 |
+| GET /admin/billing/users/:id/summary、/ledger   | 管理员查询指定用户积分                              |
+| GET /admin/billing/payments                     | 支付接入能力，微信 implemented/enabled 均 false     |
 
 ## 微信支付预留
+
+用户端从公开套餐页进入确认窗口；登录或注册后先进入概览，再恢复所选套餐。确认时重新读取当前版本，明确自然月周期，并要求勾选规则。`monthUsed` 为本人北京时间当月实际 `SETTLE` 的积分消费汇总，发放、冻结、释放、到期与退款不计入。页面规范见 `USER-UI.md`。
 
 后台“支付接入”明确显示尚未接入，配置按钮禁用，不采集无用途的商户密钥。
 

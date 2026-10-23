@@ -13,6 +13,7 @@
 - [COS 接入](docs/COS.md)
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
+- [用户端页面与订阅交互](docs/USER-UI.md)
 - [管理后台界面规范](docs/ADMIN-UI.md)
 - [CI 检查流程与覆盖范围](docs/CI.md)
 - [Docker Compose 运行与 GHCR 镜像](docs/DOCKER.md)

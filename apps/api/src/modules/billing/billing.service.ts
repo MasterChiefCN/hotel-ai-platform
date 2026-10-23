@@ -13,7 +13,7 @@ import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse, uuidSchema } from '../validation';
 import { verifyPassword } from '../../../../../packages/security/src';
-import { BillingError, monthEnd } from '../../../../../packages/billing/src/calendar';
+import { BillingError, monthEnd, monthStart } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
 import {
   confirmOrder,
@@ -176,6 +176,17 @@ export class BillingService {
     });
     return this.plans(true);
   }
+  async publicPlans() {
+    const plans = await this.plans();
+    // 公开目录仅暴露上架套餐和当前版本的展示字段，不传播数据库扩展字段。
+    return plans.map((plan) => ({
+      id: plan.id,
+      code: plan.code,
+      name: plan.name,
+      enabled: plan.enabled,
+      versions: plan.versions,
+    }));
+  }
   async summary(userId: string) {
     return this.run(async (tx) => {
       await lockAccount(tx, userId);
@@ -198,8 +209,14 @@ export class BillingService {
       const current = subscription?.periods.find((p) => p.startsAt <= now);
       const next = subscription?.periods.find((p) => p.startsAt > now);
       const frozen = await tx.creditGrant.aggregate({ where: { userId }, _sum: { held: true } });
+      const end = monthEnd(now);
+      const settled = await tx.creditLedger.aggregate({
+        where: { userId, kind: 'SETTLE', createdAt: { gte: monthStart(now), lt: end } },
+        _sum: { deltaRemaining: true },
+      });
       return {
         available: grants.reduce((sum, g) => sum + g.remaining - g.held, 0n).toString(),
+        monthUsed: (-(settled._sum.deltaRemaining ?? 0n)).toString(),
         held: (frozen._sum.held ?? 0n).toString(),
         nextResetAt: monthEnd(now),
         subscription:

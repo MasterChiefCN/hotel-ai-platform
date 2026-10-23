@@ -1,26 +1,15 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Chrome from './chrome';
 import './styles.css';
 export const metadata: Metadata = {
   title: 'Hotel AI · 酒店智能运营',
-  description: '酒店智能运营平台开发基础',
+  description: '连接 AI 能力，探索更高效的酒店运营与创作。',
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" data-scroll-behavior="smooth">
       <body>
-        <header>
-          <Link href="/" className="brand">
-            Hotel AI<span>酒店智能运营</span>
-          </Link>
-          <nav aria-label="主导航">
-            <Link href="/dashboard">个人中心</Link>
-            <Link href="/login">登录</Link>
-            <Link href="/register">注册</Link>
-          </nav>
-        </header>
-        <main>{children}</main>
-        <footer>Hotel AI · 酒店智能运营平台</footer>
+        <Chrome>{children}</Chrome>
       </body>
     </html>
   );

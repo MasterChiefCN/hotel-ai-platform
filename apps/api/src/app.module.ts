@@ -17,6 +17,7 @@ import { ChannelsService } from './modules/channels/channels.service';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
 import {
   BillingController,
+  PublicBillingController,
   AdminBillingController,
   WechatPlaceholderController,
 } from './modules/billing/billing.controller';
@@ -34,6 +35,7 @@ import { StorageService, CosConnectionProbe } from './modules/storage/storage.se
     PlatformController,
     ChannelsController,
     BillingController,
+    PublicBillingController,
     AdminBillingController,
     WechatPlaceholderController,
   ],

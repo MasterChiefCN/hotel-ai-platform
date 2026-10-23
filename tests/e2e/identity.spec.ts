@@ -8,7 +8,7 @@ async function register(page: Page, username: string) {
   await page.goto(`${web}/register`);
   await page.getByLabel('用户名', { exact: true }).fill(username);
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-  await page.getByRole('button', { name: '注册并登录' }).click();
+  await page.getByRole('button', { name: '注册并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: `你好，${username}` })).toBeVisible();
 }
 async function login(page: Page, identifier: string) {
@@ -31,11 +31,11 @@ async function mailCode(page: Page, email: string) {
 
 test('网页初始化创建首位管理员，默认用户名密码注册登录及后台隔离', async ({ page }, testInfo) => {
   await page.goto(`${web}/register`);
-  await expect(page.getByRole('heading', { name: '初始化 Hotel AI 平台' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '欢迎使用 Hotel AI' })).toBeVisible();
   await expect(page.getByLabel('一次性安装码')).toHaveCount(0);
   await page.getByLabel('用户名', { exact: true }).fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-  await page.getByRole('button', { name: '创建平台管理员' }).click();
+  await page.getByRole('button', { name: '创建管理员并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，platform_admin' })).toBeVisible();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
   await register(page, 'regular_user');
@@ -190,11 +190,12 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
   try {
     await login(other, 'regular_user');
     await expect(other.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
+    await page.getByRole('link', { name: '账号设置', exact: true }).click();
     await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '退出其他设备', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('操作成功');
     await other.reload();
-    await expect(other.getByRole('heading', { name: '登录 Hotel AI' })).toBeVisible();
+    await expect(other.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -234,13 +235,26 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   const context = await browser.newContext();
   const subscriber = await context.newPage();
   try {
+    await subscriber.goto(`${web}/pricing`);
+    await expect(subscriber.getByRole('article', { name: '浏览器入门套餐' })).toContainText('15');
+    await subscriber
+      .getByRole('article', { name: '浏览器入门套餐' })
+      .getByRole('button', { name: '登录后订阅' })
+      .click();
+    await expect(subscriber).toHaveURL(`${web}/login`);
     await register(subscriber, 'billing_browser_user');
     await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
+    const confirmation = subscriber.getByRole('dialog', { name: '确认订阅' });
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation).toContainText('¥15.00');
+    await expect(confirmation.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
     await subscriber
       .getByRole('checkbox', { name: '我已了解自然月计费、月中开通及月底积分作废规则' })
       .check();
-    await subscriber.getByRole('button', { name: '申请浏览器入门套餐', exact: true }).click();
-    await expect(subscriber.getByText('待确认收款', { exact: true })).toBeVisible();
+    await confirmation.getByRole('button', { name: '提交订阅申请', exact: true }).click();
+    await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
+    await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
+    await expect(subscriber.getByRole('cell', { name: '待确认收款', exact: true })).toBeVisible();
     await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
     await page.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await page.reload();
@@ -255,12 +269,27 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     ).toBeVisible();
     await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
     await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await subscriber.getByRole('tab', { name: '积分明细', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '套餐发放', exact: true })).toBeVisible();
+    await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '已开通', exact: true })).toBeVisible();
     await subscriber.screenshot({
       path: testInfo.outputPath('subscription-user.png'),
       fullPage: true,
     });
+    await subscriber.getByRole('button', { name: '续订下个月', exact: true }).click();
+    const renewal = subscriber.getByRole('dialog', { name: '确认续订' });
+    await expect(renewal).toBeVisible();
+    await expect(renewal).toContainText('下期积分于下月 1 日 00:00 生效');
+    await renewal.getByRole('checkbox').check();
+    await renewal.getByRole('button', { name: '提交订阅申请' }).click();
+    await expect(renewal).toBeHidden();
+    await expect(
+      subscriber.getByRole('button', { name: '申请待确认', exact: true }),
+    ).toBeDisabled();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await subscriber.getByRole('button', { name: '取消申请', exact: true }).click();
+    await expect(subscriber.getByRole('button', { name: '续订下个月', exact: true })).toBeEnabled();
     await page.getByRole('tab', { name: '支付接入', exact: true }).click();
     await expect(page.getByText('尚未接入微信支付', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '配置微信支付 · 即将支持' })).toBeDisabled();
@@ -276,6 +305,120 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   } finally {
     await context.close();
   }
+});
+
+test('官网公开价格、控制台功能占位、窄屏导航及订阅窗口', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(web);
+  await expect(page.getByRole('heading', { name: /让酒店经营，\s*多一种可能。/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('home-desktop.png'), fullPage: true });
+  await page
+    .getByRole('navigation', { name: '主导航', exact: true })
+    .getByRole('link', { name: '套餐订阅' })
+    .click();
+  await expect(page.getByRole('article', { name: '浏览器进阶套餐' })).toContainText('1,000');
+  expect((await page.request.get(`${web}/api/v1/billing/summary`)).status()).toBe(401);
+  await page.screenshot({ path: testInfo.outputPath('pricing-desktop.png'), fullPage: true });
+  for (const route of ['login', 'register']) {
+    await page.goto(`${web}/${route}`);
+    await expect(page.locator('h1')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`${route}-desktop.png`), fullPage: true });
+  }
+  for (const width of [360, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const route of ['/', '/pricing', '/login', '/register']) {
+      await page.goto(`${web}${route}`);
+      await expect(page.locator('h1')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(web);
+  await page.screenshot({ path: testInfo.outputPath('home-mobile.png'), fullPage: true });
+  await page.getByRole('button', { name: '打开菜单' }).click();
+  await page
+    .getByRole('navigation', { name: '手机导航' })
+    .getByRole('link', { name: '套餐订阅' })
+    .click();
+  await expect(page).toHaveURL(`${web}/pricing`);
+  await page.screenshot({ path: testInfo.outputPath('pricing-mobile.png'), fullPage: true });
+  await page.goto(`${web}/dashboard/operations`);
+  await expect(page).toHaveURL(`${web}/login`);
+  await page.getByLabel('用户名或邮箱').fill('regular_user');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '显示密码' }).click();
+  await expect(page.getByLabel('密码', { exact: true })).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: '隐藏密码' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(page).toHaveURL(`${web}/dashboard`);
+  await expect(page.getByTestId('available-credits')).toHaveText('0');
+  await expect(page.getByText('暂无公告', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('dashboard-mobile.png'), fullPage: true });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const drawer = page.getByRole('dialog', { name: '控制台导航', exact: true });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('link', { name: /运营策划/ }).click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await drawer.getByRole('link', { name: /视图工厂/ }).click();
+  await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+  await expect(page.locator('input[type=file]')).toHaveCount(0);
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('button', { name: '打开导航' })).toBeFocused();
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const route of [
+      '/dashboard',
+      '/dashboard/operations',
+      '/dashboard/visual-factory',
+      '/dashboard/billing',
+      '/dashboard/settings',
+    ]) {
+      await page.goto(`${web}${route}`);
+      await expect(page.locator('h1')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
+  }
+  await page.goto(`${web}/dashboard`);
+  await expect(page.getByTestId('available-credits')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('dashboard-desktop.png'), fullPage: true });
+  await page.goto(`${web}/dashboard/operations`);
+  await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('operations-desktop.png'), fullPage: true });
+  await page.goto(`${web}/dashboard/visual-factory`);
+  await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath('visual-factory-desktop.png'),
+    fullPage: true,
+  });
+  await page.goto(`${web}/dashboard/settings`);
+  await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('settings-desktop.png'), fullPage: true });
+  await page.goto(`${web}/pricing`);
+  await page
+    .getByRole('article', { name: '浏览器入门套餐' })
+    .getByRole('button', { name: '订阅此套餐' })
+    .click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dialog = page.getByRole('dialog', { name: '确认订阅' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
+  expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath('subscription-mobile.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(errors).toEqual([]);
 });
 
 test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', async ({ page }, testInfo) => {
@@ -465,12 +608,12 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByRole('button', { name: '发送邮箱验证码' }).click();
   await expect(page.getByRole('status')).toContainText('验证码已发送');
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));
-  await page.getByRole('button', { name: '注册并登录' }).click();
+  await page.getByRole('button', { name: '注册并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
   await login(page, 'verified@example.test');
   await expect(page.getByLabel('邮件验证码')).toBeVisible();
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));
-  await page.getByRole('button', { name: '验证并登录' }).click();
+  await page.getByRole('button', { name: '验证并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
 });

@@ -1,23 +1,44 @@
 import Link from 'next/link';
+import { FeatureCards, Geometry, Icon } from './ui';
 export default function Home() {
   return (
-    <section className="hero">
-      <p className="eyebrow">为酒店管理者与从业者打造</p>
-      <h1>
-        让每一家酒店
-        <br />
-        拥有智能运营助手。
-      </h1>
-      <p className="intro">从 OTA 运营到营销策划，将酒店经验与 AI 能力连接起来。</p>
-      <div className="actions">
-        <Link className="button" href="/register">
-          创建账号
+    <div className="home-page">
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="eyebrow">为酒店管理者与从业者打造</p>
+          <h1>
+            让酒店经营，
+            <br />
+            多一种可能。
+          </h1>
+          <p className="intro">连接 AI 能力，探索更高效的运营与创作。</p>
+          <div className="actions">
+            <Link className="button" href="/register">
+              创建账号 <Icon name="arrow" size={19} />
+            </Link>
+            <Link className="plain-link" href="/pricing">
+              查看套餐 <Icon name="external" size={17} />
+            </Link>
+          </div>
+        </div>
+        <div className="hero-art">
+          <Geometry />
+          <span className="art-caption">IDEAS INTO POSSIBILITIES</span>
+        </div>
+      </section>
+      <section className="home-features">
+        <p className="section-eyebrow">从想法，到更清晰的行动</p>
+        <FeatureCards />
+      </section>
+      <section className="home-cta">
+        <div>
+          <h2>一个账号，管理订阅与积分。</h2>
+          <p>登录后进入控制台，查看个人用量与订阅状态。</p>
+        </div>
+        <Link href="/pricing" className="text-link">
+          了解月度套餐 <Icon name="arrow" size={18} />
         </Link>
-        <Link className="secondary" href="/login">
-          已有账号，去登录 →
-        </Link>
-      </div>
-      <aside>账号注册、登录与会话管理已开放；OTA 运营和营销工具将逐步接入。</aside>
-    </section>
+      </section>
+    </div>
   );
 }

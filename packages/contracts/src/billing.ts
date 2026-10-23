@@ -41,6 +41,7 @@ export interface LedgerView {
 }
 export interface BillingSummary {
   available: string;
+  monthUsed: string;
   held: string;
   nextResetAt: string;
   subscription: {

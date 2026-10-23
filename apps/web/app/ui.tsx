@@ -1,0 +1,222 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+
+const paths = {
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  external: 'M6 18 18 6M6 6h12v12',
+  chart: 'M5 20V10m7 10V4m7 16v-7',
+  document:
+    'M8 8h8M8 12h8M8 16h5M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  card: 'M3 8h18M7 16h4M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
+  settings:
+    'm10 3-1 3-3 1-3 3 2 2-1 3 3 3 3-1 2 2 3-1 1-3 3-1 1-3-2-2 1-3-3-3-3 1-2-2Zm2 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  speaker: 'M4 9h4l9-5v16l-9-5H4V9Zm4 6 2 6h3l-2-5M21 8a8 8 0 0 1 0 8',
+  image: 'M3 3h18v18H3zM3 17l6-7 12 11M17 7h.01',
+  bulb: 'M9 18h6m-5 3h4M8 14a7 7 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z',
+  check: 'm5 12 4 4L19 6',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  close: 'm6 6 12 12M6 18 18 6',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  info: 'M12 11v6m0-10v.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z',
+  logout: 'M9 4H4v16h5m4-13 5 5-5 5m-5-5h13',
+  refresh: 'M20 8a9 9 0 1 0 0 9M20 3v5h-5',
+  laptop: 'M4 4h16v13H4zM2 21h20',
+} as const;
+export function Icon({
+  name,
+  size = 20,
+  className = '',
+}: {
+  name: keyof typeof paths;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+export function Brand() {
+  return (
+    <Link href="/" className="brand" aria-label="Hotel AI 首页">
+      <svg
+        width="32"
+        height="38"
+        viewBox="0 0 36 42"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
+        <path d="M3 39V13L15 6v33H3Zm12 0V6l12-4v37H15Zm12 0V11l7 4v24h-7Z" />
+      </svg>
+      <span>Hotel AI</span>
+    </Link>
+  );
+}
+export function Geometry({ variant = 'hero' }: { variant?: 'hero' | 'operations' | 'visual' }) {
+  return (
+    <svg
+      className={`geometry geometry-${variant}`}
+      viewBox="0 0 560 430"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient
+          id={`plane-${variant}`}
+          x1="170"
+          y1="80"
+          x2="430"
+          y2="330"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop stopColor="#ecece9" stopOpacity=".75" />
+          <stop offset="1" stopColor="#fafaf8" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {variant === 'operations' ? (
+        <g stroke="#727272" strokeWidth="1.5">
+          <rect x="227" y="140" width="108" height="136" rx="7" fill="url(#plane-operations)" />
+          <path d="M252 174h58m-58 25h58m-58 25h36" />
+          <path d="M181 224h45m109-49h40v-54" strokeDasharray="4 5" />
+          <rect x="155" y="213" width="26" height="26" rx="4" />
+          <rect x="363" y="95" width="26" height="26" rx="4" />
+        </g>
+      ) : (
+        <>
+          <g stroke="#d0d0cb" strokeWidth="1">
+            <path d="m20 338 515-76M28 365l510 14" />
+            <path d="M199 55v344M386 48v359" strokeDasharray="3 5" />
+          </g>
+          <path
+            d="m142 314 0-174L425 5v357L142 314Z"
+            fill={`url(#plane-${variant})`}
+            stroke="#343434"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M210 107v261m0-326 174 91v245l-174-49V42Z"
+            stroke="#a5a5a0"
+            strokeWidth="1"
+            strokeDasharray="3 4"
+          />
+          <path d="M284 72v290" stroke="#a5a5a0" strokeWidth="1" />
+          <path d="m51 317 448-155" stroke="#2563eb" strokeWidth="1.3" />
+          {variant === 'visual' && (
+            <g stroke="#727272" strokeWidth="1.4">
+              <path d="m309 165 81-35v117l-81-8V165Z" />
+              <path d="m314 229 27-49 43 62" />
+              <circle cx="370" cy="166" r="8" />
+            </g>
+          )}
+        </>
+      )}
+    </svg>
+  );
+}
+export function ComingBadge() {
+  return <span className="badge">即将推出</span>;
+}
+export function FeatureCards({ dashboard = false }: { dashboard?: boolean }) {
+  return (
+    <div className="feature-grid">
+      {[
+        {
+          title: '运营策划',
+          name: 'document' as const,
+          slug: 'operations',
+          text: '面向 OTA 运营与营销策划的 AI 助手。',
+        },
+        {
+          title: '视图工厂',
+          name: 'image' as const,
+          slug: 'visual-factory',
+          text: '探索酒店场景下的 AI 视觉创作。',
+        },
+      ].map((feature) => (
+        <Link
+          key={feature.slug}
+          href={`/dashboard/${feature.slug}`}
+          className={`feature-card ${dashboard ? 'compact' : ''}`}
+        >
+          <span className="feature-icon">
+            <Icon name={feature.name} size={30} />
+          </span>
+          <div>
+            <div className="feature-title">
+              <h3>{feature.title}</h3>
+              <ComingBadge />
+            </div>
+            <p>{feature.text}</p>
+          </div>
+          <Icon name="arrow" className="feature-arrow" />
+        </Link>
+      ))}
+    </div>
+  );
+}
+export function PageHeading({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="page-heading">
+      <div>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+export function ErrorNotice({ message, retry }: { message: string; retry?: () => void }) {
+  return (
+    <div role="alert" className="error-notice">
+      <span>{message}</span>
+      {retry && (
+        <button className="text-button" onClick={retry}>
+          重试 <Icon name="refresh" size={15} />
+        </button>
+      )}
+    </div>
+  );
+}
+export function Skeleton({ label = '正在加载…' }: { label?: string }) {
+  return (
+    <div className="skeleton-group" role="status" aria-label={label}>
+      <div className="skeleton" />
+      <div className="skeleton" />
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+export const number = (value: string) => BigInt(value).toLocaleString('zh-CN');
+export const date = (value: string) =>
+  new Date(value).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });

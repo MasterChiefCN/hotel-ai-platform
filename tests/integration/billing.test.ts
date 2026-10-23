@@ -96,6 +96,46 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     await user.get('/api/v1/admin/billing/orders').expect(403);
     await agent().get('/api/v1/billing/summary').expect(401);
   });
+  it('匿名仅可查看上架套餐的当前公开版本，个人账务和订阅写入仍要求登录', async () => {
+    await mutate(admin, '/admin/billing/plans', {
+      code: 'unlisted',
+      name: '未上架套餐',
+      enabled: false,
+      monthlyCredits: '50',
+      priceMinor: '500',
+    });
+    const response = await agent().get('/api/v1/public/billing/plans').expect(200);
+    expect(response.body).toHaveLength(2);
+    expect(response.body.map((p: { code: string }) => p.code)).not.toContain('unlisted');
+    expect(Object.keys(response.body[0]).sort()).toEqual([
+      'code',
+      'enabled',
+      'id',
+      'name',
+      'versions',
+    ]);
+    expect(Object.keys(response.body[0].versions[0]).sort()).toEqual([
+      'createdAt',
+      'currency',
+      'id',
+      'monthlyCredits',
+      'priceMinor',
+      'version',
+    ]);
+    for (const path of [
+      '/billing/summary',
+      '/billing/orders',
+      '/billing/ledger',
+      '/admin/billing/plans',
+    ])
+      await agent().get(`/api/v1${path}`).expect(401);
+    await mutate(
+      agent(),
+      '/billing/orders',
+      { planVersionId: versionId, idempotencyKey: 'anonymous_order', acceptCalendarMonth: true },
+      401,
+    );
+  });
   it('订阅申请要求确认自然月规则，只创建待确认订单，不发积分且不能伪造价格或用户', async () => {
     await mutate(
       user,
@@ -230,6 +270,11 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       f.database.planVersion.update({ where: { id: versionId }, data: { monthlyCredits: 200n } }),
     ).rejects.toThrow('immutable');
     versionId = versions[0].id;
+    const publicPlan = (await agent().get('/api/v1/public/billing/plans')).body.find(
+      (p: { id: string }) => p.id === planId,
+    );
+    expect(publicPlan.versions).toHaveLength(1);
+    expect(publicPlan.versions[0]).toMatchObject({ priceMinor: '1800', monthlyCredits: '120' });
     await mutate(
       admin,
       `/admin/billing/plans/${planId}`,
@@ -389,6 +434,28 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       },
     });
   }
+  it('月度用量只累计本人当月实际结算，发放、冻结、释放和其他用户不算消费', async () => {
+    const id = await account();
+    const now = new Date();
+    const end = new Date(now.getTime() + 40 * 86400000);
+    await grant(id, 100n, new Date(now.getTime() - 1000), end);
+    const req = await aiRequest(id);
+    const engine = new Credits(f.database);
+    const service = f.app.get(BillingService);
+    await engine.reserve(id, req.id, 50n);
+    expect(await service.summary(id)).toMatchObject({
+      available: '50',
+      held: '50',
+      monthUsed: '0',
+    });
+    await engine.settle(id, req.id, 30n);
+    expect(await service.summary(id)).toMatchObject({
+      available: '70',
+      held: '0',
+      monthUsed: '30',
+    });
+    expect((await user.get('/api/v1/billing/summary')).body.monthUsed).toBe('0');
+  });
   it('并发冻结不能超支，同请求重试不重复冻结，不同参数冲突且跨用户拒绝', async () => {
     const id = await account();
     const now = new Date('2028-01-15T00:00:00Z');

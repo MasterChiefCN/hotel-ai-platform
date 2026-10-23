@@ -1,0 +1,113 @@
+'use client';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { api } from '../../../packages/client/src';
+import type { UserView } from '../../../packages/contracts/src/identity';
+import { Brand, Icon } from './ui';
+
+export default function Chrome({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const [user, setUser] = useState<UserView>();
+  const [menu, setMenu] = useState(false);
+  const isDashboard = path.startsWith('/dashboard');
+  const isAuth = ['/login', '/register', '/setup'].includes(path);
+  useEffect(() => {
+    if (isDashboard) return;
+    let active = true;
+    api<UserView>('/auth/me')
+      .then((me) => {
+        if (active) setUser(me);
+      })
+      .catch(() => {
+        if (active) setUser(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path, isDashboard]);
+  if (isDashboard) return children;
+  return (
+    <div className="public-shell">
+      <a href="#main-content" className="skip-link">
+        跳至主内容
+      </a>
+      <header className={`site-header ${isAuth ? 'auth-header' : ''}`}>
+        <div className="header-inner">
+          <Brand />
+          {isAuth ? (
+            <Link href="/" className="back-home">
+              返回首页 <Icon name="external" size={17} />
+            </Link>
+          ) : (
+            <>
+              <nav className="desktop-nav" aria-label="主导航">
+                <Link href="/" aria-current={path === '/' ? 'page' : undefined}>
+                  首页
+                </Link>
+                <Link href="/pricing" aria-current={path === '/pricing' ? 'page' : undefined}>
+                  套餐订阅
+                </Link>
+              </nav>
+              <div className="header-actions">
+                {user ? (
+                  <Link href="/dashboard" className="button small-button">
+                    进入控制台 <Icon name="arrow" size={16} />
+                  </Link>
+                ) : (
+                  <>
+                    <Link href="/login">登录</Link>
+                    <Link href="/register" className="button small-button">
+                      注册
+                    </Link>
+                  </>
+                )}
+              </div>
+              <button
+                className="icon-button mobile-menu"
+                aria-label={menu ? '关闭菜单' : '打开菜单'}
+                aria-expanded={menu}
+                aria-controls="mobile-navigation"
+                onClick={() => setMenu(!menu)}
+              >
+                <Icon name={menu ? 'close' : 'menu'} />
+              </button>
+            </>
+          )}
+        </div>
+        {menu && !isAuth && (
+          <nav id="mobile-navigation" className="mobile-navigation" aria-label="手机导航">
+            {[
+              ['/', '首页'],
+              ['/pricing', '套餐订阅'],
+              [user ? '/dashboard' : '/login', user ? '进入控制台' : '登录'],
+              ...(!user ? [['/register', '创建账号']] : []),
+            ].map(([href, label]) => (
+              <Link key={href} href={href!} onClick={() => setMenu(false)}>
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </header>
+      <main id="main-content" className={isAuth ? 'auth-main' : 'public-main'}>
+        {children}
+      </main>
+      <footer className="site-footer">
+        <div className="footer-inner">
+          <div className="footer-brand">
+            <Brand />
+            <span>酒店智能运营平台</span>
+          </div>
+          {!isAuth && (
+            <nav aria-label="页脚导航">
+              <Link href="/">首页</Link>
+              <Link href="/pricing">套餐订阅</Link>
+              <Link href={user ? '/dashboard' : '/login'}>{user ? '控制台' : '登录'}</Link>
+            </nav>
+          )}
+        </div>
+      </footer>
+    </div>
+  );
+}

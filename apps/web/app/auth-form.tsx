@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ErrorNotice, Icon } from './ui';
 import { api, messageOf } from '../../../packages/client/src';
 import type {
   AuthOptions,
@@ -21,20 +22,30 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown((v) => v - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
   useEffect(() => {
     api<AuthOptions>('/auth/options')
       .then((value) => {
         setOptions(value);
+        setError('');
         if (value.setupRequired && mode !== 'setup') router.replace('/setup');
       })
       .catch((e) => setError(messageOf(e)));
-  }, [mode, router]);
+  }, [mode, router, revision]);
   async function sendCode() {
     setBusy(true);
     setError('');
     try {
       const result = await api<VerificationChallenge>('/auth/register-code', 'POST', { email });
       setChallenge(result.verificationToken);
+      setCooldown(60);
       setNotice('验证码已发送，10 分钟内有效。重新发送需等待 60 秒。');
     } catch (e) {
       setError(messageOf(e));
@@ -88,13 +99,15 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   }
   const title =
     mode === 'setup'
-      ? '初始化 Hotel AI 平台'
+      ? '欢迎使用 Hotel AI'
       : mode === 'register'
-        ? '创建 Hotel AI 账号'
-        : '登录 Hotel AI';
+        ? '创建你的账号'
+        : challenge
+          ? '验证你的邮箱'
+          : '欢迎回来';
   return (
     <section className="auth">
-      <p className="eyebrow">{mode === 'setup' ? '首次安装 · 网页向导' : '酒店智能运营平台'}</p>
+      {mode === 'setup' && <p className="eyebrow">首次安装</p>}
       <h1>{title}</h1>
       {mode === 'setup' && options && !options.setupRequired ? (
         <>
@@ -103,17 +116,18 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
         </>
       ) : (
         <>
-          <p>
+          <p className="auth-description">
             {mode === 'setup'
-              ? '设置用户名和密码，创建首位平台管理员。平台初始化完成后将自动关闭此入口，SMTP 可在后台按需配置。'
-              : options?.emailVerificationRequired
-                ? '平台已开启邮件验证，需验证邮箱。'
-                : '使用用户名和密码即可开始，无需邮箱。'}
+              ? '创建首位平台管理员，完成平台初始化。'
+              : mode === 'register'
+                ? '开始探索酒店经营的新方式。'
+                : '登录 Hotel AI，进入你的控制台。'}
           </p>
           {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
+            <ErrorNotice
+              message={error}
+              retry={!options ? () => setRevision((v) => v + 1) : undefined}
+            />
           )}
           {notice && <p role="status">{notice}</p>}
           <form onSubmit={submit}>
@@ -126,6 +140,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                   setChallenge(undefined);
                 }}
                 autoComplete="username"
+                placeholder={mode === 'login' ? '输入用户名或邮箱' : '设置用户名'}
                 required
                 pattern={mode === 'login' ? undefined : '[a-zA-Z][a-zA-Z0-9_]{2,31}'}
                 maxLength={mode === 'login' ? 254 : 32}
@@ -137,19 +152,31 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             )}
             <label>
               密码
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (mode === 'login') setChallenge(undefined);
-                }}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                minLength={mode === 'login' ? 1 : 12}
-                maxLength={128}
-                required
-                disabled={mode === 'login' && Boolean(challenge)}
-              />
+              <span className="password-input">
+                <input
+                  type={visible ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (mode === 'login') setChallenge(undefined);
+                  }}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  minLength={mode === 'login' ? 1 : 12}
+                  maxLength={128}
+                  required
+                  placeholder={mode === 'login' ? '输入密码' : '至少 12 位'}
+                  disabled={mode === 'login' && Boolean(challenge)}
+                />
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={visible ? '隐藏密码' : '显示密码'}
+                  aria-pressed={visible}
+                  onClick={() => setVisible(!visible)}
+                >
+                  <Icon name="eye" size={20} />
+                </button>
+              </span>
             </label>
             {mode !== 'login' && <small>至少 12 位，建议使用密码管理器生成。</small>}
             {((mode === 'register' && options?.emailVerificationRequired) || needsEmail) && (
@@ -171,10 +198,10 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
               <button
                 type="button"
                 className="outline"
-                disabled={busy || !email}
+                disabled={busy || !email || cooldown > 0}
                 onClick={sendCode}
               >
-                发送邮箱验证码
+                {cooldown ? `${cooldown} 秒后重新发送` : '发送邮箱验证码'}
               </button>
             )}
             {(challenge || (mode === 'register' && options?.emailVerificationRequired)) && (
@@ -202,11 +229,11 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
               {busy
                 ? '处理中…'
                 : mode === 'setup'
-                  ? '创建平台管理员'
+                  ? '创建管理员并进入控制台'
                   : mode === 'register'
-                    ? '注册并登录'
+                    ? '注册并进入控制台'
                     : challenge
-                      ? '验证并登录'
+                      ? '验证并进入控制台'
                       : '登录'}
             </button>
             {mode === 'login' && challenge && (
@@ -224,10 +251,23 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             )}
           </form>
           {mode === 'register' ? (
-            <Link href="/login">已有账号？前往登录</Link>
+            <p className="auth-switch">
+              已有账号？ <Link href="/login">登录</Link>
+            </p>
           ) : mode === 'login' ? (
-            <Link href="/register">还没有账号？前往注册</Link>
+            <p className="auth-switch">
+              还没有账号？ <Link href="/register">创建账号</Link>
+            </p>
           ) : null}
+          <p className="auth-note">
+            {mode === 'setup'
+              ? '初始化完成后，此入口将自动关闭。'
+              : options?.emailVerificationRequired
+                ? '平台已开启邮件验证，请验证邮箱后继续。'
+                : mode === 'register'
+                  ? '默认无需邮箱，创建账号即可进入控制台。'
+                  : '登录成功后，将自动进入控制台。'}
+          </p>
         </>
       )}
     </section>

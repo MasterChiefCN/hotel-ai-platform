@@ -20,6 +20,14 @@ import {
 import { uuid } from '../validation';
 import { BillingService } from './billing.service';
 
+@Controller('public/billing')
+export class PublicBillingController {
+  constructor(@Inject(BillingService) private readonly billing: BillingService) {}
+  @Get('plans') plans() {
+    return this.billing.publicPlans();
+  }
+}
+
 @Controller('billing')
 @UseGuards(CsrfGuard, SessionGuard)
 export class BillingController {

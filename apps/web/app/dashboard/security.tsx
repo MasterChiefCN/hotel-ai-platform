@@ -1,11 +1,37 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
+import { date, ErrorNotice, Icon, Skeleton } from '../ui';
 import type {
   SessionView,
   UserView,
   VerificationChallenge,
 } from '../../../../packages/contracts/src/identity';
+
+function deviceName(agent: string | null) {
+  if (!agent) return '未知设备';
+  const device = /iPhone|iPad/.test(agent)
+    ? 'iPhone / iPad'
+    : /Android/.test(agent)
+      ? 'Android'
+      : /Windows/.test(agent)
+        ? 'Windows'
+        : /Macintosh/.test(agent)
+          ? 'Mac'
+          : /Linux/.test(agent)
+            ? 'Linux'
+            : '设备';
+  const browser = /Edg\//.test(agent)
+    ? 'Edge'
+    : /Firefox\//.test(agent)
+      ? 'Firefox'
+      : /Chrome\/|CriOS\//.test(agent)
+        ? 'Chrome'
+        : /Safari\//.test(agent)
+          ? 'Safari'
+          : '浏览器';
+  return `${device} · ${browser}`;
+}
 
 export default function AccountSecurity({
   user,
@@ -22,18 +48,21 @@ export default function AccountSecurity({
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     api<SessionView[]>('/auth/sessions')
       .then(setSessions)
-      .catch((e) => setError(messageOf(e)));
-  }, [user]);
-  async function run(action: () => Promise<unknown>) {
+      .catch((e) => setError(messageOf(e)))
+      .finally(() => setLoading(false));
+  }, [user, revision]);
+  async function run(action: () => Promise<unknown>, message = '操作成功') {
     setBusy(true);
     setError('');
     setNotice('');
     try {
       await action();
-      setNotice('操作成功');
+      setNotice(message);
       onRefresh();
     } catch (e) {
       setError(messageOf(e));
@@ -42,150 +71,181 @@ export default function AccountSecurity({
     }
   }
   return (
-    <div className="panel">
-      <h2>账号安全与会话</h2>
+    <div className="settings-stack">
       {error && (
-        <p role="alert" className="error">
-          {error}
+        <ErrorNotice
+          message={error}
+          retry={() => {
+            setError('');
+            setRevision((v) => v + 1);
+          }}
+        />
+      )}
+      {notice && (
+        <p className="success-notice" role="status">
+          {notice}
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
-      <p>
-        用户名：{user.username} · 邮箱：{user.email ?? '未绑定'}
-      </p>
-      {!user.email && (
-        <>
-          <p className="muted">
-            绑定邮箱需要平台已保存 SMTP
-            配置。平台管理员可先保存配置、验证自己的邮箱，再开启全平台邮件验证。
-          </p>
-          <form
-            className="inline-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                const result = await api<VerificationChallenge>('/auth/email/code', 'POST', {
-                  email,
-                  password,
-                });
-                setProof(result.verificationToken);
-                setNotice('邮件验证码已发送');
-              });
-            }}
-          >
-            <label>
-              绑定邮箱
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setProof('');
-                }}
-              />
-            </label>
-            <label>
-              当前密码
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <button disabled={busy}>发送绑定验证码</button>
-          </form>
-          {proof && (
+      <section className="panel">
+        <h2>基本信息</h2>
+        <dl className="account-details">
+          <div>
+            <dt>用户名</dt>
+            <dd>{user.username}</dd>
+          </div>
+          <div>
+            <dt>邮箱</dt>
+            <dd>{user.email ?? '未绑定'}</dd>
+          </div>
+        </dl>
+        <p className="muted fine-print">使用用户名或已验证邮箱登录。</p>
+        {!user.email && (
+          <details className="email-binding">
+            <summary>绑定邮箱</summary>
+            <p className="muted">平台启用邮件服务后，可在这里验证并绑定邮箱。</p>
             <form
               className="inline-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(() =>
-                  api('/auth/email/verify', 'POST', { verificationToken: proof, code }),
-                );
+                void run(async () => {
+                  const result = await api<VerificationChallenge>('/auth/email/code', 'POST', {
+                    email,
+                    password,
+                  });
+                  setProof(result.verificationToken);
+                  setNotice('邮件验证码已发送');
+                }, '邮件验证码已发送');
               }}
             >
               <label>
-                邮件验证码
+                绑定邮箱
                 <input
+                  type="email"
                   required
-                  pattern="[0-9]{6}"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setProof('');
+                  }}
                 />
               </label>
-              <button disabled={busy}>确认绑定邮箱</button>
+              <label>
+                当前密码
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <button disabled={busy}>发送绑定验证码</button>
             </form>
-          )}
-        </>
-      )}
-      <h3>修改密码</h3>
-      <form
-        className="inline-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const data = new FormData(form);
-          void run(async () => {
-            await api('/auth/password', 'POST', {
-              currentPassword: data.get('currentPassword'),
-              newPassword: data.get('newPassword'),
+            {proof && (
+              <form
+                className="inline-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(() =>
+                    api('/auth/email/verify', 'POST', { verificationToken: proof, code }),
+                  );
+                }}
+              >
+                <label>
+                  邮件验证码
+                  <input
+                    required
+                    pattern="[0-9]{6}"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                  />
+                </label>
+                <button disabled={busy}>确认绑定邮箱</button>
+              </form>
+            )}
+          </details>
+        )}
+      </section>
+      <section className="panel">
+        <h2>登录密码</h2>
+        <form
+          className="inline-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const data = new FormData(form);
+            void run(async () => {
+              await api('/auth/password', 'POST', {
+                currentPassword: data.get('currentPassword'),
+                newPassword: data.get('newPassword'),
+              });
+              form.reset();
             });
-            form.reset();
-          });
-        }}
-      >
-        <label>
-          原密码
-          <input name="currentPassword" type="password" required autoComplete="current-password" />
-        </label>
-        <label>
-          新密码
-          <input
-            name="newPassword"
-            type="password"
-            required
-            minLength={12}
-            maxLength={128}
-            autoComplete="new-password"
-          />
-        </label>
-        <button disabled={busy}>更新密码并退出其他设备</button>
-      </form>
-      <div className="row">
-        <h3>有效设备会话</h3>
-        <button
-          className="outline"
-          disabled={busy}
-          onClick={() => run(() => api('/auth/sessions/revoke-others', 'POST'))}
+          }}
         >
-          退出其他设备
-        </button>
-      </div>
-      {sessions.map((session) => (
-        <div className="row session" key={session.id}>
-          <span>
-            <strong>{session.current ? '当前设备' : '其他设备'}</strong>
-            <small>
-              {session.userAgent ?? '未知浏览器'}
-              <br />
-              最近活动 {new Date(session.lastSeenAt).toLocaleString('zh-CN')} · 到期{' '}
-              {new Date(session.expiresAt).toLocaleString('zh-CN')}
-            </small>
-          </span>
-          {!session.current && (
-            <button
-              className="text-button danger"
-              disabled={busy}
-              onClick={() => run(() => api(`/auth/sessions/${session.id}`, 'DELETE'))}
-            >
-              吊销会话
-            </button>
-          )}
+          <label>
+            当前密码
+            <input
+              name="currentPassword"
+              type="password"
+              required
+              autoComplete="current-password"
+            />
+          </label>
+          <label>
+            新密码
+            <input
+              name="newPassword"
+              type="password"
+              required
+              minLength={12}
+              maxLength={128}
+              autoComplete="new-password"
+            />
+            <small>新密码至少 12 位。</small>
+          </label>
+          <div className="form-action-row">
+            <button disabled={busy}>更新密码</button>
+            <small>更新后将退出其他设备。</small>
+          </div>
+        </form>
+      </section>
+      <section className="panel">
+        <div className="row">
+          <h2>设备会话</h2>
+          <button
+            className="outline"
+            disabled={busy}
+            onClick={() => run(() => api('/auth/sessions/revoke-others', 'POST'))}
+          >
+            退出其他设备
+          </button>
         </div>
-      ))}
+        {loading && <Skeleton label="正在加载设备会话" />}
+        {!loading && !error && sessions.length === 0 && <p className="muted">暂无设备会话记录。</p>}
+        {sessions.map((session) => (
+          <div className="row session" key={session.id}>
+            <Icon name="laptop" size={25} />
+            <span className="session-description">
+              <strong>{deviceName(session.userAgent)}</strong>
+              {session.current && <span className="badge green">当前设备</span>}
+              <small>
+                最近活动 {date(session.lastSeenAt)} · 到期 {date(session.expiresAt)}（北京时间）
+              </small>
+            </span>
+            {!session.current && (
+              <button
+                className="text-button danger"
+                disabled={busy}
+                onClick={() => run(() => api(`/auth/sessions/${session.id}`, 'DELETE'))}
+              >
+                吊销会话
+              </button>
+            )}
+          </div>
+        ))}
+        <p className="fine-print muted">仅展示当前账号的有效会话。</p>
+      </section>
     </div>
   );
 }
