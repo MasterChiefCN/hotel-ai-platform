@@ -1,0 +1,20 @@
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import helmet from 'helmet';
+import { AppModule } from './app.module';
+import { loadEnvironment } from '../../../packages/config/src';
+
+export async function createApp() {
+  const env = loadEnvironment();
+  const app = await NestFactory.create(AppModule);
+  app.setGlobalPrefix('api/v1');
+  app.use(helmet());
+  app.enableCors({ origin: [env.WEB_ORIGIN, env.ADMIN_ORIGIN], credentials: true });
+  app.enableShutdownHooks();
+  if (env.API_DOCS_ENABLED && env.NODE_ENV !== 'production') {
+    const options = new DocumentBuilder().setTitle('Hotel AI Platform').setVersion('0.1.0').build();
+    SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, options));
+  }
+  return app;
+}

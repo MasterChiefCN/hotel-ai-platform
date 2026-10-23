@@ -1,0 +1,42 @@
+body {
+  margin: 0;
+  font-family: system-ui, 'Microsoft YaHei', sans-serif;
+}
+.shell {
+  min-height: 100vh;
+}
+.logo {
+  padding: 30px 24px;
+  font-size: 24px;
+  font-weight: 750;
+  color: #155f50;
+}
+.logo small {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+  font-weight: 400;
+  color: #687c74;
+}
+.topbar {
+  background: white;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e6ebe7;
+}
+.content {
+  padding: 40px;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+@media (max-width: 600px) {
+  .content {
+    padding: 20px;
+  }
+  .topbar {
+    padding: 0 20px;
+  }
+}

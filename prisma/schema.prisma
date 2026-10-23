@@ -1,0 +1,456 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum RequestStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+}
+
+enum ReservationStatus {
+  HELD
+  SETTLED
+  RELEASED
+  RECONCILIATION
+}
+
+enum LedgerKind {
+  GRANT
+  HOLD
+  SETTLE
+  RELEASE
+  EXPIRE
+  ADJUST
+}
+
+model User {
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique @db.VarChar(254)
+  passwordHash    String
+  displayName     String?      @db.VarChar(100)
+  status          UserStatus   @default(ACTIVE)
+  platformRole    String       @default("USER") @db.VarChar(30)
+  emailVerifiedAt DateTime?    @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+  sessions        Session[]
+  memberships     Membership[]
+  requests        AiRequest[]
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Workspace {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String         @db.VarChar(120)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  memberships   Membership[]
+  hotels        Hotel[]
+  subscriptions Subscription[]
+  account       CreditAccount?
+  requests      AiRequest[]
+  assets        Asset[]
+  orders        Order[]
+}
+
+model Membership {
+  workspaceId String     @db.Uuid
+  userId      String     @db.Uuid
+  role        MemberRole @default(MEMBER)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+}
+
+model Hotel {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @db.Uuid
+  name        String    @db.VarChar(200)
+  timezone    String    @default("Asia/Shanghai") @db.VarChar(64)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+}
+
+model Provider {
+  id                   String          @id @default(uuid()) @db.Uuid
+  name                 String          @db.VarChar(100)
+  baseUrl              String
+  encryptedApiKey      String
+  encryptionKeyVersion Int             @default(1)
+  enabled              Boolean         @default(false)
+  timeoutMs            Int             @default(60000)
+  lastSyncedAt         DateTime?       @db.Timestamptz(3)
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+  models               ProviderModel[]
+}
+
+model ProviderModel {
+  id           String       @id @default(uuid()) @db.Uuid
+  providerId   String       @db.Uuid
+  upstreamId   String       @db.VarChar(200)
+  protocol     String       @default("chat_completions") @db.VarChar(40)
+  capabilities Json         @default("[]")
+  enabled      Boolean      @default(false)
+  lastSeenAt   DateTime?    @db.Timestamptz(3)
+  provider     Provider     @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  routes       ModelRoute[]
+  attempts     AiAttempt[]
+
+  @@unique([providerId, upstreamId])
+}
+
+model PlatformModel {
+  id       String              @id @default(uuid()) @db.Uuid
+  slug     String              @unique @db.VarChar(100)
+  name     String              @db.VarChar(120)
+  kind     String              @db.VarChar(40)
+  enabled  Boolean             @default(false)
+  routes   ModelRoute[]
+  prices   ModelPriceVersion[]
+  requests AiRequest[]
+}
+
+model ModelRoute {
+  id              String        @id @default(uuid()) @db.Uuid
+  platformModelId String        @db.Uuid
+  providerModelId String        @db.Uuid
+  priority        Int           @default(100)
+  enabled         Boolean       @default(false)
+  platformModel   PlatformModel @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
+  providerModel   ProviderModel @relation(fields: [providerModelId], references: [id], onDelete: Restrict)
+
+  @@unique([platformModelId, providerModelId])
+}
+
+model ModelPriceVersion {
+  id              String        @id @default(uuid()) @db.Uuid
+  platformModelId String        @db.Uuid
+  version         Int
+  // JSON 保存用户积分费率；历史调用保留实际单价快照。单位在 schemaVersion 中定义。
+  creditRates     Json
+  effectiveAt     DateTime      @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  platformModel   PlatformModel @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
+  requests        AiRequest[]
+
+  @@unique([platformModelId, version])
+  @@unique([id, platformModelId])
+}
+
+model Plan {
+  id       String        @id @default(uuid()) @db.Uuid
+  code     String        @unique @db.VarChar(80)
+  name     String        @db.VarChar(120)
+  enabled  Boolean       @default(false)
+  versions PlanVersion[]
+}
+
+model PlanVersion {
+  id             String         @id @default(uuid()) @db.Uuid
+  planId         String         @db.Uuid
+  version        Int
+  monthlyCredits BigInt
+  // 金额以货币最小单位保存；此金额对应 billingMonths。
+  priceMinor     BigInt
+  currency       String         @default("CNY") @db.Char(3)
+  billingMonths  Int            @default(1)
+  concurrency    Int            @default(2)
+  entitlements   Json
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  plan           Plan           @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscriptions  Subscription[]
+  orders         Order[]
+
+  @@unique([planId, version])
+}
+
+model Subscription {
+  id                String               @id @default(uuid()) @db.Uuid
+  workspaceId       String               @db.Uuid
+  planVersionId     String               @db.Uuid
+  status            SubscriptionStatus   @default(ACTIVE)
+  anchorDay         Int
+  anchorTimezone    String               @default("Asia/Shanghai") @db.VarChar(64)
+  startedAt         DateTime             @db.Timestamptz(3)
+  paidThrough       DateTime             @db.Timestamptz(3)
+  cancelAtPeriodEnd Boolean              @default(false)
+  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  planVersion       PlanVersion          @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  periods           SubscriptionPeriod[]
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId, status])
+}
+
+model SubscriptionPeriod {
+  id             String        @id @default(uuid()) @db.Uuid
+  workspaceId    String        @db.Uuid
+  subscriptionId String        @db.Uuid
+  startsAt       DateTime      @db.Timestamptz(3)
+  endsAt         DateTime      @db.Timestamptz(3)
+  subscription   Subscription  @relation(fields: [subscriptionId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  grants         CreditGrant[]
+
+  @@unique([subscriptionId, startsAt])
+  @@unique([id, workspaceId])
+}
+
+model CreditAccount {
+  workspaceId String        @id @db.Uuid
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  grants      CreditGrant[]
+}
+
+model CreditGrant {
+  id          String                  @id @default(uuid()) @db.Uuid
+  workspaceId String                  @db.Uuid
+  periodId    String?                 @unique @db.Uuid
+  source      String                  @db.VarChar(30)
+  sourceKey   String                  @unique @db.VarChar(200)
+  amount      BigInt
+  remaining   BigInt
+  held        BigInt                  @default(0)
+  validFrom   DateTime                @db.Timestamptz(3)
+  expiresAt   DateTime                @db.Timestamptz(3)
+  account     CreditAccount           @relation(fields: [workspaceId], references: [workspaceId], onDelete: Restrict)
+  period      SubscriptionPeriod?     @relation(fields: [periodId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  allocations ReservationAllocation[]
+  entries     CreditLedger[]
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId, expiresAt])
+}
+
+model CreditReservation {
+  id          String                  @id @default(uuid()) @db.Uuid
+  workspaceId String                  @db.Uuid
+  requestId   String                  @unique @db.Uuid
+  status      ReservationStatus       @default(HELD)
+  amount      BigInt
+  settled     BigInt                  @default(0)
+  createdAt   DateTime                @default(now()) @db.Timestamptz(3)
+  resolvedAt  DateTime?               @db.Timestamptz(3)
+  request     AiRequest               @relation(fields: [requestId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  allocations ReservationAllocation[]
+
+  @@unique([id, workspaceId])
+  @@unique([requestId, workspaceId])
+}
+
+model ReservationAllocation {
+  reservationId String            @db.Uuid
+  grantId       String            @db.Uuid
+  workspaceId   String            @db.Uuid
+  amount        BigInt
+  reservation   CreditReservation @relation(fields: [reservationId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  grant         CreditGrant       @relation(fields: [grantId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+
+  @@id([reservationId, grantId])
+}
+
+model CreditLedger {
+  id             String      @id @default(uuid()) @db.Uuid
+  workspaceId    String      @db.Uuid
+  grantId        String      @db.Uuid
+  kind           LedgerKind
+  deltaRemaining BigInt
+  deltaHeld      BigInt
+  operationKey   String      @unique @db.VarChar(200)
+  reason         String
+  // actorId / requestId 作为审计标识快照，不能随关联实体删除而消失。
+  actorId        String?     @db.Uuid
+  requestId      String?     @db.Uuid
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  grant          CreditGrant @relation(fields: [grantId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+
+  @@index([workspaceId, createdAt])
+}
+
+model AiRequest {
+  id              String             @id @default(uuid()) @db.Uuid
+  workspaceId     String             @db.Uuid
+  actorId         String             @db.Uuid
+  platformModelId String             @db.Uuid
+  priceVersionId  String             @db.Uuid
+  idempotencyKey  String             @db.VarChar(200)
+  // 同 key 不同 payload 必须返回冲突。
+  payloadHash     String             @db.Char(64)
+  status          RequestStatus      @default(PENDING)
+  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
+  workspace       Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  actor           User               @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  platformModel   PlatformModel      @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
+  priceVersion    ModelPriceVersion  @relation(fields: [priceVersionId, platformModelId], references: [id, platformModelId], onDelete: Restrict)
+  reservation     CreditReservation?
+  attempts        AiAttempt[]
+  job             GenerationJob?
+
+  @@unique([id, workspaceId])
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, createdAt])
+}
+
+model AiAttempt {
+  id                String        @id @default(uuid()) @db.Uuid
+  workspaceId       String        @db.Uuid
+  requestId         String        @db.Uuid
+  providerModelId   String        @db.Uuid
+  sequence          Int
+  status            RequestStatus @default(PENDING)
+  upstreamRequestId String?
+  latencyMs         Int?
+  errorCode         String?
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  request           AiRequest     @relation(fields: [requestId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  providerModel     ProviderModel @relation(fields: [providerModelId], references: [id], onDelete: Restrict)
+  usage             UsageRecord?
+
+  @@unique([requestId, sequence])
+  @@unique([id, workspaceId])
+}
+
+model UsageRecord {
+  id                String    @id @default(uuid()) @db.Uuid
+  workspaceId       String    @db.Uuid
+  attemptId         String    @unique @db.Uuid
+  inputTokens       BigInt?
+  cachedInputTokens BigInt?
+  outputTokens      BigInt?
+  imageCount        Int?
+  usageSource       String    @db.VarChar(30)
+  costAmount        Decimal?  @db.Decimal(24, 10)
+  costCurrency      String?   @db.Char(3)
+  priceSnapshot     Json
+  rawUsage          Json?
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  attempt           AiAttempt @relation(fields: [attemptId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+
+  @@unique([attemptId, workspaceId])
+  @@index([workspaceId, createdAt])
+}
+
+model GenerationJob {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @db.Uuid
+  requestId   String        @unique @db.Uuid
+  queueJobId  String        @unique
+  status      RequestStatus @default(PENDING)
+  parameters  Json
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  request     AiRequest     @relation(fields: [requestId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  assets      Asset[]
+
+  @@unique([id, workspaceId])
+  @@unique([requestId, workspaceId])
+}
+
+model Asset {
+  id          String         @id @default(uuid()) @db.Uuid
+  workspaceId String         @db.Uuid
+  jobId       String?        @db.Uuid
+  bucket      String
+  region      String
+  objectKey   String
+  contentType String
+  sizeBytes   BigInt
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  job         GenerationJob? @relation(fields: [jobId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+
+  @@unique([bucket, objectKey])
+  @@index([workspaceId, createdAt])
+}
+
+model Order {
+  id            String         @id @default(uuid()) @db.Uuid
+  workspaceId   String         @db.Uuid
+  planVersionId String         @db.Uuid
+  orderNo       String         @unique
+  amountMinor   BigInt
+  currency      String         @default("CNY") @db.Char(3)
+  status        String         @default("PENDING") @db.VarChar(30)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  planVersion   PlanVersion    @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  events        PaymentEvent[]
+}
+
+model PaymentEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  orderId    String   @db.Uuid
+  provider   String   @db.VarChar(40)
+  eventId    String
+  // 只存验签后且脱敏的事件字段。
+  payload    Json
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, eventId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String?  @db.Uuid
+  actorId     String?  @db.Uuid
+  action      String   @db.VarChar(100)
+  targetType  String   @db.VarChar(80)
+  targetId    String
+  detail      Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([workspaceId, createdAt])
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  topic       String    @db.VarChar(100)
+  dedupeKey   String    @unique
+  payload     Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+
+  @@index([publishedAt, createdAt])
+}

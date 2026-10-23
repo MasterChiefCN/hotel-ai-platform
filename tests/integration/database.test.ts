@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { Client } from 'pg';
+
+// CI 使用真实 PostgreSQL；本地无 Docker 时执行同一 SQL 迁移到 PGlite。
+describe('PostgreSQL 数据完整性', () => {
+  let pg: Client | undefined;
+  let embedded: PGlite | undefined;
+  const schema = `test_${randomUUID().replaceAll('-', '')}`;
+  const query = async (sql: string, values: unknown[] = []) =>
+    pg ? pg.query(sql, values) : embedded!.query(sql, values);
+  const workspaceA = randomUUID();
+  const workspaceB = randomUUID();
+  const grantId = randomUUID();
+  beforeAll(async () => {
+    if (process.env.TEST_DATABASE_URL) {
+      pg = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+      await pg.connect();
+      // 每次运行独立 schema，绝不重建 public。
+      await pg.query(`CREATE SCHEMA "${schema}"`);
+      await pg.query(`SET search_path TO "${schema}"`);
+    } else embedded = new PGlite();
+    for (const file of ['202610230001_initial', '202610230002_integrity']) {
+      const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
+      if (pg) await pg.query(sql);
+      else await embedded!.exec(sql);
+    }
+    await query('INSERT INTO "Workspace" (id, name) VALUES ($1, $2), ($3, $4)', [
+      workspaceA,
+      'A',
+      workspaceB,
+      'B',
+    ]);
+    await query('INSERT INTO "CreditAccount" ("workspaceId") VALUES ($1), ($2)', [
+      workspaceA,
+      workspaceB,
+    ]);
+    await query(
+      'INSERT INTO "CreditGrant" (id,"workspaceId",source,"sourceKey",amount,remaining,"validFrom","expiresAt") VALUES ($1,$2,\'MANUAL\',\'initial\',100,100,now(),now()+interval \'1 month\')',
+      [grantId, workspaceA],
+    );
+  });
+  afterAll(async () => {
+    if (pg) {
+      await pg.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await pg.end();
+    }
+    await embedded?.close();
+  });
+  it('成功创建全部基础表', async () => {
+    const result = await query(
+      'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
+    );
+    expect(result.rows[0]?.count).toBe(28);
+  });
+  it('发放来源幂等，拒绝重复发放', async () => {
+    await expect(
+      query(
+        'INSERT INTO "CreditGrant" (id,"workspaceId",source,"sourceKey",amount,remaining,"validFrom","expiresAt") VALUES ($1,$2,\'MANUAL\',\'initial\',100,100,now(),now()+interval \'1 month\')',
+        [randomUUID(), workspaceA],
+      ),
+    ).rejects.toThrow();
+  });
+  it('拒绝负数余额和超额冻结', async () => {
+    await expect(
+      query('UPDATE "CreditGrant" SET remaining=-1 WHERE id=$1', [grantId]),
+    ).rejects.toThrow();
+    await expect(
+      query('UPDATE "CreditGrant" SET held=101 WHERE id=$1', [grantId]),
+    ).rejects.toThrow();
+  });
+  it('数据库拒绝跨工作空间账本关联', async () => {
+    await expect(
+      query(
+        'INSERT INTO "CreditLedger" (id,"workspaceId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'GRANT\',100,0,\'cross-tenant\',\'test\')',
+        [randomUUID(), workspaceB, grantId],
+      ),
+    ).rejects.toThrow();
+  });
+  it('账本只能追加，拒绝改写与删除', async () => {
+    const id = randomUUID();
+    await query(
+      'INSERT INTO "CreditLedger" (id,"workspaceId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'GRANT\',100,0,\'grant-initial\',\'test\')',
+      [id, workspaceA, grantId],
+    );
+    await expect(
+      query('UPDATE "CreditLedger" SET reason=\'rewritten\' WHERE id=$1', [id]),
+    ).rejects.toThrow('immutable');
+    await expect(query('DELETE FROM "CreditLedger" WHERE id=$1', [id])).rejects.toThrow(
+      'immutable',
+    );
+  });
+  it('拒绝不符合流水类型的资金变化', async () => {
+    await expect(
+      query(
+        'INSERT INTO "CreditLedger" (id,"workspaceId","grantId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,\'HOLD\',-1,1,\'bad-hold\',\'test\')',
+        [randomUUID(), workspaceA, grantId],
+      ),
+    ).rejects.toThrow();
+  });
+  it('归一化邮箱保证大小写唯一语义', async () => {
+    await expect(
+      query(
+        'INSERT INTO "User" (id,email,"passwordHash","updatedAt") VALUES ($1,\'UPPER@example.com\',\'hash\',now())',
+        [randomUUID()],
+      ),
+    ).rejects.toThrow();
+  });
+});
