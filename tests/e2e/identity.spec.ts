@@ -128,8 +128,9 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await expect(
     page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).not.toHaveClass(
-    /ant-btn-loading/,
+  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
   );
   await page.locator('.model-settings-modal .ant-modal-body').evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({
@@ -166,8 +167,9 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await page.getByRole('tab', { name: '积分价格', exact: true }).click();
   await page.getByLabel('每张图片积分').fill('50');
   await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
-  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).not.toHaveClass(
-    /ant-btn-loading/,
+  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
   );
   await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toContainText(
     '50 积分/张',

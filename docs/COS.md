@@ -21,7 +21,7 @@
 
 - 开发默认目录 .dev-data/storage，可通过服务端 STORAGE_LOCAL_DIR 指定目录。Docker 固定 /app/data/storage，由 API、Worker 共用 storage_data 命名卷；非 root 写入，容器停止、重建和镜像升级不丢文件。
 - 本地对象以单文件封装元数据和内容，同目录临时写入后原子替换。对象键拒绝路径穿越、反斜杠和空路径段；不跟随目录/文件符号链接访问其他路径。
-- 本地文件不挂公开静态目录。仅内部签发短期 HMAC 下载链接，经 /api/v1/storage/local-download 验签后流式读取；默认 300 秒，最多 3600 秒。响应强制 attachment、nosniff 和 no-store，两个前端代理保留这些约束。链接持有者可在有效期内下载，请勿记录完整链接。
+- 本地文件不挂公开静态目录。仅内部签发短期 HMAC 下载链接，经 /api/v1/storage/local-download 验签后流式读取；默认 300 秒，最多 3600 秒。响应强制 attachment、nosniff 和 no-store，两个前端代理保留这些约束。链接持有者可在有效期内下载。内置后台 Nginx 不记录该下载路径；外层 1Panel/Nginx/网关也应关闭此路径的访问日志或去掉查询参数，避免记录完整签名链接。
 - StorageManager.forWrite 每次读取数据库开关，返回 store、driver、bucket、region、prefix 的快照。调用方一次请求使用同一快照，Asset 保存实际 storageDriver/bucket/region/objectKey。forAsset 按素材原位置选存储，不能用当前默认驱动猜测旧文件位置。
 - 关闭 COS 不会删除或迁移云文件，本地旧文件也不随开启 COS 而迁移。旧 COS 文件仍用后台保存的凭据访问原桶；换桶/换凭据后须保留这些凭据对历史位置的权限。当前不提供自动迁移、历史凭据管理或自动轮换。
 

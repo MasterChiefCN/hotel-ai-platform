@@ -540,6 +540,9 @@ select {
   gap: 16px;
   align-items: start;
 }
+.image-spec-add {
+  margin-bottom: 22px;
+}
 .image-price-row > .ant-btn {
   margin-top: 30px;
 }

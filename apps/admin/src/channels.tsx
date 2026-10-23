@@ -739,6 +739,7 @@ export default function Channels() {
                                 </div>
                               ))}
                               <Button
+                                className="image-spec-add"
                                 onClick={() =>
                                   add({ size: '1024x1024', quality: 'low', credits: '0' })
                                 }
@@ -755,7 +756,13 @@ export default function Channels() {
                       >
                         <Input type="datetime-local" />
                       </Form.Item>
-                      <Button type="primary" htmlType="submit" loading={busy}>
+                      <Button
+                        aria-label="追加价格版本"
+                        aria-busy={busy}
+                        type="primary"
+                        htmlType="submit"
+                        loading={busy}
+                      >
                         追加价格版本
                       </Button>
                     </Form>
