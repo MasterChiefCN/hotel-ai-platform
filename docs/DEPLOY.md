@@ -55,6 +55,8 @@ bash deploy.sh update --tag sha-完整提交SHA --dir /opt/hotel-ai
 
 ## 更新和失败处理
 
+升级账号模块前，先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update。脚本会为不含 SETUP_TOKEN 的旧配置补充网页安装码，并更新内嵌 Compose；已有数据库密码、渠道加密密钥和数据保持不变。不要仅用旧版脚本拉取新镜像。
+
 更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
 
 备份保存在 backups/<UTC时间-随机后缀>/database.dump，均限制访问权限。更新期间会有短暂停机。数据库备份失败则终止更新；应用可能已停止，请先诊断，不要删除配置或卷。

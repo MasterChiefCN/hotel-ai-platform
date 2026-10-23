@@ -94,10 +94,24 @@ deploy update --tag "$FAIL_TAG"
 [[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
 
 # Verify a foreign listener is rejected rather than replaced.
+# Simulate the previous installer configuration/template, which had no setup token.
+grep -v '^SETUP_TOKEN=' "$INSTALL/.env" > "$INSTALL/.env.legacy"
+chmod 600 "$INSTALL/.env.legacy"
+mv -- "$INSTALL/.env.legacy" "$INSTALL/.env"
+grep -v '^[[:space:]]*SETUP_TOKEN:' "$INSTALL/compose.yaml" > "$INSTALL/compose.legacy"
+mv -- "$INSTALL/compose.legacy" "$INSTALL/compose.yaml"
+deploy update --tag "$FAIL_TAG"
+[[ $(grep -c '^SETUP_TOKEN=' "$INSTALL/.env") == 1 ]]
+[[ $(stat -c '%a' "$INSTALL/setup-code.txt") == 600 ]]
+[[ $(wc -c < "$INSTALL/setup-code.txt") -eq 65 ]]
+[[ $(grep -E '^(POSTGRES_PASSWORD|CHANNEL_ENCRYPTION_KEY)=' "$INSTALL/.env" | sha256sum) == "$SECRETS_BEFORE" ]]
+[[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "Workspace"') == 1 ]]
+
+# Verify a foreign listener is rejected rather than replaced.
 docker run -d --name hotel-ai-port-conflict -p 127.0.0.1:3100:3000 "$PREFIX-web:$TAG"
 if DEPLOY_MODE=cos COS_SECRET_ID='' COS_SECRET_KEY='' COS_BUCKET='' bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/cos-validation.log" 2>&1; then echo 'Expected missing COS credential rejection' >&2; exit 1; fi
 [[ ! -f $CONFLICT/.env ]]
 if WEB_PORT=3100 ADMIN_PORT=3101 API_PUBLISH_PORT=4100 bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --project-name hotel-ai-port-check --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/port-conflict.log" 2>&1; then echo 'Expected occupied port rejection' >&2; exit 1; fi
 [[ ! -f $CONFLICT/deployed-version ]]
 curl -fsS --output /dev/null http://127.0.0.1:4000/api/v1/health/ready
-echo 'Installer lifecycle, backup/restore, failed migration/recovery, credential and port guards passed.'
+echo 'Installer lifecycle, backup/restore, failed migration/recovery, legacy configuration upgrade, credential and port guards passed.'
