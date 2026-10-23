@@ -22,12 +22,12 @@
 | 检查                                 | 结果                                                                   |
 | ------------------------------------ | ---------------------------------------------------------------------- |
 | Prisma 生成/校验、ESLint、TypeScript | 通过                                                                   |
-| 单元/API                             | 25 项通过                                                              |
+| 单元/API                             | 28 项通过                                                              |
 | 数据库约束与身份/SMTP/权限集成       | 43 项通过，完整四份迁移，真实 Prisma/HTTP 和本地 SMTP                  |
 | 用户端、后台、API/Worker 生产构建    | 通过                                                                   |
 | Chromium 浏览器                      | 5 项通过；真实注册登录、渠道模型/路由/价格、协作、设备退出及 SMTP 验证 |
 
-合计 73 项。项目主 CI 还会使用真实 PostgreSQL 验证并发事务、在 Linux 构建镜像并运行 Compose/部署生命周期；云端结果以当前提交的 [Actions](https://github.com/MasterChiefCN/hotel-ai-platform/actions) 为准。
+合计 76 项。项目主 CI 还会使用真实 PostgreSQL 验证并发事务、在 Linux 构建镜像并运行 Compose/部署生命周期；云端结果以当前提交的 [Actions](https://github.com/MasterChiefCN/hotel-ai-platform/actions) 为准。
 
 ## 限制和后续
 

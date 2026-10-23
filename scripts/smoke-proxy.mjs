@@ -9,7 +9,7 @@ for (const [base, origin, spoofedClient] of [
     headers: { 'X-Hotel-Client': spoofedClient },
     signal: AbortSignal.timeout(10000),
   });
-  assert.equal(csrf.status, 200);
+  assert.equal(csrf.status, 200, `CSRF proxy failed: ${base}`);
   const token = (await csrf.json()).csrfToken;
   const cookies = csrf.headers.getSetCookie();
   const csrfCookie = cookies.find((value) => value.startsWith('hotel_csrf='));
