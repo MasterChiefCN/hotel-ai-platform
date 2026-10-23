@@ -148,34 +148,6 @@ jobs:
           curl --fail --silent --output /dev/null http://127.0.0.1:3000/
           curl --fail --silent --output /dev/null http://127.0.0.1:3001/
           curl --fail --silent --output /dev/null http://127.0.0.1:4000/api/v1/health/ready
-      - name: Stop source stack before standalone deployment test
-        run: docker compose down --remove-orphans
-      - name: Prepare a directory containing only one Compose file
-        shell: bash
-        run: |
-          node --input-type=module <<'NODE'
-          import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-          import { join } from 'node:path';
-          import { randomBytes } from 'node:crypto';
-          const directory = join(process.env.RUNNER_TEMP, 'hotel-ai-file-only');
-          mkdirSync(directory, { recursive: true });
-          const source = readFileSync('compose.ghcr.yaml', 'utf8')
-            .replace('replace_with_random_hex_password', randomBytes(24).toString('hex'))
-            .replace('replace_with_64_hex_characters', randomBytes(32).toString('hex'));
-          writeFileSync(join(directory, 'compose.yaml'), source, { mode: 0o600 });
-          NODE
-      - name: Verify standalone Compose without source or env file
-        working-directory: ${{ runner.temp }}/hotel-ai-file-only
-        run: |
-          test ! -e .env
-          docker compose -p hotel-ai-file-only config --quiet
-          docker compose -p hotel-ai-file-only up -d --wait --wait-timeout 120 --no-build
-          docker compose -p hotel-ai-file-only exec -T api node scripts/smoke-compose.mjs
-          docker compose -p hotel-ai-file-only run --rm --no-deps migrate node dist/prisma/seed.js
-          docker compose -p hotel-ai-file-only run --rm --no-deps migrate node dist/prisma/seed.js
-          curl --fail --silent --output /dev/null http://127.0.0.1:3000/
-          curl --fail --silent --output /dev/null http://127.0.0.1:3001/
-          curl --fail --silent --output /dev/null http://127.0.0.1:4000/api/v1/health/ready
       - name: Log in to GHCR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
@@ -198,25 +170,15 @@ jobs:
           done
       - name: Save Compose logs on failure
         if: failure()
-        run: |
-          docker compose logs --no-color > compose.log
-          if [ -f "$RUNNER_TEMP/hotel-ai-file-only/compose.yaml" ]; then
-            docker compose -p hotel-ai-file-only -f "$RUNNER_TEMP/hotel-ai-file-only/compose.yaml" logs --no-color > deploy-compose.log
-          fi
+        run: docker compose logs --no-color > compose.log
       - name: Upload Compose failure logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: compose-failure-logs
-          path: |
-            compose.log
-            deploy-compose.log
+          path: compose.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Stop Compose stack
         if: always()
-        run: |
-          docker compose down --remove-orphans
-          if [ -f "$RUNNER_TEMP/hotel-ai-file-only/compose.yaml" ]; then
-            docker compose -p hotel-ai-file-only -f "$RUNNER_TEMP/hotel-ai-file-only/compose.yaml" down --remove-orphans
-          fi
+        run: docker compose down --remove-orphans

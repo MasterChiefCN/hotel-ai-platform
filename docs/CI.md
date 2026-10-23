@@ -37,10 +37,6 @@ verify 作业不启动 Redis；后续 containers 作业启动完整 Compose，�
 
 COS 仍使用模拟 SDK，不访问腾讯云。没有真实 LLM 调用、付费、认证、积分扣费事务或酒店业务测试。登录注册尚为禁用的页面骨架，浏览器测试通过只证明界面流程可导航。没有覆盖率门槛、负载测试或自动部署。完整容器过程见 docs/DOCKER.md。
 
-## 单文件部署检查
-
-containers 作业还将 `compose.ghcr.yaml` 复制到仅含这一个文件的临时目录，用随机密码和密钥替换占位值。停止源码栈后，以独立项目名在该目录启动，不提供 .env、源码、Dockerfile 或宿主机挂载；再次验证页面、资源、API、真实 Worker、编译后 seed 与宿主机端口。两种 Compose 都通过后才发布镜像。
-
 ## 首次失败的原因与修复
 
 首次运行在 Initialize containers 步骤失败，错误为 `unknown shorthand flag: 'U' in -U`。`services.postgres.options` 原本使用单引号包裹多参数健康检查命令；GitHub runner 的进程参数处理没有按预期将其组成一个参数。现改为折叠 YAML 字符串并使用双引号包裹命令，保留用户和数据库检查。不能据首次失败判断测试代码有问题，因为当时测试全部被跳过。
