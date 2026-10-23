@@ -11,6 +11,7 @@
 - 本地 PostgreSQL/Redis Compose、随机本地密钥初始化脚本、环境检查脚本、Git 忽略规则与编辑器配置。
 - Vitest 单元/API 测试、完整 SQL 迁移集成测试、Playwright 浏览器测试、GitHub Actions 配置。
 - 多阶段 Dockerfile、完整 Compose、GHCR 构建发布与真实 Worker 心跳冒烟；运行说明见 docs/DOCKER.md。云端构建与发布结果以当前提交的 Actions 为准。
+- 新增纯单文件部署清单 compose.ghcr.yaml 和 Linux 操作说明，支持无源码、无 .env 的独立目录启动；CI 对此另建独立 Compose 栈验证。
 - 独立 Git 仓库已初始化；项目仓库为 [MasterChiefCN/hotel-ai-platform](https://github.com/MasterChiefCN/hotel-ai-platform)。
 
 ## 本机已验证

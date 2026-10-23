@@ -13,6 +13,7 @@
 - [当前验证结果](docs/STATUS.md)
 - [CI 检查流程与覆盖范围](docs/CI.md)
 - [Docker Compose 运行与 GHCR 镜像](docs/DOCKER.md)
+- [Linux 服务器仅一份 Compose 文件启动](docs/LINUX.md)
 
 ## Docker Compose 快速运行
 

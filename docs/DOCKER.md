@@ -1,5 +1,7 @@
 # Docker Compose 与 GHCR
 
+只有单个 Compose 文件的 Linux 服务器部署，请使用根目录 `compose.ghcr.yaml`，按 [Linux 单文件启动指南](LINUX.md) 操作。它不含 build、源码挂载或 configure 脚本依赖，可直接使用已发布镜像。
+
 ## 只安装 Docker 即可运行
 
 需要 Docker Engine / Docker Desktop，Compose v2.24 或更新版本。无需在宿主机安装 Node.js、pnpm、PostgreSQL 或 Redis。
