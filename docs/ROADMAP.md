@@ -10,7 +10,7 @@
 
 - 默认用户名密码注册/登录/登出，Argon2id；会话仅存 Token 哈希，HttpOnly/SameSite Cookie、CSRF 和数据库共享限流。
 - 注册事务创建 User、Workspace、OWNER Membership、CreditAccount；不自动发放付费额度。
-- 平台管理员、组织 OWNER/ADMIN/MEMBER、酒店 ADMIN/MEMBER/VIEWER 权限；首次管理员通过一次性安装码保护的网页向导创建，禁止默认密码。
+- 平台管理员、组织 OWNER/ADMIN/MEMBER、酒店 ADMIN/MEMBER/VIEWER 权限；首次管理员在网页设置用户名和密码，只能初始化一次，禁止默认密码。部署时可配置用户端/后台域名或 IP 入口，保留严格 CSRF 白名单。
 - 接通用户端登录注册；管理员未登录不能读取后台数据。后台界面保护之外，每个 API 仍需鉴权。
 - 验收：重复邮箱、无效凭据、禁用用户、退出吊销、过期会话、CSRF、跨工作空间越权、普通用户访问管理接口。
 - 后台可选 SMTP 配置、密文密码、测试发信与邮箱绑定；开启后注册及每次登录要求邮件验证码，已有无邮箱账号先验证原密码再补绑。SMTP 策略版本使旧会话与旧挑战失效。

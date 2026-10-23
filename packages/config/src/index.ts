@@ -4,6 +4,21 @@ const optionalSecret = z.string().trim().optional().default('');
 const originSchema = z
   .url()
   .refine((v) => /^https?:\/\//.test(v), '必须使用 HTTP(S) 来源')
+  .refine((v) => {
+    try {
+      const url = new URL(v);
+      return (
+        !url.username &&
+        !url.password &&
+        !url.hostname.includes('*') &&
+        url.pathname === '/' &&
+        !url.search &&
+        !url.hash
+      );
+    } catch {
+      return false;
+    }
+  }, '只填写协议、域名或 IP 和端口，不含路径、账号或查询参数')
   .transform((v) => new URL(v).origin);
 const schema = z
   .object({
@@ -19,11 +34,6 @@ const schema = z
     DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:/.test(v), '必须使用 PostgreSQL'),
     REDIS_URL: z.url().refine((v) => /^rediss?:/.test(v), '必须使用 Redis'),
     CHANNEL_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i),
-    SETUP_TOKEN: z
-      .string()
-      .regex(/^[0-9a-f]{64}$/i)
-      .optional()
-      .default(''),
     STORAGE_DRIVER: z.enum(['memory', 'cos']).default('memory'),
     COS_SECRET_ID: optionalSecret,
     COS_SECRET_KEY: optionalSecret,

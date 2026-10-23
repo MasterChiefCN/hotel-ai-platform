@@ -7,6 +7,7 @@ async function proxy(request: Request) {
     process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000',
   );
   const headers = new Headers();
+  headers.set('x-hotel-client', 'web');
   for (const name of ['cookie', 'origin', 'content-type', 'x-csrf-token', 'user-agent']) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 
 // 仅在临时 CI Compose 数据库中显式运行，不随部署脚本自动创建账号。
 const password = randomBytes(24).toString('hex');
-function client(base) {
+function client(base, origin = process.env.WEB_ORIGIN) {
   const cookies = new Map();
   const send = async (path, method = 'GET', body) => {
     const headers = { Cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join(';') };
@@ -12,7 +12,7 @@ function client(base) {
       headers.Cookie = [...cookies].map(([key, value]) => `${key}=${value}`).join(';');
       headers['x-csrf-token'] = csrf.body.csrfToken;
       headers['Content-Type'] = 'application/json';
-      headers.Origin = process.env.WEB_ORIGIN;
+      headers.Origin = origin;
     }
     const response = await fetch(`${base}/api/v1${path}`, {
       method,
@@ -36,14 +36,13 @@ assert.equal(
     await administrator('/auth/setup', 'POST', {
       username: 'ci_admin',
       password,
-      setupToken: process.env.SETUP_TOKEN,
     })
   ).status,
   201,
 );
 assert.equal((await administrator('/admin/users')).status, 200);
 const first = client('http://web:3000');
-const second = client('http://admin:8080');
+const second = client('http://admin:8080', process.env.ADMIN_ORIGIN);
 assert.equal(
   (await first('/auth/register', 'POST', { username: 'ci_hotel_one', password })).status,
   201,

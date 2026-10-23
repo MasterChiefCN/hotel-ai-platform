@@ -30,4 +30,23 @@ describe('环境配置边界', () => {
       'DATABASE_URL',
     );
   });
+  it('访问入口支持域名、内网 IP 和端口，归一化默认端口和尾部斜杠', () => {
+    const env = loadEnvironment({
+      ...base,
+      WEB_ORIGIN: 'http://192.168.200.200:1000/',
+      ADMIN_ORIGIN: 'https://ADMIN.Hotel.example:443/',
+    });
+    expect(env.WEB_ORIGIN).toBe('http://192.168.200.200:1000');
+    expect(env.ADMIN_ORIGIN).toBe('https://admin.hotel.example');
+  });
+  it('入口配置拒绝路径、查询参数、用户信息和通配来源', () => {
+    for (const origin of [
+      'https://hotel.example/setup',
+      'https://hotel.example?x=1',
+      'https://user:pass@hotel.example',
+      'https://*.hotel.example',
+      '*',
+    ])
+      expect(() => loadEnvironment({ ...base, WEB_ORIGIN: origin })).toThrow('WEB_ORIGIN');
+  });
 });

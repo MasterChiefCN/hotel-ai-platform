@@ -4,7 +4,7 @@
 
 ## 首次安装与账号模式
 
-首次在用户端打开 `/setup`，填写一次性安装码、用户名、密码，创建首位平台管理员及其工作空间。安装码由 `pnpm run setup` 或 Bash 部署脚本生成：本地位于 `.env` 的 `SETUP_TOKEN`，服务器位于安装目录 `setup-code.txt`（权限 600）。可用 SFTP 读取该文件，不需要执行管理员初始化命令。安装码不显示在日志或镜像中。数据库行锁保证只能初始化一次，完成后相同安装码不可再创建管理员。
+首次在用户端打开 `/setup`，仅设置用户名和密码，创建首位平台管理员及其工作空间。无需安装码、邮件或服务器初始化命令。数据库行锁保证并发请求也只能初始化一次，完成后该入口关闭，普通注册不会变为平台管理员。
 
 - 默认 SMTP 关闭：注册只需用户名和密码，邮箱可为空；使用用户名、密码登录。已绑定邮箱的账号也可用邮箱作为登录标识。
 - SMTP 开启：注册需用户名、邮箱、密码和邮件验证码；登录先验证密码，再验证发到绑定邮箱的验证码。
@@ -59,7 +59,9 @@ SMTP 开启后应保障邮件服务可用；不提供绕过邮件验证的公共
 
 随机 256 位会话凭证由 HttpOnly / SameSite=Lax Cookie 传递，数据库只保存 SHA-256 摘要。会话固定 7 天，最多 20 个有效设备；支持查看设备、吊销指定设备、退出其他设备、登出和改密后轮换当前会话。会话吊销、账号停用和认证策略版本在每次请求校验，不缓存成员角色作为授权凭据。
 
-写请求须 JSON + 精确 Origin 白名单 + 签名且绑定会话的 CSRF Cookie/请求头；登录和注册同样受保护。用户端 Next.js 运行时代理、后台 Vite/Nginx 代理统一使用同源 `/api/v1`，不把 Cookie 存到 localStorage。响应禁止缓存，错误不透出 ORM 查询参数或 SMTP 上游信息。Cookie 在生产或 HTTPS 来源使用 Secure，生产必须配置 HTTPS 和正确的 WEB_ORIGIN/ADMIN_ORIGIN，两个前端使用各自的同源 API 路径。
+写请求须 JSON + 精确 Origin 白名单 + 签名且绑定会话的 CSRF Cookie/请求头；登录和注册同样受保护。用户端 Next.js 运行时代理、后台 Vite/Nginx 代理统一使用同源 `/api/v1`，不把 Cookie 存到 localStorage。响应禁止缓存，错误不透出 ORM 查询参数或 SMTP 上游信息。
+
+WEB_ORIGIN/ADMIN_ORIGIN 是浏览器实际入口（协议、域名/IP、端口），不限制客户端来源 IP 为 127.0.0.1。部署向导和 configure 命令均可设置，见 docs/DEPLOY.md。Cookie 根据对应的已配置外部入口协议设置 Secure；HTTPS 反代即使到容器的跳转是 HTTP 仍使用 Secure，内网 HTTP 入口不强制 Secure。前端代理覆盖固定 X-Hotel-Client 标记，仅用于 GET 时选择用户端/后台的 Cookie 协议，不参与授权；来源校验不从 X-Forwarded-Host/Proto 或 Host 推测任意合法域名。拒绝入口配置与 CSRF Cookie 错误时返回可区分的诊断。
 
 当前服务端模块位于 `apps/api/src/modules/{identity,workspaces,mail,platform}`。接口前缀 `/api/v1`：认证 `/auth/*`，组织/酒店 `/workspaces/*`，站内邀请 `/invitations/*`，平台管理 `/admin/{users,workspaces,smtp}`。API 直接访问亦须 Cookie 和写操作 CSRF，不能以 curl 直连绕过。
 

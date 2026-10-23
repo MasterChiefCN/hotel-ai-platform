@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Queue, QueueEvents } from 'bullmq';
 import Redis from 'ioredis';
+import './smoke-proxy.mjs';
 
 // 在 api 容器内执行，验证容器网络、静态资源、反向代理与真实 Worker。
 for (const [url, expected] of [

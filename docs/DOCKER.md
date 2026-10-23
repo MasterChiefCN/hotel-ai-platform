@@ -15,7 +15,7 @@ docker compose up -d --build --wait
 
 第一条命令使用 Node 容器执行配置脚本，缺少 .env 时创建并生成随机渠道加密密钥，已有文件保留不动。配置容器默认以 UID/GID 1000 运行；Linux 使用其他用户 ID 时，通过 LOCAL_UID、LOCAL_GID 环境变量设置为当前用户的 ID。第二条命令构建并运行全部应用。
 
-默认本地地址：用户端 http://localhost:3000；后台 http://localhost:3001；API 就绪检查 http://localhost:4000/api/v1/health/ready。后台 /api/ 请求通过 Nginx、用户端通过 Next.js 运行时代理转发到 API。首次在用户端 /setup 使用 .env 的 SETUP_TOKEN 创建平台管理员；默认用户名密码登录注册，后台可选 SMTP 邮件验证，见 docs/IDENTITY.md。
+默认本地地址：用户端 http://localhost:3000；后台 http://localhost:3001；API 就绪检查 http://localhost:4000/api/v1/health/ready。后台 /api/ 请求通过 Nginx、用户端通过 Next.js 运行时代理转发到 API。首次在用户端 /setup 设置用户名和密码创建平台管理员；默认用户名密码登录注册，后台可选 SMTP 邮件验证。反代时在 .env 设置 WEB_ORIGIN/ADMIN_ORIGIN 为浏览器的完整入口；使用部署脚本时可在向导或 configure 中设置，见 docs/DEPLOY.md。
 
 ## 服务和镜像
 
@@ -61,7 +61,7 @@ IMAGE_PREFIX 默认 ghcr.io/masterchiefcn/hotel-ai-platform；IMAGE_TAG 默认 l
 - 生产服务端设 APP_ENV=production、STORAGE_DRIVER=cos，并填写 COS 和 CHANNEL_ENCRYPTION_KEY；缺失时配置校验会拒绝启动。
 - POSTGRES_PASSWORD 同时用于数据库容器和应用连接串，使用 URL 安全字符，例如随机十六进制串。已有数据库卷不会因为修改此值而自动修改数据库密码。
 - WEB_PORT、ADMIN_PORT、API_PUBLISH_PORT 修改对外端口；同时更新 WEB_ORIGIN、ADMIN_ORIGIN。数据库与 Redis 内部地址固定为服务名，覆盖宿主机 .env 中的 localhost 连接串。
-- 默认所有宿主机端口绑定 127.0.0.1。后台有平台管理员鉴权；远程预览可用 SSH 隧道，对外部署配置域名、HTTPS 和正确的 WEB_ORIGIN/ADMIN_ORIGIN。生产 Secure Cookie 不能在纯 HTTP 下完成登录。
+- 默认所有宿主机端口绑定 127.0.0.1。后台有平台管理员鉴权；远程预览可用 SSH 隧道，对外部署配置域名和正确的 WEB_ORIGIN/ADMIN_ORIGIN，建议 HTTPS。Cookie 依据外部入口协议设置 Secure，不依据容器内的 HTTP 跳转或 COS 模式推测。
 - .dockerignore 排除 .env、密钥配置、Git、node_modules、构建与测试产物；构建和 GHCR 发布都不需要真实 COS 凭据。
 
 ## 日常操作

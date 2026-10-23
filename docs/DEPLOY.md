@@ -16,7 +16,7 @@ bash deploy.sh
 
 默认选择 preview，自动生成随机数据库密码和 64 位渠道加密密钥；现有配置不重新生成。若 GHCR 拉取失败，提示输入用户名与 PAT (classic)，令牌需 read:packages 和相应镜像访问权限。输入隐藏，经 stdin 交给 docker login，不写入项目 .env 或日志。Docker 自身的凭据存储仍由该用户的 Docker 配置管理。
 
-部署成功后打开用户端 `/setup` 网页，填写安装码、用户名和密码创建首位平台管理员。安装码在安装目录 `setup-code.txt`，可通过 SFTP 读取，权限 600，不打印到日志。无需执行管理员创建命令。默认 SMTP 关闭，用户只需用户名密码注册登录；后台可选邮件验证见 [账号与权限说明](IDENTITY.md)。
+部署时向导会询问用户端、后台的浏览器访问地址，填写实际的协议、域名或 IP、端口。部署后打开用户端 `/setup`，仅设置用户名和密码创建首位平台管理员；初始化完成后入口关闭。默认 SMTP 关闭，后台可选邮件验证见 [账号与权限说明](IDENTITY.md)。
 
 脚本确认 Docker、权限、架构与端口；生成运行文件；拉取并校验三类镜像属于同一提交；固定为 sha-<完整提交> 本地标签；启动 PostgreSQL/Redis、执行迁移、启动 API/Worker/前端；验证页面资源、后台 API 代理和 Worker 心跳。不会调用真实 LLM。
 
@@ -26,7 +26,6 @@ bash deploy.sh
 /opt/hotel-ai/
 ├── compose.yaml          # 脚本内嵌模板生成，无源码路径和 build
 ├── .env                  # 私密配置，权限 600
-├── setup-code.txt        # 首次网页初始化安装码，权限 600
 ├── deployed-version      # 成功版本、时间和三个镜像 ID
 ├── backups/              # 更新时的数据库、配置和版本备份
 ├── .hotel-ai-deploy       # 目录管理标记
@@ -55,7 +54,7 @@ bash deploy.sh update --tag sha-完整提交SHA --dir /opt/hotel-ai
 
 ## 更新和失败处理
 
-升级账号模块前，先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update。脚本会为不含 SETUP_TOKEN 的旧配置补充网页安装码，并更新内嵌 Compose；已有数据库密码、渠道加密密钥和数据保持不变。不要仅用旧版脚本拉取新镜像。
+升级前先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update；可以同时通过 --web-origin / --admin-origin 修正外部入口。旧版 SETUP_TOKEN 会兼容读取并在成功保存时移除，旧 setup-code.txt 清理；已有数据库密码、加密密钥、账号和数据保留，已初始化的平台不会再次开放管理员创建。
 
 更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
 
@@ -88,6 +87,51 @@ COS 模式通过 DEPLOY_MODE=cos 与 COS_* 环境变量提供配置；GitHub 登
 首次也可设置 WEB_PORT、ADMIN_PORT、API_PUBLISH_PORT、WEB_ORIGIN、ADMIN_ORIGIN、IMAGE_PREFIX、IMAGE_TAG。后续以保存的 .env 为准，脚本清除 Compose 进程中的同名外部变量，防止临时环境覆盖已有凭据。--project-name 只在首次配置时指定。--skip-pull 使用已存在的本地应用镜像，用于离线/CI；PostgreSQL/Redis 镜像仍须存在或可拉取。
 
 ## 访问
+
+### 部署时配置域名或内网 IP
+
+首次运行 `bash deploy.sh` 会交互询问两个入口；也可以传入参数：
+
+```sh
+bash deploy.sh --web-origin https://hotel.example.com --admin-origin https://admin.example.com
+```
+
+入口必须与浏览器地址栏一致，只填写 `协议://域名或IP[:端口]`，不要填写 `/setup`、用户名密码、查询参数或通配符。端口是反代对外端口，可能与容器端口不同。例如用户端实际为 `http://192.168.200.200:1000/setup` 时，填写 `http://192.168.200.200:1000`。
+
+已有安装升级并修改入口：
+
+```sh
+bash deploy.sh update --dir /opt/hotel-ai --web-origin http://192.168.200.200:1000 --admin-origin https://admin.example.com
+```
+
+后台地址替换为你的实际地址。以后只调整域名、协议或端口，不升级镜像时使用：
+
+```sh
+bash deploy.sh configure --dir /opt/hotel-ai
+# 或者不交互：
+bash deploy.sh configure --dir /opt/hotel-ai --non-interactive --web-origin https://hotel.example.com --admin-origin https://admin.example.com
+```
+
+configure 保存原配置备份，更新 WEB_ORIGIN/ADMIN_ORIGIN，重建受影响容器并检查健康；保留镜像版本、密码和数据，不执行数据库迁移。若此前升级失败，先处理失败版本再配置入口。初始环境变量仍受支持；已有安装不要只临时 export WEB_ORIGIN，因为后续默认使用保存的 .env。
+
+### 1Panel / Nginx 反代
+
+用户端站点整站反代到 `http://127.0.0.1:3000`，后台站点整站反代到 `http://127.0.0.1:3001`。两个前端自带 `/api/v1` 代理，无需再把 `/api` 单独转到 4000。以用户端为例：
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+后台对应端口为 3001。不要把 Origin 请求头改成 127.0.0.1 或容器域名；保留 Cookie/Set-Cookie，不缓存 `/api/` 响应。TLS 证书及 DNS 解析仍在现有反代/域名服务中配置，部署脚本不修改 DNS。
+
+来源校验比较配置的精确 Origin，与访问者是否来自 127.0.0.1 无关。HTTP 内网入口使用普通 Cookie；HTTPS 入口即使反代到内部 HTTP，仍使用 Secure Cookie。用户端和后台应各自按实际入口配置，不能用容器内部 URL 代替。错误信息会区分入口不在白名单与 CSRF Cookie 缺失；更新后刷新页面，必要时清理旧站点 Cookie。
 
 默认绑定服务器 127.0.0.1：用户端 3000、后台 3001、API 4000。后台仅平台管理员可访问，本地预览远程访问使用 SSH 隧道：
 

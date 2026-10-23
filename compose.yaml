@@ -10,7 +10,6 @@ x-app-environment: &app-environment
   DATABASE_URL: postgresql://hotel:${POSTGRES_PASSWORD:-hotel_dev_only}@postgres:5432/hotel_ai?schema=public
   REDIS_URL: redis://redis:6379/0
   CHANNEL_ENCRYPTION_KEY: ${CHANNEL_ENCRYPTION_KEY:-}
-  SETUP_TOKEN: ${SETUP_TOKEN:-}
   STORAGE_DRIVER: ${STORAGE_DRIVER:-memory}
   COS_SECRET_ID: ${COS_SECRET_ID:-}
   COS_SECRET_KEY: ${COS_SECRET_KEY:-}

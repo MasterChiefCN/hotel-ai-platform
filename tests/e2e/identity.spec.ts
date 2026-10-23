@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { fixturePassword, setupToken } from '../support/constants';
+import { fixturePassword } from '../support/constants';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -32,7 +32,7 @@ async function mailCode(page: Page, email: string) {
 test('网页初始化创建首位管理员，默认用户名密码注册登录及后台隔离', async ({ page }, testInfo) => {
   await page.goto(`${web}/register`);
   await expect(page.getByRole('heading', { name: '初始化 Hotel AI 平台' })).toBeVisible();
-  await page.getByLabel('一次性安装码').fill(setupToken);
+  await expect(page.getByLabel('一次性安装码')).toHaveCount(0);
   await page.getByLabel('用户名', { exact: true }).fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '创建平台管理员' }).click();

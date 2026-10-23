@@ -29,12 +29,32 @@ export function cookie(req: Request, name: string): string {
 export class SecurityService {
   constructor(@Inject(InfrastructureService) private readonly infra: InfrastructureService) {}
 
+  private allowedOrigins() {
+    const origins = new Set([this.infra.env.WEB_ORIGIN, this.infra.env.ADMIN_ORIGIN]);
+    if (this.infra.env.NODE_ENV !== 'production') {
+      for (const origin of [...origins]) {
+        const url = new URL(origin);
+        if (url.hostname === 'localhost') {
+          url.hostname = '127.0.0.1';
+          origins.add(url.origin);
+        }
+      }
+    }
+    return origins;
+  }
   cookieOptions(req: Request) {
+    // 反代可把 HTTPS 转成容器内 HTTP；以已配置的公网入口选择 Cookie 属性。
+    // 固定客户端标记只选择配置，不参与来源白名单或任何授权判断。
+    const origin = req.get('origin');
+    const publicOrigin =
+      origin && this.allowedOrigins().has(origin)
+        ? origin
+        : req.get('x-hotel-client') === 'admin'
+          ? this.infra.env.ADMIN_ORIGIN
+          : this.infra.env.WEB_ORIGIN;
     return {
       httpOnly: true,
-      secure:
-        this.infra.env.NODE_ENV === 'production' ||
-        req.headers.origin?.startsWith('https://') === true,
+      secure: publicOrigin.startsWith('https://'),
       sameSite: 'lax' as const,
       path: '/api/v1',
     };
@@ -61,23 +81,18 @@ export class SecurityService {
   }
   checkCsrf(req: Request) {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
-    const allowed = new Set([this.infra.env.WEB_ORIGIN, this.infra.env.ADMIN_ORIGIN]);
-    if (this.infra.env.NODE_ENV !== 'production') {
-      for (const origin of [...allowed]) {
-        const url = new URL(origin);
-        if (url.hostname === 'localhost') {
-          url.hostname = '127.0.0.1';
-          allowed.add(url.origin);
-        }
-      }
-    }
+    const allowed = this.allowedOrigins();
     const token = req.get('x-csrf-token') ?? '';
-    if (
-      !allowed.has(req.get('origin') ?? '') ||
-      !/^application\/json(?:;|$)/i.test(req.get('content-type') ?? '') ||
-      !safeEqual(token, cookie(req, CSRF_COOKIE))
-    )
-      throw new ForbiddenException('请求来源或 CSRF 校验失败');
+    if (!allowed.has(req.get('origin') ?? ''))
+      throw new ForbiddenException(
+        '访问地址未获允许，请在部署配置中设置与浏览器地址栏一致的用户端或后台访问地址（协议、域名/IP、端口）',
+      );
+    if (!/^application\/json(?:;|$)/i.test(req.get('content-type') ?? ''))
+      throw new ForbiddenException('请求必须使用 JSON');
+    if (!token || !safeEqual(token, cookie(req, CSRF_COOKIE)))
+      throw new ForbiddenException(
+        'CSRF Cookie 缺失或不匹配，请刷新页面；若仍失败，请检查部署访问地址的 HTTP/HTTPS 设置',
+      );
     const [nonce, timestamp, signature] = token.split('.');
     const age = Date.now() - Number(timestamp);
     const expected = keyedHash(

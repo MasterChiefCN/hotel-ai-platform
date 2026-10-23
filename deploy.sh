@@ -8,6 +8,8 @@ COMMAND=deploy
 DEPLOY_DIR=/opt/hotel-ai
 REQUESTED_TAG=
 PROJECT_OPTION=
+WEB_ORIGIN_OPTION=
+ADMIN_ORIGIN_OPTION=
 NON_INTERACTIVE=0
 SKIP_PULL=0
 FOLLOW_LOGS=1
@@ -18,17 +20,19 @@ ACTUAL_TAG=
 REGISTRY_TOKEN=${GHCR_TOKEN:-}
 unset GHCR_TOKEN
 declare -A CFG=()
-CONFIG_KEYS=(CONFIG_VERSION COMPOSE_PROJECT_NAME IMAGE_PREFIX IMAGE_TAG POSTGRES_PASSWORD CHANNEL_ENCRYPTION_KEY SETUP_TOKEN APP_ENV STORAGE_DRIVER WEB_PORT ADMIN_PORT API_PUBLISH_PORT WEB_ORIGIN ADMIN_ORIGIN COS_SECRET_ID COS_SECRET_KEY COS_SECURITY_TOKEN COS_BUCKET COS_REGION COS_PREFIX COS_SIGNED_URL_TTL_SECONDS)
+CONFIG_KEYS=(CONFIG_VERSION COMPOSE_PROJECT_NAME IMAGE_PREFIX IMAGE_TAG POSTGRES_PASSWORD CHANNEL_ENCRYPTION_KEY APP_ENV STORAGE_DRIVER WEB_PORT ADMIN_PORT API_PUBLISH_PORT WEB_ORIGIN ADMIN_ORIGIN COS_SECRET_ID COS_SECRET_KEY COS_SECURITY_TOKEN COS_BUCKET COS_REGION COS_PREFIX COS_SIGNED_URL_TTL_SECONDS)
 
 say() { printf '[hotel-ai] %s\n' "$*"; }
 die() { printf '[hotel-ai] %s (stage: %s)\n' "$*" "$STAGE" >&2; exit 1; }
 usage() {
   cat <<'HELP'
 Hotel AI deployment (Linux amd64, Docker Compose >= 2.24)
-  bash deploy.sh [deploy|update|status|logs|stop] [options]
+  bash deploy.sh [deploy|update|configure|status|logs|stop] [options]
   --dir PATH          Deployment directory (default /opt/hotel-ai)
   --tag TAG           Requested image tag (first deploy/update default: latest)
   --project-name NAME Compose project name on first deploy
+  --web-origin URL    Browser-facing Web URL, e.g. https://hotel.example.com
+  --admin-origin URL  Browser-facing Admin URL, e.g. https://admin.example.com
   --non-interactive   Use preview defaults or DEPLOY_MODE=cos and COS_* variables
   --skip-pull         Use existing local application images (offline/CI)
   --no-follow         Print logs without following
@@ -42,10 +46,10 @@ HELP
 }
 while (($#)); do
   case "$1" in
-    deploy|update|status|logs|stop) COMMAND=$1; shift ;;
-    --dir|--tag|--project-name)
+    deploy|update|configure|status|logs|stop) COMMAND=$1; shift ;;
+    --dir|--tag|--project-name|--web-origin|--admin-origin)
       (($# >= 2)) || die "Missing value for $1"
-      case "$1" in --dir) DEPLOY_DIR=$2;; --tag) REQUESTED_TAG=$2;; --project-name) PROJECT_OPTION=$2;; esac
+      case "$1" in --dir) DEPLOY_DIR=$2;; --tag) REQUESTED_TAG=$2;; --project-name) PROJECT_OPTION=$2;; --web-origin) WEB_ORIGIN_OPTION=$2;; --admin-origin) ADMIN_ORIGIN_OPTION=$2;; esac
       shift 2 ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
     --skip-pull) SKIP_PULL=1; shift ;;
@@ -82,6 +86,37 @@ prompt() {
 }
 random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
+configure_origins() {
+  if [[ -n $WEB_ORIGIN_OPTION ]]; then CFG[WEB_ORIGIN]=$WEB_ORIGIN_OPTION
+  else prompt 'CFG[WEB_ORIGIN]' 'Web browser URL (scheme + domain/IP + optional port)' "${CFG[WEB_ORIGIN]}"; fi
+  if [[ -n $ADMIN_ORIGIN_OPTION ]]; then CFG[ADMIN_ORIGIN]=$ADMIN_ORIGIN_OPTION
+  else prompt 'CFG[ADMIN_ORIGIN]' 'Admin browser URL (scheme + domain/IP + optional port)' "${CFG[ADMIN_ORIGIN]}"; fi
+}
+
+normalize_origin() {
+  local value=${1%/} scheme host port label octet
+  local labels=()
+  [[ $value =~ ^(https?)://(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9][a-zA-Z0-9.-]*)(:([0-9]{1,5}))?$ ]] || die 'Browser URL must be http(s)://domain-or-IP[:port], without a path, query, wildcard or credentials.'
+  scheme=${BASH_REMATCH[1]}; host=${BASH_REMATCH[2],,}; port=${BASH_REMATCH[4]}
+  if [[ $host != \[* ]]; then
+    IFS='.' read -r -a labels <<< "$host"
+    [[ ${#host} -le 253 && $host != *. ]] || die 'Invalid browser URL host.'
+    for label in "${labels[@]}"; do [[ $label =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die 'Invalid browser URL host.'; done
+    if [[ $host =~ ^[0-9.]+$ ]]; then
+      [[ ${#labels[@]} -eq 4 ]] || die 'IPv4 address must contain four octets.'
+      for octet in "${labels[@]}"; do
+        if [[ ! $octet =~ ^(0|[1-9][0-9]{0,2})$ ]] || ((10#$octet > 255)); then die 'Invalid IPv4 address.'; fi
+      done
+    fi
+  fi
+  if [[ -n $port ]]; then
+    ((10#$port >= 1 && 10#$port <= 65535)) || die 'Invalid browser URL port.'
+    port=$((10#$port))
+    if [[ $scheme:$port == http:80 || $scheme:$port == https:443 ]]; then port=; fi
+  fi
+  printf '%s://%s%s' "$scheme" "$host" "${port:+:$port}"
+}
+
 check_dependencies() {
   [[ ${BASH_VERSINFO[0]} -ge 4 ]] || die 'Bash 4+ is required.'
   [[ $(uname -s) == Linux ]] || die 'This installer runs on Linux.'
@@ -104,6 +139,8 @@ load_config() {
     [[ -z $line || $line == \#* ]] && continue
     [[ $line == *=* ]] || die 'Invalid configuration format.'
     key=${line%%=*}; value=${line#*=}; allowed=0
+    # 兼容读取旧配置；安装码已移除，后续保存时不再保留。
+    [[ $key != SETUP_TOKEN ]] || continue
     for known in "${CONFIG_KEYS[@]}"; do [[ $key != "$known" ]] || allowed=1; done
     ((allowed)) || die 'Unknown configuration field.'
     [[ $value == \'*\' && ${#value} -ge 2 ]] || die "Invalid quoting for $key"
@@ -111,8 +148,6 @@ load_config() {
     [[ $value != *\'* && $value != *\\* && $value != *$'\r'* ]] || die "Invalid characters for $key"
     CFG[$key]=$value
   done < "$DEPLOY_DIR/.env"
-  # 升级旧版本安装时生成安装码；成功部署后才保存新配置。
-  [[ -v CFG[SETUP_TOKEN] ]] || CFG[SETUP_TOKEN]=$(random_hex 32)
 }
 
 new_config() {
@@ -125,13 +160,13 @@ new_config() {
   CFG[IMAGE_TAG]=${REQUESTED_TAG:-${IMAGE_TAG:-latest}}
   CFG[POSTGRES_PASSWORD]=$(random_hex 24)
   CFG[CHANNEL_ENCRYPTION_KEY]=$(random_hex 32)
-  CFG[SETUP_TOKEN]=$(random_hex 32)
   CFG[APP_ENV]=development; CFG[STORAGE_DRIVER]=memory
   for port in WEB_PORT ADMIN_PORT API_PUBLISH_PORT; do
     case "$port" in WEB_PORT) CFG[$port]=${WEB_PORT:-3000};; ADMIN_PORT) CFG[$port]=${ADMIN_PORT:-3001};; API_PUBLISH_PORT) CFG[$port]=${API_PUBLISH_PORT:-4000};; esac
   done
   CFG[WEB_ORIGIN]=${WEB_ORIGIN:-http://localhost:${CFG[WEB_PORT]}}
   CFG[ADMIN_ORIGIN]=${ADMIN_ORIGIN:-http://localhost:${CFG[ADMIN_PORT]}}
+  configure_origins
   CFG[COS_SECRET_ID]=; CFG[COS_SECRET_KEY]=; CFG[COS_SECURITY_TOKEN]=; CFG[COS_BUCKET]=
   CFG[COS_REGION]=ap-guangzhou; CFG[COS_PREFIX]=hotel-ai; CFG[COS_SIGNED_URL_TTL_SECONDS]=300
   if [[ $mode == cos ]]; then
@@ -157,7 +192,6 @@ validate_config() {
   [[ ${CFG[COMPOSE_PROJECT_NAME]} =~ ^[a-z0-9][a-z0-9_-]{0,49}$ ]] || die 'Invalid Compose project name.'
   [[ ${CFG[IMAGE_PREFIX]} =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+$ ]] || die 'Invalid GHCR image prefix.'
   [[ ${CFG[POSTGRES_PASSWORD]} =~ ^[a-f0-9]{48}$ && ${CFG[CHANNEL_ENCRYPTION_KEY]} =~ ^[a-f0-9]{64}$ ]] || die 'Invalid stored credentials; preserve the original generated values.'
-  [[ ${CFG[SETUP_TOKEN]} =~ ^[a-f0-9]{64}$ ]] || die 'Invalid setup token.'
   for port in WEB_PORT ADMIN_PORT API_PUBLISH_PORT; do
     value=${CFG[$port]}
     [[ $value =~ ^[0-9]{1,5}$ ]] || die "Invalid port: $port"
@@ -165,7 +199,7 @@ validate_config() {
     CFG[$port]=$((10#$value))
   done
   [[ ${CFG[WEB_PORT]} != "${CFG[ADMIN_PORT]}" && ${CFG[WEB_PORT]} != "${CFG[API_PUBLISH_PORT]}" && ${CFG[ADMIN_PORT]} != "${CFG[API_PUBLISH_PORT]}" ]] || die 'Application ports must be distinct.'
-  for key in WEB_ORIGIN ADMIN_ORIGIN; do [[ ${CFG[$key]} =~ ^https?://[^[:space:]]+$ ]] || die "Invalid origin: $key"; done
+  for key in WEB_ORIGIN ADMIN_ORIGIN; do CFG[$key]=$(normalize_origin "${CFG[$key]}"); done
   [[ ${CFG[COS_SIGNED_URL_TTL_SECONDS]} =~ ^[0-9]+$ ]] || die 'Invalid COS URL lifetime.'
   ((CFG[COS_SIGNED_URL_TTL_SECONDS] >= 1 && CFG[COS_SIGNED_URL_TTL_SECONDS] <= 3600)) || die 'Invalid COS URL lifetime.'
   [[ ${CFG[COS_PREFIX]} =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || die 'Invalid COS prefix.'
@@ -189,7 +223,7 @@ save_config() {
 
 dc() {
   local key
-  local clean=(env)
+  local clean=(env -u SETUP_TOKEN)
   for key in "${CONFIG_KEYS[@]}"; do clean+=(-u "$key"); done
   "${clean[@]}" docker compose --project-directory "$DEPLOY_DIR" --env-file "$ENV_FILE" -p "${CFG[COMPOSE_PROJECT_NAME]}" -f "$DEPLOY_DIR/compose.yaml" "$@"
 }
@@ -293,7 +327,6 @@ x-app-environment: &app-environment
   DATABASE_URL: postgresql://hotel:${POSTGRES_PASSWORD:?Run deploy.sh to create configuration}@postgres:5432/hotel_ai?schema=public
   REDIS_URL: redis://redis:6379/0
   CHANNEL_ENCRYPTION_KEY: ${CHANNEL_ENCRYPTION_KEY:?Run deploy.sh to create configuration}
-  SETUP_TOKEN: ${SETUP_TOKEN:?Run deploy.sh to create configuration}
   STORAGE_DRIVER: ${STORAGE_DRIVER:-memory}
   COS_SECRET_ID: ${COS_SECRET_ID:-}
   COS_SECRET_KEY: ${COS_SECRET_KEY:-}
@@ -458,12 +491,37 @@ main() {
     save_config "$ENV_FILE"
     printf '1\n' > "$DEPLOY_DIR/.hotel-ai-deploy"
   fi
+  if [[ -n $WEB_ORIGIN_OPTION || -n $ADMIN_ORIGIN_OPTION ]]; then
+    [[ $COMMAND == deploy || $COMMAND == update || $COMMAND == configure ]] || die 'Browser URL options require deploy, update or configure.'
+    [[ -z $WEB_ORIGIN_OPTION ]] || CFG[WEB_ORIGIN]=$WEB_ORIGIN_OPTION
+    [[ -z $ADMIN_ORIGIN_OPTION ]] || CFG[ADMIN_ORIGIN]=$ADMIN_ORIGIN_OPTION
+  fi
+  if [[ $COMMAND == configure ]]; then
+    [[ -f $DEPLOY_DIR/deployed-version && ! -f $DEPLOY_DIR/.failed-version ]] || die 'Configure requires a successful deployment without a failed rollout.'
+    [[ -z $REQUESTED_TAG ]] || die 'Use update to change image versions.'
+    ((NON_INTERACTIVE == 0)) || [[ -n $WEB_ORIGIN_OPTION || -n $ADMIN_ORIGIN_OPTION ]] || die 'Configure requires --web-origin and/or --admin-origin in non-interactive mode.'
+    configure_origins
+  fi
   validate_config
   [[ -z $PROJECT_OPTION || $PROJECT_OPTION == "${CFG[COMPOSE_PROJECT_NAME]}" ]] || die 'Existing deployment project name cannot be changed.'
   case "$COMMAND" in
     status) dc ps -a; [[ ! -f $DEPLOY_DIR/deployed-version ]] || cat "$DEPLOY_DIR/deployed-version"; return ;;
     logs) if ((FOLLOW_LOGS)); then dc logs -f --tail=100; else dc logs --tail=100; fi; return ;;
     stop) dc stop --timeout 30; say 'Services stopped; configuration and data volumes retained.'; return ;;
+    configure)
+      STAGE=configure
+      cp -- "$ENV_FILE" "$DEPLOY_DIR/.env.before-configure-$(date -u +%Y%m%dT%H%M%SZ)-$(random_hex 3)"
+      write_compose
+      save_config "$DEPLOY_DIR/.env.pending"
+      ENV_FILE="$DEPLOY_DIR/.env.pending"
+      dc config --quiet
+      dc up -d --wait --wait-timeout 180 postgres redis
+      dc up -d --no-deps --no-build --pull never --wait --wait-timeout 180 api worker web admin
+      dc exec -T api node scripts/smoke-compose.mjs
+      mv -- "$DEPLOY_DIR/.env.pending" "$DEPLOY_DIR/.env"
+      rm -f -- "$DEPLOY_DIR/setup-code.txt"
+      say "Browser URLs configured: Web ${CFG[WEB_ORIGIN]}; Admin ${CFG[ADMIN_ORIGIN]}"
+      return ;;
   esac
   if [[ -f $DEPLOY_DIR/.failed-version ]]; then
     [[ -n $REQUESTED_TAG && $REQUESTED_TAG == "$(cat "$DEPLOY_DIR/.failed-version")" ]] || die 'A previous rollout failed after migration started. Resolve it and explicitly retry the same --tag; inspect logs/status first.'
@@ -503,13 +561,10 @@ main() {
   record_version
   rm -f -- "$DEPLOY_DIR/.failed-version"
   ROLLOUT_DONE=1
-  [[ ! -L $DEPLOY_DIR/setup-code.txt && ! -L $DEPLOY_DIR/setup-code.txt.tmp ]] || die 'Refusing a symlinked setup code file.'
-  printf '%s\n' "${CFG[SETUP_TOKEN]}" > "$DEPLOY_DIR/setup-code.txt.tmp"
-  chmod 600 "$DEPLOY_DIR/setup-code.txt.tmp"
-  mv -- "$DEPLOY_DIR/setup-code.txt.tmp" "$DEPLOY_DIR/setup-code.txt"
+  rm -f -- "$DEPLOY_DIR/setup-code.txt"
   say "Ready: $ACTUAL_TAG; directory: $DEPLOY_DIR"
-  say "Web http://localhost:${CFG[WEB_PORT]}; Admin http://localhost:${CFG[ADMIN_PORT]}; API http://localhost:${CFG[API_PUBLISH_PORT]}"
+  say "Web ${CFG[WEB_ORIGIN]}; Admin ${CFG[ADMIN_ORIGIN]}; API http://localhost:${CFG[API_PUBLISH_PORT]}"
   say 'Ports listen on server loopback. Use an SSH tunnel or a configured reverse proxy.'
-  say "First installation: open the Web /setup page. The one-time setup code is in $DEPLOY_DIR/setup-code.txt (not printed in logs)."
+  say 'First installation: open the Web /setup page and create the administrator with a username and password.'
 }
 main

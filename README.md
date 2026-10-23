@@ -62,7 +62,7 @@ pnpm dev
 | API 就绪     | http://localhost:4000/api/v1/health/ready |
 | 开发 OpenAPI | http://localhost:4000/api/docs            |
 
-首次访问用户端 `/setup`，填写安装码、用户名、密码创建平台管理员。本地安装码在 `.env` 的 `SETUP_TOKEN`；Bash 部署后在安装目录 `setup-code.txt`（600 权限，可通过 SFTP 读取）。默认注册登录仅需用户名和密码，SMTP 为后台可选配置；开启后注册与登录均需邮件验证码。完整规则和操作顺序见 [账号与权限说明](docs/IDENTITY.md)。存活接口不依赖基础设施，就绪接口检查 PostgreSQL 和 Redis。
+首次访问用户端 `/setup`，仅设置用户名和密码创建平台管理员，初始化后该入口自动关闭。默认注册登录仅需用户名和密码，SMTP 为后台可选配置；开启后注册与登录均需邮件验证码。部署向导可填写用户端和后台的实际域名/IP 入口（含协议、端口），后续可通过 `bash deploy.sh configure` 修改。完整规则见 [账号与权限说明](docs/IDENTITY.md) 和 [反代配置](docs/DEPLOY.md)。存活接口不依赖基础设施，就绪接口检查 PostgreSQL 和 Redis。
 
 ## 常用命令
 
@@ -97,7 +97,7 @@ node --env-file=.env dist/apps/worker/src/main.js
 pnpm --filter @hotel/web start
 ```
 
-后台静态产物位于 apps/admin/dist。Compose 包含完整运行环境；对外部署配置 HTTPS、正确的 WEB_ORIGIN/ADMIN_ORIGIN、生产密钥、私有 COS 和备份。生产 Cookie 使用 Secure，不能通过未加密 HTTP 完成登录。
+后台静态产物位于 apps/admin/dist。Compose 包含完整运行环境；公开服务建议 HTTPS，配置正确的 WEB_ORIGIN/ADMIN_ORIGIN、生产密钥、私有 COS 和备份。Cookie 按外部入口协议设置 Secure，兼容反代 HTTPS 和内网 HTTP，不能把外部 HTTPS 地址错填成容器内 HTTP。
 
 ## 从 Codex 继续开发
 

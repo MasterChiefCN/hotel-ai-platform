@@ -82,7 +82,7 @@ function Login({ onLogin }: { onLogin(): void }) {
         <Alert
           type="info"
           message="请先在用户端的初始化向导创建首位平台管理员"
-          description="打开用户端 /setup 页面，填写安装码和管理员用户名、密码。"
+          description="打开用户端 /setup 页面，设置管理员用户名和密码。"
         />
       ) : (
         <>

@@ -16,7 +16,6 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [setupToken, setSetupToken] = useState('');
   const [challenge, setChallenge] = useState<string>();
   const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,7 +47,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
     setBusy(true);
     setError('');
     try {
-      if (mode === 'setup') await api('/auth/setup', 'POST', { username, password, setupToken });
+      if (mode === 'setup') await api('/auth/setup', 'POST', { username, password });
       else if (mode === 'register')
         await api('/auth/register', 'POST', {
           username,
@@ -106,7 +105,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
         <>
           <p>
             {mode === 'setup'
-              ? '创建首位平台管理员。安装码保存在部署目录的 setup-code.txt，本地开发见 .env 中 SETUP_TOKEN。SMTP 可在后台按需配置。'
+              ? '设置用户名和密码，创建首位平台管理员。平台初始化完成后将自动关闭此入口，SMTP 可在后台按需配置。'
               : options?.emailVerificationRequired
                 ? '平台已开启邮件验证，需验证邮箱。'
                 : '使用用户名和密码即可开始，无需邮箱。'}
@@ -118,19 +117,6 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
           )}
           {notice && <p role="status">{notice}</p>}
           <form onSubmit={submit}>
-            {mode === 'setup' && (
-              <label>
-                一次性安装码
-                <input
-                  value={setupToken}
-                  onChange={(e) => setSetupToken(e.target.value)}
-                  autoComplete="off"
-                  required
-                  minLength={64}
-                  maxLength={64}
-                />
-              </label>
-            )}
             <label>
               {mode === 'login' ? '用户名或邮箱' : '用户名'}
               <input

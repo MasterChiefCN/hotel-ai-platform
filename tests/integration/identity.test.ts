@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 type TestAgent = ReturnType<typeof request.agent>;
-import { fixturePassword, setupToken, testApplication } from '../support/application';
+import { fixturePassword, testApplication } from '../support/application';
 
 describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP）', () => {
   let fixture: Awaited<ReturnType<typeof testApplication>>;
@@ -38,7 +38,7 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
   afterAll(async () => {
     await fixture?.close();
   });
-  it('未初始化只允许受安装码保护的网页创建首位管理员', async () => {
+  it('网页仅凭用户名密码创建首位管理员，初始化后拒绝再次创建', async () => {
     expect((await owner.get('/api/v1/auth/options')).body).toMatchObject({
       setupRequired: true,
       emailVerificationRequired: false,
@@ -50,24 +50,16 @@ describe('账号、SMTP 策略和多酒店授权（真实 API + 数据库 + SMTP
       'post',
       400,
     );
-    await post(
-      owner,
-      '/auth/setup',
-      { username: 'owner', password: fixturePassword, setupToken: '0'.repeat(64) },
-      'post',
-      401,
-    );
     const initialized = await post(owner, '/auth/setup', {
       username: 'owner',
       password: fixturePassword,
-      setupToken,
     });
     ownerId = initialized.body.user.id;
     expect(initialized.body.user.platformRole).toBe('ADMIN');
     await post(
       owner,
       '/auth/setup',
-      { username: 'second_admin', password: fixturePassword, setupToken },
+      { username: 'second_admin', password: fixturePassword },
       'post',
       409,
     );

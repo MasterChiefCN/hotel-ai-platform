@@ -36,6 +36,7 @@ COPY --chown=node:node package.json ./
 COPY --chown=node:node prisma ./prisma
 COPY --chown=node:node scripts/smoke-compose.mjs ./scripts/smoke-compose.mjs
 COPY --chown=node:node scripts/smoke-identity.mjs ./scripts/smoke-identity.mjs
+COPY --chown=node:node scripts/smoke-proxy.mjs ./scripts/smoke-proxy.mjs
 USER node
 EXPOSE 4000
 CMD ["node", "dist/apps/api/src/main.js"]

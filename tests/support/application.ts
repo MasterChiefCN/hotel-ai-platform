@@ -7,9 +7,10 @@ import { HttpErrorFilter } from '../../apps/api/src/http-error.filter';
 import { loadEnvironment } from '../../packages/config/src';
 import { freePort, testDatabase } from './database';
 
-import { setupToken } from './constants';
-export { fixturePassword, setupToken } from './constants';
-export async function testApplication() {
+export { fixturePassword } from './constants';
+export async function testApplication(
+  options: { webOrigin?: string; adminOrigin?: string; production?: boolean } = {},
+) {
   const db = await testDatabase();
   const messages: { to: string; text: string }[] = [];
   const mailPort = await freePort();
@@ -54,13 +55,21 @@ export async function testApplication() {
   });
   await new Promise<void>((resolve) => smtp.listen(mailPort, '127.0.0.1', resolve));
   const env = loadEnvironment({
-    NODE_ENV: 'test',
+    NODE_ENV: options.production ? 'production' : 'test',
     DATABASE_URL: db.url,
     REDIS_URL: 'redis://127.0.0.1:6379/15',
     CHANNEL_ENCRYPTION_KEY: '1'.repeat(64),
-    SETUP_TOKEN: setupToken,
-    WEB_ORIGIN: 'http://localhost:3000',
-    ADMIN_ORIGIN: 'http://localhost:3001',
+    WEB_ORIGIN: options.webOrigin ?? 'http://localhost:3000',
+    ADMIN_ORIGIN: options.adminOrigin ?? 'http://localhost:3001',
+    ...(options.production
+      ? {
+          STORAGE_DRIVER: 'cos',
+          COS_SECRET_ID: 'test-only',
+          COS_SECRET_KEY: 'test-only',
+          COS_BUCKET: 'test-123456',
+          COS_REGION: 'ap-guangzhou',
+        }
+      : {}),
   });
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(InfrastructureService)

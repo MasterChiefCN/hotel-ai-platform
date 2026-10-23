@@ -3,7 +3,6 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Prisma, User } from '@prisma/client';
@@ -12,7 +11,6 @@ import { InfrastructureService } from '../../infrastructure.service';
 import {
   hashPassword,
   randomToken,
-  safeEqual,
   tokenHash,
   verifyPassword,
 } from '../../../../../packages/security/src';
@@ -136,15 +134,8 @@ export class IdentityService {
     };
   }
   async setup(input: unknown, ip: string, userAgent?: string) {
-    const data = parse(
-      credentialsSchema.extend({ setupToken: z.string().length(64) }).strict(),
-      input,
-    );
+    const data = parse(credentialsSchema.strict(), input);
     await this.security.limit('setup-ip', ip, 5, 900);
-    if (!this.infra.env.SETUP_TOKEN)
-      throw new ServiceUnavailableException('安装码未配置，请使用部署脚本生成的配置');
-    if (!safeEqual(data.setupToken, this.infra.env.SETUP_TOKEN))
-      throw new UnauthorizedException('安装码错误');
     const passwordHash = await hashPassword(data.password);
     return this.infra.database.$transaction(async (tx) => {
       const policy = await this.lockPolicy(tx, false);
