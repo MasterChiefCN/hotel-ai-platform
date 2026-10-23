@@ -1,6 +1,6 @@
 # CI 自动检查流程
 
-工作流源文件：`.github/workflows/ci.yml`。每次 push 或 pull_request 触发；目前一个 Ubuntu `verify` 作业顺序运行，任一步失败则后续常规步骤跳过。这是基础工程验证，不部署应用。
+工作流源文件：`.github/workflows/ci.yml`。每次 push、pull_request 或手动触发。先运行 Ubuntu `verify` 作业，成功后运行 `containers` 作业；任一步失败则后续常规步骤跳过。main 成功后发布 GHCR 镜像，不自动部署服务器。
 
 ## 运行顺序
 
@@ -33,7 +33,9 @@ CI 数据库测试通过 TEST_DATABASE_URL 连接真实 PostgreSQL；本地缺�
 
 ## 暂未覆盖
 
-未启动 Redis，也未验证真实 Worker 消费或实际 API 就绪；COS 使用模拟 SDK，不访问腾讯云。没有真实 LLM 调用、付费、认证、积分扣费事务或酒店业务测试。登录注册尚为禁用的页面骨架，浏览器测试通过只证明界面流程可导航。没有覆盖率门槛、负载测试或自动部署。
+verify 作业不启动 Redis；后续 containers 作业启动完整 Compose，验证真实 API 就绪、页面与静态资源、后台 API 代理、宿主机端口和 Worker 实际消费心跳，并重复执行编译后的 seed。通过后 main 发布三个 linux/amd64 镜像到 GHCR，附 latest 和完整 SHA 标签；PR 只构建验证。
+
+COS 仍使用模拟 SDK，不访问腾讯云。没有真实 LLM 调用、付费、认证、积分扣费事务或酒店业务测试。登录注册尚为禁用的页面骨架，浏览器测试通过只证明界面流程可导航。没有覆盖率门槛、负载测试或自动部署。完整容器过程见 docs/DOCKER.md。
 
 ## 首次失败的原因与修复
 

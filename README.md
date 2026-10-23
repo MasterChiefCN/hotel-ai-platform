@@ -12,6 +12,18 @@
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
 - [CI 检查流程与覆盖范围](docs/CI.md)
+- [Docker Compose 运行与 GHCR 镜像](docs/DOCKER.md)
+
+## Docker Compose 快速运行
+
+只需 Docker 和 Compose v2.24+，在仓库根目录执行：
+
+```sh
+docker compose --profile tools run --rm configure
+docker compose up -d --build --wait
+```
+
+这会创建本地配置、构建镜像并启动用户端（3000）、后台（3001）、API（4000）、Worker、PostgreSQL 和 Redis，数据库迁移先于应用启动。所有端口默认仅绑定本机；默认使用开发环境和内存存储，无需 COS 凭据。镜像拉取运行、配置和升级见 [Docker 说明](docs/DOCKER.md)。
 
 ## 环境
 
@@ -73,7 +85,7 @@ node --env-file=.env dist/apps/worker/src/main.js
 pnpm --filter @hotel/web start
 ```
 
-后台静态产物位于 apps/admin/dist。对外部署前必须先完成身份与权限模块，配置 TLS、生产密钥、私有 COS、备份与反向代理；当前 Compose 仅是本地基础设施配置。
+后台静态产物位于 apps/admin/dist。Compose 现在包含完整应用运行环境；对外部署前仍需先完成身份与权限模块，配置 TLS、生产密钥、私有 COS 和备份。
 
 ## 从 Codex 继续开发
 

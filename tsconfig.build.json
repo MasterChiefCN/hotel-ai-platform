@@ -1,6 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "sourceMap": true, "rootDir": "." },
-  "include": ["apps/api/src/**/*.ts", "apps/worker/src/**/*.ts", "packages/**/*.ts"],
+  "include": [
+    "apps/api/src/**/*.ts",
+    "apps/worker/src/**/*.ts",
+    "packages/**/*.ts",
+    "prisma/seed.ts"
+  ],
   "exclude": ["node_modules", "dist", "tests", "**/*.test.ts"]
 }

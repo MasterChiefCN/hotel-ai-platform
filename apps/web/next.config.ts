@@ -1,3 +1,8 @@
 import type { NextConfig } from 'next';
-const config: NextConfig = { poweredByHeader: false };
+import path from 'node:path';
+const config: NextConfig = {
+  poweredByHeader: false,
+  output: process.env.DOCKER_BUILD === 'true' ? 'standalone' : undefined,
+  outputFileTracingRoot: path.resolve(__dirname, '../..'),
+};
 export default config;

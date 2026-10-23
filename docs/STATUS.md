@@ -10,6 +10,7 @@
 - 服务端 COS 适配器及无凭据开发用内存适配器，启动时环境变量校验。没有公开存储接口。
 - 本地 PostgreSQL/Redis Compose、随机本地密钥初始化脚本、环境检查脚本、Git 忽略规则与编辑器配置。
 - Vitest 单元/API 测试、完整 SQL 迁移集成测试、Playwright 浏览器测试、GitHub Actions 配置。
+- 多阶段 Dockerfile、完整 Compose、GHCR 构建发布与真实 Worker 心跳冒烟；运行说明见 docs/DOCKER.md。云端构建与发布结果以当前提交的 Actions 为准。
 - 独立 Git 仓库已初始化；项目仓库为 [MasterChiefCN/hotel-ai-platform](https://github.com/MasterChiefCN/hotel-ai-platform)。
 
 ## 本机已验证
@@ -33,7 +34,7 @@
 
 - 首次 GitHub CI 因 PostgreSQL 健康检查命令引号问题在容器初始化阶段失败，测试尚未执行。已修正命令参数并将各项检查拆为独立步骤；运行结果见 Actions，具体流程见 docs/CI.md。
 
-- 当前机器未检测到 Docker，因此未启动 Compose，也未在本机真实 PostgreSQL/Redis 上运行迁移、seed 和 Worker 消费。CI 配置了真实 PostgreSQL、迁移、两次 seed 及浏览器测试；云端执行结果以 [GitHub Actions](https://github.com/MasterChiefCN/hotel-ai-platform/actions) 为准。
+- 当前机器未检测到 Docker，因此完整容器构建和联调通过云端 containers 作业执行。此前 verify 已通过真实 PostgreSQL、迁移、两次 seed 及浏览器测试；新增 containers 会检查 Redis、Worker、全部应用和 GHCR 发布，结果以 [GitHub Actions](https://github.com/MasterChiefCN/hotel-ai-platform/actions) 为准。
 - 未提供腾讯云凭据，COS 已通过模拟 SDK 单元测试，尚未进行真实云上传/签名下载/删除。
 - 模型渠道尚未实现，没有调用真实 LLM 或产生上游费用。
 - 后台初始包约 651 kB（gzip 约 208 kB），构建给出体积提示；后续模块按路由懒加载。此提示不影响基础构建。

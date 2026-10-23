@@ -1,0 +1,85 @@
+# Docker Compose 与 GHCR
+
+## 只安装 Docker 即可运行
+
+需要 Docker Engine / Docker Desktop，Compose v2.24 或更新版本。无需在宿主机安装 Node.js、pnpm、PostgreSQL 或 Redis。
+
+在仓库根目录运行：
+
+```sh
+docker compose --profile tools run --rm configure
+docker compose up -d --build --wait
+```
+
+第一条命令使用 Node 容器执行配置脚本，缺少 .env 时创建并生成随机渠道加密密钥，已有文件保留不动。配置容器默认以 UID/GID 1000 运行；Linux 使用其他用户 ID 时，通过 LOCAL_UID、LOCAL_GID 环境变量设置为当前用户的 ID。第二条命令构建并运行全部应用。
+
+默认本地地址：用户端 http://localhost:3000；后台 http://localhost:3001；API 就绪检查 http://localhost:4000/api/v1/health/ready。管理后台的 /api/ 请求通过 Nginx 转发到 API。用户端当前没有业务 API 请求，未来账号模块再接通服务端接口。
+
+## 服务和镜像
+
+| 服务     | 镜像 target / GHCR 包             | 作用                               |
+| -------- | --------------------------------- | ---------------------------------- |
+| postgres | postgres:17.6-alpine              | 持久化数据库                       |
+| redis    | redis:7.4.6-alpine                | 缓存和队列                         |
+| migrate  | server / hotel-ai-platform-server | 启动前应用 Prisma 迁移，成功后退出 |
+| api      | server / hotel-ai-platform-server | NestJS API                         |
+| worker   | server / hotel-ai-platform-server | BullMQ Worker                      |
+| web      | web / hotel-ai-platform-web       | Next.js standalone                 |
+| admin    | admin / hotel-ai-platform-admin   | 非 root Nginx 静态后台和 API 代理  |
+
+PostgreSQL 健康后执行迁移；API、Worker 等待迁移成功及 Redis 健康；两个前端等待 API 就绪。Worker 运行状态不等于业务可用，CI 另外通过真实心跳任务验证消费。启动不会自动执行 seed，也不会调用真实 LLM。
+
+Dockerfile 使用多阶段构建，服务端生产依赖包含 Prisma CLI 以支持迁移；不复制测试工具到服务端运行层。API、Worker 和 Next.js 使用非 root 用户。Next.js 仅在 DOCKER_BUILD=true 的构建中启用 standalone，避免本地 Windows 目录链接权限影响常规开发。
+
+## 使用 GHCR 镜像，免本地构建
+
+main 通过所有测试和 Compose 验证后发布三个镜像，标签为 latest 和 sha-<完整提交 SHA>：
+
+```text
+ghcr.io/masterchiefcn/hotel-ai-platform-server:latest
+ghcr.io/masterchiefcn/hotel-ai-platform-web:latest
+ghcr.io/masterchiefcn/hotel-ai-platform-admin:latest
+```
+
+仓库当前私有，镜像默认私有。宿主机先用有 read:packages 权限的 GitHub 凭据登录；令牌经交互密码提示输入，不要写进命令历史或 .env：
+
+```sh
+docker login ghcr.io -u MasterChiefCN
+docker compose --profile tools run --rm configure
+docker compose pull
+docker compose up -d --no-build --wait
+```
+
+IMAGE_PREFIX 默认 ghcr.io/masterchiefcn/hotel-ai-platform；IMAGE_TAG 默认 latest。为了固定部署版本，在 .env 将 IMAGE_TAG 改为 sha-<完整提交 SHA>，三个包保持同一提交。现阶段镜像平台为 linux/amd64，尚未提供原生 arm64 镜像。
+
+## 配置边界
+
+- .env 用作 Compose 插值；只把明确列出的服务端配置传给 API/Worker，前端不接收 COS 密钥。
+- 默认 APP_ENV=development、STORAGE_DRIVER=memory，用于完整本地预览。运行的是编译产物；Next.js 自身始终使用 production 模式。
+- 生产服务端设 APP_ENV=production、STORAGE_DRIVER=cos，并填写 COS 和 CHANNEL_ENCRYPTION_KEY；缺失时配置校验会拒绝启动。
+- POSTGRES_PASSWORD 同时用于数据库容器和应用连接串，使用 URL 安全字符，例如随机十六进制串。已有数据库卷不会因为修改此值而自动修改数据库密码。
+- WEB_PORT、ADMIN_PORT、API_PUBLISH_PORT 修改对外端口；同时更新 WEB_ORIGIN、ADMIN_ORIGIN。数据库与 Redis 内部地址固定为服务名，覆盖宿主机 .env 中的 localhost 连接串。
+- 默认所有宿主机端口绑定 127.0.0.1。后台尚未实现认证，远程访问请使用 SSH 隧道；未来对外部署需先完成认证、域名和 TLS。
+- .dockerignore 排除 .env、密钥配置、Git、node_modules、构建与测试产物；构建和 GHCR 发布都不需要真实 COS 凭据。
+
+## 日常操作
+
+```sh
+docker compose ps
+docker compose logs -f --tail=100
+docker compose exec -T api node scripts/smoke-compose.mjs
+docker compose run --rm --no-deps migrate node dist/prisma/seed.js
+docker compose down
+```
+
+最后一条停止服务并保留命名数据卷。升级前备份数据库；重新 pull/up 会先应用仓库已有迁移，不自动回滚数据库。种子数据命令只建立禁用的套餐模板，可重复运行。
+
+本地编写代码仍可使用 `pnpm infra:up` 仅启动数据库/Redis，再运行 `pnpm dev`；完整 Compose 应用与本地开发进程不要同时占用相同端口。
+
+## 发布流程
+
+CI 的 verify 作业先执行现有 21 项测试及构建。containers 作业随后构建并加载三个镜像，在临时 PostgreSQL/Redis 上启动完整 Compose，执行编译后的 seed 两次，验证页面/JS/CSS、API 就绪、Nginx 代理、宿主机端口以及 Redis→BullMQ→Worker 心跳往返。
+
+所有分支和 PR 都做构建/验证；仅 main 的 push 或 main 上手动触发成功后发布 GHCR。使用 GITHUB_TOKEN 和 packages:write，不额外要求保存 PAT。推送的正是已验证镜像。latest 会随 main 前进，SHA 标签用于定位版本；不会自动更新任何线上服务器。
+
+参考：[Docker 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)、[GitHub GHCR 发布](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)。
