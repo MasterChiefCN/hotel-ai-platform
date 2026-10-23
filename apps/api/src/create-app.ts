@@ -4,12 +4,20 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { loadEnvironment } from '../../../packages/config/src';
+import { HttpErrorFilter } from './http-error.filter';
 
 export async function createApp() {
   const env = loadEnvironment();
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api/v1');
   app.use(helmet());
+  app.useGlobalFilters(new HttpErrorFilter());
+  app.use(
+    (_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+  );
   app.enableCors({ origin: [env.WEB_ORIGIN, env.ADMIN_ORIGIN], credentials: true });
   app.enableShutdownHooks();
   if (env.API_DOCS_ENABLED && env.NODE_ENV !== 'production') {

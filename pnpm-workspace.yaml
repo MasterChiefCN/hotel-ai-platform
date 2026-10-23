@@ -11,3 +11,7 @@ allowBuilds:
   sharp: true
   '@scarf/scarf': false
   msgpackr-extract: false
+
+minimumReleaseAgeExclude:
+  - nodemailer@10.2.1
+  - smtp-server@3.21.1

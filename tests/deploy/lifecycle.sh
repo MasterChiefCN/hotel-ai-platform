@@ -26,7 +26,7 @@ ORIGINAL_CONFIG=$(sha256sum "$INSTALL/.env")
 [[ $(grep -c '^CHANNEL_ENCRYPTION_KEY=' "$INSTALL/.env") -eq 1 ]]
 while IFS= read -r field; do
   case "$field" in
-    POSTGRES_PASSWORD=*|CHANNEL_ENCRYPTION_KEY=*)
+    POSTGRES_PASSWORD=*|CHANNEL_ENCRYPTION_KEY=*|SETUP_TOKEN=*)
       secret=${field#*=}; secret=${secret:1:${#secret}-2}
       if grep -Fq -- "$secret" "$TEST_ROOT/initial.log"; then echo 'Credential leaked in deployment output' >&2; exit 1; fi ;;
   esac

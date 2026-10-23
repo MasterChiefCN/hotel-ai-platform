@@ -1,12 +1,19 @@
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests/e2e',
-  fullyParallel: true,
+  fullyParallel: false,
+  workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: { browserName: 'chromium', trace: 'retain-on-failure' },
   webServer: [
+    {
+      command: 'pnpm exec tsx tests/support/e2e-server.ts',
+      url: 'http://127.0.0.1:4000/api/v1/auth/options',
+      reuseExistingServer: false,
+      timeout: 120000,
+    },
     {
       command: 'pnpm dev:web',
       url: 'http://127.0.0.1:3000',

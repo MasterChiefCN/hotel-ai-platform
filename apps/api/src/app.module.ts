@@ -1,6 +1,32 @@
 import { Module } from '@nestjs/common';
 import { HealthController } from './health.controller';
 import { InfrastructureService } from './infrastructure.service';
+import { IdentityController } from './modules/identity/identity.controller';
+import { IdentityService } from './modules/identity/identity.service';
+import {
+  CsrfGuard,
+  PlatformGuard,
+  SecurityService,
+  SessionGuard,
+} from './modules/identity/security.service';
+import { VerificationService } from './modules/identity/verification.service';
+import { MailService } from './modules/mail/mail.service';
+import { WorkspacesController } from './modules/workspaces/workspaces.controller';
+import { WorkspacesService } from './modules/workspaces/workspaces.service';
+import { PlatformController } from './modules/platform/platform.controller';
 
-@Module({ controllers: [HealthController], providers: [InfrastructureService] })
+@Module({
+  controllers: [HealthController, IdentityController, WorkspacesController, PlatformController],
+  providers: [
+    InfrastructureService,
+    IdentityService,
+    SecurityService,
+    VerificationService,
+    MailService,
+    WorkspacesService,
+    CsrfGuard,
+    SessionGuard,
+    PlatformGuard,
+  ],
+})
 export class AppModule {}

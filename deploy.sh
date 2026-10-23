@@ -18,7 +18,7 @@ ACTUAL_TAG=
 REGISTRY_TOKEN=${GHCR_TOKEN:-}
 unset GHCR_TOKEN
 declare -A CFG=()
-CONFIG_KEYS=(CONFIG_VERSION COMPOSE_PROJECT_NAME IMAGE_PREFIX IMAGE_TAG POSTGRES_PASSWORD CHANNEL_ENCRYPTION_KEY APP_ENV STORAGE_DRIVER WEB_PORT ADMIN_PORT API_PUBLISH_PORT WEB_ORIGIN ADMIN_ORIGIN COS_SECRET_ID COS_SECRET_KEY COS_SECURITY_TOKEN COS_BUCKET COS_REGION COS_PREFIX COS_SIGNED_URL_TTL_SECONDS)
+CONFIG_KEYS=(CONFIG_VERSION COMPOSE_PROJECT_NAME IMAGE_PREFIX IMAGE_TAG POSTGRES_PASSWORD CHANNEL_ENCRYPTION_KEY SETUP_TOKEN APP_ENV STORAGE_DRIVER WEB_PORT ADMIN_PORT API_PUBLISH_PORT WEB_ORIGIN ADMIN_ORIGIN COS_SECRET_ID COS_SECRET_KEY COS_SECURITY_TOKEN COS_BUCKET COS_REGION COS_PREFIX COS_SIGNED_URL_TTL_SECONDS)
 
 say() { printf '[hotel-ai] %s\n' "$*"; }
 die() { printf '[hotel-ai] %s (stage: %s)\n' "$*" "$STAGE" >&2; exit 1; }
@@ -111,6 +111,8 @@ load_config() {
     [[ $value != *\'* && $value != *\\* && $value != *$'\r'* ]] || die "Invalid characters for $key"
     CFG[$key]=$value
   done < "$DEPLOY_DIR/.env"
+  # 升级旧版本安装时生成安装码；成功部署后才保存新配置。
+  [[ -v CFG[SETUP_TOKEN] ]] || CFG[SETUP_TOKEN]=$(random_hex 32)
 }
 
 new_config() {
@@ -123,6 +125,7 @@ new_config() {
   CFG[IMAGE_TAG]=${REQUESTED_TAG:-${IMAGE_TAG:-latest}}
   CFG[POSTGRES_PASSWORD]=$(random_hex 24)
   CFG[CHANNEL_ENCRYPTION_KEY]=$(random_hex 32)
+  CFG[SETUP_TOKEN]=$(random_hex 32)
   CFG[APP_ENV]=development; CFG[STORAGE_DRIVER]=memory
   for port in WEB_PORT ADMIN_PORT API_PUBLISH_PORT; do
     case "$port" in WEB_PORT) CFG[$port]=${WEB_PORT:-3000};; ADMIN_PORT) CFG[$port]=${ADMIN_PORT:-3001};; API_PUBLISH_PORT) CFG[$port]=${API_PUBLISH_PORT:-4000};; esac
@@ -154,6 +157,7 @@ validate_config() {
   [[ ${CFG[COMPOSE_PROJECT_NAME]} =~ ^[a-z0-9][a-z0-9_-]{0,49}$ ]] || die 'Invalid Compose project name.'
   [[ ${CFG[IMAGE_PREFIX]} =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+$ ]] || die 'Invalid GHCR image prefix.'
   [[ ${CFG[POSTGRES_PASSWORD]} =~ ^[a-f0-9]{48}$ && ${CFG[CHANNEL_ENCRYPTION_KEY]} =~ ^[a-f0-9]{64}$ ]] || die 'Invalid stored credentials; preserve the original generated values.'
+  [[ ${CFG[SETUP_TOKEN]} =~ ^[a-f0-9]{64}$ ]] || die 'Invalid setup token.'
   for port in WEB_PORT ADMIN_PORT API_PUBLISH_PORT; do
     value=${CFG[$port]}
     [[ $value =~ ^[0-9]{1,5}$ ]] || die "Invalid port: $port"
@@ -289,6 +293,7 @@ x-app-environment: &app-environment
   DATABASE_URL: postgresql://hotel:${POSTGRES_PASSWORD:?Run deploy.sh to create configuration}@postgres:5432/hotel_ai?schema=public
   REDIS_URL: redis://redis:6379/0
   CHANNEL_ENCRYPTION_KEY: ${CHANNEL_ENCRYPTION_KEY:?Run deploy.sh to create configuration}
+  SETUP_TOKEN: ${SETUP_TOKEN:?Run deploy.sh to create configuration}
   STORAGE_DRIVER: ${STORAGE_DRIVER:-memory}
   COS_SECRET_ID: ${COS_SECRET_ID:-}
   COS_SECRET_KEY: ${COS_SECRET_KEY:-}
@@ -498,8 +503,13 @@ main() {
   record_version
   rm -f -- "$DEPLOY_DIR/.failed-version"
   ROLLOUT_DONE=1
+  [[ ! -L $DEPLOY_DIR/setup-code.txt && ! -L $DEPLOY_DIR/setup-code.txt.tmp ]] || die 'Refusing a symlinked setup code file.'
+  printf '%s\n' "${CFG[SETUP_TOKEN]}" > "$DEPLOY_DIR/setup-code.txt.tmp"
+  chmod 600 "$DEPLOY_DIR/setup-code.txt.tmp"
+  mv -- "$DEPLOY_DIR/setup-code.txt.tmp" "$DEPLOY_DIR/setup-code.txt"
   say "Ready: $ACTUAL_TAG; directory: $DEPLOY_DIR"
   say "Web http://localhost:${CFG[WEB_PORT]}; Admin http://localhost:${CFG[ADMIN_PORT]}; API http://localhost:${CFG[API_PUBLISH_PORT]}"
   say 'Ports listen on server loopback. Use an SSH tunnel or a configured reverse proxy.'
+  say "First installation: open the Web /setup page. The one-time setup code is in $DEPLOY_DIR/setup-code.txt (not printed in logs)."
 }
 main

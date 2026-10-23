@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 const optionalSecret = z.string().trim().optional().default('');
+const originSchema = z
+  .url()
+  .refine((v) => /^https?:\/\//.test(v), '必须使用 HTTP(S) 来源')
+  .transform((v) => new URL(v).origin);
 const schema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -10,11 +14,16 @@ const schema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
-    WEB_ORIGIN: z.url().default('http://localhost:3000'),
-    ADMIN_ORIGIN: z.url().default('http://localhost:3001'),
+    WEB_ORIGIN: originSchema.default('http://localhost:3000'),
+    ADMIN_ORIGIN: originSchema.default('http://localhost:3001'),
     DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:/.test(v), '必须使用 PostgreSQL'),
     REDIS_URL: z.url().refine((v) => /^rediss?:/.test(v), '必须使用 Redis'),
     CHANNEL_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i),
+    SETUP_TOKEN: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/i)
+      .optional()
+      .default(''),
     STORAGE_DRIVER: z.enum(['memory', 'cos']).default('memory'),
     COS_SECRET_ID: optionalSecret,
     COS_SECRET_KEY: optionalSecret,

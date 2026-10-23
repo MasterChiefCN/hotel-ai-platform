@@ -60,9 +60,9 @@ jobs:
         run: pnpm lint
       - name: Type check all applications
         run: pnpm typecheck
-      - name: Unit and API tests (12 tests)
+      - name: Unit and API tests
         run: pnpm test
-      - name: PostgreSQL integrity tests (7 tests)
+      - name: PostgreSQL identity, SMTP, permission and integrity tests
         run: pnpm test:integration
       - name: Build all applications
         run: pnpm build
@@ -74,7 +74,7 @@ jobs:
         run: pnpm db:seed
       - name: Install Chromium and system dependencies
         run: pnpm exec playwright install --with-deps chromium
-      - name: Browser navigation tests (2 tests)
+      - name: Browser setup, authentication, hotel permissions and SMTP tests
         run: pnpm test:e2e
       - name: Upload browser failure artifacts
         if: failure()
@@ -158,6 +158,8 @@ jobs:
           docker compose run --rm --no-deps migrate node dist/prisma/seed.js
       - name: Check pages, assets, API proxy and Worker round trip
         run: docker compose exec -T api node scripts/smoke-compose.mjs
+      - name: Verify compiled authentication and tenant isolation through frontend proxies
+        run: docker compose exec -T api node scripts/smoke-identity.mjs
       - name: Verify host port mappings
         run: |
           curl --fail --silent --output /dev/null http://127.0.0.1:3000/

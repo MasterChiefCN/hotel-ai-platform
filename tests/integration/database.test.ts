@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { Client } from 'pg';
@@ -22,7 +22,7 @@ describe('PostgreSQL 数据完整性', () => {
       await pg.query(`CREATE SCHEMA "${schema}"`);
       await pg.query(`SET search_path TO "${schema}"`);
     } else embedded = new PGlite();
-    for (const file of ['202610230001_initial', '202610230002_integrity']) {
+    for (const file of (await readdir('prisma/migrations')).filter((f) => /^\d/.test(f)).sort()) {
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
@@ -53,7 +53,7 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(28);
+    expect(result.rows[0]?.count).toBe(34);
   });
   it('发放来源幂等，拒绝重复发放', async () => {
     await expect(
@@ -103,7 +103,7 @@ describe('PostgreSQL 数据完整性', () => {
   it('归一化邮箱保证大小写唯一语义', async () => {
     await expect(
       query(
-        'INSERT INTO "User" (id,email,"passwordHash","updatedAt") VALUES ($1,\'UPPER@example.com\',\'hash\',now())',
+        'INSERT INTO "User" (id,username,email,"passwordHash","updatedAt") VALUES ($1,\'upper_user\',\'UPPER@example.com\',\'hash\',now())',
         [randomUUID()],
       ),
     ).rejects.toThrow();

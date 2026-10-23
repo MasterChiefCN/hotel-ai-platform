@@ -11,6 +11,7 @@ for (const [url, expected] of [
   ['http://web:3000/register', 'Hotel AI'],
   ['http://admin:8080/', 'Hotel AI'],
   ['http://admin:8080/api/v1/health/ready', 'ready'],
+  ['http://web:3000/api/v1/auth/options', 'emailVerificationRequired'],
 ]) {
   const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
   assert.equal(response.status, 200, url);
@@ -26,6 +27,17 @@ for (const [url, expected] of [
   }
 }
 console.log('Compose HTTP, assets and API proxy checks passed.');
+for (const url of [
+  'http://api:4000/api/v1/admin/smtp',
+  'http://web:3000/api/v1/auth/me',
+  'http://admin:8080/api/v1/admin/users',
+]) {
+  assert.equal(
+    (await fetch(url)).status,
+    401,
+    'Protected API must reject unauthenticated requests',
+  );
+}
 
 const connection = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: null });
 connection.on('error', () => console.error('Smoke test Redis connection failed.'));

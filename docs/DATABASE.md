@@ -6,7 +6,8 @@
 
 | 领域       | 表                                                                                 |
 | ---------- | ---------------------------------------------------------------------------------- |
-| 身份与酒店 | User、Session、Workspace、Membership、Hotel                                        |
+| 身份与酒店 | User、Session、Workspace、Membership、Hotel、HotelMembership、WorkspaceInvitation  |
+| 认证配置   | EmailVerification、SmtpSettings、PlatformSettings、AuthRateLimit                   |
 | 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion              |
 | 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                |
 | 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger |
@@ -48,6 +49,8 @@ Workspace 是计费和业务数据边界，个人注册自动建一个工作空�
 ## 不变量
 
 - 用户邮箱入库前 trim + lowercase，数据库再次检查。
+- 用户名必填且小写唯一，邮箱可为空。一个工作空间至多一位 OWNER（部分唯一索引），所有权移交使用工作空间行锁和事务。HotelMembership 同时引用酒店/租户及租户成员，不能跨组织赋权。
+- EmailVerification 保存有用途/密码摘要/策略版本绑定的验证码 HMAC 和尝试次数；SMTP 密码仅保存认证加密密文，所有开关变更递增 PlatformSettings.authPolicyVersion。
 - 同一工作空间只允许一个 ACTIVE/PAST_DUE 订阅（部分唯一索引）。
 - 一个订阅同一 startsAt 只能产生一个周期，每个周期只能产生一个发放批次。
 - CreditGrant.sourceKey、CreditLedger.operationKey、PaymentEvent(provider,eventId)、OutboxEvent.dedupeKey 保证各自操作幂等。
@@ -62,8 +65,10 @@ Workspace 是计费和业务数据边界，个人注册自动建一个工作空�
 202610230001_initial：Prisma 生成的表、枚举、索引和外键。
 202610230002_integrity：CHECK、部分唯一索引、不可变触发器。
 
+202610230003_identity：可空邮箱、用户名向前兼容回填、酒店成员/邀请、邮箱挑战、SMTP/平台配置、限流；补充唯一 OWNER、邀请角色和跨组织外键约束。现有账号用户名按 UUID 确定回填，不从邮箱猜测；已存在平台管理员时初始化向导自动关闭。
+
 后续新增迁移，不修改已投产迁移；变更计费字段时设计前向兼容与回填。Prisma schema 不表达全部 SQL 约束，因此禁止 db push。
 
 ## 下一阶段还需落实
 
-密码 Argon2id、会话轮换、验证码/找回密码凭证；平台角色枚举与权限策略；渠道密钥认证加密；订阅周期重叠检查和月末锚点算法；发放/冻结/结算事务；Outbox 派发；真实账目对账。表结构存在不代表这些业务已完成。
+账号、会话、SMTP 验证及权限策略已实现，见 docs/IDENTITY.md。后续仍需：找回密码、邮箱变更；渠道密钥与模型网关；订阅周期重叠检查和月末锚点算法；发放/冻结/结算事务；Outbox 派发；真实账目对账。

@@ -32,6 +32,24 @@ body {
   width: 100%;
   margin: 0 auto;
 }
+.login-card {
+  max-width: 480px;
+  margin: 10vh auto;
+}
+.login-card h1 {
+  font-size: 27px;
+}
+.login-card .ant-alert {
+  margin-bottom: 24px;
+}
+.login-card form {
+  margin-top: 24px;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0 24px;
+}
 @media (max-width: 600px) {
   .content {
     padding: 20px;

@@ -17,7 +17,7 @@ export default function Home() {
           已有账号，去登录 →
         </Link>
       </div>
-      <aside>平台正在建设中。当前提供页面骨架，账号服务将在下一阶段接入。</aside>
+      <aside>账号、工作空间与酒店成员管理已开放；OTA 运营和营销工具将逐步接入。</aside>
     </section>
   );
 }

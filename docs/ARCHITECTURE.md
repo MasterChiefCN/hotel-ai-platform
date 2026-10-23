@@ -27,7 +27,7 @@ packages/config    启动配置校验
 packages/contracts 共享协议与模型适配接口
 packages/database  Prisma Client 工厂
 packages/storage   ObjectStore、COS 与内存适配器
-prisma             28 张表、初始迁移与约束迁移
+prisma             34 张表、三份有序迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```
@@ -35,11 +35,11 @@ docs               数据库、计费、COS、实施状态
 ## 模块顺序
 
 identity → workspaces → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
-API 后续模块放 apps/api/src/modules。此时只有 health 模块已接通，模型 contracts 不代表已有网关实现。
+API 模块放 apps/api/src/modules。identity、workspaces、platform、mail 和 health 已实现；模型 contracts 不代表已有网关实现。认证与权限规则见 docs/IDENTITY.md。
 
 ## 接口规则
 
-前缀 /api/v1；后续以 OpenAPI 导出接口。真实服务端认证以后使用 HttpOnly Cookie，会话凭证只存哈希；管理员权限在服务端独立校验。BigInt 对外传字符串。文本输出采用 SSE；图片通过创建任务和轮询/事件获取结果。
+前缀 /api/v1；开发环境提供 OpenAPI。认证使用 HttpOnly Cookie，会话凭证只存哈希；平台和租户权限在服务端独立校验。默认用户名密码，SMTP 开启后注册和登录增加邮箱验证；网页初始化保护首次管理员。BigInt 对外传字符串。后续文本输出采用 SSE，图片通过异步任务获取结果。
 
 ## 外部调用与一致性
 
@@ -47,7 +47,7 @@ API 后续模块放 apps/api/src/modules。此时只有 health 模块已接通�
 
 ## 运行与可观测性
 
-开发端口只绑定 127.0.0.1；API 默认只允许两个开发前端来源。存活、就绪分离。开发 OpenAPI 在生产禁用。后续增加 requestId、结构化脱敏日志、用量对账与告警；尚未实现生产部署、认证与限流。
+开发/默认部署端口只绑定 127.0.0.1；API 只允许配置的前端来源，写操作校验 Origin、JSON 和会话绑定 CSRF。存活、就绪分离，开发 OpenAPI 在生产禁用；认证已有限流与敏感字段脱敏。Bash 部署、备份及 GHCR 已实现。后续增加 requestId、用量对账、告警与更细的流量治理。
 
 ## 参考
 

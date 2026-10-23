@@ -16,6 +16,8 @@ bash deploy.sh
 
 默认选择 preview，自动生成随机数据库密码和 64 位渠道加密密钥；现有配置不重新生成。若 GHCR 拉取失败，提示输入用户名与 PAT (classic)，令牌需 read:packages 和相应镜像访问权限。输入隐藏，经 stdin 交给 docker login，不写入项目 .env 或日志。Docker 自身的凭据存储仍由该用户的 Docker 配置管理。
 
+部署成功后打开用户端 `/setup` 网页，填写安装码、用户名和密码创建首位平台管理员。安装码在安装目录 `setup-code.txt`，可通过 SFTP 读取，权限 600，不打印到日志。无需执行管理员创建命令。默认 SMTP 关闭，用户只需用户名密码注册登录；后台可选邮件验证见 [账号与权限说明](IDENTITY.md)。
+
 脚本确认 Docker、权限、架构与端口；生成运行文件；拉取并校验三类镜像属于同一提交；固定为 sha-<完整提交> 本地标签；启动 PostgreSQL/Redis、执行迁移、启动 API/Worker/前端；验证页面资源、后台 API 代理和 Worker 心跳。不会调用真实 LLM。
 
 ## 目录与权限
@@ -24,6 +26,7 @@ bash deploy.sh
 /opt/hotel-ai/
 ├── compose.yaml          # 脚本内嵌模板生成，无源码路径和 build
 ├── .env                  # 私密配置，权限 600
+├── setup-code.txt        # 首次网页初始化安装码，权限 600
 ├── deployed-version      # 成功版本、时间和三个镜像 ID
 ├── backups/              # 更新时的数据库、配置和版本备份
 ├── .hotel-ai-deploy       # 目录管理标记
@@ -70,7 +73,7 @@ bash deploy.sh update --tag sha-失败版本SHA --dir /opt/hotel-ai
 
 首次交互可选择 preview 或 cos。preview 使用 development/memory，无需云账号；Next.js 始终运行编译好的 production 产物。cos 模式引导填写地域、含 APPID 的桶名、SecretId、SecretKey 和可选 SecurityToken，服务端设置 production/cos。
 
-密钥输入隐藏；配置不作为 shell 脚本 source。配置值用单引号保存，拒绝换行、单引号和反斜杠等不支持字符，避免读取配置时执行代码。生产 COS 的真实上传仍需另行验证；平台账号与管理员鉴权仍待实现。
+密钥输入隐藏；配置不作为 shell 脚本 source。配置值用单引号保存，拒绝换行、单引号和反斜杠等不支持字符，避免读取配置时执行代码。生产 COS 的真实上传仍需另行验证。账号、管理员鉴权和酒店成员授权已实现。
 
 非交互首次部署示例：
 
@@ -84,7 +87,7 @@ COS 模式通过 DEPLOY_MODE=cos 与 COS_* 环境变量提供配置；GitHub 登
 
 ## 访问
 
-默认绑定服务器 127.0.0.1：用户端 3000、后台 3001、API 4000。当前后台尚无管理员鉴权，远程访问使用 SSH 隧道：
+默认绑定服务器 127.0.0.1：用户端 3000、后台 3001、API 4000。后台仅平台管理员可访问，本地预览远程访问使用 SSH 隧道：
 
 ```sh
 ssh -N -L 3000:127.0.0.1:3000 -L 3001:127.0.0.1:3001 用户名@服务器IP

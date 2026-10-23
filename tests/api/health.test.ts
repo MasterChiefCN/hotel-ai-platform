@@ -5,13 +5,14 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../../apps/api/src/app.module';
 import { InfrastructureService } from '../../apps/api/src/infrastructure.service';
+import { loadEnvironment } from '../../packages/config/src';
 describe('基础健康接口', () => {
   let app: INestApplication;
   const readiness = vi.fn();
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(InfrastructureService)
-      .useValue({ readiness })
+      .useValue({ readiness, env: loadEnvironment() })
       .compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -36,7 +37,7 @@ describe('基础健康接口', () => {
     readiness.mockResolvedValue({ database: true, redis: true });
     await request(app.getHttpServer()).get('/api/v1/health/ready').expect(200);
   });
-  it('未实现的业务接口返回 404', async () => {
-    await request(app.getHttpServer()).post('/api/v1/auth/register').send({}).expect(404);
+  it('注册入口拒绝没有 CSRF 凭证的请求', async () => {
+    await request(app.getHttpServer()).post('/api/v1/auth/register').send({}).expect(403);
   });
 });

@@ -1,12 +1,13 @@
 # Hotel AI Platform
 
-面向酒店管理者与从业者的 AI SaaS 基础工程。此仓库交付 Phase 0：可构建的四个应用、数据库迁移、COS 适配器、测试与开发约定。账号、模型网关和积分业务将在后续阶段实现。
+面向酒店管理者与从业者的 AI SaaS。已完成基础工程，以及账号、会话、工作空间、酒店成员权限和可选 SMTP 邮件验证。模型网关、OTA/营销工具和积分业务按后续阶段接入。
 
 ## 先看哪里
 
 - [Codex 开发约定](AGENTS.md)
 - [架构与模块边界](docs/ARCHITECTURE.md)
 - [数据库与 ER 图](docs/DATABASE.md)
+- [账号、权限分级与可选邮件验证](docs/IDENTITY.md)
 - [积分与订阅规则](docs/BILLING.md)
 - [COS 接入](docs/COS.md)
 - [实施顺序和验收](docs/ROADMAP.md)
@@ -61,7 +62,7 @@ pnpm dev
 | API 就绪     | http://localhost:4000/api/v1/health/ready |
 | 开发 OpenAPI | http://localhost:4000/api/docs            |
 
-用户端登录/注册按钮暂时禁用；后台只展示模块入口，不提供管理员会话或业务操作。存活接口不依赖基础设施，就绪接口检查 PostgreSQL 和 Redis；COS 按需接入，不阻塞平台登录。
+首次访问用户端 `/setup`，填写安装码、用户名、密码创建平台管理员。本地安装码在 `.env` 的 `SETUP_TOKEN`；Bash 部署后在安装目录 `setup-code.txt`（600 权限，可通过 SFTP 读取）。默认注册登录仅需用户名和密码，SMTP 为后台可选配置；开启后注册与登录均需邮件验证码。完整规则和操作顺序见 [账号与权限说明](docs/IDENTITY.md)。存活接口不依赖基础设施，就绪接口检查 PostgreSQL 和 Redis。
 
 ## 常用命令
 
@@ -96,12 +97,12 @@ node --env-file=.env dist/apps/worker/src/main.js
 pnpm --filter @hotel/web start
 ```
 
-后台静态产物位于 apps/admin/dist。Compose 现在包含完整应用运行环境；对外部署前仍需先完成身份与权限模块，配置 TLS、生产密钥、私有 COS 和备份。
+后台静态产物位于 apps/admin/dist。Compose 包含完整运行环境；对外部署配置 HTTPS、正确的 WEB_ORIGIN/ADMIN_ORIGIN、生产密钥、私有 COS 和备份。生产 Cookie 使用 Secure，不能通过未加密 HTTP 完成登录。
 
 ## 从 Codex 继续开发
 
 把此目录作为 Codex 项目打开。建议第一条任务：
 
-> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md，实施 Phase 1 账号与权限模块，完成邮箱密码注册、登录、登出、会话吊销、自动创建个人工作空间、管理员接口守卫；接通现有用户页面，运行规定测试并更新状态文档。
+> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/IDENTITY.md，实施 Phase 2 渠道与模型目录。复用现有会话、平台管理员守卫、租户权限和密钥认证加密；完成验证并更新状态文档。
 
 若本机没有 Docker，仍可执行 `pnpm test`、`pnpm test:integration`、`pnpm build` 和前端开发；API 就绪与 Worker 需要真实 PostgreSQL/Redis。

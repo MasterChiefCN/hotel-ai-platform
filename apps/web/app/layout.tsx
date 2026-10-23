@@ -14,12 +14,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             Hotel AI<span>酒店智能运营</span>
           </Link>
           <nav aria-label="主导航">
+            <Link href="/dashboard">工作空间</Link>
             <Link href="/login">登录</Link>
             <Link href="/register">注册</Link>
           </nav>
         </header>
         <main>{children}</main>
-        <footer>Hotel AI · 开发基础阶段</footer>
+        <footer>Hotel AI · 酒店智能运营平台</footer>
       </body>
     </html>
   );

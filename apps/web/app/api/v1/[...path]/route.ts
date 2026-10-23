@@ -1,0 +1,61 @@
+// 运行时代理，浏览器始终调用同源 API，安装后可配置内部 API 地址。
+export const dynamic = 'force-dynamic';
+async function proxy(request: Request) {
+  const incoming = new URL(request.url);
+  const url = new URL(
+    incoming.pathname + incoming.search,
+    process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000',
+  );
+  const headers = new Headers();
+  for (const name of ['cookie', 'origin', 'content-type', 'x-csrf-token', 'user-agent']) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  let body: ArrayBuffer | undefined;
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    const maximum = 65536;
+    if (Number(request.headers.get('content-length') ?? 0) > maximum)
+      return Response.json({ message: '请求内容过大' }, { status: 413 });
+    const reader = request.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (reader) {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > maximum) {
+          await reader.cancel();
+          return Response.json({ message: '请求内容过大' }, { status: 413 });
+        }
+        chunks.push(part.value);
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    body = bytes.buffer;
+  }
+  try {
+    const response = await fetch(url, {
+      method: request.method,
+      headers,
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30000),
+      body,
+    });
+    const outgoing = new Headers({
+      'Content-Type': response.headers.get('content-type') ?? 'application/json',
+      'Cache-Control': 'no-store',
+    });
+    for (const cookie of response.headers.getSetCookie()) outgoing.append('Set-Cookie', cookie);
+    return new Response(response.body, { status: response.status, headers: outgoing });
+  } catch {
+    return Response.json({ message: '账号服务暂不可用，请稍后重试' }, { status: 502 });
+  }
+}
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };

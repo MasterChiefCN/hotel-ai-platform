@@ -35,6 +35,7 @@ COPY --from=server-build --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json ./
 COPY --chown=node:node prisma ./prisma
 COPY --chown=node:node scripts/smoke-compose.mjs ./scripts/smoke-compose.mjs
+COPY --chown=node:node scripts/smoke-identity.mjs ./scripts/smoke-identity.mjs
 USER node
 EXPOSE 4000
 CMD ["node", "dist/apps/api/src/main.js"]
@@ -45,7 +46,7 @@ RUN pnpm --filter @hotel/web build
 
 FROM node:24-bookworm-slim AS web
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 API_INTERNAL_URL=http://api:4000
 COPY --from=web-build --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=web-build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=web-build --chown=node:node /app/apps/web/public ./apps/web/public

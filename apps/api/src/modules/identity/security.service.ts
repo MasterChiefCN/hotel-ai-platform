@@ -1,0 +1,169 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  HttpException,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import type { Session, User } from '@prisma/client';
+import { randomInt } from 'node:crypto';
+import { InfrastructureService } from '../../infrastructure.service';
+import { keyedHash, randomToken, safeEqual, tokenHash } from '../../../../../packages/security/src';
+
+export type AuthRequest = Request & { identity: { user: User; session: Session } };
+export const SESSION_COOKIE = 'hotel_session';
+const CSRF_COOKIE = 'hotel_csrf';
+
+export function cookie(req: Request, name: string): string {
+  const part = req.headers.cookie
+    ?.split(';')
+    .map((v) => v.trim())
+    .find((v) => v.startsWith(`${name}=`));
+  return part?.slice(name.length + 1) ?? '';
+}
+
+@Injectable()
+export class SecurityService {
+  constructor(@Inject(InfrastructureService) private readonly infra: InfrastructureService) {}
+
+  cookieOptions(req: Request) {
+    return {
+      httpOnly: true,
+      secure:
+        this.infra.env.NODE_ENV === 'production' ||
+        req.headers.origin?.startsWith('https://') === true,
+      sameSite: 'lax' as const,
+      path: '/api/v1',
+    };
+  }
+  setSession(req: Request, res: Response, token: string, expires: Date) {
+    res.cookie(SESSION_COOKIE, token, { ...this.cookieOptions(req), expires });
+    res.clearCookie(CSRF_COOKIE, this.cookieOptions(req));
+  }
+  clearSession(req: Request, res: Response) {
+    res.clearCookie(SESSION_COOKIE, this.cookieOptions(req));
+    res.clearCookie(CSRF_COOKIE, this.cookieOptions(req));
+  }
+  csrf(req: Request, res: Response) {
+    const payload = `${randomToken()}.${Date.now()}`;
+    const signature = keyedHash(
+      this.infra.env.CHANNEL_ENCRYPTION_KEY,
+      'csrf',
+      `${tokenHash(cookie(req, SESSION_COOKIE))}.${payload}`,
+    );
+    const token = `${payload}.${signature}`;
+    res.cookie(CSRF_COOKIE, token, { ...this.cookieOptions(req), maxAge: 3600000 });
+    res.setHeader('Cache-Control', 'no-store');
+    return { csrfToken: token };
+  }
+  checkCsrf(req: Request) {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
+    const allowed = new Set([this.infra.env.WEB_ORIGIN, this.infra.env.ADMIN_ORIGIN]);
+    if (this.infra.env.NODE_ENV !== 'production') {
+      for (const origin of [...allowed]) {
+        const url = new URL(origin);
+        if (url.hostname === 'localhost') {
+          url.hostname = '127.0.0.1';
+          allowed.add(url.origin);
+        }
+      }
+    }
+    const token = req.get('x-csrf-token') ?? '';
+    if (
+      !allowed.has(req.get('origin') ?? '') ||
+      !/^application\/json(?:;|$)/i.test(req.get('content-type') ?? '') ||
+      !safeEqual(token, cookie(req, CSRF_COOKIE))
+    )
+      throw new ForbiddenException('请求来源或 CSRF 校验失败');
+    const [nonce, timestamp, signature] = token.split('.');
+    const age = Date.now() - Number(timestamp);
+    const expected = keyedHash(
+      this.infra.env.CHANNEL_ENCRYPTION_KEY,
+      'csrf',
+      `${tokenHash(cookie(req, SESSION_COOKIE))}.${nonce}.${timestamp}`,
+    );
+    if (
+      !nonce ||
+      !signature ||
+      !Number.isFinite(age) ||
+      age < 0 ||
+      age > 3600000 ||
+      !safeEqual(signature, expected)
+    )
+      throw new ForbiddenException('CSRF 凭证无效，请刷新后重试');
+  }
+  async authenticate(req: AuthRequest) {
+    const token = cookie(req, SESSION_COOKIE);
+    if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) throw new UnauthorizedException('请先登录');
+    const session = await this.infra.database.session.findUnique({
+      where: { tokenHash: tokenHash(token) },
+      include: { user: true },
+    });
+    const policy = await this.infra.database.platformSettings.findUnique({
+      where: { id: 'default' },
+    });
+    const smtp = await this.infra.database.smtpSettings.findUnique({
+      where: { id: 'default' },
+      select: { enabled: true },
+    });
+    if (
+      !session ||
+      session.revokedAt ||
+      session.expiresAt <= new Date() ||
+      session.user.status !== 'ACTIVE' ||
+      session.authPolicyVersion !== policy?.authPolicyVersion ||
+      (smtp?.enabled && (!session.emailMfaVerified || !session.user.emailVerifiedAt))
+    )
+      throw new UnauthorizedException('会话已失效，请重新登录');
+    req.identity = { user: session.user, session };
+    if (Date.now() - session.lastSeenAt.getTime() > 60000)
+      await this.infra.database.session.updateMany({
+        where: { id: session.id, revokedAt: null },
+        data: { lastSeenAt: new Date() },
+      });
+  }
+  async limit(scope: string, value: string, maximum: number, seconds: number) {
+    const key = keyedHash(this.infra.env.CHANNEL_ENCRYPTION_KEY, `rate:${scope}`, value);
+    const resetAt = new Date(Date.now() + seconds * 1000);
+    const rows = await this.infra.database.$queryRaw<{ count: number }[]>`
+      INSERT INTO "AuthRateLimit" (key, count, "resetAt") VALUES (${key}, 1, ${resetAt})
+      ON CONFLICT (key) DO UPDATE SET
+        count = CASE WHEN "AuthRateLimit"."resetAt" <= now() THEN 1 ELSE "AuthRateLimit".count + 1 END,
+        "resetAt" = CASE WHEN "AuthRateLimit"."resetAt" <= now() THEN EXCLUDED."resetAt" ELSE "AuthRateLimit"."resetAt" END
+      RETURNING count`;
+    if (randomInt(100) === 0)
+      await this.infra.database.authRateLimit.deleteMany({
+        where: { resetAt: { lt: new Date() } },
+      });
+    if ((rows[0]?.count ?? maximum + 1) > maximum)
+      throw new HttpException('操作过于频繁，请稍后再试', 429);
+  }
+}
+
+@Injectable()
+export class CsrfGuard implements CanActivate {
+  constructor(@Inject(SecurityService) private readonly security: SecurityService) {}
+  canActivate(context: ExecutionContext) {
+    this.security.checkCsrf(context.switchToHttp().getRequest<Request>());
+    return true;
+  }
+}
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(@Inject(SecurityService) private readonly security: SecurityService) {}
+  async canActivate(context: ExecutionContext) {
+    await this.security.authenticate(context.switchToHttp().getRequest<AuthRequest>());
+    return true;
+  }
+}
+@Injectable()
+export class PlatformGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    if (context.switchToHttp().getRequest<AuthRequest>().identity.user.platformRole !== 'ADMIN')
+      throw new ForbiddenException('需要平台管理员权限');
+    return true;
+  }
+}

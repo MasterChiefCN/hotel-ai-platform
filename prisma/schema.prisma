@@ -18,6 +18,12 @@ enum MemberRole {
   MEMBER
 }
 
+enum HotelRole {
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
 enum SubscriptionStatus {
   ACTIVE
   PAST_DUE
@@ -50,36 +56,42 @@ enum LedgerKind {
 }
 
 model User {
-  id              String       @id @default(uuid()) @db.Uuid
-  email           String       @unique @db.VarChar(254)
-  passwordHash    String
-  displayName     String?      @db.VarChar(100)
-  status          UserStatus   @default(ACTIVE)
-  platformRole    String       @default("USER") @db.VarChar(30)
-  emailVerifiedAt DateTime?    @db.Timestamptz(3)
-  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
-  sessions        Session[]
-  memberships     Membership[]
-  requests        AiRequest[]
+  id               String            @id @default(uuid()) @db.Uuid
+  username         String            @unique @db.VarChar(32)
+  email            String?           @unique @db.VarChar(254)
+  passwordHash     String
+  displayName      String?           @db.VarChar(100)
+  status           UserStatus        @default(ACTIVE)
+  platformRole     String            @default("USER") @db.VarChar(30)
+  emailVerifiedAt  DateTime?         @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  sessions         Session[]
+  memberships      Membership[]
+  requests         AiRequest[]
+  hotelMemberships HotelMembership[]
 }
 
 model Session {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  tokenHash String    @unique
-  expiresAt DateTime  @db.Timestamptz(3)
-  revokedAt DateTime? @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  tokenHash         String    @unique
+  expiresAt         DateTime  @db.Timestamptz(3)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt        DateTime  @default(now()) @db.Timestamptz(3)
+  userAgent         String?   @db.VarChar(300)
+  emailMfaVerified  Boolean   @default(false)
+  authPolicyVersion Int       @default(1)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
 }
 
 model Workspace {
-  id            String         @id @default(uuid()) @db.Uuid
-  name          String         @db.VarChar(120)
-  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  id            String                @id @default(uuid()) @db.Uuid
+  name          String                @db.VarChar(120)
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
   memberships   Membership[]
   hotels        Hotel[]
   subscriptions Subscription[]
@@ -87,30 +99,114 @@ model Workspace {
   requests      AiRequest[]
   assets        Asset[]
   orders        Order[]
+  invitations   WorkspaceInvitation[]
 }
 
 model Membership {
-  workspaceId String     @db.Uuid
-  userId      String     @db.Uuid
-  role        MemberRole @default(MEMBER)
-  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
-  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  user        User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workspaceId      String            @db.Uuid
+  userId           String            @db.Uuid
+  role             MemberRole        @default(MEMBER)
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  hotelMemberships HotelMembership[]
 
   @@id([workspaceId, userId])
   @@index([userId])
 }
 
 model Hotel {
-  id          String    @id @default(uuid()) @db.Uuid
-  workspaceId String    @db.Uuid
-  name        String    @db.VarChar(200)
-  timezone    String    @default("Asia/Shanghai") @db.VarChar(64)
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  id          String                @id @default(uuid()) @db.Uuid
+  workspaceId String                @db.Uuid
+  name        String                @db.VarChar(200)
+  timezone    String                @default("Asia/Shanghai") @db.VarChar(64)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  memberships HotelMembership[]
+  invitations WorkspaceInvitation[]
 
   @@unique([id, workspaceId])
   @@index([workspaceId])
+}
+
+model HotelMembership {
+  hotelId     String     @db.Uuid
+  workspaceId String     @db.Uuid
+  userId      String     @db.Uuid
+  role        HotelRole  @default(MEMBER)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  hotel       Hotel      @relation(fields: [hotelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  membership  Membership @relation(fields: [workspaceId, userId], references: [workspaceId, userId], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([hotelId, userId])
+  @@index([workspaceId, userId])
+}
+
+model WorkspaceInvitation {
+  id          String     @id @default(uuid()) @db.Uuid
+  workspaceId String     @db.Uuid
+  email       String?    @db.VarChar(254)
+  inviteeId   String?    @db.Uuid
+  role        MemberRole @default(MEMBER)
+  hotelId     String?    @db.Uuid
+  hotelRole   HotelRole?
+  invitedBy   String     @db.Uuid
+  expiresAt   DateTime   @db.Timestamptz(3)
+  acceptedAt  DateTime?  @db.Timestamptz(3)
+  revokedAt   DateTime?  @db.Timestamptz(3)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  hotel       Hotel?     @relation(fields: [hotelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+
+  @@index([workspaceId, expiresAt])
+}
+
+// 邮箱验证码仅保存带密钥哈希；错误次数和冷却时间跨 API 实例共享。
+model EmailVerification {
+  id             String    @id @db.Char(64)
+  email          String    @db.VarChar(254)
+  purpose        String    @db.VarChar(20)
+  userId         String?   @db.Uuid
+  credentialHash String?   @db.Char(64)
+  policyVersion  Int
+  codeHash       String
+  attempts       Int       @default(0)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  sentAt         DateTime  @default(now()) @db.Timestamptz(3)
+  consumedAt     DateTime? @db.Timestamptz(3)
+
+  @@index([email, purpose, sentAt])
+  @@index([expiresAt])
+}
+
+model PlatformSettings {
+  id                String    @id @default("default") @db.VarChar(20)
+  initializedAt     DateTime? @db.Timestamptz(3)
+  authPolicyVersion Int       @default(1)
+}
+
+model SmtpSettings {
+  id                   String   @id @default("default") @db.VarChar(20)
+  host                 String   @db.VarChar(253)
+  port                 Int
+  security             String   @db.VarChar(20)
+  username             String   @db.VarChar(254)
+  encryptedPassword    String?
+  encryptionKeyVersion Int      @default(1)
+  fromEmail            String   @db.VarChar(254)
+  fromName             String   @db.VarChar(100)
+  enabled              Boolean  @default(false)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// 只存 IP/账号的 HMAC 摘要及窗口计数，不存明文登录标识。
+model AuthRateLimit {
+  key     String   @id @db.Char(64)
+  count   Int      @default(1)
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
 }
 
 model Provider {
