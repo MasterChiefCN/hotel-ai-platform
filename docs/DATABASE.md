@@ -51,13 +51,14 @@ User 是业务数据和计费归属边界，共 29 张表。每个用户一个 C
 - 用户名必填且小写唯一，邮箱可为空；平台角色只允许 USER/ADMIN。注册不创建任何组织或酒店。
 - EmailVerification 保存有用途/密码摘要/策略版本绑定的验证码 HMAC 和尝试次数；SMTP 密码仅保存认证加密密文，所有开关变更递增 PlatformSettings.authPolicyVersion。
 - 同一用户只允许一个 ACTIVE/PAST_DUE 订阅（部分唯一索引）。
-- 一个订阅同一 startsAt 只能产生一个周期，每个周期只能产生一个发放批次。
+- 一个订阅同一 startsAt 只能有一个未撤销周期，每个周期只能产生一个发放批次；退款周期以 voidedAt 保留，允许重新购买对应月度周期。
 - CreditGrant.sourceKey、CreditLedger.operationKey、PaymentEvent(provider,eventId)、OutboxEvent.dedupeKey 保证各自操作幂等。
 - 请求幂等范围为用户；同 key 不同 payloadHash 的冲突由服务层处理。
-- remaining 包含 held；必须 0 ≤ held ≤ remaining ≤ amount。跨表分配之和由计费事务维护，尚无计费实现。
+- remaining 包含 held；必须 0 ≤ held ≤ remaining ≤ amount。跨表分配之和由共用计费核心在个人账户锁内维护，见 BILLING.md。
 - 缓存 Token 是输入 Token 子集，不能重复计算；缺失实际用量或成本保留 NULL。
-- 流水只追加，审计只追加，套餐和价格版本只追加。SQL 触发器阻止 UPDATE/DELETE；数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
-- 套餐权限 JSON、模型能力 JSON、价格 JSON 在模块阶段加入版本化 Zod 校验。当前不应据其直接收费。
+- 流水、审计、支付事件、套餐和价格版本只追加。SQL 触发器阻止 UPDATE/DELETE；订单金额/用户/版本/幂等键/周期快照禁止改写。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
+- 套餐仅 CNY 月付，周期以北京时间自然月结束；SubscriptionPeriod.planVersionId 固定该期权益，续订采用新版本不会改变本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
+- 模型能力和价格 JSON 通过渠道模块 Zod 校验；套餐当前仅月度积分和价格，entitlements.schemaVersion=1，其他模型权限以后接入。用户实际模型费率计算仍待生成网关实现。
 
 ## 全新安装基线
 
@@ -68,6 +69,8 @@ User 是业务数据和计费归属边界，共 29 张表。每个用户一个 C
 
 只能在新的空数据库及新的 Docker 卷部署，不能向旧安装执行 update。此后新增迁移，不能改写已发布基线。Prisma schema 不表达全部 SQL 约束，禁止 db push。
 
+新增 202610230003_billing：保留两份已发布基线，追加周期套餐版本、订单窗口/幂等/支付状态与快照保护、同用户复合外键、自然月校验、唯一待确认申请和支付事件只追加。共三份迁移，仍为 29 张表；可从当前无组织版本通过正式 migrate deploy 应用，不提供更早组织/酒店版本的数据转换。
+
 ## 下一阶段还需落实
 
-账号、会话、SMTP 验证及权限策略已实现，见 docs/IDENTITY.md。后续仍需：找回密码、邮箱变更；用户模型网关与完整计费调用；订阅周期重叠检查和月末锚点算法；发放/冻结/结算事务；Outbox 派发；真实账目对账。
+账号/SMTP、套餐订阅、自然月发放/到期、冻结/结算/释放/未知核对状态已实现。账务服务锁个人账户，限制同一有效订阅、同套餐连续续订及唯一周期发放。后续仍需：找回密码、邮箱变更、用户模型网关与实际费用计算、Outbox 派发、微信支付和真实账目对账。

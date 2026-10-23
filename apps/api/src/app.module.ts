@@ -15,9 +15,23 @@ import { PlatformController } from './modules/platform/platform.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
 import { ChannelsService } from './modules/channels/channels.service';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
+import {
+  BillingController,
+  AdminBillingController,
+  WechatPlaceholderController,
+} from './modules/billing/billing.controller';
+import { BillingService } from './modules/billing/billing.service';
 
 @Module({
-  controllers: [HealthController, IdentityController, PlatformController, ChannelsController],
+  controllers: [
+    HealthController,
+    IdentityController,
+    PlatformController,
+    ChannelsController,
+    BillingController,
+    AdminBillingController,
+    WechatPlaceholderController,
+  ],
   providers: [
     InfrastructureService,
     IdentityService,
@@ -29,6 +43,7 @@ import { OpenAiTransport } from '../../../packages/providers/src/transport';
     PlatformGuard,
     ChannelsService,
     OpenAiTransport,
+    BillingService,
   ],
 })
 export class AppModule {}

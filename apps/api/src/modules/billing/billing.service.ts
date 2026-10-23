@@ -1,0 +1,356 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { InfrastructureService } from '../../infrastructure.service';
+import { SecurityService, type AuthRequest } from '../identity/security.service';
+import { parse, uuidSchema } from '../validation';
+import { verifyPassword } from '../../../../../packages/security/src';
+import { BillingError, monthEnd } from '../../../../../packages/billing/src/calendar';
+import { lockAccount } from '../../../../../packages/billing/src/credits';
+import {
+  confirmOrder,
+  createOrder,
+  refundOrder,
+  synchronize,
+} from '../../../../../packages/billing/src/subscriptions';
+
+type Tx = Prisma.TransactionClient;
+const positive = z.string().regex(/^[1-9][0-9]{0,14}$/, '请输入不超过 15 位的正整数');
+const planSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  enabled: z.boolean(),
+  monthlyCredits: positive,
+  priceMinor: positive,
+  expectedVersion: z.number().int().positive().optional(),
+});
+const pageSchema = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) });
+const orderInclude = {
+  user: { select: { username: true } },
+  planVersion: { include: { plan: true } },
+} as const;
+type OrderWithView = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
+function orderView(o: OrderWithView) {
+  return {
+    id: o.id,
+    orderNo: o.orderNo,
+    userId: o.userId,
+    username: o.user.username,
+    planName: o.planVersion.plan.name,
+    planVersionId: o.planVersionId,
+    amountMinor: o.amountMinor.toString(),
+    currency: o.currency,
+    monthlyCredits: o.planVersion.monthlyCredits.toString(),
+    status: o.status,
+    startsAt: o.startsAt,
+    endsAt: o.endsAt,
+    expiresAt: o.expiresAt,
+    paidAt: o.paidAt,
+    createdAt: o.createdAt,
+    paymentProvider: o.paymentProvider,
+  };
+}
+@Injectable()
+export class BillingService {
+  constructor(
+    @Inject(InfrastructureService) private readonly infra: InfrastructureService,
+    @Inject(SecurityService) private readonly security: SecurityService,
+  ) {}
+  private async run<T>(fn: (tx: Tx) => Promise<T>) {
+    try {
+      return await this.infra.database.$transaction(fn, { timeout: 10000 });
+    } catch (error) {
+      if (error instanceof BillingError) throw new HttpException(error.message, error.status);
+      throw error;
+    }
+  }
+  private async actor(tx: Tx, req: AuthRequest, admin = false) {
+    // 与停用、角色、改密和 SMTP 策略变更互斥。先政策锁，再个人账务锁。
+    await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR SHARE`;
+    const session = await tx.session.findUnique({
+      where: { id: req.identity.session.id },
+      include: { user: true },
+    });
+    const policy = await tx.platformSettings.findUniqueOrThrow({ where: { id: 'default' } });
+    if (
+      !session ||
+      session.userId !== req.identity.user.id ||
+      session.revokedAt ||
+      session.expiresAt <= new Date() ||
+      session.authPolicyVersion !== policy.authPolicyVersion ||
+      session.user.status !== 'ACTIVE' ||
+      session.user.passwordHash !== req.identity.user.passwordHash ||
+      (admin && session.user.platformRole !== 'ADMIN')
+    )
+      throw new ForbiddenException('账号状态或会话已变化，请重新登录');
+    return session.user.id;
+  }
+  async plans(admin = false) {
+    const plans = await this.infra.database.plan.findMany({
+      where: admin ? {} : { enabled: true },
+      include: { versions: { orderBy: { version: 'desc' }, ...(admin ? {} : { take: 1 }) } },
+      orderBy: { code: 'asc' },
+    });
+    return plans.map((p) => ({
+      ...p,
+      versions: p.versions.map((v) => ({
+        id: v.id,
+        version: v.version,
+        monthlyCredits: v.monthlyCredits.toString(),
+        priceMinor: v.priceMinor.toString(),
+        currency: v.currency,
+        createdAt: v.createdAt,
+      })),
+    }));
+  }
+  async savePlan(req: AuthRequest, id: string | null, body: unknown) {
+    const data = parse(
+      id
+        ? planSchema.strict()
+        : planSchema.extend({ code: z.string().regex(/^[a-z][a-z0-9_-]{1,79}$/) }).strict(),
+      body,
+    );
+    await this.run(async (tx) => {
+      const actorId = await this.actor(tx, req, true);
+      let plan;
+      if (id) {
+        await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${id}::uuid FOR UPDATE`;
+        plan = await tx.plan.findUnique({
+          where: { id },
+          include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
+        });
+        if (!plan) throw new NotFoundException('套餐不存在');
+        if (data.expectedVersion !== plan.versions[0]?.version)
+          throw new ConflictException('套餐已变化，请刷新后重试');
+      } else {
+        if (!('code' in data) || typeof data.code !== 'string')
+          throw new BadRequestException('缺少套餐标识');
+        plan = {
+          ...(await tx.plan.create({
+            data: { code: data.code, name: data.name, enabled: data.enabled },
+          })),
+          versions: [],
+        };
+      }
+      const current = plan.versions[0];
+      if (
+        !current ||
+        current.monthlyCredits !== BigInt(data.monthlyCredits) ||
+        current.priceMinor !== BigInt(data.priceMinor)
+      )
+        await tx.planVersion.create({
+          data: {
+            planId: plan.id,
+            version: (current?.version ?? 0) + 1,
+            monthlyCredits: BigInt(data.monthlyCredits),
+            priceMinor: BigInt(data.priceMinor),
+            billingMonths: 1,
+            concurrency: 2,
+            entitlements: { schemaVersion: 1 },
+          },
+        });
+      await tx.plan.update({
+        where: { id: plan.id },
+        data: { name: data.name, enabled: data.enabled },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: id ? 'billing.plan-update' : 'billing.plan-create',
+          targetType: 'Plan',
+          targetId: plan.id,
+          detail: {
+            enabled: data.enabled,
+            monthlyCredits: data.monthlyCredits,
+            priceMinor: data.priceMinor,
+          },
+        },
+      });
+    });
+    return this.plans(true);
+  }
+  async summary(userId: string) {
+    return this.run(async (tx) => {
+      await lockAccount(tx, userId);
+      const now = new Date();
+      await synchronize(tx, userId, now);
+      const grants = await tx.creditGrant.findMany({
+        where: { userId, validFrom: { lte: now }, expiresAt: { gt: now } },
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+      });
+      const subscription = await tx.subscription.findFirst({
+        where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { gt: now } },
+        include: {
+          periods: {
+            where: { endsAt: { gt: now }, order: { status: 'PAID' } },
+            include: { planVersion: { include: { plan: true } } },
+            orderBy: { startsAt: 'asc' },
+          },
+        },
+      });
+      const current = subscription?.periods.find((p) => p.startsAt <= now);
+      const next = subscription?.periods.find((p) => p.startsAt > now);
+      const frozen = await tx.creditGrant.aggregate({ where: { userId }, _sum: { held: true } });
+      return {
+        available: grants.reduce((sum, g) => sum + g.remaining - g.held, 0n).toString(),
+        held: (frozen._sum.held ?? 0n).toString(),
+        nextResetAt: monthEnd(now),
+        subscription:
+          subscription && current
+            ? {
+                id: subscription.id,
+                planId: current.planVersion.planId,
+                planName: current.planVersion.plan.name,
+                paidThrough: subscription.paidThrough,
+                monthlyCredits: current.planVersion.monthlyCredits.toString(),
+                priceMinor: current.planVersion.priceMinor.toString(),
+                endsAt: current.endsAt,
+                nextPeriod: next
+                  ? {
+                      startsAt: next.startsAt,
+                      monthlyCredits: next.planVersion.monthlyCredits.toString(),
+                      planName: next.planVersion.plan.name,
+                    }
+                  : null,
+              }
+            : null,
+        grants: grants.map((g) => ({
+          id: g.id,
+          amount: g.amount.toString(),
+          remaining: g.remaining.toString(),
+          held: g.held.toString(),
+          validFrom: g.validFrom,
+          expiresAt: g.expiresAt,
+        })),
+      };
+    });
+  }
+  async orders(query: unknown, userId?: string) {
+    const { page } = parse(pageSchema, query);
+    const where = userId ? { userId } : {};
+    const [orders, total] = await Promise.all([
+      this.infra.database.order.findMany({
+        where,
+        include: orderInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 20,
+        skip: (page - 1) * 20,
+      }),
+      this.infra.database.order.count({ where }),
+    ]);
+    return {
+      items: orders.map((o) =>
+        orderView(
+          o.status === 'PENDING' && o.expiresAt <= new Date() ? { ...o, status: 'EXPIRED' } : o,
+        ),
+      ),
+      total,
+      page,
+    };
+  }
+  async ledger(userId: string, query: unknown) {
+    const { page } = parse(pageSchema, query);
+    await this.summary(userId);
+    const [items, total] = await Promise.all([
+      this.infra.database.creditLedger.findMany({
+        where: { userId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * 20,
+        take: 20,
+      }),
+      this.infra.database.creditLedger.count({ where: { userId } }),
+    ]);
+    return {
+      items: items.map((l) => ({
+        id: l.id,
+        kind: l.kind,
+        deltaRemaining: l.deltaRemaining.toString(),
+        deltaHeld: l.deltaHeld.toString(),
+        reason: l.reason,
+        createdAt: l.createdAt,
+      })),
+      total,
+      page,
+    };
+  }
+  async create(req: AuthRequest, body: unknown) {
+    const data = parse(
+      z
+        .object({
+          planVersionId: uuidSchema,
+          idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
+          acceptCalendarMonth: z.literal(true),
+        })
+        .strict(),
+      body,
+    );
+    await this.security.limit('billing-order', req.identity.user.id, 20, 900);
+    const order = await this.run(async (tx) => {
+      const userId = await this.actor(tx, req);
+      await lockAccount(tx, userId);
+      return createOrder(tx, userId, data.planVersionId, data.idempotencyKey, new Date());
+    });
+    return orderView(
+      await this.infra.database.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: orderInclude,
+      }),
+    );
+  }
+  async cancel(req: AuthRequest, id: string) {
+    await this.run(async (tx) => {
+      const userId = await this.actor(tx, req);
+      await lockAccount(tx, userId);
+      const order = await tx.order.findFirst({ where: { id, userId } });
+      if (!order) throw new NotFoundException('订单不存在');
+      if (order.status === 'CANCELED') return;
+      if (order.status !== 'PENDING') throw new ConflictException('仅可取消待确认的申请');
+      await tx.order.update({ where: { id }, data: { status: 'CANCELED' } });
+    });
+    return { canceled: true };
+  }
+  async payment(req: AuthRequest, id: string, body: unknown, refund = false) {
+    const data = parse(
+      z
+        .object({
+          currentPassword: z.string().min(1).max(128),
+          reason: z.string().trim().min(2).max(300),
+          amountMinor: positive,
+        })
+        .strict(),
+      body,
+    );
+    await this.security.limit('billing-manual', req.identity.user.id, 20, 900);
+    if (!(await verifyPassword(req.identity.user.passwordHash, data.currentPassword)))
+      throw new BadRequestException('当前管理员密码错误');
+    const order = await this.run(async (tx) => {
+      const actorId = await this.actor(tx, req, true);
+      const target = await tx.order.findUnique({ where: { id } });
+      if (!target) throw new NotFoundException('订单不存在');
+      if (target.amountMinor !== BigInt(data.amountMinor))
+        throw new ConflictException('确认金额与订单金额不符');
+      await lockAccount(tx, target.userId);
+      return refund
+        ? refundOrder(tx, id, actorId, data.reason, new Date())
+        : confirmOrder(tx, id, actorId, data.reason, new Date());
+    });
+    return orderView(
+      await this.infra.database.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: orderInclude,
+      }),
+    );
+  }
+  async wechat(userId: string, id: string) {
+    if (!(await this.infra.database.order.findFirst({ where: { id, userId } })))
+      throw new NotFoundException('订单不存在');
+    throw new HttpException('微信支付尚未接入，暂不支持在线付款', 501);
+  }
+}

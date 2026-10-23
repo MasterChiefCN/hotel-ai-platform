@@ -1,0 +1,665 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import type { Prisma } from '@prisma/client';
+import type { AuthRequest } from '../../apps/api/src/modules/identity/security.service';
+import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
+import { fixturePassword, testApplication } from '../support/application';
+import { Credits, lockAccount } from '../../packages/billing/src/credits';
+import {
+  confirmOrder,
+  createOrder,
+  maintainBilling,
+  refundOrder,
+} from '../../packages/billing/src/subscriptions';
+type Agent = ReturnType<typeof request.agent>;
+
+describe('套餐、自然月订阅及个人积分事务', () => {
+  let f: Awaited<ReturnType<typeof testApplication>>;
+  let admin: Agent;
+  let user: Agent;
+  let stranger: Agent;
+  let userId: string;
+  let otherId: string;
+  let adminId: string;
+  let planId: string;
+  let versionId: string;
+  let orderId: string;
+  const agent = () => request.agent(f.app.getHttpServer());
+  const tx = <T>(fn: (client: Prisma.TransactionClient) => Promise<T>) =>
+    f.database.$transaction(fn, { timeout: 10000 });
+  async function mutate(
+    client: Agent,
+    path: string,
+    data: object,
+    status = 201,
+    method: 'post' | 'patch' = 'post',
+  ) {
+    const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+    return client[method](`/api/v1${path}`)
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .send(data)
+      .expect(status);
+  }
+  const manual = (amountMinor = '1500') => ({
+    currentPassword: fixturePassword,
+    reason: '线下实际收款核对',
+    amountMinor,
+  });
+  beforeAll(async () => {
+    f = await testApplication();
+    admin = agent();
+    user = agent();
+    stranger = agent();
+    adminId = (
+      await mutate(admin, '/auth/setup', { username: 'billing_admin', password: fixturePassword })
+    ).body.user.id;
+    userId = (
+      await mutate(user, '/auth/register', { username: 'subscriber', password: fixturePassword })
+    ).body.user.id;
+    otherId = (
+      await mutate(stranger, '/auth/register', {
+        username: 'other_subscriber',
+        password: fixturePassword,
+      })
+    ).body.user.id;
+  });
+  afterAll(async () => {
+    await f?.close();
+  });
+  it('管理员新增入门、进阶套餐，金额与积分是十进制字符串，越权和浮点拒绝', async () => {
+    const fields = {
+      code: 'starter',
+      name: '入门套餐',
+      enabled: true,
+      monthlyCredits: '100',
+      priceMinor: '1500',
+    };
+    await mutate(user, '/admin/billing/plans', fields, 403);
+    await mutate(admin, '/admin/billing/plans', { ...fields, priceMinor: '15.01' }, 400);
+    const plans = (await mutate(admin, '/admin/billing/plans', fields)).body;
+    planId = plans[0].id;
+    versionId = plans[0].versions[0].id;
+    expect(plans[0].versions[0]).toMatchObject({
+      monthlyCredits: '100',
+      priceMinor: '1500',
+      currency: 'CNY',
+    });
+    await mutate(admin, '/admin/billing/plans', {
+      code: 'advanced',
+      name: '进阶套餐',
+      enabled: true,
+      monthlyCredits: '1000',
+      priceMinor: '3000',
+    });
+    await user.get('/api/v1/admin/billing/orders').expect(403);
+    await agent().get('/api/v1/billing/summary').expect(401);
+  });
+  it('订阅申请要求确认自然月规则，只创建待确认订单，不发积分且不能伪造价格或用户', async () => {
+    await mutate(
+      user,
+      '/billing/orders',
+      { planVersionId: versionId, idempotencyKey: 'initial_order', acceptCalendarMonth: false },
+      400,
+    );
+    await mutate(
+      user,
+      '/billing/orders',
+      {
+        planVersionId: versionId,
+        idempotencyKey: 'initial_order',
+        acceptCalendarMonth: true,
+        amountMinor: '1',
+        userId: otherId,
+      },
+      400,
+    );
+    const order = (
+      await mutate(user, '/billing/orders', {
+        planVersionId: versionId,
+        idempotencyKey: 'initial_order',
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    orderId = order.id;
+    expect(order).toMatchObject({
+      status: 'PENDING',
+      amountMinor: '1500',
+      monthlyCredits: '100',
+      userId,
+    });
+    expect(await f.database.creditGrant.count()).toBe(0);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0');
+  });
+  it('同一用户相同幂等标识与同周期重复点击只创建一张订单，不同套餐冲突', async () => {
+    for (const idempotencyKey of ['initial_order', 'repeat_another_key'])
+      expect(
+        (
+          await mutate(user, '/billing/orders', {
+            planVersionId: versionId,
+            idempotencyKey,
+            acceptCalendarMonth: true,
+          })
+        ).body.id,
+      ).toBe(orderId);
+    const advanced = (await user.get('/api/v1/billing/plans')).body.find(
+      (p: { code: string }) => p.code === 'advanced',
+    );
+    await mutate(
+      user,
+      '/billing/orders',
+      {
+        planVersionId: advanced.versions[0].id,
+        idempotencyKey: 'initial_order',
+        acceptCalendarMonth: true,
+      },
+      409,
+    );
+    expect(await f.database.order.count()).toBe(1);
+  });
+  it('微信支付接口明确返回未接入，伪造回调不能更改订单，个人数据不可跨用户读取或取消', async () => {
+    await mutate(user, `/billing/orders/${orderId}/wechat`, {}, 501);
+    await stranger
+      .post('/api/v1/payments/wechat/notify')
+      .send({ orderId, trade_state: 'SUCCESS', amount: { total: 1500 } })
+      .expect(501);
+    await mutate(stranger, `/billing/orders/${orderId}/cancel`, {}, 404);
+    expect((await stranger.get('/api/v1/billing/orders')).body.total).toBe(0);
+    expect((await stranger.get('/api/v1/billing/ledger')).body.total).toBe(0);
+    expect((await f.database.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe(
+      'PENDING',
+    );
+  });
+  it('确认收款复核管理员密码和订单金额，重复确认只有一份订阅/周期/积分/支付事件', async () => {
+    await mutate(user, `/admin/billing/orders/${orderId}/confirm`, manual(), 403);
+    await mutate(
+      admin,
+      `/admin/billing/orders/${orderId}/confirm`,
+      { ...manual(), currentPassword: 'wrong' },
+      400,
+    );
+    await mutate(admin, `/admin/billing/orders/${orderId}/confirm`, manual('1'), 409);
+    await mutate(admin, `/admin/billing/orders/${orderId}/confirm`, manual());
+    await mutate(admin, `/admin/billing/orders/${orderId}/confirm`, manual());
+    expect(await f.database.subscription.count()).toBe(1);
+    expect(await f.database.subscriptionPeriod.count()).toBe(1);
+    expect(await f.database.creditGrant.count()).toBe(1);
+    expect(await f.database.paymentEvent.count()).toBe(1);
+    expect(await f.database.creditLedger.count()).toBe(1);
+    const s = (await user.get('/api/v1/billing/summary')).body;
+    expect(s).toMatchObject({
+      available: '100',
+      held: '0',
+      subscription: { monthlyCredits: '100', planName: '入门套餐' },
+    });
+    expect((await f.database.user.findUniqueOrThrow({ where: { id: userId } })).platformRole).toBe(
+      'USER',
+    );
+  });
+  it('修改套餐新增不可变版本，已付周期保持原价格和积分，旧版本不能重新下单', async () => {
+    const plans = (
+      await mutate(
+        admin,
+        `/admin/billing/plans/${planId}`,
+        {
+          name: '入门套餐',
+          enabled: true,
+          monthlyCredits: '120',
+          priceMinor: '1800',
+          expectedVersion: 1,
+        },
+        200,
+        'patch',
+      )
+    ).body;
+    const versions = plans.find((p: { id: string }) => p.id === planId).versions;
+    expect(versions.map((v: { monthlyCredits: string }) => v.monthlyCredits)).toEqual([
+      '120',
+      '100',
+    ]);
+    const s = (await user.get('/api/v1/billing/summary')).body;
+    expect(s.subscription).toMatchObject({ monthlyCredits: '100', priceMinor: '1500' });
+    await mutate(
+      stranger,
+      '/billing/orders',
+      { planVersionId: versionId, idempotencyKey: 'old_version_order', acceptCalendarMonth: true },
+      409,
+    );
+    await expect(
+      f.database.planVersion.update({ where: { id: versionId }, data: { monthlyCredits: 200n } }),
+    ).rejects.toThrow('immutable');
+    versionId = versions[0].id;
+    await mutate(
+      admin,
+      `/admin/billing/plans/${planId}`,
+      {
+        name: '入门套餐',
+        enabled: true,
+        monthlyCredits: '120',
+        priceMinor: '1800',
+        expectedVersion: 1,
+      },
+      409,
+      'patch',
+    );
+  });
+  it('下个月续订提前付费，本期积分不重置；下月额度不提前可用，不允许重复预购或立即换套餐', async () => {
+    const renewed = (
+      await mutate(user, '/billing/orders', {
+        planVersionId: versionId,
+        idempotencyKey: 'renew_next_month',
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    await mutate(admin, `/admin/billing/orders/${renewed.id}/confirm`, manual('1800'));
+    const s = (await user.get('/api/v1/billing/summary')).body;
+    expect(s.available).toBe('100');
+    expect(s.subscription.nextPeriod.monthlyCredits).toBe('120');
+    await mutate(
+      user,
+      '/billing/orders',
+      { planVersionId: versionId, idempotencyKey: 'extra_next_month', acceptCalendarMonth: true },
+      409,
+    );
+    const advanced = (await user.get('/api/v1/billing/plans')).body.find(
+      (p: { code: string }) => p.code === 'advanced',
+    );
+    await mutate(
+      user,
+      '/billing/orders',
+      {
+        planVersionId: advanced.versions[0].id,
+        idempotencyKey: 'change_plan_now',
+        acceptCalendarMonth: true,
+      },
+      409,
+    );
+  });
+  it('待确认申请可取消，下架阻止新申请；过期未付订单不能开通', async () => {
+    const create = await tx((t) =>
+      createOrder(t, otherId, versionId, 'cancel_then_disable', new Date()),
+    );
+    await mutate(stranger, `/billing/orders/${create.id}/cancel`, {});
+    await mutate(stranger, `/billing/orders/${create.id}/cancel`, {});
+    await mutate(admin, `/admin/billing/orders/${create.id}/confirm`, manual('1800'), 409);
+    await mutate(
+      admin,
+      `/admin/billing/plans/${planId}`,
+      {
+        name: '入门套餐',
+        enabled: false,
+        monthlyCredits: '120',
+        priceMinor: '1800',
+        expectedVersion: 2,
+      },
+      200,
+      'patch',
+    );
+    await mutate(
+      stranger,
+      '/billing/orders',
+      { planVersionId: versionId, idempotencyKey: 'disabled_new_order', acceptCalendarMonth: true },
+      409,
+    );
+    const past = new Date(Date.now() - 3600000);
+    await mutate(
+      admin,
+      `/admin/billing/plans/${planId}`,
+      {
+        name: '入门套餐',
+        enabled: true,
+        monthlyCredits: '120',
+        priceMinor: '1800',
+        expectedVersion: 2,
+      },
+      200,
+      'patch',
+    );
+    const expired = await tx((t) => createOrder(t, otherId, versionId, 'past_expired_order', past));
+    await mutate(admin, `/admin/billing/orders/${expired.id}/confirm`, manual('1800'), 409);
+    expect(await f.database.creditGrant.count({ where: { userId: otherId } })).toBe(0);
+  });
+  it('订单价格快照及支付事件不可改写，非法金额/角色外数据由数据库拒绝', async () => {
+    await expect(
+      f.database.order.update({ where: { id: orderId }, data: { amountMinor: 1n } }),
+    ).rejects.toThrow('immutable');
+    const event = await f.database.paymentEvent.findFirstOrThrow();
+    await expect(f.database.paymentEvent.delete({ where: { id: event.id } })).rejects.toThrow(
+      'immutable',
+    );
+    await expect(
+      f.database.planVersion.create({
+        data: {
+          planId,
+          version: 3,
+          monthlyCredits: 100n,
+          priceMinor: 1n,
+          billingMonths: 12,
+          entitlements: {},
+        },
+      }),
+    ).rejects.toThrow();
+    const summary = (await admin.get(`/api/v1/admin/billing/users/${userId}/summary`)).body;
+    expect(summary.available).toBe('100');
+    expect((await user.get(`/api/v1/billing/summary?userId=${otherId}`)).body.available).toBe(
+      '100',
+    );
+  });
+
+  async function account() {
+    const id = randomUUID();
+    await f.database.user.create({
+      data: { id, username: `u_${id.replaceAll('-', '').slice(0, 25)}`, passwordHash: 'fixture' },
+    });
+    await f.database.creditAccount.create({ data: { userId: id } });
+    return id;
+  }
+  async function grant(id: string, amount: bigint, start: Date, end: Date) {
+    return f.database.creditGrant.create({
+      data: {
+        userId: id,
+        source: 'TEST',
+        sourceKey: randomUUID(),
+        amount,
+        remaining: amount,
+        validFrom: start,
+        expiresAt: end,
+      },
+    });
+  }
+  async function aiRequest(id: string) {
+    const model = await f.database.platformModel.upsert({
+      where: { slug: 'billing-test' },
+      update: {},
+      create: { slug: 'billing-test', name: 'Billing Test', kind: 'text' },
+    });
+    const price = await f.database.modelPriceVersion.upsert({
+      where: { platformModelId_version: { platformModelId: model.id, version: 1 } },
+      update: {},
+      create: { platformModelId: model.id, version: 1, effectiveAt: new Date(), creditRates: {} },
+    });
+    return f.database.aiRequest.create({
+      data: {
+        userId: id,
+        platformModelId: model.id,
+        priceVersionId: price.id,
+        idempotencyKey: randomUUID(),
+        payloadHash: 'a'.repeat(64),
+      },
+    });
+  }
+  it('并发冻结不能超支，同请求重试不重复冻结，不同参数冲突且跨用户拒绝', async () => {
+    const id = await account();
+    const now = new Date('2028-01-15T00:00:00Z');
+    await grant(id, 100n, now, new Date('2028-01-31T16:00:00Z'));
+    const a = await aiRequest(id);
+    const b = await aiRequest(id);
+    const engine = new Credits(f.database);
+    const results = await Promise.allSettled([
+      engine.reserve(id, a.id, 70n, () => now),
+      engine.reserve(id, b.id, 70n, () => now),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const held = await f.database.creditReservation.findFirstOrThrow({ where: { userId: id } });
+    await engine.reserve(id, held.requestId, 70n, () => now);
+    expect(await f.database.creditLedger.count({ where: { userId: id, kind: 'HOLD' } })).toBe(1);
+    await expect(engine.reserve(id, held.requestId, 71n, () => now)).rejects.toThrow('参数不同');
+    await expect(engine.reserve(otherId, held.requestId, 70n, () => now)).rejects.toThrow(
+      '请求不存在',
+    );
+    expect((await f.database.creditGrant.findFirstOrThrow({ where: { userId: id } })).held).toBe(
+      70n,
+    );
+  });
+  it('按到期先后跨批次分摊，实际消费与释放幂等，不能超过冻结预算', async () => {
+    const id = await account();
+    const now = new Date('2028-01-15T00:00:00Z');
+    const first = await grant(id, 30n, now, new Date('2028-01-20T00:00:00Z'));
+    const second = await grant(id, 70n, now, new Date('2028-01-31T16:00:00Z'));
+    const req = await aiRequest(id);
+    const engine = new Credits(f.database);
+    await engine.reserve(id, req.id, 80n, () => now);
+    await expect(engine.settle(id, req.id, 81n, () => now)).rejects.toThrow('超出冻结预算');
+    await engine.settle(id, req.id, 40n, () => now);
+    await engine.settle(id, req.id, 40n, () => now);
+    expect(
+      await f.database.creditGrant.findUniqueOrThrow({ where: { id: first.id } }),
+    ).toMatchObject({ remaining: 0n, held: 0n });
+    expect(
+      await f.database.creditGrant.findUniqueOrThrow({ where: { id: second.id } }),
+    ).toMatchObject({ remaining: 60n, held: 0n });
+    await expect(engine.settle(id, req.id, 41n, () => now)).rejects.toThrow('重复结算金额不一致');
+  });
+  it('跨月未用完失效，未知超时仍冻结，核对结算后释放的旧积分立即作废', async () => {
+    const id = await account();
+    const now = new Date('2028-01-31T15:59:59Z');
+    const boundary = new Date('2028-01-31T16:00:00Z');
+    const g = await grant(id, 100n, now, boundary);
+    const req = await aiRequest(id);
+    const engine = new Credits(f.database);
+    await engine.reserve(id, req.id, 80n, () => now);
+    await engine.unknown(id, req.id);
+    await maintainBilling(f.database, boundary);
+    await maintainBilling(f.database, boundary);
+    expect(await f.database.creditGrant.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
+      remaining: 80n,
+      held: 80n,
+    });
+    const second = await aiRequest(id);
+    await expect(engine.reserve(id, second.id, 1n, () => boundary)).rejects.toThrow('积分不足');
+    expect(
+      (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: req.id } }))
+        .status,
+    ).toBe('RECONCILIATION');
+    await engine.settle(id, req.id, 30n, () => boundary);
+    expect(await f.database.creditGrant.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
+      remaining: 0n,
+      held: 0n,
+    });
+    const expired = await f.database.creditLedger.findMany({
+      where: { userId: id, kind: 'EXPIRE' },
+    });
+    expect(expired.reduce((s, l) => s - l.deltaRemaining, 0n)).toBe(70n);
+  });
+  it('确认无费用可释放全部冻结，未来积分不可提前使用', async () => {
+    const id = await account();
+    const now = new Date('2028-01-15T00:00:00Z');
+    const req = await aiRequest(id);
+    await grant(id, 100n, new Date('2028-01-31T16:00:00Z'), new Date('2028-02-29T16:00:00Z'));
+    const engine = new Credits(f.database);
+    await expect(engine.reserve(id, req.id, 1n, () => now)).rejects.toThrow('积分不足');
+    await grant(id, 100n, now, new Date('2028-01-31T16:00:00Z'));
+    await engine.reserve(id, req.id, 50n, () => now);
+    await engine.settle(id, req.id, 0n, () => now);
+    await engine.settle(id, req.id, 0n, () => now);
+    expect(
+      (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: req.id } }))
+        .status,
+    ).toBe('RELEASED');
+  });
+  it('自然月首期、预购下月、到期补跑：旧额度作废，新额度自动可用且不重复发放', async () => {
+    const id = await account();
+    const january = new Date('2028-01-15T02:00:00Z');
+    const boundary = new Date('2028-01-31T16:00:00Z');
+    const order = await tx((t) => createOrder(t, id, versionId, 'calendar_january', january));
+    expect(order.endsAt.toISOString()).toBe(boundary.toISOString());
+    await tx((t) => confirmOrder(t, order.id, adminId, 'test', january));
+    const next = await tx((t) => createOrder(t, id, versionId, 'calendar_february', january));
+    await tx((t) => confirmOrder(t, next.id, adminId, 'test', january));
+    await maintainBilling(f.database, boundary);
+    await maintainBilling(f.database, boundary);
+    const grants = await f.database.creditGrant.findMany({
+      where: { userId: id },
+      orderBy: { validFrom: 'asc' },
+    });
+    expect(grants).toHaveLength(2);
+    expect(grants[0]?.remaining).toBe(0n);
+    expect(grants[1]?.remaining).toBe(120n);
+    expect(grants[1]?.expiresAt.toISOString()).toBe('2028-02-29T16:00:00.000Z');
+    await maintainBilling(f.database, new Date('2028-03-31T16:00:00Z'));
+    expect((await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).status).toBe(
+      'EXPIRED',
+    );
+    expect(await f.database.creditGrant.count({ where: { userId: id } })).toBe(2);
+  });
+  it('并发确认只发放一次，线下退款登记幂等且收回未用积分，消费/冻结后拒绝退款', async () => {
+    const id = await account();
+    const now = new Date('2028-04-15T00:00:00Z');
+    const order = await tx((t) => createOrder(t, id, versionId, 'refund_test_order', now));
+    await Promise.all([
+      tx((t) => confirmOrder(t, order.id, adminId, 'test', now)),
+      tx((t) => confirmOrder(t, order.id, adminId, 'test', now)),
+    ]);
+    expect(await f.database.creditGrant.count({ where: { userId: id } })).toBe(1);
+    const req = await aiRequest(id);
+    const engine = new Credits(f.database);
+    await engine.reserve(id, req.id, 10n, () => now);
+    await expect(tx((t) => refundOrder(t, order.id, adminId, 'refund', now))).rejects.toThrow(
+      '未使用且未冻结',
+    );
+    await engine.settle(id, req.id, 0n, () => now);
+    await tx((t) => refundOrder(t, order.id, adminId, 'refund', now));
+    await tx((t) => refundOrder(t, order.id, adminId, 'refund', now));
+    expect(
+      (await f.database.creditGrant.findFirstOrThrow({ where: { userId: id } })).remaining,
+    ).toBe(0n);
+    expect(await f.database.paymentEvent.count({ where: { orderId: order.id } })).toBe(2);
+    expect((await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).status).toBe(
+      'CANCELED',
+    );
+    const used = await tx((t) => createOrder(t, id, versionId, 'used_refund_test', now));
+    await tx((t) => confirmOrder(t, used.id, adminId, 'test', now));
+    const usedReq = await aiRequest(id);
+    await engine.reserve(id, usedReq.id, 10n, () => now);
+    await engine.settle(id, usedReq.id, 10n, () => now);
+    await expect(tx((t) => refundOrder(t, used.id, adminId, 'refund', now))).rejects.toThrow(
+      '未使用且未冻结',
+    );
+  });
+  it('管理员线下退款接口核对密码、生成补偿流水，重复登记不重复退款记账', async () => {
+    const order = (
+      await mutate(stranger, '/billing/orders', {
+        planVersionId: versionId,
+        idempotencyKey: 'http_refund_order',
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, manual('1800'));
+    await mutate(
+      admin,
+      `/admin/billing/orders/${order.id}/refund`,
+      { ...manual('1800'), currentPassword: 'wrong' },
+      400,
+    );
+    await mutate(admin, `/admin/billing/orders/${order.id}/refund`, manual('1800'));
+    await mutate(admin, `/admin/billing/orders/${order.id}/refund`, manual('1800'));
+    expect((await stranger.get('/api/v1/billing/summary')).body).toMatchObject({
+      available: '0',
+      subscription: null,
+    });
+    expect(
+      await f.database.creditLedger.count({ where: { userId: otherId, kind: 'ADJUST' } }),
+    ).toBe(1);
+  });
+  it('清理任务停机也不能消费已过期积分，退款下月套餐不会清零本月余额', async () => {
+    const id = await account();
+    const before = new Date('2028-01-15T00:00:00Z');
+    const after = new Date('2028-01-31T16:00:00Z');
+    await grant(id, 100n, before, after);
+    const req = await aiRequest(id);
+    await expect(new Credits(f.database).reserve(id, req.id, 1n, () => after)).rejects.toThrow(
+      '积分不足',
+    );
+    const subscribing = await account();
+    const current = await tx((t) =>
+      createOrder(t, subscribing, versionId, 'refund_current_period', before),
+    );
+    await tx((t) => confirmOrder(t, current.id, adminId, 'test', before));
+    const next = await tx((t) =>
+      createOrder(t, subscribing, versionId, 'refund_future_period', before),
+    );
+    await tx((t) => confirmOrder(t, next.id, adminId, 'test', before));
+    await expect(tx((t) => refundOrder(t, current.id, adminId, 'refund', before))).rejects.toThrow(
+      '后续',
+    );
+    await tx((t) => refundOrder(t, next.id, adminId, 'refund', before));
+    expect(
+      (
+        await f.database.creditGrant.findFirstOrThrow({
+          where: {
+            userId: subscribing,
+            periodId: (await f.database.order.findUniqueOrThrow({ where: { id: current.id } }))
+              .periodId,
+          },
+        })
+      ).remaining,
+    ).toBe(120n);
+    expect(
+      (
+        await f.database.subscription.findFirstOrThrow({ where: { userId: subscribing } })
+      ).paidThrough.toISOString(),
+    ).toBe(after.toISOString());
+    const repurchase = await tx((t) =>
+      createOrder(t, subscribing, versionId, 'repurchase_refunded_future', before),
+    );
+    await tx((t) => confirmOrder(t, repurchase.id, adminId, 'repurchase', before));
+    expect(
+      await f.database.subscriptionPeriod.count({
+        where: { userId: subscribing, startsAt: after, voidedAt: null },
+      }),
+    ).toBe(1);
+    expect(
+      await f.database.subscriptionPeriod.count({
+        where: { userId: subscribing, startsAt: after },
+      }),
+    ).toBe(2);
+  });
+  it('不同用户不能关联订阅周期订单，数据库拒绝非法周期和订单状态', async () => {
+    const paid = await f.database.order.findUniqueOrThrow({ where: { id: orderId } });
+    const other = await tx((t) =>
+      createOrder(t, otherId, versionId, 'cross_user_order', new Date()),
+    );
+    await expect(
+      f.database.order.update({
+        where: { id: other.id },
+        data: { subscriptionId: paid.subscriptionId },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.order.update({ where: { id: other.id }, data: { status: 'SUCCESS' } }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.subscriptionPeriod.create({
+        data: {
+          userId,
+          subscriptionId: paid.subscriptionId!,
+          planVersionId: versionId,
+          startsAt: new Date('2030-01-15T00:00:00Z'),
+          endsAt: new Date('2030-02-15T00:00:00Z'),
+        },
+      }),
+    ).rejects.toThrow();
+    await tx(async (t) => {
+      await lockAccount(t, otherId);
+    });
+  });
+  it('请求守卫之后被撤销的管理员不能提交账务变更，事务内复核会话', async () => {
+    const actor = await f.database.user.findUniqueOrThrow({ where: { id: adminId } });
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId: adminId, revokedAt: null },
+    });
+    await f.database.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    const snapshot = { identity: { user: actor, session } } as AuthRequest;
+    await expect(
+      f.app.get(BillingService).savePlan(snapshot, null, {
+        code: 'revoked_plan',
+        name: '撤销测试',
+        enabled: true,
+        monthlyCredits: '100',
+        priceMinor: '1500',
+      }),
+    ).rejects.toThrow('会话已变化');
+    expect(await f.database.plan.count({ where: { code: 'revoked_plan' } })).toBe(0);
+  });
+});

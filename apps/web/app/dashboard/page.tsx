@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api, ApiError, messageOf } from '../../../../packages/client/src';
 import type { UserView } from '../../../../packages/contracts/src/identity';
 import AccountSecurity from './security';
+import Billing from './billing';
 
 export default function Dashboard() {
   const router = useRouter();
@@ -58,6 +59,7 @@ export default function Dashboard() {
           {error}
         </p>
       )}
+      <Billing />
       <AccountSecurity user={user} onRefresh={refresh} />
     </section>
   );

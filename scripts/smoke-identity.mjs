@@ -118,8 +118,42 @@ assert.equal(
   200,
 );
 assert.equal((await administrator('/admin/models')).body[0].routes[0].usable, false);
+// 套餐订单真实落库，人工收款确认与微信占位不访问任何外部支付渠道。
+const planResult = await administrator('/admin/billing/plans', 'POST', {
+  code: 'ci-monthly',
+  name: 'CI 月度套餐',
+  enabled: true,
+  priceMinor: '1500',
+  monthlyCredits: '100',
+});
+assert.equal(planResult.status, 201);
+const plan = planResult.body.find((item) => item.code === 'ci-monthly');
+const order = await first('/billing/orders', 'POST', {
+  planVersionId: plan.versions[0].id,
+  idempotencyKey: 'ci_subscription_order',
+  acceptCalendarMonth: true,
+});
+assert.equal(order.status, 201);
+assert.equal((await first('/billing/summary')).body.available, '0');
+assert.equal((await first(`/billing/orders/${order.body.id}/wechat`, 'POST')).status, 501);
+assert.equal((await second(`/billing/orders/${order.body.id}/cancel`, 'POST')).status, 404);
+for (let attempt = 0; attempt < 2; attempt++) {
+  assert.equal(
+    (
+      await administrator(`/admin/billing/orders/${order.body.id}/confirm`, 'POST', {
+        currentPassword: password,
+        reason: 'CI 收款确认测试',
+        amountMinor: '1500',
+      })
+    ).status,
+    201,
+  );
+}
+assert.equal((await first('/billing/summary')).body.available, '100');
+assert.equal((await first('/billing/ledger')).body.total, 1);
+assert.equal((await second('/billing/summary')).body.available, '0');
 assert.equal((await second('/auth/logout', 'POST')).status, 200);
 assert.equal((await second('/auth/me')).status, 401);
 console.log(
-  'Compiled identity, channel/model/price catalog, both frontend proxies, user roles and session revocation passed.',
+  'Compiled identity, channels, monthly subscriptions, credits, payment placeholder, frontend proxies and user isolation passed.',
 );

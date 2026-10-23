@@ -1,6 +1,6 @@
 # Hotel AI Platform
 
-面向酒店管理者与从业者的 AI SaaS。已完成基础工程，以及账号、会话、普通用户/管理员两级权限和可选 SMTP 邮件验证。已接通渠道、模型同步审核、平台模型路由和价格版本；用户生成入口、OTA/营销工具和积分业务按后续阶段接入。
+面向酒店管理者与从业者的 AI SaaS。已完成基础工程、账号/会话、普通用户/管理员权限和可选 SMTP；渠道/模型目录、路由与价格版本；月度套餐、人工收款开通、自然月积分、余额与流水。微信支付预留，用户生成入口和 OTA/营销工具按后续阶段接入。
 
 ## 先看哪里
 
@@ -90,7 +90,9 @@ pnpm db:generate
 pnpm test:integration
 ```
 
-应用已有迁移使用 `pnpm db:migrate`。修改前先阅读 docs/DATABASE.md；自定义 CHECK、部分唯一索引及不可变触发器不能丢失。`db:seed` 可重复执行，只创建禁用的套餐模板，不创建默认管理员。
+应用已有迁移使用 `pnpm db:migrate`。修改前先阅读 docs/DATABASE.md；自定义 CHECK、部分唯一索引及不可变触发器不能丢失。`db:seed` 可重复执行，只创建下架的入门（¥15/月、100 积分）和进阶（¥30/月、1000 积分）模板，不创建默认管理员。后台可审核上架或新增套餐。
+
+套餐按北京时间自然月，到下月 1 日零点积分作废；月中开通收整月费用、发完整积分，可预购同套餐下个月。当前用户提交订阅申请后由管理员确认线下收款，不支持在线支付或自动续扣。详细操作、账务边界与微信支付占位见 [套餐与积分说明](docs/BILLING.md)。
 
 ## 构建后运行
 
@@ -106,6 +108,6 @@ pnpm --filter @hotel/web start
 
 把此目录作为 Codex 项目打开。建议第一条任务：
 
-> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/IDENTITY.md，实施 Phase 3 套餐、订阅与积分事务。阅读 docs/BILLING.md 和 docs/CHANNELS.md，复用权限、模型目录和不可变价格版本；完成验证并更新状态文档。
+> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/BILLING.md 和 docs/CHANNELS.md，实施 Phase 4 文本/图片用户生成网关，复用已有套餐、积分冻结结算核心、权限与不可变价格版本；完成验证并更新状态文档。
 
 若本机没有 Docker，仍可执行 `pnpm test`、`pnpm test:integration`、`pnpm build` 和前端开发；API 就绪与 Worker 需要真实 PostgreSQL/Redis。

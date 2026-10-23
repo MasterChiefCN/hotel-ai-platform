@@ -1,0 +1,89 @@
+export interface PlanVersionView {
+  id: string;
+  version: number;
+  monthlyCredits: string;
+  priceMinor: string;
+  currency: string;
+  createdAt: string;
+}
+export interface PlanView {
+  id: string;
+  code: string;
+  name: string;
+  enabled: boolean;
+  versions: PlanVersionView[];
+}
+export interface OrderView {
+  id: string;
+  orderNo: string;
+  userId: string;
+  username: string;
+  planName: string;
+  planVersionId: string;
+  amountMinor: string;
+  currency: string;
+  monthlyCredits: string;
+  status: 'PENDING' | 'PAID' | 'CANCELED' | 'EXPIRED' | 'REFUNDED';
+  startsAt: string;
+  endsAt: string;
+  expiresAt: string;
+  createdAt: string;
+  paidAt: string | null;
+  paymentProvider: string | null;
+}
+export interface LedgerView {
+  id: string;
+  kind: string;
+  deltaRemaining: string;
+  deltaHeld: string;
+  reason: string;
+  createdAt: string;
+}
+export interface BillingSummary {
+  available: string;
+  held: string;
+  nextResetAt: string;
+  subscription: {
+    id: string;
+    planId: string;
+    planName: string;
+    paidThrough: string;
+    monthlyCredits: string;
+    priceMinor: string;
+    endsAt: string;
+    nextPeriod: { startsAt: string; monthlyCredits: string; planName: string } | null;
+  } | null;
+  grants: {
+    id: string;
+    amount: string;
+    remaining: string;
+    held: string;
+    validFrom: string;
+    expiresAt: string;
+  }[];
+}
+export interface PageResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+}
+export const orderStatusLabel: Record<OrderView['status'], string> = {
+  PENDING: '待确认收款',
+  PAID: '已开通',
+  CANCELED: '已取消',
+  EXPIRED: '已过期',
+  REFUNDED: '已登记退款',
+};
+export const ledgerKindLabel: Record<string, string> = {
+  GRANT: '套餐发放',
+  HOLD: '预算冻结',
+  SETTLE: '消费',
+  RELEASE: '解除冻结',
+  EXPIRE: '到期作废',
+  ADJUST: '账务调整',
+};
+// 金额仅作十进制字符串格式化，不经过 Number 或浮点运算。
+export function yuan(minor: string) {
+  const value = BigInt(minor);
+  return `${value / 100n}.${(value % 100n).toString().padStart(2, '0')}`;
+}

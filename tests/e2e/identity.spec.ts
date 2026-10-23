@@ -130,6 +130,67 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
   }
 });
 
+test('套餐上架、用户申请、后台确认收款、余额流水及微信支付占位', async ({
+  page,
+  browser,
+}, testInfo) => {
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '套餐与积分' }).click();
+  await page.getByRole('button', { name: '新增套餐', exact: true }).click();
+  await page.getByLabel('套餐标识', { exact: true }).fill('browser_starter');
+  await page.getByLabel('套餐名称', { exact: true }).fill('浏览器入门套餐');
+  await page.getByLabel('每月价格（人民币元）').fill('15.00');
+  await page.getByLabel('每月积分', { exact: true }).fill('100');
+  await page.getByLabel('上架状态').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('上架', { exact: true }).last().click();
+  await page.getByRole('button', { name: '保存套餐', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新增月度套餐' })).toBeHidden();
+  await expect(page.getByRole('cell', { name: '浏览器入门套餐', exact: true })).toBeVisible();
+  const context = await browser.newContext();
+  const subscriber = await context.newPage();
+  try {
+    await register(subscriber, 'billing_browser_user');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
+    await subscriber
+      .getByRole('checkbox', { name: '我已了解自然月计费、月中开通及月底积分作废规则' })
+      .check();
+    await subscriber.getByRole('button', { name: '申请浏览器入门套餐', exact: true }).click();
+    await expect(subscriber.getByText('待确认收款', { exact: true })).toBeVisible();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
+    await page.getByRole('tab', { name: '订阅订单', exact: true }).click();
+    await page.reload();
+    await page.getByRole('menuitem', { name: '套餐与积分' }).click();
+    await page.getByRole('tab', { name: '订阅订单', exact: true }).click();
+    await page.getByRole('button', { name: '确认线下收款', exact: true }).click();
+    await page.getByLabel('收款或退款备注', { exact: true }).fill('浏览器测试线下收款确认');
+    await page.getByLabel('确认管理员密码', { exact: true }).fill(fixturePassword);
+    await page.getByRole('button', { name: '确 定', exact: true }).click();
+    await expect(
+      page.getByText('已确认收款，订阅和积分已按周期发放。', { exact: true }),
+    ).toBeVisible();
+    await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await expect(subscriber.getByRole('cell', { name: '套餐发放', exact: true })).toBeVisible();
+    await expect(subscriber.getByRole('cell', { name: '已开通', exact: true })).toBeVisible();
+    await subscriber.screenshot({
+      path: testInfo.outputPath('subscription-user.png'),
+      fullPage: true,
+    });
+    await page.getByRole('tab', { name: '支付接入', exact: true }).click();
+    await expect(page.getByText('尚未接入微信支付', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '配置微信支付 · 即将支持' })).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath('payment-placeholder.png'), fullPage: true });
+    await page.getByRole('tab', { name: '套餐配置', exact: true }).click();
+    await page.screenshot({ path: testInfo.outputPath('monthly-plans.png'), fullPage: true });
+  } finally {
+    await context.close();
+  }
+});
+
 test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮件注册登录验证', async ({
   page,
 }, testInfo) => {

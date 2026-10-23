@@ -239,6 +239,62 @@ td {
   font-size: 14px;
   color: var(--accent);
 }
+.credit-overview {
+  display: flex;
+  gap: 48px;
+  flex-wrap: wrap;
+  padding: 16px 0;
+}
+.credit-overview strong {
+  display: block;
+  font-size: 52px;
+  color: var(--accent);
+  margin: 8px 0;
+}
+.credit-overview h3 {
+  margin: 12px 0;
+}
+.billing-policy {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 20px;
+  margin: 24px 0;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.panel .checkbox-label {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+}
+.checkbox-label input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 20px;
+}
+.plan-card {
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 24px;
+}
+.plan-card b {
+  font-size: 28px;
+  color: var(--accent);
+}
+.plan-card button {
+  width: 100%;
+  margin-top: 12px;
+}
+.billing-pagination {
+  margin-top: 20px;
+}
 @media (max-width: 600px) {
   header,
   main {

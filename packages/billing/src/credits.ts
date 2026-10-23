@@ -1,0 +1,180 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { BillingError } from './calendar';
+type Tx = Prisma.TransactionClient;
+
+// 所有账务变动先锁个人账户，顺序统一为账户 -> 批次 -> 冻结，避免跨批次死锁。
+export async function lockAccount(tx: Tx, userId: string) {
+  const accounts = await tx.$queryRaw<{ userId: string }[]>`
+    SELECT "userId" FROM "CreditAccount" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
+  if (!accounts.length) throw new BillingError(404, '积分账户不存在');
+}
+export async function expireCredits(tx: Tx, userId: string, now: Date) {
+  const grants = await tx.creditGrant.findMany({
+    where: { userId, expiresAt: { lte: now }, remaining: { gt: 0 } },
+    orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+  });
+  for (const grant of grants) {
+    const expired = grant.remaining - grant.held;
+    if (expired === 0n) continue;
+    await tx.creditGrant.update({ where: { id: grant.id }, data: { remaining: grant.held } });
+    await tx.creditLedger.create({
+      data: {
+        userId,
+        grantId: grant.id,
+        kind: 'EXPIRE',
+        deltaRemaining: -expired,
+        deltaHeld: 0n,
+        operationKey: `expire:${grant.id}:${grant.remaining}`,
+        reason: '自然月结束，未使用积分作废',
+      },
+    });
+  }
+}
+
+// 供未来模型网关调用的服务端内部接口，不暴露允许用户自行扣款/发积分的 HTTP API。
+export class Credits {
+  constructor(private readonly db: PrismaClient) {}
+  async reserve(userId: string, requestId: string, amount: bigint, clock = () => new Date()) {
+    if (amount <= 0n) throw new BillingError(400, '冻结积分必须大于零');
+    return this.db.$transaction(
+      async (tx) => {
+        await lockAccount(tx, userId);
+        const now = clock();
+        const request = await tx.aiRequest.findFirst({ where: { id: requestId, userId } });
+        if (!request) throw new BillingError(404, '请求不存在');
+        const existing = await tx.creditReservation.findUnique({ where: { requestId } });
+        if (existing) {
+          if (existing.userId !== userId || existing.amount !== amount)
+            throw new BillingError(409, '同一请求的冻结参数不同');
+          return existing;
+        }
+        await expireCredits(tx, userId, now);
+        const grants = await tx.creditGrant.findMany({
+          where: { userId, validFrom: { lte: now }, expiresAt: { gt: now }, remaining: { gt: 0 } },
+          orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+        });
+        if (grants.reduce((sum, g) => sum + g.remaining - g.held, 0n) < amount)
+          throw new BillingError(402, '可用积分不足');
+        const reservation = await tx.creditReservation.create({
+          data: { userId, requestId, amount },
+        });
+        let needed = amount;
+        for (const grant of grants) {
+          const allocated =
+            grant.remaining - grant.held < needed ? grant.remaining - grant.held : needed;
+          if (allocated === 0n) continue;
+          await tx.creditGrant.update({
+            where: { id: grant.id },
+            data: { held: { increment: allocated } },
+          });
+          await tx.reservationAllocation.create({
+            data: { userId, grantId: grant.id, reservationId: reservation.id, amount: allocated },
+          });
+          await tx.creditLedger.create({
+            data: {
+              userId,
+              grantId: grant.id,
+              requestId,
+              kind: 'HOLD',
+              deltaRemaining: 0n,
+              deltaHeld: allocated,
+              operationKey: `hold:${reservation.id}:${grant.id}`,
+              reason: '模型请求预算冻结',
+            },
+          });
+          needed -= allocated;
+          if (needed === 0n) break;
+        }
+        return reservation;
+      },
+      { timeout: 10000 },
+    );
+  }
+  async unknown(userId: string, requestId: string) {
+    return this.db.$transaction(async (tx) => {
+      await lockAccount(tx, userId);
+      const reservation = await tx.creditReservation.findFirst({ where: { userId, requestId } });
+      if (!reservation) throw new BillingError(404, '冻结不存在');
+      if (reservation.status === 'HELD')
+        return tx.creditReservation.update({
+          where: { id: reservation.id },
+          data: { status: 'RECONCILIATION' },
+        });
+      return reservation;
+    });
+  }
+  // actual=0 表示确认无费用后的释放。未知结果不能调用此方法猜测为免费。
+  async settle(userId: string, requestId: string, actual: bigint, clock = () => new Date()) {
+    return this.db.$transaction(
+      async (tx) => {
+        await lockAccount(tx, userId);
+        const now = clock();
+        const reservation = await tx.creditReservation.findFirst({
+          where: { userId, requestId },
+          include: {
+            allocations: {
+              include: { grant: true },
+              orderBy: [{ grant: { expiresAt: 'asc' } }, { grantId: 'asc' }],
+            },
+          },
+        });
+        if (!reservation) throw new BillingError(404, '冻结不存在');
+        if (actual < 0n || actual > reservation.amount)
+          throw new BillingError(400, '实际用量超出冻结预算');
+        if (['SETTLED', 'RELEASED'].includes(reservation.status)) {
+          if (reservation.settled !== actual) throw new BillingError(409, '重复结算金额不一致');
+          return reservation;
+        }
+        let needed = actual;
+        for (const allocation of reservation.allocations) {
+          const charged = allocation.amount < needed ? allocation.amount : needed;
+          const released = allocation.amount - charged;
+          await tx.creditGrant.update({
+            where: { id: allocation.grantId },
+            data: {
+              remaining: { decrement: charged },
+              held: { decrement: allocation.amount },
+            },
+          });
+          if (charged > 0n)
+            await tx.creditLedger.create({
+              data: {
+                userId,
+                grantId: allocation.grantId,
+                requestId,
+                kind: 'SETTLE',
+                deltaRemaining: -charged,
+                deltaHeld: -charged,
+                operationKey: `settle:${reservation.id}:${allocation.grantId}`,
+                reason: '模型请求实际消费',
+              },
+            });
+          if (released > 0n)
+            await tx.creditLedger.create({
+              data: {
+                userId,
+                grantId: allocation.grantId,
+                requestId,
+                kind: 'RELEASE',
+                deltaRemaining: 0n,
+                deltaHeld: -released,
+                operationKey: `release:${reservation.id}:${allocation.grantId}`,
+                reason: '释放未使用预算',
+              },
+            });
+          needed -= charged;
+        }
+        await expireCredits(tx, userId, now);
+        return tx.creditReservation.update({
+          where: { id: reservation.id },
+          data: {
+            status: actual === 0n ? 'RELEASED' : 'SETTLED',
+            settled: actual,
+            resolvedAt: now,
+          },
+        });
+      },
+      { timeout: 10000 },
+    );
+  }
+}

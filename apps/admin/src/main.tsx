@@ -21,6 +21,7 @@ import './styles.css';
 const Users = lazy(() => import('./users'));
 const Smtp = lazy(() => import('./smtp'));
 const Channels = lazy(() => import('./channels'));
+const Billing = lazy(() => import('./billing'));
 const modules = [
   { key: 'users', label: '用户管理' },
   { key: 'smtp', label: 'SMTP 与邮件验证' },
@@ -205,7 +206,7 @@ function App() {
             ) : selected === 'channels' ? (
               <Channels />
             ) : (
-              <Alert type="info" message="待实现" description="此模块将在后续阶段接入。" />
+              <Billing />
             )}
           </Suspense>
         </Layout.Content>

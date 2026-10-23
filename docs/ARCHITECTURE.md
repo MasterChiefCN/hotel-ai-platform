@@ -29,7 +29,8 @@ packages/contracts 共享协议与模型适配接口
 packages/database  Prisma Client 工厂
 packages/storage   ObjectStore、COS 与内存适配器
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
-prisma             29 张表、两份全新安装基线迁移及约束
+packages/billing   个人账户锁、自然月订阅、冻结/结算/到期共用核心
+prisma             29 张表、两份基线与追加计费迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```
@@ -37,7 +38,7 @@ docs               数据库、计费、COS、实施状态
 ## 模块顺序
 
 identity → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
-API 模块放 apps/api/src/modules。identity、platform、mail、channels 和 health 已实现；channels 提供目录、路由、价格版本和受限连接测试，用户计费生成网关仍待实现，见 docs/CHANNELS.md。认证与权限规则见 docs/IDENTITY.md。
+API 模块放 apps/api/src/modules。identity、platform、mail、channels、billing 和 health 已实现；billing 提供套餐/个人余额/订单与人工收款，Worker 复用账务核心进行每分钟到期维护。channels 提供目录、路由、价格版本和受限连接测试；用户模型生成网关与真实用量收费仍待实现。规则见 docs/BILLING.md、docs/CHANNELS.md 和 docs/IDENTITY.md。
 
 ## 接口规则
 
@@ -45,7 +46,7 @@ API 模块放 apps/api/src/modules。identity、platform、mail、channels 和 h
 
 ## 外部调用与一致性
 
-数据库事务内写业务记录与 OutboxEvent，提交后投递队列；Worker 以业务幂等键处理。队列任务可能重复，不能将队列的去重视为计费正确性的唯一保证。外部调用不能处于数据库锁事务中。
+当前订阅、订单、发放/回收、支付事件与审计在个人账户锁内同事务提交；可用周期不依赖异步队列，暂停维护也不能消费过期或未来积分。BullMQ 固定调度每分钟清理到期账目，多 Worker 重复运行幂等。Outbox 仍待生成链路实现：届时事务内写事件，提交后派发，不能将队列去重视为计费正确性的唯一保证。外部调用不能处于数据库锁事务中。
 
 ## 运行与可观测性
 

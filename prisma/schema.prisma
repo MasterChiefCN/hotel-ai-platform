@@ -206,19 +206,20 @@ model Plan {
 }
 
 model PlanVersion {
-  id             String         @id @default(uuid()) @db.Uuid
-  planId         String         @db.Uuid
+  id             String               @id @default(uuid()) @db.Uuid
+  planId         String               @db.Uuid
   version        Int
   monthlyCredits BigInt
   // 金额以货币最小单位保存；此金额对应 billingMonths。
   priceMinor     BigInt
-  currency       String         @default("CNY") @db.Char(3)
-  billingMonths  Int            @default(1)
-  concurrency    Int            @default(2)
+  currency       String               @default("CNY") @db.Char(3)
+  billingMonths  Int                  @default(1)
+  concurrency    Int                  @default(2)
   entitlements   Json
-  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
-  plan           Plan           @relation(fields: [planId], references: [id], onDelete: Restrict)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  plan           Plan                 @relation(fields: [planId], references: [id], onDelete: Restrict)
   subscriptions  Subscription[]
+  periods        SubscriptionPeriod[]
   orders         Order[]
 
   @@unique([planId, version])
@@ -237,6 +238,7 @@ model Subscription {
   user              User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
   planVersion       PlanVersion          @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   periods           SubscriptionPeriod[]
+  orders            Order[]
 
   @@unique([id, userId])
   @@index([userId, status])
@@ -246,13 +248,17 @@ model SubscriptionPeriod {
   id             String        @id @default(uuid()) @db.Uuid
   userId         String        @db.Uuid
   subscriptionId String        @db.Uuid
+  planVersionId  String        @db.Uuid
   startsAt       DateTime      @db.Timestamptz(3)
   endsAt         DateTime      @db.Timestamptz(3)
+  voidedAt       DateTime?     @db.Timestamptz(3)
   subscription   Subscription  @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
+  planVersion    PlanVersion   @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  order          Order?
   grants         CreditGrant[]
 
-  @@unique([subscriptionId, startsAt])
   @@unique([id, userId])
+  @@index([subscriptionId, startsAt])
 }
 
 model CreditAccount {
@@ -421,17 +427,33 @@ model Asset {
 }
 
 model Order {
-  id            String         @id @default(uuid()) @db.Uuid
-  userId        String         @db.Uuid
-  planVersionId String         @db.Uuid
-  orderNo       String         @unique
-  amountMinor   BigInt
-  currency      String         @default("CNY") @db.Char(3)
-  status        String         @default("PENDING") @db.VarChar(30)
-  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
-  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  planVersion   PlanVersion    @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
-  events        PaymentEvent[]
+  id              String              @id @default(uuid()) @db.Uuid
+  userId          String              @db.Uuid
+  planVersionId   String              @db.Uuid
+  orderNo         String              @unique
+  amountMinor     BigInt
+  currency        String              @default("CNY") @db.Char(3)
+  status          String              @default("PENDING") @db.VarChar(30)
+  idempotencyKey  String              @db.VarChar(100)
+  subscriptionId  String?             @db.Uuid
+  periodId        String?             @unique @db.Uuid
+  startsAt        DateTime            @db.Timestamptz(3)
+  endsAt          DateTime            @db.Timestamptz(3)
+  expiresAt       DateTime            @db.Timestamptz(3)
+  paidAt          DateTime?           @db.Timestamptz(3)
+  refundedAt      DateTime?           @db.Timestamptz(3)
+  paymentProvider String?             @db.VarChar(40)
+  subscription    Subscription?       @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
+  period          SubscriptionPeriod? @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  user            User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  planVersion     PlanVersion         @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  events          PaymentEvent[]
+
+  @@unique([userId, idempotencyKey])
+  @@unique([periodId, userId])
+  @@index([status, expiresAt])
+  @@index([userId, createdAt])
 }
 
 model PaymentEvent {
