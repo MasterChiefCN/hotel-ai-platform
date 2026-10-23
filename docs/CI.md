@@ -12,9 +12,9 @@
 6. `pnpm test:integration`：58 项，执行三份迁移，验证 29 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种认证模式、会话吊销、后台守卫、普通用户/管理员授权及撤销、删除接口不可用和跨用户账本关联拒绝。
 7. `pnpm build`：编译 API/Worker、Next.js 和 Vite 后台。
 8. 通过 Prisma 正式迁移入口应用两份基线与追加计费 SQL 到临时 public schema；连续两次 seed，验证幂等。
-9. 安装 Chromium，`pnpm test:e2e` 执行 5 项浏览器纵向流程：网页初始化与后台隔离、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水/支付占位、后台 SMTP 配置及邮件注册登录。
+9. 安装 Chromium，`pnpm test:e2e` 执行 6 项浏览器纵向流程：网页初始化与后台隔离、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水/支付占位、后台导航/模块地址/响应式与弹窗、后台 SMTP 配置及邮件注册登录。
 
-共 97 项测试。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱和两个前端，不需要真实邮件服务或 Redis。首次安装测试有依赖顺序，不在同一数据库上自动重试。
+共 98 项测试。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱和两个前端，不需要真实邮件服务或 Redis。首次安装测试有依赖顺序，不在同一数据库上自动重试。
 
 浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。verify 最长 20 分钟。
 

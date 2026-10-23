@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Input, Modal, Space, Table, Tag } from 'antd';
+import { Alert, Avatar, Button, Input, Modal, Space, Table, Tag } from 'antd';
+import { Icon, PageHeading } from './ui';
 import { api, messageOf } from '../../../packages/client/src';
 import type { UserView } from '../../../packages/contracts/src/identity';
 export default function Users({ currentUser }: { currentUser: UserView }) {
@@ -9,6 +10,7 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [change, setChange] = useState<{
     user: UserView;
     field: 'status' | 'platformRole';
@@ -17,12 +19,16 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
   const [password, setPassword] = useState('');
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     api<typeof data>(`/admin/users?page=${page}&search=${encodeURIComponent(search)}`)
       .then((v) => {
         if (!cancelled) setData(v);
       })
       .catch((e) => {
         if (!cancelled) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -47,107 +53,142 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
     }
   }
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size="large">
-      {error && <Alert type="error" message={error} />}
-      <Alert
-        type="info"
-        message="普通用户与管理员"
-        description="普通用户管理自己的账号；管理员管理全平台用户、渠道、模型和 SMTP。账号状态或角色调整后，原有登录会话立即失效。"
+    <>
+      <PageHeading
+        title="用户管理"
+        description="管理平台账号、账户状态与访问权限。"
+        actions={
+          <Button
+            icon={<Icon name="refresh" size={17} />}
+            loading={loading}
+            onClick={() => setRevision((v) => v + 1)}
+          >
+            刷新用户
+          </Button>
+        }
       />
-      <Input.Search
-        aria-label="搜索用户"
-        placeholder="搜索用户名或邮箱"
-        onSearch={(v) => {
-          setSearch(v);
-          setPage(1);
-        }}
-        allowClear
-      />
-      <Table
-        rowKey="id"
-        dataSource={data.items}
-        scroll={{ x: 820 }}
-        pagination={{
-          current: page,
-          total: data.total,
-          pageSize: 20,
-          showSizeChanger: false,
-          onChange: setPage,
-        }}
-        columns={[
-          { title: '用户名', dataIndex: 'username' },
-          { title: '邮箱', dataIndex: 'email', render: (v: string | null) => v ?? '未绑定' },
-          {
-            title: '平台角色',
-            dataIndex: 'platformRole',
-            render: (v: string) => (
-              <Tag color={v === 'ADMIN' ? 'gold' : 'default'}>
-                {v === 'ADMIN' ? '平台管理员' : '普通用户'}
-              </Tag>
-            ),
-          },
-          {
-            title: '状态',
-            dataIndex: 'status',
-            render: (v: string) => (v === 'ACTIVE' ? '正常' : '停用'),
-          },
-          {
-            title: '操作',
-            render: (_: unknown, user: UserView) =>
-              user.id === currentUser.id ? (
-                '当前账号'
-              ) : (
-                <Space>
-                  <Button
-                    onClick={() =>
-                      setChange({
-                        user,
-                        field: 'status',
-                        value: user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
-                      })
-                    }
-                  >
-                    {user.status === 'ACTIVE' ? '停用' : '启用'}
-                  </Button>
-                  <Button
-                    onClick={() =>
-                      setChange({
-                        user,
-                        field: 'platformRole',
-                        value: user.platformRole === 'ADMIN' ? 'USER' : 'ADMIN',
-                      })
-                    }
-                  >
-                    {user.platformRole === 'ADMIN' ? '撤销平台管理员' : '设为平台管理员'}
-                  </Button>
-                </Space>
-              ),
-          },
-        ]}
-      />
-      <Modal
-        title={`确认修改 ${change?.user.username ?? ''} 的账号权限`}
-        open={Boolean(change)}
-        onCancel={() => {
-          setChange(undefined);
-          setPassword('');
-        }}
-        onOk={save}
-        confirmLoading={busy}
-        okButtonProps={{ disabled: !password }}
-      >
-        <p>此操作将吊销该账号现有会话。授予平台管理员意味着可以管理全平台用户与 SMTP 配置。</p>
-        <label>
-          输入当前管理员密码
-          <Input.Password
-            aria-label="当前管理员密码"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+      <Space className="module-stack" direction="vertical" size="large">
+        {error && <Alert type="error" showIcon message={error} />}
+        <div className="module-toolbar">
+          <p>
+            全部用户 <span className="count-label">{data.total}</span>
+          </p>
+          <Input.Search
+            aria-label="搜索用户"
+            placeholder="搜索用户名或邮箱"
+            onSearch={(v) => {
+              setSearch(v);
+              setPage(1);
+            }}
+            allowClear
+            enterButton="搜索"
           />
-        </label>
-        {error && <Alert type="error" message={error} />}
-      </Modal>
-    </Space>
+        </div>
+        <Table
+          rowKey="id"
+          loading={loading}
+          dataSource={data.items}
+          scroll={{ x: 820 }}
+          pagination={{
+            current: page,
+            total: data.total,
+            pageSize: 20,
+            showSizeChanger: false,
+            onChange: setPage,
+          }}
+          columns={[
+            {
+              title: '用户名',
+              dataIndex: 'username',
+              render: (v: string) => (
+                <span className="user-name">
+                  <Avatar size={30} aria-hidden="true">
+                    {v[0].toUpperCase()}
+                  </Avatar>
+                  <strong>{v}</strong>
+                </span>
+              ),
+            },
+            { title: '邮箱', dataIndex: 'email', render: (v: string | null) => v ?? '未绑定' },
+            {
+              title: '平台角色',
+              dataIndex: 'platformRole',
+              render: (v: string) => (
+                <Tag color={v === 'ADMIN' ? 'blue' : 'default'}>
+                  {v === 'ADMIN' ? '平台管理员' : '普通用户'}
+                </Tag>
+              ),
+            },
+            {
+              title: '状态',
+              dataIndex: 'status',
+              render: (v: string) => (
+                <Tag color={v === 'ACTIVE' ? 'success' : 'default'}>
+                  {v === 'ACTIVE' ? '正常' : '停用'}
+                </Tag>
+              ),
+            },
+            {
+              title: '操作',
+              render: (_: unknown, user: UserView) =>
+                user.id === currentUser.id ? (
+                  '当前账号'
+                ) : (
+                  <Space wrap>
+                    <Button
+                      onClick={() =>
+                        setChange({
+                          user,
+                          field: 'status',
+                          value: user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
+                        })
+                      }
+                    >
+                      {user.status === 'ACTIVE' ? '停用' : '启用'}
+                    </Button>
+                    <Button
+                      onClick={() =>
+                        setChange({
+                          user,
+                          field: 'platformRole',
+                          value: user.platformRole === 'ADMIN' ? 'USER' : 'ADMIN',
+                        })
+                      }
+                    >
+                      {user.platformRole === 'ADMIN' ? '撤销平台管理员' : '设为平台管理员'}
+                    </Button>
+                  </Space>
+                ),
+            },
+          ]}
+        />
+        <p className="settings-note">
+          普通用户管理自己的账号；平台管理员管理全部用户与平台配置。调整账号状态或角色后，该用户原有会话立即失效。
+        </p>
+        <Modal
+          title={`确认修改 ${change?.user.username ?? ''} 的账号权限`}
+          open={Boolean(change)}
+          onCancel={() => {
+            setChange(undefined);
+            setPassword('');
+          }}
+          onOk={save}
+          confirmLoading={busy}
+          okButtonProps={{ disabled: !password }}
+        >
+          <p>此操作将吊销该账号现有会话。授予平台管理员意味着可以管理全平台用户与 SMTP 配置。</p>
+          <label>
+            输入当前管理员密码
+            <Input.Password
+              aria-label="当前管理员密码"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {error && <Alert type="error" message={error} />}
+        </Modal>
+      </Space>
+    </>
   );
 }

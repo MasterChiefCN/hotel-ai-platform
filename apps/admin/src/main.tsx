@@ -3,17 +3,20 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Alert,
+  Avatar,
   Button,
   Card,
   ConfigProvider,
+  Drawer,
   Form,
   Input,
-  Layout,
   Menu,
-  Space,
+  Modal,
   Spin,
   Typography,
 } from 'antd';
+import { Brand, Icon, type IconName } from './ui';
+import { adminTheme } from './theme';
 import zhCN from 'antd/locale/zh_CN';
 import { api, ApiError, messageOf } from '../../../packages/client/src';
 import type { AuthOptions, LoginResult, UserView } from '../../../packages/contracts/src/identity';
@@ -23,11 +26,37 @@ const Smtp = lazy(() => import('./smtp'));
 const Channels = lazy(() => import('./channels'));
 const Billing = lazy(() => import('./billing'));
 const modules = [
-  { key: 'users', label: '用户管理' },
-  { key: 'smtp', label: 'SMTP 与邮件验证' },
-  { key: 'channels', label: '渠道与模型' },
-  { key: 'billing', label: '套餐与积分' },
-];
+  {
+    key: 'users',
+    label: '用户管理',
+    group: '平台管理',
+    icon: 'users',
+    keywords: 'user account 用户 账号 权限',
+  },
+  {
+    key: 'channels',
+    label: '渠道与模型',
+    group: '平台管理',
+    icon: 'channels',
+    keywords: 'channel model provider llm 渠道 模型 路由 价格',
+  },
+  {
+    key: 'billing',
+    label: '套餐与积分',
+    group: '平台管理',
+    icon: 'credits',
+    keywords: 'billing plan credit payment 套餐 积分 订阅 订单 支付',
+  },
+  {
+    key: 'smtp',
+    label: 'SMTP 与邮件验证',
+    group: '系统设置',
+    icon: 'mail',
+    keywords: 'smtp email 邮件 邮箱 验证 设置',
+  },
+] satisfies { key: string; label: string; group: string; icon: IconName; keywords: string }[];
+const readSection = () =>
+  modules.some((m) => m.key === location.hash.slice(1)) ? location.hash.slice(1) : 'users';
 
 function Login({ onLogin }: { onLogin(): void }) {
   const [options, setOptions] = useState<AuthOptions>();
@@ -76,64 +105,93 @@ function Login({ onLogin }: { onLogin(): void }) {
     }
   }
   return (
-    <Card className="login-card">
-      <Typography.Title level={1}>Hotel AI 管理后台</Typography.Title>
-      {options?.setupRequired ? (
-        <Alert
-          type="info"
-          message="请先在用户端的初始化向导创建首位平台管理员"
-          description="打开用户端 /setup 页面，设置管理员用户名和密码。"
-        />
-      ) : (
-        <>
-          <Typography.Paragraph>使用平台管理员账号登录。</Typography.Paragraph>
-          {error && <Alert type="error" showIcon message={error} />}
-          {notice && <Alert type="info" message={notice} />}
-          <Form layout="vertical" onFinish={login}>
-            <Form.Item label="用户名或邮箱" name="identifier" rules={[{ required: true }]}>
-              <Input autoComplete="username" disabled={Boolean(challenge)} />
-            </Form.Item>
-            <Form.Item label="密码" name="password" rules={[{ required: true }]}>
-              <Input.Password autoComplete="current-password" disabled={Boolean(challenge)} />
-            </Form.Item>
-            {needsEmail && (
-              <Form.Item label="绑定邮箱" name="email" rules={[{ required: true, type: 'email' }]}>
-                <Input />
+    <div className="auth-screen">
+      <Card className="login-card">
+        <Brand />
+        <Typography.Title level={1}>Hotel AI 管理后台</Typography.Title>
+        {options?.setupRequired ? (
+          <Alert
+            type="info"
+            message="请先在用户端的初始化向导创建首位平台管理员"
+            description="打开用户端 /setup 页面，设置管理员用户名和密码。"
+          />
+        ) : (
+          <>
+            <Typography.Paragraph>使用平台管理员账号登录。</Typography.Paragraph>
+            {error && <Alert type="error" showIcon message={error} />}
+            {notice && <Alert type="info" message={notice} />}
+            <Form layout="vertical" onFinish={login}>
+              <Form.Item label="用户名或邮箱" name="identifier" rules={[{ required: true }]}>
+                <Input autoComplete="username" disabled={Boolean(challenge)} />
               </Form.Item>
-            )}
-            {challenge && (
-              <Form.Item
-                label="邮件验证码"
-                name="code"
-                rules={[{ required: true, pattern: /^\d{6}$/ }]}
-              >
-                <Input autoComplete="one-time-code" maxLength={6} />
+              <Form.Item label="密码" name="password" rules={[{ required: true }]}>
+                <Input.Password autoComplete="current-password" disabled={Boolean(challenge)} />
               </Form.Item>
-            )}
-            <Button type="primary" htmlType="submit" loading={busy} disabled={!options}>
-              {challenge ? '验证并登录' : '登录后台'}
-            </Button>
-            {challenge && (
-              <Button
-                type="link"
-                onClick={() => {
-                  setChallenge('');
-                  setNotice('');
-                }}
-              >
-                重新获取验证码
+              {needsEmail && (
+                <Form.Item
+                  label="绑定邮箱"
+                  name="email"
+                  rules={[{ required: true, type: 'email' }]}
+                >
+                  <Input />
+                </Form.Item>
+              )}
+              {challenge && (
+                <Form.Item
+                  label="邮件验证码"
+                  name="code"
+                  rules={[{ required: true, pattern: /^\d{6}$/ }]}
+                >
+                  <Input autoComplete="one-time-code" maxLength={6} />
+                </Form.Item>
+              )}
+              <Button type="primary" block htmlType="submit" loading={busy} disabled={!options}>
+                {challenge ? '验证并登录' : '登录后台'}
               </Button>
-            )}
-          </Form>
-        </>
-      )}
-    </Card>
+              {challenge && (
+                <Button
+                  type="link"
+                  onClick={() => {
+                    setChallenge('');
+                    setNotice('');
+                  }}
+                >
+                  重新获取验证码
+                </Button>
+              )}
+            </Form>
+          </>
+        )}
+      </Card>
+      <p className="auth-caption">Hotel AI · 平台管理控制台</p>
+    </div>
   );
 }
 function App() {
-  const [selected, setSelected] = useState('users');
+  const [selected, setSelected] = useState(readSection);
+  const [navSearch, setNavSearch] = useState('');
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [user, setUser] = useState<UserView | null>();
   const [error, setError] = useState('');
+  const current = modules.find((m) => m.key === selected)!;
+  useEffect(() => {
+    const onHash = () => {
+      setSelected(readSection());
+      setMobileOpen(false);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  useEffect(() => {
+    document.title = user ? `${current.label} · Hotel AI 管理控制台` : 'Hotel AI 管理后台';
+  }, [user, current.label]);
+  function navigate(key: string) {
+    location.hash = key;
+    setSelected(key);
+    setNavSearch('');
+    setMobileOpen(false);
+  }
   async function reload() {
     try {
       setUser(await api<UserView>('/auth/me'));
@@ -153,52 +211,148 @@ function App() {
       /* 失效会话同样退出当前界面。 */
     }
     setUser(null);
+    navigate('users');
   }
   if (user === undefined)
     return (
-      <div className="login-card">
-        <Spin />
-        {error && <Alert type="error" message={error} />}
+      <div className="auth-screen">
+        <div className="loading-card">
+          <Brand />
+          <Spin />
+          {error && <Alert type="error" message={error} />}
+          {error && <Button onClick={() => void reload()}>重新连接</Button>}
+        </div>
       </div>
     );
   if (!user) return <Login onLogin={reload} />;
   if (user.platformRole !== 'ADMIN')
     return (
-      <Card className="login-card">
-        <Alert
-          type="error"
-          message="没有平台管理员权限"
-          description="普通用户不能访问平台后台，请使用管理员账号登录。"
-        />
-        <Button onClick={logout}>退出并更换账号</Button>
-      </Card>
+      <div className="auth-screen">
+        <Card className="login-card">
+          <Brand />
+          <Alert
+            type="error"
+            message="没有平台管理员权限"
+            description="普通用户不能访问平台后台，请使用管理员账号登录。"
+          />
+          <Button onClick={logout}>退出并更换账号</Button>
+        </Card>
+      </div>
     );
-  return (
-    <Layout className="shell">
-      <Layout.Sider breakpoint="lg" collapsedWidth="0" width={232} theme="light">
-        <div className="logo">
-          Hotel AI<small>平台管理后台</small>
-        </div>
+  const navigation = (
+    <div className="sidebar-content">
+      <Brand />
+      <Input
+        className="nav-search"
+        aria-label="搜索功能"
+        placeholder="搜索功能"
+        prefix={<Icon name="search" size={17} />}
+        value={navSearch}
+        allowClear
+        onChange={(e) => setNavSearch(e.target.value)}
+      />
+      <nav aria-label="管理模块">
         <Menu
           aria-label="后台导航"
           selectedKeys={[selected]}
-          items={modules}
-          onClick={({ key }) => setSelected(key)}
+          items={['平台管理', '系统设置']
+            .map((group) => ({
+              type: 'group' as const,
+              key: group,
+              label: group,
+              children: modules
+                .filter(
+                  (m) =>
+                    m.group === group &&
+                    `${m.label} ${m.keywords}`
+                      .toLowerCase()
+                      .includes(navSearch.trim().toLowerCase()),
+                )
+                .map((m) => ({ key: m.key, label: m.label, icon: <Icon name={m.icon} /> })),
+            }))
+            .filter((group) => group.children.length)}
+          onClick={({ key }) => navigate(key)}
         />
-      </Layout.Sider>
-      <Layout>
-        <Layout.Header className="topbar">
-          <span>酒店智能运营平台</span>
-          <Space>
-            <span>{user.username} · 平台管理员</span>
-            <Button onClick={logout}>退出登录</Button>
-          </Space>
-        </Layout.Header>
-        <Layout.Content className="content">
-          <Typography.Title level={1}>
-            {modules.find((m) => m.key === selected)?.label}
-          </Typography.Title>
-          <Suspense fallback={<Spin />}>
+        {!modules.some((m) =>
+          `${m.label} ${m.keywords}`.toLowerCase().includes(navSearch.trim().toLowerCase()),
+        ) && <p className="nav-empty">没有匹配的功能</p>}
+      </nav>
+      <div className="account-menu">
+        <Avatar size={40} aria-hidden="true">
+          {user.username[0].toUpperCase()}
+        </Avatar>
+        <div>
+          <strong>{user.username}</strong>
+          <small>平台管理员</small>
+        </div>
+        <Button
+          type="text"
+          aria-label="退出登录"
+          title="退出登录"
+          icon={<Icon name="logout" />}
+          onClick={logout}
+        />
+      </div>
+    </div>
+  );
+  return (
+    <div className="shell">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}
+      >
+        跳至主内容
+      </a>
+      <aside className="desktop-sidebar">{navigation}</aside>
+      <Drawer
+        title="导航"
+        placement="left"
+        width={288}
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        className="mobile-drawer"
+        destroyOnHidden
+      >
+        {navigation}
+      </Drawer>
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="toolbar-leading">
+            <Button
+              className="mobile-nav-toggle"
+              type="text"
+              aria-label="打开导航"
+              aria-expanded={mobileOpen}
+              icon={<Icon name="menu" />}
+              onClick={() => setMobileOpen(true)}
+            />
+            <span className="breadcrumb-group">{current.group}</span>
+            <span className="breadcrumb-divider">/</span>
+            <span className="breadcrumb-current">{current.label}</span>
+          </div>
+          <Button
+            type="text"
+            shape="circle"
+            aria-label="控制台帮助"
+            title="控制台帮助"
+            icon={<Icon name="help" />}
+            onClick={() => setHelpOpen(true)}
+          />
+        </header>
+        <main id="main-content" tabIndex={-1} className="content">
+          {error && <Alert type="error" showIcon message={error} />}
+          <Suspense
+            fallback={
+              <div className="module-loading">
+                <Spin />
+                <span>正在加载{current.label}…</span>
+              </div>
+            }
+          >
             {selected === 'users' ? (
               <Users currentUser={user} />
             ) : selected === 'smtp' ? (
@@ -209,16 +363,38 @@ function App() {
               <Billing />
             )}
           </Suspense>
-        </Layout.Content>
-      </Layout>
-    </Layout>
+          <footer className="console-footer">
+            <span>Hotel AI · 管理控制台</span>
+            <span>仅平台管理员可访问</span>
+          </footer>
+        </main>
+      </div>
+      <Modal
+        title="控制台帮助"
+        open={helpOpen}
+        onCancel={() => setHelpOpen(false)}
+        footer={
+          <Button type="primary" onClick={() => setHelpOpen(false)}>
+            知道了
+          </Button>
+        }
+      >
+        <p>在侧栏搜索并进入用户、渠道模型、套餐积分或邮件设置。支持直接收藏当前模块的网址。</p>
+        <p>
+          套餐按北京时间自然月计费，未使用积分不结转。微信支付尚未接入，当前由管理员确认线下收款。
+        </p>
+        <p>角色授权、收款及退款等敏感操作仍需管理员密码确认。</p>
+      </Modal>
+    </div>
   );
 }
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ConfigProvider
       locale={zhCN}
-      theme={{ token: { colorPrimary: '#2563eb', colorBgLayout: '#f4f7fc', borderRadius: 8 } }}
+      theme={adminTheme}
+      modal={{ centered: true }}
+      renderEmpty={() => <div className="empty-state">暂无数据</div>}
     >
       <App />
     </ConfigProvider>

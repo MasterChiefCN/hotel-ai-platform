@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert,
+  Avatar,
   Button,
   Card,
   Descriptions,
@@ -8,11 +9,12 @@ import {
   Input,
   Modal,
   Select,
+  Skeleton,
   Space,
   Table,
   Tabs,
   Tag,
-  Typography,
+  type TableProps,
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
 import {
@@ -26,8 +28,13 @@ import {
   type PlanView,
 } from '../../../packages/contracts/src/billing';
 import type { UserView } from '../../../packages/contracts/src/identity';
+import { Icon, PageHeading, SectionHeading, integer } from './ui';
 const date = (value: string) =>
   new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+const price = (minor: string) => {
+  const [whole, cents] = yuan(minor).split('.');
+  return `¥${integer(whole)}${cents === '00' ? '' : `.${cents}`}`;
+};
 type PlanFields = {
   code: string;
   name: string;
@@ -40,6 +47,8 @@ export default function Billing() {
   const [plans, setPlans] = useState<PlanView[]>([]);
   const [orders, setOrders] = useState<PageResult<OrderView>>({ items: [], total: 0, page: 1 });
   const [page, setPage] = useState(1);
+  const [activeTab, setActiveTab] = useState('plans');
+  const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -55,8 +64,15 @@ export default function Billing() {
   const [summary, setSummary] = useState<BillingSummary>();
   const [ledger, setLedger] = useState<PageResult<LedgerView>>({ items: [], page: 1, total: 0 });
   const [ledgerPage, setLedgerPage] = useState(1);
+  const [accountLoading, setAccountLoading] = useState(false);
+  const orderedPlans = [...plans].sort((a, b) => {
+    const left = BigInt(a.versions[0].priceMinor);
+    const right = BigInt(b.versions[0].priceMinor);
+    return left === right ? a.code.localeCompare(b.code) : left < right ? -1 : 1;
+  });
   useEffect(() => {
     let canceled = false;
+    setLoading(true);
     Promise.all([
       api<PlanView[]>('/admin/billing/plans'),
       api<PageResult<OrderView>>(`/admin/billing/orders?page=${page}`),
@@ -69,6 +85,9 @@ export default function Billing() {
       })
       .catch((e) => {
         if (!canceled) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (!canceled) setLoading(false);
       });
     return () => {
       canceled = true;
@@ -90,6 +109,7 @@ export default function Billing() {
   useEffect(() => {
     if (!selectedUser) return;
     let canceled = false;
+    setAccountLoading(true);
     Promise.all([
       api<BillingSummary>(`/admin/billing/users/${selectedUser}/summary`),
       api<PageResult<LedgerView>>(`/admin/billing/users/${selectedUser}/ledger?page=${ledgerPage}`),
@@ -102,6 +122,9 @@ export default function Billing() {
       })
       .catch((e) => {
         if (!canceled) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (!canceled) setAccountLoading(false);
       });
     return () => {
       canceled = true;
@@ -126,19 +149,18 @@ export default function Billing() {
     setBusy(true);
     setError('');
     try {
-      const [integer, fraction = ''] = values.priceYuan.split('.');
-      const priceMinor = (BigInt(integer!) * 100n + BigInt(fraction.padEnd(2, '0'))).toString();
-      const data = {
-        name: values.name,
-        enabled: values.enabled === 'yes',
-        monthlyCredits: values.monthlyCredits,
-        priceMinor,
-        ...(editing ? { expectedVersion: editing.versions[0]!.version } : { code: values.code }),
-      };
+      const [whole, cents = ''] = values.priceYuan.split('.');
+      const priceMinor = (BigInt(whole!) * 100n + BigInt(cents.padEnd(2, '0'))).toString();
       await api(
         editing ? `/admin/billing/plans/${editing.id}` : '/admin/billing/plans',
         editing ? 'PATCH' : 'POST',
-        data,
+        {
+          name: values.name,
+          enabled: values.enabled === 'yes',
+          monthlyCredits: values.monthlyCredits,
+          priceMinor,
+          ...(editing ? { expectedVersion: editing.versions[0]!.version } : { code: values.code }),
+        },
       );
       setEditing(undefined);
       setRevision((v) => v + 1);
@@ -148,6 +170,12 @@ export default function Billing() {
     } finally {
       setBusy(false);
     }
+  }
+  function choosePayment(order: OrderView, refund: boolean) {
+    setError('');
+    setPayment({ order, refund });
+    setPassword('');
+    setReason('');
   }
   async function confirm() {
     if (!payment) return;
@@ -174,72 +202,189 @@ export default function Billing() {
       setBusy(false);
     }
   }
-  return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      {error && <Alert type="error" message={error} />}
-      {notice && <Alert type="success" message={notice} />}
-      <Alert
-        type="info"
-        message="按北京时间自然月订阅"
-        description="当月积分不结转，每月 1 日零点重置。月中首次开通也收取整月价格、发放完整积分，并于当月月底到期。可提前续订下个月，不自动扣费。"
+  const orderColumns: TableProps<OrderView>['columns'] = [
+    {
+      title: '用户',
+      dataIndex: 'username',
+      render: (name: string) => (
+        <span className="user-name">
+          <Avatar size={28} aria-hidden="true">
+            {name[0].toUpperCase()}
+          </Avatar>
+          <strong>{name}</strong>
+        </span>
+      ),
+    },
+    { title: '套餐', dataIndex: 'planName' },
+    { title: '金额', align: 'right', render: (_, o) => `¥${yuan(o.amountMinor)}` },
+    {
+      title: '状态',
+      render: (_, o) => (
+        <Tag color={o.status === 'PAID' ? 'blue' : o.status === 'PENDING' ? 'gold' : 'default'}>
+          {orderStatusLabel[o.status]}
+        </Tag>
+      ),
+    },
+    {
+      title: '操作',
+      align: 'right',
+      render: (_, o) =>
+        o.status === 'PENDING' || o.status === 'PAID' ? (
+          <Button type="link" onClick={() => choosePayment(o, o.status === 'PAID')}>
+            {o.status === 'PENDING' ? '确认线下收款' : '登记线下退款'}
+          </Button>
+        ) : (
+          '—'
+        ),
+    },
+  ];
+  const recentOrders = (
+    <section className="panel-surface" aria-label="最近订阅">
+      <SectionHeading
+        title="最近订阅"
+        description="最近提交的订阅申请与开通状态"
+        actions={
+          <Button type="link" onClick={() => setActiveTab('orders')}>
+            查看全部
+          </Button>
+        }
       />
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={orders.items.slice(0, 5)}
+        pagination={false}
+        scroll={{ x: 600 }}
+        columns={orderColumns}
+      />
+    </section>
+  );
+  return (
+    <>
+      <PageHeading
+        title="套餐与积分"
+        description="管理月度订阅套餐与用户积分。"
+        actions={
+          <Button type="primary" icon={<Icon name="plus" size={18} />} onClick={() => edit(null)}>
+            新建套餐
+          </Button>
+        }
+      />
+      {error && <Alert className="page-feedback" type="error" showIcon message={error} />}
+      {notice && (
+        <Alert
+          className="page-feedback"
+          type="success"
+          showIcon
+          closable
+          onClose={() => setNotice('')}
+          message={notice}
+        />
+      )}
       <Tabs
+        className="module-tabs"
+        activeKey={activeTab}
+        onChange={(key) => {
+          setActiveTab(key);
+          if (key === 'plans') setPage(1);
+        }}
+        tabBarExtraContent={<span className="subtle-badge">按月订阅</span>}
         items={[
           {
             key: 'plans',
             label: '套餐配置',
             children: (
               <>
-                <Button type="primary" onClick={() => edit(null)}>
-                  新增套餐
-                </Button>
-                <Table
-                  rowKey="id"
-                  dataSource={plans}
-                  pagination={false}
-                  scroll={{ x: 780 }}
-                  columns={[
-                    { title: '套餐名称', dataIndex: 'name' },
-                    { title: '标识', dataIndex: 'code' },
-                    {
-                      title: '月费',
-                      render: (_, p: PlanView) => `¥${yuan(p.versions[0]!.priceMinor)}`,
-                    },
-                    {
-                      title: '每月积分',
-                      render: (_, p: PlanView) => p.versions[0]!.monthlyCredits,
-                    },
-                    { title: '版本', render: (_, p: PlanView) => `v${p.versions[0]!.version}` },
-                    {
-                      title: '状态',
-                      render: (_, p: PlanView) => (
-                        <Tag color={p.enabled ? 'blue' : 'default'}>
-                          {p.enabled ? '上架' : '下架'}
-                        </Tag>
-                      ),
-                    },
-                    {
-                      title: '操作',
-                      render: (_, p: PlanView) => (
-                        <Button onClick={() => edit(p)}>编辑 {p.name}</Button>
-                      ),
-                    },
-                  ]}
-                />
-                <Typography.Paragraph type="secondary">
-                  下架仅阻止新申请，已确认的订阅及积分继续有效。
-                </Typography.Paragraph>
-                {plans.map((p) => (
-                  <details key={p.id}>
-                    <summary>{p.name} · 历史版本</summary>
-                    {p.versions.map((v) => (
-                      <p key={v.id}>
-                        v{v.version} · ¥{yuan(v.priceMinor)}/月 · {v.monthlyCredits} 积分 ·{' '}
-                        {date(v.createdAt)}
-                      </p>
+                {loading && plans.length === 0 ? (
+                  <div className="plan-grid">
+                    <div className="plan-card">
+                      <Skeleton active />
+                    </div>
+                    <div className="plan-card">
+                      <Skeleton active />
+                    </div>
+                  </div>
+                ) : plans.length === 0 ? (
+                  <div className="panel-surface empty-plans">
+                    <span className="plan-icon">
+                      <Icon name="cube" size={26} />
+                    </span>
+                    <h2>创建你的第一个套餐</h2>
+                    <p>设置月费和每月积分，上架后用户即可申请订阅。</p>
+                    <Button onClick={() => edit(null)}>创建第一个套餐</Button>
+                  </div>
+                ) : (
+                  <div className="plan-grid">
+                    {orderedPlans.map((p, index) => (
+                      <article className="plan-card" key={p.id} aria-label={p.name}>
+                        <div className="plan-card-header">
+                          <span className="plan-icon">
+                            <Icon name={index === 0 ? 'cube' : 'chart'} size={26} />
+                          </span>
+                          <div>
+                            <h2>{p.name}</h2>
+                            <span className="plan-code">{p.code.toUpperCase()}</span>
+                          </div>
+                          <Tag color={p.enabled ? 'blue' : 'default'}>
+                            {p.enabled ? '已上架' : '已下架'}
+                          </Tag>
+                        </div>
+                        <div className="plan-price">
+                          <strong>{price(p.versions[0]!.priceMinor)}</strong>
+                          <span>/ 月</span>
+                        </div>
+                        <div className="plan-credit">
+                          <span>每月积分</span>
+                          <strong>{integer(p.versions[0]!.monthlyCredits)}</strong>
+                        </div>
+                        <ul className="plan-features">
+                          <li>
+                            <Icon name="check" size={17} />
+                            自然月重置
+                          </li>
+                          <li>
+                            <Icon name="check" size={17} />
+                            月底未使用积分作废
+                          </li>
+                        </ul>
+                        <div className="plan-footer">
+                          <Button aria-label={`编辑 ${p.name}`} onClick={() => edit(p)}>
+                            编辑套餐
+                          </Button>
+                          <span>版本 v{p.versions[0]!.version}</span>
+                        </div>
+                      </article>
                     ))}
-                  </details>
-                ))}
+                  </div>
+                )}
+                <Alert
+                  className="billing-note"
+                  type="info"
+                  showIcon
+                  message="积分每月 1 日 00:00 重置，未使用额度不结转。"
+                />
+                <details className="policy-details">
+                  <summary>查看订阅与套餐调整规则</summary>
+                  <p>
+                    按北京时间自然月订阅。月中首次开通收整月费用、发完整积分，月底到期。可提前续订下个月，不自动扣费。套餐下架仅阻止新申请，已确认的订阅及积分继续有效。
+                  </p>
+                </details>
+                {recentOrders}
+                {plans.length > 0 && (
+                  <div className="history-list">
+                    {plans.map((p) => (
+                      <details key={p.id}>
+                        <summary>{p.name} · 历史版本</summary>
+                        {p.versions.map((v) => (
+                          <p key={v.id}>
+                            v{v.version} · ¥{yuan(v.priceMinor)}/月 · {integer(v.monthlyCredits)}{' '}
+                            积分 · {date(v.createdAt)}
+                          </p>
+                        ))}
+                      </details>
+                    ))}
+                  </div>
+                )}
               </>
             ),
           },
@@ -247,82 +392,94 @@ export default function Billing() {
             key: 'orders',
             label: '订阅订单',
             children: (
-              <Table
-                rowKey="id"
-                dataSource={orders.items}
-                scroll={{ x: 1200 }}
-                pagination={{
-                  current: page,
-                  total: orders.total,
-                  pageSize: 20,
-                  showSizeChanger: false,
-                  onChange: setPage,
-                }}
-                columns={[
-                  { title: '用户', dataIndex: 'username' },
-                  { title: '套餐', dataIndex: 'planName' },
-                  { title: '订单号', dataIndex: 'orderNo', ellipsis: true },
-                  { title: '金额', render: (_, o: OrderView) => `¥${yuan(o.amountMinor)}` },
-                  { title: '积分', dataIndex: 'monthlyCredits' },
-                  {
-                    title: '有效周期（北京时间）',
-                    render: (_, o: OrderView) => (
-                      <>
-                        {date(o.startsAt)}
-                        <br />至 {date(o.endsAt)}
-                      </>
-                    ),
-                  },
-                  { title: '状态', render: (_, o: OrderView) => orderStatusLabel[o.status] },
-                  {
-                    title: '操作',
-                    render: (_, o: OrderView) =>
-                      o.status === 'PENDING' || o.status === 'PAID' ? (
-                        <Button
-                          onClick={() => {
-                            setError('');
-                            setPayment({ order: o, refund: o.status === 'PAID' });
-                            setPassword('');
-                            setReason('');
-                          }}
-                        >
-                          {o.status === 'PENDING' ? '确认线下收款' : '登记线下退款'}
-                        </Button>
-                      ) : (
-                        '—'
+              <section className="panel-surface">
+                <SectionHeading
+                  title="订阅订单"
+                  description="核对线下收款、开通订阅并记录退款"
+                  actions={
+                    <Button
+                      aria-label="刷新订阅订单"
+                      type="text"
+                      icon={<Icon name="refresh" size={18} />}
+                      onClick={() => setRevision((v) => v + 1)}
+                    />
+                  }
+                />
+                <Table
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={orders.items}
+                  scroll={{ x: 1100 }}
+                  pagination={{
+                    current: page,
+                    total: orders.total,
+                    pageSize: 20,
+                    showSizeChanger: false,
+                    onChange: setPage,
+                  }}
+                  columns={[
+                    ...orderColumns.slice(0, 2),
+                    { title: '订单号', dataIndex: 'orderNo', ellipsis: true, width: 190 },
+                    ...orderColumns.slice(2, 3),
+                    { title: '积分', dataIndex: 'monthlyCredits', render: integer },
+                    {
+                      title: '有效周期（北京时间）',
+                      render: (_, o) => (
+                        <>
+                          {date(o.startsAt)}
+                          <br />
+                          <span className="secondary-text">至 {date(o.endsAt)}</span>
+                        </>
                       ),
-                  },
-                ]}
-              />
+                    },
+                    ...orderColumns.slice(3),
+                  ]}
+                />
+              </section>
             ),
           },
           {
             key: 'accounts',
             label: '用户积分',
             children: (
-              <Space direction="vertical" style={{ width: '100%' }}>
-                <Select
-                  aria-label="选择积分用户"
-                  showSearch
-                  filterOption={false}
-                  onSearch={setSearch}
-                  placeholder="搜索用户名或邮箱，选择用户"
-                  style={{ minWidth: 300 }}
-                  options={users.map((u) => ({ value: u.id, label: u.username }))}
-                  value={selectedUser}
-                  onChange={(v) => {
-                    setSelectedUser(v);
-                    setSummary(undefined);
-                    setLedger({ items: [], page: 1, total: 0 });
-                    setLedgerPage(1);
-                  }}
-                />
+              <Space className="module-stack" direction="vertical" size="large">
+                <div className="panel-surface">
+                  <SectionHeading
+                    title="用户积分"
+                    description="选择用户查看独立账户、有效订阅与积分明细"
+                  />
+                  <Select
+                    className="billing-user-picker"
+                    aria-label="选择积分用户"
+                    showSearch
+                    filterOption={false}
+                    onSearch={setSearch}
+                    placeholder="搜索用户名或邮箱，选择用户"
+                    options={users.map((u) => ({ value: u.id, label: u.username }))}
+                    value={selectedUser}
+                    onChange={(v) => {
+                      setSelectedUser(v);
+                      setSummary(undefined);
+                      setLedger({ items: [], page: 1, total: 0 });
+                      setLedgerPage(1);
+                    }}
+                  />
+                </div>
+                {accountLoading && !summary && (
+                  <Card>
+                    <Skeleton active />
+                  </Card>
+                )}
                 {summary && (
                   <Card>
                     <Descriptions
                       items={[
-                        { key: 'available', label: '可用积分', children: summary.available },
-                        { key: 'held', label: '冻结积分', children: summary.held },
+                        {
+                          key: 'available',
+                          label: '可用积分',
+                          children: integer(summary.available),
+                        },
+                        { key: 'held', label: '冻结积分', children: integer(summary.held) },
                         {
                           key: 'plan',
                           label: '当前套餐',
@@ -342,7 +499,9 @@ export default function Billing() {
                 {selectedUser && (
                   <Table
                     rowKey="id"
+                    loading={accountLoading}
                     dataSource={ledger.items}
+                    scroll={{ x: 700 }}
                     pagination={{
                       current: ledgerPage,
                       total: ledger.total,
@@ -370,18 +529,23 @@ export default function Billing() {
             key: 'payments',
             label: '支付接入',
             children: (
-              <Card title="微信支付（预留）">
+              <section className="panel-surface payment-placeholder">
+                <span className="plan-icon">
+                  <Icon name="credits" size={27} />
+                </span>
+                <h2>微信支付</h2>
+                <Tag>待接入</Tag>
+                <p>
+                  在线付款与自动续费将在后续开放。当前由用户提交订阅申请，管理员核对线下收款后开通。
+                </p>
                 <Alert
                   type="info"
                   message="尚未接入微信支付"
-                  description="当前不支持在线付款和自动续费，暂由管理员确认线下收款。微信支付的下单及通知接口已预留；未验签通知不能开通订阅。"
+                  description="当前无法在线收款或退款。请先在线下完成资金核对，再登记收款或退款。"
                 />
-                <p>
-                  后续接入位置：微信商户号、AppID、API v3
-                  密钥、商户证书、平台公钥与支付通知。当前不采集这些凭据。
-                </p>
+                <p>后续可在此配置商户信息与支付通知，统一管理在线支付。</p>
                 <Button disabled>配置微信支付 · 即将支持</Button>
-              </Card>
+              </section>
             ),
           },
         ]}
@@ -389,41 +553,46 @@ export default function Billing() {
       <Modal
         title={editing ? '编辑月度套餐' : '新增月度套餐'}
         open={editing !== undefined}
-        onCancel={() => setEditing(undefined)}
+        onCancel={() => {
+          if (!busy) setEditing(undefined);
+        }}
         footer={null}
         destroyOnHidden
       >
+        <p className="dialog-description">价格与积分调整会生成新版本，已付周期保持原权益。</p>
         <Form form={form} layout="vertical" onFinish={save}>
           <Form.Item
             name="code"
             label="套餐标识"
             rules={[{ required: true, pattern: /^[a-z][a-z0-9_-]{1,79}$/ }]}
           >
-            <Input disabled={Boolean(editing)} />
+            <Input disabled={Boolean(editing)} placeholder="例如 starter" />
           </Form.Item>
           <Form.Item name="name" label="套餐名称" rules={[{ required: true, whitespace: true }]}>
-            <Input maxLength={100} />
+            <Input maxLength={100} placeholder="例如 入门套餐" />
           </Form.Item>
-          <Form.Item
-            name="priceYuan"
-            label="每月价格（人民币元）"
-            rules={[
-              {
-                required: true,
-                pattern: /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$/,
-                message: '输入人民币金额，最多两位小数',
-              },
-            ]}
-          >
-            <Input inputMode="decimal" />
-          </Form.Item>
-          <Form.Item
-            name="monthlyCredits"
-            label="每月积分"
-            rules={[{ required: true, pattern: /^[1-9][0-9]{0,14}$/, message: '输入正整数积分' }]}
-          >
-            <Input inputMode="numeric" />
-          </Form.Item>
+          <div className="form-grid">
+            <Form.Item
+              name="priceYuan"
+              label="每月价格（人民币元）"
+              rules={[
+                {
+                  required: true,
+                  pattern: /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$/,
+                  message: '输入人民币金额，最多两位小数',
+                },
+              ]}
+            >
+              <Input inputMode="decimal" prefix="¥" />
+            </Form.Item>
+            <Form.Item
+              name="monthlyCredits"
+              label="每月积分"
+              rules={[{ required: true, pattern: /^[1-9][0-9]{0,14}$/, message: '输入正整数积分' }]}
+            >
+              <Input inputMode="numeric" />
+            </Form.Item>
+          </div>
           <Form.Item name="enabled" label="上架状态" rules={[{ required: true }]}>
             <Select
               options={[
@@ -433,7 +602,7 @@ export default function Billing() {
             />
           </Form.Item>
           {error && <Alert type="error" message={error} />}
-          <Button type="primary" htmlType="submit" loading={busy}>
+          <Button type="primary" block htmlType="submit" loading={busy}>
             保存套餐
           </Button>
         </Form>
@@ -441,15 +610,23 @@ export default function Billing() {
       <Modal
         title={payment?.refund ? '登记已完成的线下退款' : '确认已收到线下款项'}
         open={Boolean(payment)}
-        onCancel={() => setPayment(undefined)}
+        onCancel={() => {
+          if (!busy) {
+            setPayment(undefined);
+            setPassword('');
+            setReason('');
+          }
+        }}
         onOk={confirm}
         confirmLoading={busy}
         okButtonProps={{ disabled: !password || reason.trim().length < 2 }}
       >
-        <p>
-          {payment?.order.username} · {payment?.order.planName} · ¥
-          {payment ? yuan(payment.order.amountMinor) : ''}
-        </p>
+        <div className="payment-summary">
+          <span>
+            {payment?.order.username} · {payment?.order.planName}
+          </span>
+          <strong>¥{payment ? yuan(payment.order.amountMinor) : ''}</strong>
+        </div>
         <Alert
           type="warning"
           message={
@@ -478,6 +655,6 @@ export default function Billing() {
         </label>
         {error && <Alert type="error" message={error} />}
       </Modal>
-    </Space>
+    </>
   );
 }

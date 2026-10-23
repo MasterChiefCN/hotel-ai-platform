@@ -19,6 +19,7 @@ import {
   Typography,
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
+import { Icon, PageHeading } from './ui';
 import type {
   ChannelDetail,
   ChannelView,
@@ -226,11 +227,20 @@ export default function Channels() {
     });
   const channelContent = (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Space>
-        <Button type="primary" disabled={busy} onClick={() => editChannel('create')}>
+      <Space wrap>
+        <Button
+          type="primary"
+          icon={<Icon name="plus" size={17} />}
+          disabled={busy}
+          onClick={() => editChannel('create')}
+        >
           新增渠道
         </Button>
-        <Button disabled={busy} onClick={() => void run(async () => reload())}>
+        <Button
+          icon={<Icon name="refresh" size={17} />}
+          disabled={busy}
+          onClick={() => void run(async () => reload())}
+        >
           刷新
         </Button>
       </Space>
@@ -245,7 +255,7 @@ export default function Channels() {
           {
             title: '状态',
             render: (_, p: ChannelView) => (
-              <Tag color={p.archivedAt ? 'default' : p.enabled ? 'green' : 'orange'}>
+              <Tag color={p.archivedAt ? 'default' : p.enabled ? 'blue' : 'default'}>
                 {p.archivedAt ? '已归档' : p.enabled ? '已启用' : '已停用'}
               </Tag>
             ),
@@ -259,7 +269,7 @@ export default function Channels() {
           {
             title: '操作',
             render: (_, p: ChannelView) => (
-              <Space>
+              <Space wrap>
                 <Button disabled={busy} onClick={() => void selectChannel(p.id)}>
                   管理 {p.name}
                 </Button>
@@ -312,7 +322,7 @@ export default function Channels() {
               ]}
             />
             {!detail.archivedAt && (
-              <Space>
+              <Space wrap>
                 <Button
                   loading={busy}
                   onClick={() =>
@@ -394,7 +404,7 @@ export default function Channels() {
                   title: '操作',
                   render: (_, m: UpstreamModelView) =>
                     !detail.archivedAt && (
-                      <Space>
+                      <Space wrap>
                         <Button disabled={busy} onClick={() => editModel(m)}>
                           配置 {m.upstreamId}
                         </Button>
@@ -427,6 +437,7 @@ export default function Channels() {
       />
       <Button
         type="primary"
+        icon={<Icon name="plus" size={17} />}
         disabled={busy}
         onClick={() => {
           platformForm.resetFields();
@@ -438,6 +449,7 @@ export default function Channels() {
       <Table
         rowKey="id"
         dataSource={models}
+        scroll={{ x: 680 }}
         pagination={{ pageSize: 10 }}
         columns={[
           { title: '名称', dataIndex: 'name' },
@@ -478,6 +490,7 @@ export default function Channels() {
             <Table
               rowKey="id"
               dataSource={platform.routes}
+              scroll={{ x: 640 }}
               pagination={false}
               columns={[
                 { title: '渠道', dataIndex: 'providerName' },
@@ -563,6 +576,7 @@ export default function Channels() {
             <Table
               rowKey="id"
               dataSource={platform.prices}
+              scroll={{ x: 580 }}
               pagination={{ pageSize: 5 }}
               columns={[
                 { title: '版本', dataIndex: 'version' },
@@ -664,6 +678,7 @@ export default function Channels() {
   );
   return (
     <>
+      <PageHeading title="渠道与模型" description="连接模型渠道，管理上游目录、路由与积分价格。" />
       {error && (
         <Alert
           type="error"
@@ -676,6 +691,7 @@ export default function Channels() {
       )}
       {notice && <Alert type="success" message={notice} style={{ marginBottom: 16 }} />}
       <Tabs
+        className="module-tabs"
         items={[
           { key: 'channels', label: '渠道与上游模型', children: channelContent },
           { key: 'models', label: '平台模型与价格', children: platformContent },

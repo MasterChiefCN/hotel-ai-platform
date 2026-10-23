@@ -56,9 +56,17 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   page,
 }, testInfo) => {
   await page.goto(admin);
+  await expect(page.getByRole('heading', { name: 'Hotel AI 管理后台' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('admin-login.png'), animations: 'disabled' });
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('cell', { name: 'regular_user', exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath('admin-users.png'),
+    fullPage: true,
+    animations: 'disabled',
+  });
   await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
   const { channelFixture } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
     channelFixture: { baseUrl: string; apiKey: string };
@@ -109,7 +117,12 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   ).toBeVisible();
   await page.getByRole('switch', { name: '启用平台模型 酒店文本' }).click();
   await expect(page.getByRole('switch', { name: '启用平台模型 酒店文本' })).toBeChecked();
-  await page.screenshot({ path: testInfo.outputPath('channels-models.png'), fullPage: true });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath('channels-models.png'),
+    fullPage: true,
+    animations: 'disabled',
+  });
 });
 
 test('账号安全展示设备会话并可退出其他设备', async ({ page, browser }) => {
@@ -139,7 +152,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('menuitem', { name: '套餐与积分' }).click();
-  await page.getByRole('button', { name: '新增套餐', exact: true }).click();
+  await page.getByRole('button', { name: '新建套餐', exact: true }).click();
   await page.getByLabel('套餐标识', { exact: true }).fill('browser_starter');
   await page.getByLabel('套餐名称', { exact: true }).fill('浏览器入门套餐');
   await page.getByLabel('每月价格（人民币元）').fill('15.00');
@@ -149,7 +162,18 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   await page.getByText('上架', { exact: true }).last().click();
   await page.getByRole('button', { name: '保存套餐', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '新增月度套餐' })).toBeHidden();
-  await expect(page.getByRole('cell', { name: '浏览器入门套餐', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '浏览器入门套餐', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '新建套餐', exact: true }).click();
+  await page.getByLabel('套餐标识', { exact: true }).fill('browser_advanced');
+  await page.getByLabel('套餐名称', { exact: true }).fill('浏览器进阶套餐');
+  await page.getByLabel('每月价格（人民币元）').fill('30.00');
+  await page.getByLabel('每月积分', { exact: true }).fill('1000');
+  await page.getByLabel('上架状态').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('上架', { exact: true }).last().click();
+  await page.getByRole('button', { name: '保存套餐', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '浏览器进阶套餐', exact: true })).toBeVisible();
+  await expect(page.getByRole('article', { name: '浏览器进阶套餐' })).toContainText('1,000');
   const context = await browser.newContext();
   const subscriber = await context.newPage();
   try {
@@ -185,10 +209,85 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await expect(page.getByRole('button', { name: '配置微信支付 · 即将支持' })).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath('payment-placeholder.png'), fullPage: true });
     await page.getByRole('tab', { name: '套餐配置', exact: true }).click();
-    await page.screenshot({ path: testInfo.outputPath('monthly-plans.png'), fullPage: true });
+    await expect(page.getByRole('heading', { name: '最近订阅' })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: testInfo.outputPath('monthly-plans.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
   } finally {
     await context.close();
   }
+});
+
+test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', async ({ page }, testInfo) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.goto(`${admin}/#billing`);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('heading', { name: '套餐与积分', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '搜索功能' }).fill('渠道');
+  await expect(page.getByRole('menuitem', { name: '用户管理' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: '渠道与模型' }).click();
+  await expect(page).toHaveURL(/#channels$/);
+  await expect(page.getByRole('heading', { name: '渠道与模型', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: '套餐与积分', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '套餐与积分', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '控制台帮助' }).click();
+  await expect(page.getByRole('dialog', { name: '控制台帮助' })).toBeVisible();
+  await page
+    .getByRole('dialog', { name: '控制台帮助' })
+    .getByRole('button', { name: '知道了' })
+    .focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '控制台帮助' })).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const drawer = page.getByRole('dialog', { name: '导航', exact: true });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('menuitem', { name: '用户管理' }).click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await drawer.getByRole('menuitem', { name: '套餐与积分' }).click();
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: '新建套餐', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新增月度套餐' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('套餐标识', { exact: true }).focus();
+  const bounds = await dialog.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({
+    path: testInfo.outputPath('admin-mobile-dialog.png'),
+    animations: 'disabled',
+  });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath('admin-mobile-plans.png'),
+    fullPage: true,
+    animations: 'disabled',
+  });
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+  await page.getByRole('heading', { name: '套餐与积分', exact: true }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: testInfo.outputPath('admin-desktop.png'), animations: 'disabled' });
+  expect(pageErrors).toEqual([]);
 });
 
 test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮件注册登录验证', async ({
@@ -227,7 +326,12 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByRole('switch', { name: '启用全平台邮箱验证' }).click();
   await page.getByRole('button', { name: '保存 SMTP 配置' }).click();
   await expect(page.getByText('操作成功', { exact: true }).last()).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('smtp-admin.png'), fullPage: true });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath('smtp-admin.png'),
+    fullPage: true,
+    animations: 'disabled',
+  });
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
   await page.goto(`${web}/register`);
   await page.getByLabel('用户名', { exact: true }).fill('verified_hotel');
