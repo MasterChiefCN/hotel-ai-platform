@@ -31,6 +31,8 @@
 
 ## 环境限制与待验证
 
+- 首次 GitHub CI 因 PostgreSQL 健康检查命令引号问题在容器初始化阶段失败，测试尚未执行。已修正命令参数并将各项检查拆为独立步骤；运行结果见 Actions，具体流程见 docs/CI.md。
+
 - 当前机器未检测到 Docker，因此未启动 Compose，也未在本机真实 PostgreSQL/Redis 上运行迁移、seed 和 Worker 消费。CI 配置了真实 PostgreSQL、迁移、两次 seed 及浏览器测试；云端执行结果以 [GitHub Actions](https://github.com/MasterChiefCN/hotel-ai-platform/actions) 为准。
 - 未提供腾讯云凭据，COS 已通过模拟 SDK 单元测试，尚未进行真实云上传/签名下载/删除。
 - 模型渠道尚未实现，没有调用真实 LLM 或产生上游费用。

@@ -11,6 +11,7 @@
 - [COS 接入](docs/COS.md)
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
+- [CI 检查流程与覆盖范围](docs/CI.md)
 
 ## 环境
 
