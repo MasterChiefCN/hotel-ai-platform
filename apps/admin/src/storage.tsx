@@ -1,0 +1,360 @@
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Skeleton,
+  Space,
+  Switch,
+  Tag,
+} from 'antd';
+import { api, ApiError, messageOf } from '../../../packages/client/src';
+import type { StorageView } from '../../../packages/contracts/src/storage';
+import { Icon, PageHeading } from './ui';
+
+type Fields = {
+  bucket: string;
+  region: string;
+  prefix: string;
+  signedUrlTtlSeconds: number;
+  secretId?: string;
+  secretKey?: string;
+  securityToken?: string;
+};
+type Action =
+  { kind: 'save'; fields: Fields } | { kind: 'test' } | { kind: 'toggle'; enabled: boolean };
+export default function Storage() {
+  const [form] = Form.useForm<Fields>();
+  const [settings, setSettings] = useState<StorageView>();
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [action, setAction] = useState<Action>();
+  const [password, setPassword] = useState('');
+  const [dialogError, setDialogError] = useState('');
+  function accept(value: StorageView) {
+    setSettings(value);
+    form.setFieldsValue({
+      bucket: value.bucket,
+      region: value.region,
+      prefix: value.prefix,
+      signedUrlTtlSeconds: value.signedUrlTtlSeconds,
+      secretId: '',
+      secretKey: '',
+      securityToken: '',
+    });
+  }
+  async function refresh() {
+    setLoading(true);
+    setError('');
+    try {
+      accept(await api<StorageView>('/admin/storage'));
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, []);
+  function confirm(next: Action) {
+    setPassword('');
+    setDialogError('');
+    setAction(next);
+  }
+  async function execute() {
+    if (!settings || !action) return;
+    setBusy(true);
+    setDialogError('');
+    setNotice('');
+    try {
+      let body: Record<string, unknown> = {
+        revision: settings.revision,
+        currentPassword: password,
+      };
+      if (action.kind === 'save') {
+        const { secretId, secretKey, securityToken, ...configuration } = action.fields;
+        body = {
+          ...body,
+          enabled: false,
+          configuration,
+          ...(secretId && secretKey
+            ? { credentials: { secretId, secretKey, ...(securityToken ? { securityToken } : {}) } }
+            : {}),
+        };
+      } else if (action.kind === 'toggle') body.enabled = action.enabled;
+      const result = await api<StorageView>(
+        action.kind === 'test' ? '/admin/storage/test' : '/admin/storage',
+        'POST',
+        body,
+      );
+      accept(result);
+      setAction(undefined);
+      setPassword('');
+      setNotice(
+        action.kind === 'test'
+          ? '连接测试通过，可以开启腾讯云 COS。'
+          : action.kind === 'save'
+            ? 'COS 配置已保存，请测试连接后启用。'
+            : result.enabled
+              ? '已启用腾讯云 COS，后续新文件将使用对象存储。'
+              : '已切换为本地存储，原有文件保留在原位置。',
+      );
+    } catch (e) {
+      setDialogError(messageOf(e));
+      setPassword('');
+      // 失败测试会使旧测试记录失效；刷新版本但保留用户正在编辑的表单。
+      try {
+        if (action.kind === 'test' && e instanceof ApiError && e.status === 400)
+          setSettings(await api<StorageView>('/admin/storage'));
+      } catch {
+        /* 保留原错误供用户重试。 */
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  const credentialRule = () => ({
+    validator: async () => {
+      const { secretId, secretKey, securityToken } = form.getFieldsValue();
+      if (
+        (secretId || secretKey || securityToken || !settings?.hasCredentials) &&
+        (!secretId || !secretKey)
+      )
+        throw new Error('请同时填写 SecretId 和 SecretKey');
+    },
+  });
+  return (
+    <>
+      <PageHeading
+        title="文件存储"
+        description="默认将文件保存在服务器，按需配置并启用腾讯云 COS。"
+        actions={
+          <Button
+            icon={<Icon name="refresh" size={17} />}
+            disabled={busy}
+            loading={loading}
+            onClick={() => void refresh()}
+          >
+            刷新配置
+          </Button>
+        }
+      />
+      <Space className="module-stack" direction="vertical" size="large">
+        {error && <Alert type="error" showIcon message={error} />}
+        {notice && <Alert type="success" showIcon message={notice} />}
+        {loading ? (
+          <Card>
+            <Skeleton active paragraph={{ rows: 5 }} />
+          </Card>
+        ) : (
+          settings && (
+            <>
+              <Card
+                title="当前存储方式"
+                extra={
+                  <Tag color={settings.enabled ? 'blue' : 'default'}>
+                    {settings.enabled ? '腾讯云 COS' : '本地存储'}
+                  </Tag>
+                }
+              >
+                <div className="setting-switch-row">
+                  <div>
+                    <strong>启用腾讯云 COS</strong>
+                    <p className="settings-note">
+                      关闭时，新文件写入本地持久化目录；开启后，新文件写入已配置的私有桶。
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="启用腾讯云 COS"
+                    checked={settings.enabled}
+                    disabled={busy || loading || (!settings.enabled && !settings.testedAt)}
+                    onChange={(enabled) => confirm({ kind: 'toggle', enabled })}
+                  />
+                </div>
+                <p className="settings-note">
+                  切换不会迁移或删除已有文件。请同时备份数据库、本地存储卷及部署密钥；COS
+                  原文件仍需保留访问权限。
+                </p>
+              </Card>
+              <Card title="腾讯云 COS 配置">
+                <Alert
+                  type="info"
+                  showIcon
+                  message="保存配置 → 测试连接 → 开启 COS"
+                  description="仅使用腾讯云官方地域和私有桶，不需要在部署脚本中填写云凭据。COS 启用期间请先停用，再修改配置。"
+                />
+                <Form
+                  form={form}
+                  name="cos-config"
+                  layout="vertical"
+                  disabled={settings.enabled || busy}
+                  onFinish={(fields) => confirm({ kind: 'save', fields })}
+                >
+                  <div className="form-grid storage-form-grid">
+                    <Form.Item
+                      label="存储桶名称"
+                      name="bucket"
+                      rules={[
+                        {
+                          required: true,
+                          pattern: /^[a-z0-9][a-z0-9-]{0,61}-[0-9]+$/,
+                          message: '填写包含 APPID 后缀的桶名称',
+                        },
+                      ]}
+                    >
+                      <Input placeholder="hotel-assets-1250000000" />
+                    </Form.Item>
+                    <Form.Item
+                      label="地域"
+                      name="region"
+                      rules={[{ required: true, pattern: /^[a-z]{2}(-[a-z0-9]+)+$/ }]}
+                    >
+                      <Input placeholder="ap-guangzhou" />
+                    </Form.Item>
+                    <Form.Item
+                      label="对象前缀"
+                      name="prefix"
+                      rules={[{ required: true, pattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/ }]}
+                    >
+                      <Input maxLength={80} />
+                    </Form.Item>
+                    <Form.Item
+                      label="下载链接有效期（秒）"
+                      name="signedUrlTtlSeconds"
+                      rules={[{ required: true }]}
+                    >
+                      <InputNumber min={1} max={3600} style={{ width: '100%' }} />
+                    </Form.Item>
+                    <Form.Item
+                      label="COS SecretId"
+                      name="secretId"
+                      dependencies={['secretKey', 'securityToken']}
+                      rules={[credentialRule]}
+                    >
+                      <Input.Password
+                        autoComplete="new-password"
+                        placeholder={
+                          settings.hasCredentials ? '已保存，留空保持原值' : '填写 SecretId'
+                        }
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label="COS SecretKey"
+                      name="secretKey"
+                      dependencies={['secretId', 'securityToken']}
+                      rules={[credentialRule]}
+                    >
+                      <Input.Password
+                        autoComplete="new-password"
+                        placeholder={
+                          settings.hasCredentials ? '已保存，留空保持原值' : '填写 SecretKey'
+                        }
+                      />
+                    </Form.Item>
+                  </div>
+                  <Form.Item
+                    label="临时凭据 Token（可选）"
+                    name="securityToken"
+                    extra={
+                      settings.hasSecurityToken
+                        ? '已配置临时凭据。更新或清除 Token 时，请同时重新填写 SecretId 和 SecretKey；只填写其他配置会保留原凭据。'
+                        : '使用临时凭据时填写 Token，并在到期前手动更新；自动轮换尚未接入。'
+                    }
+                  >
+                    <Input.Password autoComplete="new-password" />
+                  </Form.Item>
+                  <p className="settings-note">
+                    所有云凭据仅保存加密密文，不会回显。建议使用受限子账号；测试需要 GetBucketACL
+                    及应用前缀下 PutObject、GetObject、DeleteObject 权限。
+                  </p>
+                  <Button type="primary" htmlType="submit">
+                    保存 COS 配置
+                  </Button>
+                </Form>
+              </Card>
+              <Card title="连接测试">
+                <Descriptions
+                  size="small"
+                  column={1}
+                  items={[
+                    {
+                      key: 'test',
+                      label: '最近通过测试',
+                      children: settings.testedAt
+                        ? new Date(settings.testedAt).toLocaleString()
+                        : '尚未通过',
+                    },
+                  ]}
+                />
+                <p className="settings-note">
+                  测试已保存的配置，检查私有桶并上传、读取、删除一个小文件，可能产生少量云请求费用。配置变更后须重新测试。
+                </p>
+                <Button
+                  disabled={!settings.hasCredentials || settings.enabled || busy}
+                  onClick={() => confirm({ kind: 'test' })}
+                >
+                  测试 COS 连接
+                </Button>
+              </Card>
+            </>
+          )
+        )}
+      </Space>
+      <Modal
+        title={
+          action?.kind === 'test'
+            ? '确认测试 COS 连接'
+            : action?.kind === 'toggle'
+              ? action.enabled
+                ? '确认启用腾讯云 COS'
+                : '确认切换本地存储'
+              : '确认保存 COS 配置'
+        }
+        open={Boolean(action)}
+        confirmLoading={busy}
+        okText="确认操作"
+        okButtonProps={{ disabled: !password }}
+        closable={!busy}
+        maskClosable={!busy}
+        keyboard={!busy}
+        onOk={() => void execute()}
+        onCancel={() => {
+          if (!busy) {
+            setAction(undefined);
+            setPassword('');
+            setDialogError('');
+          }
+        }}
+      >
+        <p>
+          {action?.kind === 'test'
+            ? '将向腾讯云发起小文件读写与清理请求，仅验证已保存的配置。'
+            : action?.kind === 'save'
+              ? '保存后连接测试记录将失效，本地存储继续生效；通过测试后可开启 COS。'
+              : '仅改变后续新文件的存储位置，已有文件不会自动迁移或删除。'}
+        </p>
+        <label>
+          当前管理员密码
+          <Input.Password
+            aria-label="存储操作确认密码"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onPressEnter={() => {
+              if (password && !busy) void execute();
+            }}
+          />
+        </label>
+        {dialogError && <Alert type="error" showIcon message={dialogError} />}
+      </Modal>
+    </>
+  );
+}

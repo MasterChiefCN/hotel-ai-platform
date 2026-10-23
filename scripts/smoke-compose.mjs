@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Queue, QueueEvents } from 'bullmq';
 import Redis from 'ioredis';
+import { LocalObjectStore } from '../dist/packages/storage/src/index.js';
 import { waitForProxies } from '../dist/packages/deployment/src/index.js';
 
 await waitForProxies([
@@ -34,6 +35,28 @@ for (const [url, expected] of [
   }
 }
 console.log('Compose HTTP, assets and API proxy checks passed.');
+// 本地存储始终可用，独立于 COS 开关；只创建临时小文件并马上清理。
+const local = new LocalObjectStore(
+  process.env.STORAGE_LOCAL_DIR,
+  process.env.CHANNEL_ENCRYPTION_KEY,
+);
+const probeKey = `hotel-ai/users/deploy-probe/${randomUUID()}.bin`;
+const probeBytes = Buffer.from([0, 1, 2, 3, 255]);
+try {
+  await local.put(probeKey, probeBytes, 'application/octet-stream');
+  const download = await local.signedDownloadUrl(probeKey, 60);
+  for (const origin of ['http://web:3000', 'http://admin:8080']) {
+    const response = await fetch(`${origin}${download}`, { signal: AbortSignal.timeout(10000) });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-disposition'), 'attachment');
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok(probeBytes.equals(Buffer.from(await response.arrayBuffer())));
+  }
+} finally {
+  await local.delete(probeKey);
+}
+console.log('Persistent local storage and signed downloads through both frontend proxies passed.');
+
 for (const url of [
   'http://api:4000/api/v1/admin/smtp',
   'http://web:3000/api/v1/auth/me',

@@ -22,9 +22,14 @@ import {
 } from './modules/billing/billing.controller';
 import { BillingService } from './modules/billing/billing.service';
 
+import { StorageController, LocalDownloadController } from './modules/storage/storage.controller';
+import { StorageService, CosConnectionProbe } from './modules/storage/storage.service';
+
 @Module({
   controllers: [
     HealthController,
+    StorageController,
+    LocalDownloadController,
     IdentityController,
     PlatformController,
     ChannelsController,
@@ -34,6 +39,8 @@ import { BillingService } from './modules/billing/billing.service';
   ],
   providers: [
     InfrastructureService,
+    StorageService,
+    CosConnectionProbe,
     IdentityService,
     SecurityService,
     VerificationService,

@@ -2,13 +2,13 @@ import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import Redis from 'ioredis';
 import { loadEnvironment } from '../../../packages/config/src';
 import { createDatabase } from '../../../packages/database/src';
-import { createObjectStore } from '../../../packages/storage/src';
+import { StorageManager } from '../../../packages/storage/src/manager';
 
 @Injectable()
 export class InfrastructureService implements OnApplicationShutdown {
   readonly env = loadEnvironment();
   readonly database = createDatabase(this.env.DATABASE_URL);
-  readonly storage = createObjectStore(this.env);
+  readonly storage = new StorageManager(this.database, this.env);
   readonly redis = new Redis(this.env.REDIS_URL, {
     lazyConnect: true,
     maxRetriesPerRequest: 1,

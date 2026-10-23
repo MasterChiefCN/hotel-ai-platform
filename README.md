@@ -28,7 +28,7 @@
 bash deploy.sh
 ```
 
-脚本交互配置、自动生成密码与运行文件、拉取镜像并检查服务；以后用 status、logs、stop、update 管理。服务器无需源码、Git 或 Node.js。目录、COS、更新备份和非交互参数见 [一键部署说明](docs/DEPLOY.md)。
+脚本交互配置、自动生成密码与运行文件、拉取镜像并检查服务；以后用 status、logs、stop、update 管理。服务器无需源码、Git 或 Node.js。目录、后台存储配置、更新备份和非交互参数见 [一键部署说明](docs/DEPLOY.md)。
 
 ## Docker Compose 快速运行
 
@@ -39,7 +39,7 @@ docker compose --profile tools run --rm configure
 docker compose up -d --build --wait
 ```
 
-这会创建本地配置、构建镜像并启动用户端（3000）、后台（3001）、API（4000）、Worker、PostgreSQL 和 Redis，数据库迁移先于应用启动。所有端口默认仅绑定本机；默认使用开发环境和内存存储，无需 COS 凭据。镜像拉取运行、配置和升级见 [Docker 说明](docs/DOCKER.md)。
+这会创建本地配置、构建镜像并启动用户端（3000）、后台（3001）、API（4000）、Worker、PostgreSQL 和 Redis，数据库迁移先于应用启动。所有端口默认仅绑定本机；默认使用开发环境和本地持久化存储，无需 COS 凭据。镜像拉取运行、配置和升级见 [Docker 说明](docs/DOCKER.md)。
 
 ## 环境
 
@@ -56,7 +56,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-`pnpm run setup` 是项目脚本；请保留 `run`，以区别 pnpm 自带的 setup 命令。该脚本只在缺失时创建 .env 并生成随机加密密钥。默认 STORAGE_DRIVER=memory，无需云账号即可开发。不要把此 .env 用作生产配置。
+`pnpm run setup` 是项目脚本；请保留 `run`，以区别 pnpm 自带的 setup 命令。该脚本只在缺失时创建 .env 并生成随机加密密钥。默认使用本地 .dev-data/storage，无需云账号即可开发；腾讯云 COS 在管理员后台配置并启用。不要把此 .env 用作生产配置。
 
 | 入口         | 地址                                      |
 | ------------ | ----------------------------------------- |
@@ -103,7 +103,7 @@ node --env-file=.env dist/apps/worker/src/main.js
 pnpm --filter @hotel/web start
 ```
 
-后台静态产物位于 apps/admin/dist。Compose 包含完整运行环境；公开服务建议 HTTPS，配置正确的 WEB_ORIGIN/ADMIN_ORIGIN、生产密钥、私有 COS 和备份。Cookie 按外部入口协议设置 Secure，兼容反代 HTTPS 和内网 HTTP，不能把外部 HTTPS 地址错填成容器内 HTTP。
+后台静态产物位于 apps/admin/dist。Compose 包含完整运行环境；公开服务建议 HTTPS，配置正确的 WEB_ORIGIN/ADMIN_ORIGIN、生产密钥和存储备份（默认本地，COS 可在后台按需启用）。Cookie 按外部入口协议设置 Secure，兼容反代 HTTPS 和内网 HTTP，不能把外部 HTTPS 地址错填成容器内 HTTP。
 
 ## 从 Codex 继续开发
 

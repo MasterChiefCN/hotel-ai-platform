@@ -130,9 +130,10 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
             },
             {
               title: '操作',
+              width: 260,
               render: (_: unknown, user: UserView) =>
                 user.id === currentUser.id ? (
-                  '当前账号'
+                  <span className="current-account">当前账号</span>
                 ) : (
                   <Space wrap>
                     <Button

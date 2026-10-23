@@ -20,7 +20,7 @@ ACTUAL_TAG=
 REGISTRY_TOKEN=${GHCR_TOKEN:-}
 unset GHCR_TOKEN
 declare -A CFG=()
-CONFIG_KEYS=(CONFIG_VERSION COMPOSE_PROJECT_NAME IMAGE_PREFIX IMAGE_TAG POSTGRES_PASSWORD CHANNEL_ENCRYPTION_KEY APP_ENV STORAGE_DRIVER WEB_PORT ADMIN_PORT API_PUBLISH_PORT WEB_ORIGIN ADMIN_ORIGIN COS_SECRET_ID COS_SECRET_KEY COS_SECURITY_TOKEN COS_BUCKET COS_REGION COS_PREFIX COS_SIGNED_URL_TTL_SECONDS)
+CONFIG_KEYS=(CONFIG_VERSION COMPOSE_PROJECT_NAME IMAGE_PREFIX IMAGE_TAG POSTGRES_PASSWORD CHANNEL_ENCRYPTION_KEY APP_ENV WEB_PORT ADMIN_PORT API_PUBLISH_PORT WEB_ORIGIN ADMIN_ORIGIN)
 
 say() { printf '[hotel-ai] %s\n' "$*"; }
 die() { printf '[hotel-ai] %s (stage: %s)\n' "$*" "$STAGE" >&2; exit 1; }
@@ -33,13 +33,13 @@ Hotel AI deployment (Linux amd64, Docker Compose >= 2.24)
   --project-name NAME Compose project name on first deploy
   --web-origin URL    Browser-facing Web URL, e.g. https://hotel.example.com
   --admin-origin URL  Browser-facing Admin URL, e.g. https://admin.example.com
-  --non-interactive   Use preview defaults or DEPLOY_MODE=cos and COS_* variables
+  --non-interactive   Use defaults (local persistent storage; COS is configured in Admin)
   --skip-pull         Use existing local application images (offline/CI)
   --no-follow         Print logs without following
   --help              Show this help
 
 First deploy optionally reads IMAGE_PREFIX, IMAGE_TAG, WEB_PORT, ADMIN_PORT,
-API_PUBLISH_PORT, WEB_ORIGIN, ADMIN_ORIGIN and COS_* from the environment.
+API_PUBLISH_PORT, WEB_ORIGIN and ADMIN_ORIGIN from the environment.
 GHCR_USERNAME/GHCR_TOKEN can authenticate unattended pulls. Secrets are never
 sourced as shell code. Existing deployment credentials are preserved.
 HELP
@@ -139,6 +139,8 @@ load_config() {
     [[ -z $line || $line == \#* ]] && continue
     [[ $line == *=* ]] || die 'Invalid configuration format.'
     key=${line%%=*}; value=${line#*=}; allowed=0
+    # Retired storage fields are ignored and removed on the next configuration save.
+    case "$key" in STORAGE_DRIVER|COS_SECRET_ID|COS_SECRET_KEY|COS_SECURITY_TOKEN|COS_BUCKET|COS_REGION|COS_PREFIX|COS_SIGNED_URL_TTL_SECONDS) continue;; esac
     for known in "${CONFIG_KEYS[@]}"; do [[ $key != "$known" ]] || allowed=1; done
     ((allowed)) || die 'Unknown configuration field.'
     [[ $value == \'*\' && ${#value} -ge 2 ]] || die "Invalid quoting for $key"
@@ -149,34 +151,20 @@ load_config() {
 }
 
 new_config() {
-  local mode region bucket key_id key_secret token port
-  prompt mode 'Storage mode (preview/cos)' "${DEPLOY_MODE:-preview}"
-  [[ $mode == preview || $mode == cos ]] || die 'DEPLOY_MODE must be preview or cos.'
+  local port
   CFG[CONFIG_VERSION]=1
   CFG[COMPOSE_PROJECT_NAME]=${PROJECT_OPTION:-hotel-ai-managed}
   CFG[IMAGE_PREFIX]=${IMAGE_PREFIX:-ghcr.io/masterchiefcn/hotel-ai-platform}
   CFG[IMAGE_TAG]=${REQUESTED_TAG:-${IMAGE_TAG:-latest}}
   CFG[POSTGRES_PASSWORD]=$(random_hex 24)
   CFG[CHANNEL_ENCRYPTION_KEY]=$(random_hex 32)
-  CFG[APP_ENV]=development; CFG[STORAGE_DRIVER]=memory
+  CFG[APP_ENV]=production
   for port in WEB_PORT ADMIN_PORT API_PUBLISH_PORT; do
     case "$port" in WEB_PORT) CFG[$port]=${WEB_PORT:-3000};; ADMIN_PORT) CFG[$port]=${ADMIN_PORT:-3001};; API_PUBLISH_PORT) CFG[$port]=${API_PUBLISH_PORT:-4000};; esac
   done
   CFG[WEB_ORIGIN]=${WEB_ORIGIN:-http://localhost:${CFG[WEB_PORT]}}
   CFG[ADMIN_ORIGIN]=${ADMIN_ORIGIN:-http://localhost:${CFG[ADMIN_PORT]}}
   configure_origins
-  CFG[COS_SECRET_ID]=; CFG[COS_SECRET_KEY]=; CFG[COS_SECURITY_TOKEN]=; CFG[COS_BUCKET]=
-  CFG[COS_REGION]=ap-guangzhou; CFG[COS_PREFIX]=hotel-ai; CFG[COS_SIGNED_URL_TTL_SECONDS]=300
-  if [[ $mode == cos ]]; then
-    prompt region 'COS region' "${COS_REGION:-ap-guangzhou}"
-    prompt bucket 'COS bucket including APPID suffix' "${COS_BUCKET:-}"
-    prompt key_id 'COS SecretId' "${COS_SECRET_ID:-}" 1
-    prompt key_secret 'COS SecretKey' "${COS_SECRET_KEY:-}" 1
-    prompt token 'COS security token (optional)' "${COS_SECURITY_TOKEN:-}" 1
-    CFG[APP_ENV]=production; CFG[STORAGE_DRIVER]=cos
-    CFG[COS_REGION]=$region; CFG[COS_BUCKET]=$bucket; CFG[COS_SECRET_ID]=$key_id; CFG[COS_SECRET_KEY]=$key_secret; CFG[COS_SECURITY_TOKEN]=$token
-    CFG[COS_PREFIX]=${COS_PREFIX:-hotel-ai}
-  fi
 }
 
 validate_config() {
@@ -198,16 +186,7 @@ validate_config() {
   done
   [[ ${CFG[WEB_PORT]} != "${CFG[ADMIN_PORT]}" && ${CFG[WEB_PORT]} != "${CFG[API_PUBLISH_PORT]}" && ${CFG[ADMIN_PORT]} != "${CFG[API_PUBLISH_PORT]}" ]] || die 'Application ports must be distinct.'
   for key in WEB_ORIGIN ADMIN_ORIGIN; do CFG[$key]=$(normalize_origin "${CFG[$key]}"); done
-  [[ ${CFG[COS_SIGNED_URL_TTL_SECONDS]} =~ ^[0-9]+$ ]] || die 'Invalid COS URL lifetime.'
-  ((CFG[COS_SIGNED_URL_TTL_SECONDS] >= 1 && CFG[COS_SIGNED_URL_TTL_SECONDS] <= 3600)) || die 'Invalid COS URL lifetime.'
-  [[ ${CFG[COS_PREFIX]} =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || die 'Invalid COS prefix.'
-  case "${CFG[APP_ENV]}:${CFG[STORAGE_DRIVER]}" in
-    development:memory) ;;
-    production:cos)
-      for key in COS_SECRET_ID COS_SECRET_KEY COS_BUCKET COS_REGION; do [[ -n ${CFG[$key]} ]] || die "COS mode requires $key"; done
-      [[ ${CFG[COS_BUCKET]} =~ ^.+-[0-9]+$ ]] || die 'COS bucket must include APPID.' ;;
-    *) die 'Use development/memory or production/cos.' ;;
-  esac
+  [[ ${CFG[APP_ENV]} == development || ${CFG[APP_ENV]} == production ]] || die 'Invalid application mode.'
 }
 
 save_config() {
@@ -298,6 +277,12 @@ backup_database() {
   [[ -s $backup/database.dump.partial ]] || die 'Database backup is empty.'
   dc exec -T postgres pg_restore --list < "$backup/database.dump.partial" >/dev/null
   mv -- "$backup/database.dump.partial" "$backup/database.dump"
+  if dc config --volumes | grep -Fxq storage_data; then
+    dc run --rm -T --no-deps --entrypoint tar api -C /app/data/storage -czf - . > "$backup/local-storage.tar.gz.partial"
+    dc run --rm -T --no-deps --entrypoint tar api -tzf - < "$backup/local-storage.tar.gz.partial" >/dev/null
+    mv -- "$backup/local-storage.tar.gz.partial" "$backup/local-storage.tar.gz"
+    say "Local storage backup saved: $backup/local-storage.tar.gz"
+  fi
   say "Database backup saved: $backup/database.dump"
 }
 
@@ -325,14 +310,7 @@ x-app-environment: &app-environment
   DATABASE_URL: postgresql://hotel:${POSTGRES_PASSWORD:?Run deploy.sh to create configuration}@postgres:5432/hotel_ai?schema=public
   REDIS_URL: redis://redis:6379/0
   CHANNEL_ENCRYPTION_KEY: ${CHANNEL_ENCRYPTION_KEY:?Run deploy.sh to create configuration}
-  STORAGE_DRIVER: ${STORAGE_DRIVER:-memory}
-  COS_SECRET_ID: ${COS_SECRET_ID:-}
-  COS_SECRET_KEY: ${COS_SECRET_KEY:-}
-  COS_SECURITY_TOKEN: ${COS_SECURITY_TOKEN:-}
-  COS_BUCKET: ${COS_BUCKET:-}
-  COS_REGION: ${COS_REGION:-ap-guangzhou}
-  COS_PREFIX: ${COS_PREFIX:-hotel-ai}
-  COS_SIGNED_URL_TTL_SECONDS: ${COS_SIGNED_URL_TTL_SECONDS:-300}
+  STORAGE_LOCAL_DIR: /app/data/storage
 
 services:
   postgres:
@@ -374,6 +352,8 @@ services:
   api:
     image: ${IMAGE_PREFIX:-ghcr.io/masterchiefcn/hotel-ai-platform}-server:${IMAGE_TAG:-latest}
     environment: *app-environment
+    volumes:
+      - storage_data:/app/data/storage
     ports:
       - '127.0.0.1:${API_PUBLISH_PORT:-4000}:4000'
     depends_on:
@@ -399,6 +379,8 @@ services:
   worker:
     image: ${IMAGE_PREFIX:-ghcr.io/masterchiefcn/hotel-ai-platform}-server:${IMAGE_TAG:-latest}
     environment: *app-environment
+    volumes:
+      - storage_data:/app/data/storage
     command: ['node', 'dist/apps/worker/src/main.js']
     depends_on:
       migrate:
@@ -448,6 +430,7 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  storage_data:
 COMPOSE_TEMPLATE
   mv -- "$DEPLOY_DIR/compose.yaml.tmp" "$DEPLOY_DIR/compose.yaml"
 }

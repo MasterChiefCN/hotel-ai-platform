@@ -5,8 +5,15 @@ describe('部署代理就绪收敛', () => {
   let port = 0;
   let mode = 'recover';
   let calls = 0;
+  let caseId = 0;
   const methods: string[] = [];
   const server = createServer((req, res) => {
+    // 前一超时用例中已取消的网络请求可能稍后才抵达，不能计入下一用例。
+    if (req.url !== `/api/v1/health/ready?case=${caseId}`) {
+      res.statusCode = 503;
+      res.end();
+      return;
+    }
     calls++;
     methods.push(req.method!);
     res.statusCode = mode === 'denied' ? 403 : mode === 'unavailable' || calls < 3 ? 502 : 200;
@@ -21,6 +28,7 @@ describe('部署代理就绪收敛', () => {
   });
   beforeEach(() => {
     mode = 'recover';
+    caseId++;
     calls = 0;
     methods.length = 0;
   });
@@ -28,7 +36,7 @@ describe('部署代理就绪收敛', () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
-  const urls = () => [`http://127.0.0.1:${port}/api/v1/health/ready`];
+  const urls = () => [`http://127.0.0.1:${port}/api/v1/health/ready?case=${caseId}`];
   it('容器重建期间的 502 恢复后才进入后续校验，仅发只读 GET', async () => {
     await waitForProxies(urls(), 1000, 5);
     expect(calls).toBe(3);

@@ -53,6 +53,11 @@ async function proxy(request: Request) {
       'Content-Type': response.headers.get('content-type') ?? 'application/json',
       'Cache-Control': 'no-store',
     });
+    // 保留私有素材的下载约束，防止用户内容作为同源 HTML/SVG 被执行。
+    for (const name of ['content-disposition', 'x-content-type-options']) {
+      const value = response.headers.get(name);
+      if (value) outgoing.set(name, value);
+    }
     for (const cookie of response.headers.getSetCookie()) outgoing.append('Set-Cookie', cookie);
     return new Response(response.body, { status: response.status, headers: outgoing });
   } catch {

@@ -65,6 +65,7 @@ export default function Channels() {
   const [selectedId, setSelectedId] = useState<string>();
   const [detail, setDetail] = useState<ChannelDetail>();
   const [platformId, setPlatformId] = useState<string>();
+  const [platformTab, setPlatformTab] = useState('routes');
   const [routeChannel, setRouteChannel] = useState<ChannelDetail>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -188,6 +189,9 @@ export default function Channels() {
     });
   function choosePlatform(id: string) {
     setPlatformId(id);
+    setPlatformTab('routes');
+    setError('');
+    setNotice('');
     routeForm.resetFields();
     setRouteChannel(undefined);
     priceForm.resetFields();
@@ -268,6 +272,7 @@ export default function Channels() {
           { title: '模型数', dataIndex: 'modelCount' },
           {
             title: '操作',
+            width: 220,
             render: (_, p: ChannelView) => (
               <Space wrap>
                 <Button disabled={busy} onClick={() => void selectChannel(p.id)}>
@@ -402,6 +407,7 @@ export default function Channels() {
                 },
                 {
                   title: '操作',
+                  width: 220,
                   render: (_, m: UpstreamModelView) =>
                     !detail.archivedAt && (
                       <Space wrap>
@@ -433,7 +439,7 @@ export default function Channels() {
       <Alert
         type="info"
         message="平台模型名称独立于上游模型"
-        description="通过路由关联渠道；启用前须有可用路由和已生效价格。本阶段仅保存价格版本，套餐扣费及用户生成入口后续接入。"
+        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用。用户生成入口后续接入。"
       />
       <Button
         type="primary"
@@ -476,210 +482,25 @@ export default function Channels() {
           },
           {
             title: '操作',
+            width: 220,
             render: (_, m: PlatformModelView) => (
-              <Button disabled={busy} onClick={() => choosePlatform(m.id)}>
-                路由与价格 {m.name}
+              <Button
+                aria-label={`路由与价格 ${m.name}`}
+                disabled={busy}
+                onClick={() => choosePlatform(m.id)}
+              >
+                路由与价格
               </Button>
             ),
           },
         ]}
       />
-      {platform && (
-        <>
-          <Card title={`${platform.name} · 渠道路由`}>
-            <Table
-              rowKey="id"
-              dataSource={platform.routes}
-              scroll={{ x: 640 }}
-              pagination={false}
-              columns={[
-                { title: '渠道', dataIndex: 'providerName' },
-                { title: '上游模型', dataIndex: 'upstreamId' },
-                { title: '优先级（小值优先）', dataIndex: 'priority' },
-                {
-                  title: '状态',
-                  render: (_, r: PlatformModelView['routes'][number]) =>
-                    r.usable ? '可用' : '未启用或渠道不可用',
-                },
-                {
-                  title: '操作',
-                  render: (_, r: PlatformModelView['routes'][number]) => (
-                    <Popconfirm
-                      title="确认移除此路由？"
-                      onConfirm={() =>
-                        run(async () => {
-                          await api(`/admin/models/${platform.id}/routes/${r.id}`, 'DELETE');
-                          await reload();
-                        })
-                      }
-                    >
-                      <Button danger disabled={busy}>
-                        移除路由
-                      </Button>
-                    </Popconfirm>
-                  ),
-                },
-              ]}
-            />
-            <Form
-              form={routeForm}
-              name="channel-route"
-              layout="vertical"
-              initialValues={{ priority: 100, enabled: true }}
-              onFinish={(values) =>
-                void run(async () => {
-                  await api(`/admin/models/${platform.id}/routes`, 'POST', values);
-                  await reload();
-                  setNotice('路由已保存。');
-                })
-              }
-            >
-              <Form.Item label="选择路由渠道">
-                <Select
-                  aria-label="选择路由渠道"
-                  value={routeChannel?.id}
-                  options={channels
-                    .filter((p) => !p.archivedAt)
-                    .map((p) => ({ value: p.id, label: p.name }))}
-                  onChange={(id: string) =>
-                    void run(async () => {
-                      routeForm.setFieldValue('providerModelId', undefined);
-                      setRouteChannel(await api<ChannelDetail>(`/admin/channels/${id}`));
-                    })
-                  }
-                />
-              </Form.Item>
-              <Form.Item label="路由上游模型" name="providerModelId" rules={[{ required: true }]}>
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  options={routeChannel?.models
-                    .filter((m) => m.available && m.capabilities.includes(platform.kind))
-                    .map((m) => ({
-                      value: m.id,
-                      label: `${m.upstreamId}${m.enabled ? '' : '（未启用）'}`,
-                    }))}
-                />
-              </Form.Item>
-              <Form.Item label="优先级" name="priority" rules={[{ required: true }]}>
-                <InputNumber min={0} max={10000} />
-              </Form.Item>
-              <Form.Item label="启用路由" name="enabled" valuePropName="checked">
-                <Switch aria-label="启用路由" />
-              </Form.Item>
-              <Button htmlType="submit" loading={busy}>
-                保存路由
-              </Button>
-            </Form>
-          </Card>
-          <Card title={`${platform.name} · 价格版本`}>
-            <Table
-              rowKey="id"
-              dataSource={platform.prices}
-              scroll={{ x: 580 }}
-              pagination={{ pageSize: 5 }}
-              columns={[
-                { title: '版本', dataIndex: 'version' },
-                {
-                  title: '用户积分费率',
-                  render: (_, p: PlatformModelView['prices'][number]) =>
-                    priceSummary(p.creditRates),
-                },
-                {
-                  title: '生效时间',
-                  render: (_, p: PlatformModelView['prices'][number]) =>
-                    new Date(p.effectiveAt).toLocaleString(),
-                },
-              ]}
-            />
-            <Form
-              name="model-price"
-              form={priceForm}
-              layout="vertical"
-              onFinish={(values) => void savePrice(values)}
-            >
-              {platform.kind === 'text' ? (
-                <Space align="start" wrap>
-                  {[
-                    ['inputPerMillion', '每百万输入 Token 积分'],
-                    ['cachedInputPerMillion', '每百万缓存输入 Token 积分'],
-                    ['outputPerMillion', '每百万输出 Token 积分'],
-                  ].map(([field, label]) => (
-                    <Form.Item
-                      key={field}
-                      name={field}
-                      label={label}
-                      rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
-                    >
-                      <Input inputMode="numeric" />
-                    </Form.Item>
-                  ))}
-                </Space>
-              ) : (
-                <Form.List name="images">
-                  {(fields, { add, remove }) => (
-                    <>
-                      {fields.map((field) => (
-                        <Space key={field.key} align="start" wrap>
-                          <Form.Item
-                            name={[field.name, 'size']}
-                            label="图片尺寸"
-                            rules={[{ required: true }]}
-                          >
-                            <Select
-                              style={{ width: 160 }}
-                              options={['auto', '1024x1024', '1024x1536', '1536x1024'].map(
-                                (value) => ({ value }),
-                              )}
-                            />
-                          </Form.Item>
-                          <Form.Item
-                            name={[field.name, 'quality']}
-                            label="图片质量"
-                            rules={[{ required: true }]}
-                          >
-                            <Select
-                              style={{ width: 120 }}
-                              options={['auto', 'low', 'medium', 'high'].map((value) => ({
-                                value,
-                              }))}
-                            />
-                          </Form.Item>
-                          <Form.Item
-                            name={[field.name, 'credits']}
-                            label="每张图片积分"
-                            rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
-                          >
-                            <Input inputMode="numeric" />
-                          </Form.Item>
-                          <Button onClick={() => remove(field.name)}>移除此规格</Button>
-                        </Space>
-                      ))}
-                      <Button
-                        onClick={() => add({ size: '1024x1024', quality: 'low', credits: '0' })}
-                      >
-                        添加图片规格
-                      </Button>
-                    </>
-                  )}
-                </Form.List>
-              )}
-              <Form.Item name="effectiveAt" label="生效时间（留空立即生效，按当前时区输入）">
-                <Input type="datetime-local" />
-              </Form.Item>
-              <Button htmlType="submit" loading={busy}>
-                追加价格版本
-              </Button>
-            </Form>
-          </Card>
-        </>
-      )}
     </Space>
   );
   return (
     <>
       <PageHeading title="渠道与模型" description="连接模型渠道，管理上游目录、路由与积分价格。" />
-      {error && (
+      {error && !platform && (
         <Alert
           type="error"
           showIcon
@@ -689,7 +510,9 @@ export default function Channels() {
           style={{ marginBottom: 16 }}
         />
       )}
-      {notice && <Alert type="success" message={notice} style={{ marginBottom: 16 }} />}
+      {notice && !platform && (
+        <Alert type="success" message={notice} style={{ marginBottom: 16 }} />
+      )}
       <Tabs
         className="module-tabs"
         items={[
@@ -697,6 +520,252 @@ export default function Channels() {
           { key: 'models', label: '平台模型与价格', children: platformContent },
         ]}
       />
+      {platform && (
+        <Modal
+          title={`路由与价格 · ${platform.name}`}
+          open
+          width={1040}
+          className="model-settings-modal"
+          footer={
+            <Button disabled={busy} onClick={() => setPlatformId(undefined)}>
+              完成
+            </Button>
+          }
+          closable={!busy}
+          maskClosable={!busy}
+          keyboard={!busy}
+          onCancel={() => {
+            if (!busy) setPlatformId(undefined);
+          }}
+        >
+          <p className="dialog-description">
+            {platform.slug} · {platform.kind === 'text' ? '文本生成' : '图片生成'}
+            ，为当前模型配置渠道和积分价格。
+          </p>
+          {error && <Alert type="error" showIcon message={error} />}
+          {notice && <Alert type="success" showIcon message={notice} />}
+          <Tabs
+            className="module-tabs"
+            activeKey={platformTab}
+            onChange={setPlatformTab}
+            items={[
+              {
+                key: 'routes',
+                label: '渠道路由',
+                children: (
+                  <div className="dialog-section">
+                    <Table
+                      rowKey="id"
+                      dataSource={platform.routes}
+                      scroll={{ x: 640 }}
+                      pagination={false}
+                      columns={[
+                        { title: '渠道', dataIndex: 'providerName' },
+                        { title: '上游模型', dataIndex: 'upstreamId' },
+                        { title: '优先级（小值优先）', dataIndex: 'priority' },
+                        {
+                          title: '状态',
+                          render: (_, r: PlatformModelView['routes'][number]) =>
+                            r.usable ? '可用' : '未启用或渠道不可用',
+                        },
+                        {
+                          title: '操作',
+                          width: 220,
+                          render: (_, r: PlatformModelView['routes'][number]) => (
+                            <Popconfirm
+                              title="确认移除此路由？"
+                              onConfirm={() =>
+                                run(async () => {
+                                  await api(
+                                    `/admin/models/${platform.id}/routes/${r.id}`,
+                                    'DELETE',
+                                  );
+                                  await reload();
+                                })
+                              }
+                            >
+                              <Button danger disabled={busy}>
+                                移除路由
+                              </Button>
+                            </Popconfirm>
+                          ),
+                        },
+                      ]}
+                    />
+                    <Form
+                      form={routeForm}
+                      name="channel-route"
+                      layout="vertical"
+                      initialValues={{ priority: 100, enabled: true }}
+                      onFinish={(values) =>
+                        void run(async () => {
+                          await api(`/admin/models/${platform.id}/routes`, 'POST', values);
+                          await reload();
+                          setNotice('路由已保存。');
+                        })
+                      }
+                    >
+                      <div className="route-form-grid">
+                        <Form.Item label="选择路由渠道">
+                          <Select
+                            aria-label="选择路由渠道"
+                            value={routeChannel?.id}
+                            options={channels
+                              .filter((p) => !p.archivedAt)
+                              .map((p) => ({ value: p.id, label: p.name }))}
+                            onChange={(id: string) =>
+                              void run(async () => {
+                                routeForm.setFieldValue('providerModelId', undefined);
+                                setRouteChannel(await api<ChannelDetail>(`/admin/channels/${id}`));
+                              })
+                            }
+                          />
+                        </Form.Item>
+                        <Form.Item
+                          label="路由上游模型"
+                          name="providerModelId"
+                          rules={[{ required: true }]}
+                        >
+                          <Select
+                            showSearch
+                            optionFilterProp="label"
+                            options={routeChannel?.models
+                              .filter((m) => m.available && m.capabilities.includes(platform.kind))
+                              .map((m) => ({
+                                value: m.id,
+                                label: `${m.upstreamId}${m.enabled ? '' : '（未启用）'}`,
+                              }))}
+                          />
+                        </Form.Item>
+                        <Form.Item label="优先级" name="priority" rules={[{ required: true }]}>
+                          <InputNumber min={0} max={10000} style={{ width: '100%' }} />
+                        </Form.Item>
+                        <Form.Item label="启用路由" name="enabled" valuePropName="checked">
+                          <Switch aria-label="启用路由" />
+                        </Form.Item>
+                      </div>
+                      <Button type="primary" htmlType="submit" loading={busy}>
+                        保存路由
+                      </Button>
+                    </Form>
+                  </div>
+                ),
+              },
+              {
+                key: 'prices',
+                label: '积分价格',
+                children: (
+                  <div className="dialog-section">
+                    <Table
+                      rowKey="id"
+                      dataSource={platform.prices}
+                      scroll={{ x: 580 }}
+                      pagination={{ pageSize: 5 }}
+                      columns={[
+                        { title: '版本', dataIndex: 'version' },
+                        {
+                          title: '用户积分费率',
+                          render: (_, p: PlatformModelView['prices'][number]) =>
+                            priceSummary(p.creditRates),
+                        },
+                        {
+                          title: '生效时间',
+                          render: (_, p: PlatformModelView['prices'][number]) =>
+                            new Date(p.effectiveAt).toLocaleString(),
+                        },
+                      ]}
+                    />
+                    <Form
+                      name="model-price"
+                      form={priceForm}
+                      layout="vertical"
+                      onFinish={(values) => void savePrice(values)}
+                    >
+                      {platform.kind === 'text' ? (
+                        <div className="price-form-grid">
+                          {[
+                            ['inputPerMillion', '每百万输入 Token 积分'],
+                            ['cachedInputPerMillion', '每百万缓存输入 Token 积分'],
+                            ['outputPerMillion', '每百万输出 Token 积分'],
+                          ].map(([field, label]) => (
+                            <Form.Item
+                              key={field}
+                              name={field}
+                              label={label}
+                              rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
+                            >
+                              <Input inputMode="numeric" />
+                            </Form.Item>
+                          ))}
+                        </div>
+                      ) : (
+                        <Form.List name="images">
+                          {(fields, { add, remove }) => (
+                            <>
+                              {fields.map((field) => (
+                                <div key={field.key} className="image-price-row">
+                                  <Form.Item
+                                    name={[field.name, 'size']}
+                                    label="图片尺寸"
+                                    rules={[{ required: true }]}
+                                  >
+                                    <Select
+                                      style={{ width: '100%' }}
+                                      options={['auto', '1024x1024', '1024x1536', '1536x1024'].map(
+                                        (value) => ({ value }),
+                                      )}
+                                    />
+                                  </Form.Item>
+                                  <Form.Item
+                                    name={[field.name, 'quality']}
+                                    label="图片质量"
+                                    rules={[{ required: true }]}
+                                  >
+                                    <Select
+                                      style={{ width: '100%' }}
+                                      options={['auto', 'low', 'medium', 'high'].map((value) => ({
+                                        value,
+                                      }))}
+                                    />
+                                  </Form.Item>
+                                  <Form.Item
+                                    name={[field.name, 'credits']}
+                                    label="每张图片积分"
+                                    rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
+                                  >
+                                    <Input inputMode="numeric" />
+                                  </Form.Item>
+                                  <Button onClick={() => remove(field.name)}>移除此规格</Button>
+                                </div>
+                              ))}
+                              <Button
+                                onClick={() =>
+                                  add({ size: '1024x1024', quality: 'low', credits: '0' })
+                                }
+                              >
+                                添加图片规格
+                              </Button>
+                            </>
+                          )}
+                        </Form.List>
+                      )}
+                      <Form.Item
+                        name="effectiveAt"
+                        label="生效时间（留空立即生效，按当前时区输入）"
+                      >
+                        <Input type="datetime-local" />
+                      </Form.Item>
+                      <Button type="primary" htmlType="submit" loading={busy}>
+                        追加价格版本
+                      </Button>
+                    </Form>
+                  </div>
+                ),
+              },
+            ]}
+          />
+        </Modal>
+      )}
       <Modal
         title={channelModal === 'create' ? '新增渠道' : '编辑渠道'}
         open={Boolean(channelModal)}
@@ -806,7 +875,7 @@ export default function Channels() {
             void run(async () => {
               const result = await api<PlatformModelView>('/admin/models', 'POST', values);
               await reload();
-              setPlatformId(result.id);
+              choosePlatform(result.id);
               setPlatformModal(false);
               setNotice('平台模型已创建，默认为禁用。');
             })

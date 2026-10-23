@@ -55,6 +55,8 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
 test('后台保存渠道后自动拉取、确认模型、测试连接并配置平台路由和价格', async ({
   page,
 }, testInfo) => {
+  test.setTimeout(60000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(admin);
   await expect(page.getByRole('heading', { name: 'Hotel AI 管理后台' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('admin-login.png'), animations: 'disabled' });
@@ -67,6 +69,15 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
     fullPage: true,
     animations: 'disabled',
   });
+  const operationHeader = page.getByRole('columnheader', { name: '操作', exact: true });
+  const firstAction = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell', { name: 'regular_user', exact: true }) })
+    .getByRole('button', { name: '停用', exact: true });
+  const labelLeft = await operationHeader.evaluate(
+    (el) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft),
+  );
+  expect(Math.abs((await firstAction.boundingBox())!.x - labelLeft)).toBeLessThan(2);
   await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
   const { channelFixture } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
     channelFixture: { baseUrl: string; apiKey: string };
@@ -108,6 +119,8 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await page.getByText('auto', { exact: true }).last().click();
   await page.getByRole('button', { name: '保存路由' }).click();
   await expect(page.getByText('路由已保存。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店文本' })).toBeVisible();
+  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
   await page.getByLabel('每百万输入 Token 积分').fill('100');
   await page.getByLabel('每百万缓存输入 Token 积分').fill('10');
   await page.getByLabel('每百万输出 Token 积分').fill('200');
@@ -115,6 +128,26 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await expect(
     page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).not.toHaveClass(
+    /ant-btn-loading/,
+  );
+  await page.locator('.model-settings-modal .ant-modal-body').evaluate((el) => el.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath('model-routes-prices-modal.png'),
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const routeDialog = page.getByRole('dialog', { name: '路由与价格 · 酒店文本' });
+  await expect(routeDialog).toBeVisible();
+  const routeBounds = await routeDialog.boundingBox();
+  expect(routeBounds!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({
+    path: testInfo.outputPath('model-prices-mobile.png'),
+    animations: 'disabled',
+  });
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(routeDialog).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('switch', { name: '启用平台模型 酒店文本' }).click();
   await expect(page.getByRole('switch', { name: '启用平台模型 酒店文本' })).toBeChecked();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -123,6 +156,28 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
     fullPage: true,
     animations: 'disabled',
   });
+  await page.getByRole('button', { name: '新增平台模型', exact: true }).click();
+  await page.getByLabel('平台模型名称').fill('酒店图片');
+  await page.getByLabel('平台调用标识').fill('hotel-image');
+  await page.getByLabel('平台模型能力').press('ArrowDown');
+  await page.getByText('图片生成', { exact: true }).last().click();
+  await page.getByRole('button', { name: '创建平台模型', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toBeVisible();
+  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  await page.getByLabel('每张图片积分').fill('50');
+  await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
+  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).not.toHaveClass(
+    /ant-btn-loading/,
+  );
+  await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toContainText(
+    '50 积分/张',
+  );
+  await page.locator('.model-settings-modal .ant-modal-body').evaluate((el) => el.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath('image-prices-modal.png'),
+    animations: 'disabled',
+  });
+  await page.getByRole('button', { name: '完成', exact: true }).click();
 });
 
 test('账号安全展示设备会话并可退出其他设备', async ({ page, browser }) => {
@@ -192,7 +247,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await page.getByRole('button', { name: '确认线下收款', exact: true }).click();
     await page.getByLabel('收款或退款备注', { exact: true }).fill('浏览器测试线下收款确认');
     await page.getByLabel('确认管理员密码', { exact: true }).fill(fixturePassword);
-    await page.getByRole('button', { name: '确 定', exact: true }).click();
+    await page.getByRole('button', { name: '确定', exact: true }).click();
     await expect(
       page.getByText('已确认收款，订阅和积分已按周期发放。', { exact: true }),
     ).toBeVisible();
@@ -288,6 +343,74 @@ test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', as
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('admin-desktop.png'), animations: 'disabled' });
   expect(pageErrors).toEqual([]);
+});
+
+test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏配置', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${admin}/#storage`);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('heading', { name: '文件存储', exact: true })).toBeVisible();
+  const toggle = page.getByRole('switch', { name: '启用腾讯云 COS', exact: true });
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeDisabled();
+  const { localDownload } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+    localDownload: string;
+  };
+  const localFile = await page.request.get(`${web}${localDownload}`);
+  expect(localFile.status()).toBe(200);
+  expect(await localFile.text()).toBe('browser-local-storage');
+  expect(localFile.headers()['content-disposition']).toBe('attachment');
+  expect(localFile.headers()['x-content-type-options']).toBe('nosniff');
+  await page.getByLabel('存储桶名称', { exact: true }).fill('browser-assets-1250000000');
+  await page.getByLabel('COS SecretId', { exact: true }).fill('browser-test-id');
+  await page.getByLabel('COS SecretKey', { exact: true }).fill('browser-test-key');
+  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeVisible();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(page.getByText('COS 配置已保存，请测试连接后启用。', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('COS SecretKey', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: '测试 COS 连接', exact: true }).click();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(page.getByText('连接测试通过，可以开启腾讯云 COS。', { exact: true })).toBeVisible();
+  await toggle.click();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByLabel('存储桶名称', { exact: true })).toBeDisabled();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath('storage-desktop.png'),
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await toggle.click();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByLabel('存储桶名称', { exact: true })).toHaveValue(
+    'browser-assets-1250000000',
+  );
+  for (const width of [360, 390, 768]) {
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '测试 COS 连接', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '确认测试 COS 连接' });
+  expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({
+    path: testInfo.outputPath('storage-mobile-dialog.png'),
+    animations: 'disabled',
+  });
+  await page.getByRole('button', { name: '取消', exact: true }).click();
 });
 
 test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮件注册登录验证', async ({

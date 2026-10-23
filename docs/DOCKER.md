@@ -33,7 +33,7 @@ docker compose up -d --build --wait
 
 PostgreSQL 健康后执行迁移；API、Worker 等待迁移成功及 Redis 健康；两个前端等待 API 就绪。Worker 运行状态不等于业务可用，CI 另外通过真实心跳任务验证消费。启动不会自动执行 seed，也不会调用真实 LLM。
 
-Dockerfile 使用多阶段构建，服务端生产依赖包含 Prisma CLI 以支持迁移；不复制测试工具到服务端运行层。API、Worker 和 Next.js 使用非 root 用户。Next.js 仅在 DOCKER_BUILD=true 的构建中启用 standalone，避免本地 Windows 目录链接权限影响常规开发。
+Dockerfile 使用多阶段构建，服务端生产依赖包含 Prisma CLI 以支持迁移；不复制测试工具到服务端运行层。API、Worker 和 Next.js 使用非 root 用户。本地文件在 API/Worker 共享的 storage_data 命名卷（/app/data/storage）；停止/重建容器保留文件，备份时须同时保存该卷与数据库。Next.js 仅在 DOCKER_BUILD=true 的构建中启用 standalone，避免本地 Windows 目录链接权限影响常规开发。
 
 ## 使用 GHCR 镜像，免本地构建
 
@@ -58,9 +58,9 @@ IMAGE_PREFIX 默认 ghcr.io/masterchiefcn/hotel-ai-platform；IMAGE_TAG 默认 l
 
 ## 配置边界
 
-- .env 用作 Compose 插值；只把明确列出的服务端配置传给 API/Worker，前端不接收 COS 密钥。
-- 默认 APP_ENV=development、STORAGE_DRIVER=memory，用于完整本地预览。运行的是编译产物；Next.js 自身始终使用 production 模式。
-- 生产服务端设 APP_ENV=production、STORAGE_DRIVER=cos，并填写 COS 和 CHANNEL_ENCRYPTION_KEY；缺失时配置校验会拒绝启动。
+- .env 用作 Compose 插值；只把明确列出的服务端配置传给 API/Worker，前端不接收 COS 密钥；COS 凭据只从数据库加密配置读取。
+- 源码 Compose 默认 APP_ENV=development，存储为本地持久化磁盘。运行的是编译产物；Next.js 自身始终使用 production 模式。
+- 生产服务端设 APP_ENV=production 和 CHANNEL_ENCRYPTION_KEY 即可使用本地存储；无需 COS 凭据。COS 在后台保存、测试并启用。
 - POSTGRES_PASSWORD 同时用于数据库容器和应用连接串，使用 URL 安全字符，例如随机十六进制串。已有数据库卷不会因为修改此值而自动修改数据库密码。
 - WEB_PORT、ADMIN_PORT、API_PUBLISH_PORT 修改对外端口；同时更新 WEB_ORIGIN、ADMIN_ORIGIN。数据库与 Redis 内部地址固定为服务名，覆盖宿主机 .env 中的 localhost 连接串。
 - 默认所有宿主机端口绑定 127.0.0.1。后台有平台管理员鉴权；远程预览可用 SSH 隧道，对外部署配置域名和正确的 WEB_ORIGIN/ADMIN_ORIGIN，建议 HTTPS。Cookie 依据外部入口协议设置 Secure，不依据容器内的 HTTP 跳转或 COS 模式推测。
@@ -82,7 +82,7 @@ docker compose down
 
 ## 发布流程
 
-CI 的 verify 作业先执行现有 21 项测试及构建。containers 作业随后构建并加载三个镜像，在临时 PostgreSQL/Redis 上启动完整 Compose，执行编译后的 seed 两次，验证页面/JS/CSS、API 就绪、Nginx 代理、宿主机端口以及 Redis→BullMQ→Worker 心跳往返。
+CI 的 verify 作业先执行现有 115 项测试及构建。containers 作业随后构建并加载三个镜像，在临时 PostgreSQL/Redis 上启动完整 Compose，执行编译后的 seed 两次，验证页面/JS/CSS、本地文件签名下载、API 就绪、Nginx 代理、宿主机端口以及 Redis→BullMQ→Worker 心跳往返。
 
 所有分支和 PR 都做构建/验证；仅 main 的 push 或 main 上手动触发成功后发布 GHCR。使用 GITHUB_TOKEN 和 packages:write，不额外要求保存 PAT。推送的正是已验证镜像。latest 会随 main 前进，SHA 标签用于定位版本；不会自动更新任何线上服务器。
 

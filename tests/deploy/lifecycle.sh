@@ -7,12 +7,14 @@ TAG=${IMAGE_TAG:?Set the locally built image tag}
 PREFIX=${IMAGE_PREFIX:?Set the image prefix}
 INSTALL="$TEST_ROOT/install"
 CONFLICT="$TEST_ROOT/conflict"
+RESTORE_VOLUME="hotel-ai-storage-restore-${GITHUB_RUN_ID:-$$}"
 mkdir -p "$INSTALL" "$CONFLICT"
 cp "$SOURCE_ROOT/deploy.sh" "$INSTALL/deploy.sh"
 cp "$SOURCE_ROOT/deploy.sh" "$CONFLICT/deploy.sh"
 deploy() { bash "$INSTALL/deploy.sh" "$@" --dir "$INSTALL" --non-interactive --skip-pull; }
 dc() { docker compose --env-file "$INSTALL/.env" -p hotel-ai-installer -f "$INSTALL/compose.yaml" "$@"; }
 cleanup() {
+  docker volume rm "$RESTORE_VOLUME" >/dev/null 2>&1 || true
   docker rm -f hotel-ai-port-conflict >/dev/null 2>&1 || true
   if [[ -f $CONFLICT/compose.yaml ]]; then docker compose --env-file "$CONFLICT/.env" -p hotel-ai-port-check -f "$CONFLICT/compose.yaml" down --remove-orphans; fi
 }
@@ -22,6 +24,7 @@ trap cleanup EXIT
 [[ $(find "$INSTALL" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]]
 deploy --tag "$TAG" --project-name hotel-ai-installer 2>&1 | tee "$TEST_ROOT/initial.log"
 [[ -f $INSTALL/deployed-version && $(stat -c '%a' "$INSTALL/.env") == 600 ]]
+if grep -Eq '^(STORAGE_DRIVER|COS_[A-Z_]+)=' "$INSTALL/.env"; then echo 'Installer must not configure COS' >&2; exit 1; fi
 ORIGINAL_CONFIG=$(sha256sum "$INSTALL/.env")
 [[ $(grep -c '^CHANNEL_ENCRYPTION_KEY=' "$INSTALL/.env") -eq 1 ]]
 while IFS= read -r field; do
@@ -31,6 +34,8 @@ while IFS= read -r field; do
       if grep -Fq -- "$secret" "$TEST_ROOT/initial.log"; then echo 'Credential leaked in deployment output' >&2; exit 1; fi ;;
   esac
 done < "$INSTALL/.env"
+dc exec -T api node -e "require('node:fs').writeFileSync('/app/data/storage/ci-persistence.txt','persistent-local-file')"
+[[ $(dc exec -T worker node -e "process.stdout.write(require('node:fs').readFileSync('/app/data/storage/ci-persistence.txt','utf8'))") == persistent-local-file ]]
 dc exec -T postgres psql -U hotel -d hotel_ai -v ON_ERROR_STOP=1 -c "INSERT INTO \"User\" (id,username,\"passwordHash\",\"updatedAt\") VALUES ('00000000-0000-4000-8000-000000000123','deployment_persistence','not-a-valid-password-hash',now());"
 
 # Repeat, stop and restart must preserve credentials and actual database rows.
@@ -42,6 +47,7 @@ deploy stop
 deploy
 [[ $(sha256sum "$INSTALL/.env") == "$ORIGINAL_CONFIG" ]]
 [[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
+[[ $(dc exec -T api node -e "process.stdout.write(require('node:fs').readFileSync('/app/data/storage/ci-persistence.txt','utf8'))") == persistent-local-file ]]
 
 # A missing/mixed-version request must fail before stopping the active service.
 BEFORE_VERSION=$(sha256sum "$INSTALL/deployed-version")
@@ -61,11 +67,19 @@ deploy update --tag "$TAG"
 [[ $(sha256sum "$INSTALL/.env") == "$ORIGINAL_CONFIG" ]]
 BACKUP=$(find "$INSTALL/backups" -name database.dump -type f -print -quit)
 [[ -n $BACKUP && -s $BACKUP && $(stat -c '%a' "$BACKUP") == 600 ]]
+STORAGE_BACKUP="$(dirname "$BACKUP")/local-storage.tar.gz"
+[[ -s $STORAGE_BACKUP && $(stat -c '%a' "$STORAGE_BACKUP") == 600 ]]
+[[ $(tar -xOzf "$STORAGE_BACKUP" ./ci-persistence.txt) == persistent-local-file ]]
+docker volume create "$RESTORE_VOLUME" >/dev/null
+docker run --rm -i --user 0:0 --mount "type=volume,source=$RESTORE_VOLUME,target=/restore" --entrypoint tar "$PREFIX-server:$TAG" -C /restore -xzf - < "$STORAGE_BACKUP"
+[[ $(docker run --rm --mount "type=volume,source=$RESTORE_VOLUME,target=/restore" --entrypoint node "$PREFIX-server:$TAG" -e "process.stdout.write(require('node:fs').readFileSync('/restore/ci-persistence.txt','utf8'))") == persistent-local-file ]]
+docker volume rm "$RESTORE_VOLUME" >/dev/null
 dc exec -T postgres createdb -U hotel deployment_restore_check
 dc exec -T postgres pg_restore -U hotel --dbname=deployment_restore_check --no-owner --exit-on-error < "$BACKUP"
 [[ $(dc exec -T postgres psql -U hotel -d deployment_restore_check -Atc 'SELECT username FROM "User"') == deployment_persistence ]]
 dc exec -T postgres dropdb -U hotel deployment_restore_check
 [[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
+[[ $(dc exec -T api node -e "process.stdout.write(require('node:fs').readFileSync('/app/data/storage/ci-persistence.txt','utf8'))") == persistent-local-file ]]
 
 # Inject a migration failure and verify explicit same-version recovery is required.
 FAIL_TAG=sha-1111111111111111111111111111111111111111
@@ -92,6 +106,7 @@ deploy update --tag "$FAIL_TAG"
 [[ ! -f $INSTALL/.failed-version ]]
 [[ $(grep -E '^(POSTGRES_PASSWORD|CHANNEL_ENCRYPTION_KEY)=' "$INSTALL/.env" | sha256sum) == "$SECRETS_BEFORE" ]]
 [[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
+[[ $(dc exec -T api node -e "process.stdout.write(require('node:fs').readFileSync('/app/data/storage/ci-persistence.txt','utf8'))") == persistent-local-file ]]
 
 # Configure actual public entrypoints, preserving images, credentials and data.
 BEFORE_CONFIGURE_VERSION=$(sha256sum "$INSTALL/deployed-version")
@@ -99,6 +114,7 @@ deploy configure --web-origin http://192.168.200.200:1000 --admin-origin https:/
 [[ $(sha256sum "$INSTALL/deployed-version") == "$BEFORE_CONFIGURE_VERSION" ]]
 [[ $(grep -E '^(POSTGRES_PASSWORD|CHANNEL_ENCRYPTION_KEY)=' "$INSTALL/.env" | sha256sum) == "$SECRETS_BEFORE" ]]
 [[ $(dc exec -T postgres psql -U hotel -d hotel_ai -Atc 'SELECT count(*) FROM "User"') == 1 ]]
+[[ $(dc exec -T api node -e "process.stdout.write(require('node:fs').readFileSync('/app/data/storage/ci-persistence.txt','utf8'))") == persistent-local-file ]]
 CONFIGURED_HASH=$(sha256sum "$INSTALL/.env")
 if deploy configure --web-origin 'https://hotel.example/path' > "$TEST_ROOT/invalid-origin.log" 2>&1; then echo 'Expected invalid public URL rejection' >&2; exit 1; fi
 [[ $(sha256sum "$INSTALL/.env") == "$CONFIGURED_HASH" ]]
@@ -106,8 +122,7 @@ deploy configure --web-origin http://localhost:3000 --admin-origin http://localh
 
 # Verify a foreign listener is rejected rather than replaced.
 docker run -d --name hotel-ai-port-conflict -p 127.0.0.1:3100:3000 "$PREFIX-web:$TAG"
-if DEPLOY_MODE=cos COS_SECRET_ID='' COS_SECRET_KEY='' COS_BUCKET='' bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/cos-validation.log" 2>&1; then echo 'Expected missing COS credential rejection' >&2; exit 1; fi
-[[ ! -f $CONFLICT/.env ]]
+
 if WEB_PORT=3100 ADMIN_PORT=3101 API_PUBLISH_PORT=4100 bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --project-name hotel-ai-port-check --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/port-conflict.log" 2>&1; then echo 'Expected occupied port rejection' >&2; exit 1; fi
 [[ ! -f $CONFLICT/deployed-version ]]
 curl -fsS --output /dev/null http://127.0.0.1:4000/api/v1/health/ready

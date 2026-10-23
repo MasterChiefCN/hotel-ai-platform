@@ -12,7 +12,8 @@ flowchart TB
   api --> queue[Redis / BullMQ]
   queue --> worker[Worker]
   worker --> db
-  worker --> cos[腾讯云 COS 私有桶]
+  api --> storage[本地持久化存储 / 可选 COS 私有桶]
+  worker --> storage
   api --> llm[模型渠道：目录与连接测试已实现]
   worker -. 后续完整生成任务 .-> llm
 ```
@@ -27,10 +28,10 @@ apps/admin         管理端 React / Vite / Ant Design
 packages/config    启动配置校验
 packages/contracts 共享协议与模型适配接口
 packages/database  Prisma Client 工厂
-packages/storage   ObjectStore、COS 与内存适配器
+packages/storage   ObjectStore、持久化本地存储、COS、动态选择与测试内存适配器
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
 packages/billing   个人账户锁、自然月订阅、冻结/结算/到期共用核心
-prisma             29 张表、两份基线与追加计费迁移及约束
+prisma             30 张表、两份基线与计费/存储追加迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```
@@ -38,7 +39,7 @@ docs               数据库、计费、COS、实施状态
 ## 模块顺序
 
 identity → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
-API 模块放 apps/api/src/modules。identity、platform、mail、channels、billing 和 health 已实现；billing 提供套餐/个人余额/订单与人工收款，Worker 复用账务核心进行每分钟到期维护。channels 提供目录、路由、价格版本和受限连接测试；用户模型生成网关与真实用量收费仍待实现。规则见 docs/BILLING.md、docs/CHANNELS.md 和 docs/IDENTITY.md。
+API 模块放 apps/api/src/modules。identity、platform、mail、channels、billing、storage 和 health 已实现；billing 提供套餐/个人余额/订单与人工收款，Worker 复用账务核心进行每分钟到期维护。channels 提供目录、路由、价格版本和受限连接测试；用户模型生成网关与真实用量收费仍待实现。规则见 docs/BILLING.md、docs/CHANNELS.md 和 docs/IDENTITY.md。
 
 ## 接口规则
 

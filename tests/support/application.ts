@@ -1,4 +1,9 @@
 import 'reflect-metadata';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { StorageManager } from '../../packages/storage/src/manager';
+import { CosConnectionProbe } from '../../apps/api/src/modules/storage/storage.service';
 import { Test } from '@nestjs/testing';
 import { SMTPServer } from 'smtp-server';
 import { AppModule } from '../../apps/api/src/app.module';
@@ -15,9 +20,11 @@ export async function testApplication(
     adminOrigin?: string;
     production?: boolean;
     transport?: OpenAiTransport;
+    storageProbe?: CosConnectionProbe;
   } = {},
 ) {
   const db = await testDatabase();
+  const storageDirectory = await mkdtemp(join(tmpdir(), 'hotel-ai-test-storage-'));
   const messages: { to: string; text: string }[] = [];
   const mailPort = await freePort();
   let rejectMail = false;
@@ -67,23 +74,19 @@ export async function testApplication(
     CHANNEL_ENCRYPTION_KEY: '1'.repeat(64),
     WEB_ORIGIN: options.webOrigin ?? 'http://localhost:3000',
     ADMIN_ORIGIN: options.adminOrigin ?? 'http://localhost:3001',
-    ...(options.production
-      ? {
-          STORAGE_DRIVER: 'cos',
-          COS_SECRET_ID: 'test-only',
-          COS_SECRET_KEY: 'test-only',
-          COS_BUCKET: 'test-123456',
-          COS_REGION: 'ap-guangzhou',
-        }
-      : {}),
+    STORAGE_LOCAL_DIR: storageDirectory,
   });
   const builder = Test.createTestingModule({ imports: [AppModule] });
   if (options.transport) builder.overrideProvider(OpenAiTransport).useValue(options.transport);
+  if (options.storageProbe)
+    builder.overrideProvider(CosConnectionProbe).useValue(options.storageProbe);
+  const storage = new StorageManager(db.database, env);
   const module = await builder
     .overrideProvider(InfrastructureService)
     .useValue({
       env,
       database: db.database,
+      storage,
       readiness: async () => ({ database: true, redis: true }),
     })
     .compile();
@@ -103,6 +106,7 @@ export async function testApplication(
   };
   return {
     app,
+    storage,
     database: db.database,
     messages,
     smtpConfig,
@@ -119,6 +123,7 @@ export async function testApplication(
       await app.close();
       await new Promise<void>((resolve) => smtp.close(resolve));
       await db.close();
+      await rm(storageDirectory, { recursive: true, force: true });
     },
   };
 }

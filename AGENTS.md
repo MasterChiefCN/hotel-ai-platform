@@ -2,7 +2,7 @@
 
 ## 项目目标与当前阶段
 
-面向酒店管理者和从业者的 AI SaaS。技术基线：TypeScript、Next.js 用户端、React/Vite/Ant Design 后台、NestJS API、BullMQ Worker、PostgreSQL、Redis、腾讯云 COS。
+面向酒店管理者和从业者的 AI SaaS。技术基线：TypeScript、Next.js 用户端、React/Vite/Ant Design 后台、NestJS API、BullMQ Worker、PostgreSQL、Redis、本地持久化存储与可选腾讯云 COS。
 当前已完成 Phase 0 基础工程及 Phase 1 账号与两级用户权限、Phase 2 渠道与模型目录、Phase 3 月度套餐与积分核心。后续范围与验收见 `docs/ROADMAP.md`；完成情况和已验证命令见 `docs/STATUS.md`。用户当次指令优先于本文件。
 
 ## 开始工作
@@ -38,8 +38,9 @@
 
 ## 安全与外部服务
 
-- 秘密值只在服务端环境变量或密钥服务中。禁止提交 .env、渠道明文 Key、Cookie、住客个人信息。
+- 秘密值只在服务端环境变量、密钥服务或应用认证加密后的配置表中。禁止提交 .env、渠道明文 Key、Cookie、住客个人信息。
 - 渠道 Key 使用带认证加密并存储密钥版本；禁止明文落表。Base URL 需要 SSRF 防护。
+- 默认部署本地持久化存储，API/Worker 共用文件卷；COS 仅由后台保存配置、测试通过后启用，不再从部署环境读取云凭据。素材保存实际后端及位置，切换不迁移旧文件，签发下载链接前校验归属，详见 docs/COS.md。
 - COS 使用私有桶，访问前校验素材归属后发放短期签名 URL；永久密钥不下发浏览器。
 - 默认测试使用内存适配器或模拟 SDK。真实 COS/LLM 冒烟测试单独显式触发，不放入普通测试。
 - 默认不记录完整提示词、生成内容或支付原始报文；日志必须脱敏。

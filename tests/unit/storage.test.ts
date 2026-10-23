@@ -6,16 +6,14 @@ import {
   CosObjectStore,
   MemoryObjectStore,
 } from '../../packages/storage/src';
-import { loadEnvironment } from '../../packages/config/src';
-const env = loadEnvironment({
-  DATABASE_URL: 'postgresql://test:test@localhost/test',
-  REDIS_URL: 'redis://localhost',
-  CHANNEL_ENCRYPTION_KEY: '1'.repeat(64),
-  STORAGE_DRIVER: 'cos',
-  COS_SECRET_ID: 'fake-id',
-  COS_SECRET_KEY: 'fake-secret',
-  COS_BUCKET: 'test-1250000000',
-});
+const env = {
+  secretId: 'fake-id',
+  secretKey: 'fake-secret',
+  bucket: 'test-1250000000',
+  region: 'ap-guangzhou',
+  prefix: 'hotel-ai',
+  signedUrlTtlSeconds: 300,
+};
 describe('COS 存储适配边界', () => {
   it('素材键包含用户并拒绝路径穿越', () => {
     expect(assetKey('hotel-ai', 'user-a', 'png')).toMatch(/^hotel-ai\/users\/user-a\/.+\.png$/);
@@ -53,6 +51,45 @@ describe('COS 存储适配边界', () => {
     await expect(store.signedDownloadUrl(key, 99999)).rejects.toThrow('有效期');
     await expect(store.put('other/test.png', Buffer.from('x'), 'image/png')).rejects.toThrow(
       '前缀',
+    );
+  });
+  it('COS 测试验证私有 ACL 和实际字节，成功后删除临时对象', async () => {
+    const client = new COS({ SecretId: 'fake-id', SecretKey: 'fake-secret' });
+    const acl = vi
+      .spyOn(client, 'getBucketAcl')
+      .mockResolvedValue({ ACL: 'private', Grants: [] } as never);
+    let uploaded = Buffer.alloc(0);
+    const put = vi.spyOn(client, 'putObject').mockImplementation(async (options) => {
+      uploaded = Buffer.from(options.Body as Buffer);
+      return {} as never;
+    });
+    vi.spyOn(client, 'getObject').mockImplementation(async () => ({ Body: uploaded }) as never);
+    const remove = vi.spyOn(client, 'deleteObject').mockResolvedValue({} as never);
+    await new CosObjectStore(env, client).testConnection('admin-a');
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(
+      expect.objectContaining({
+        Key: expect.stringMatching(/^hotel-ai\/users\/admin-a\/.+\.txt$/),
+      }),
+    );
+    acl.mockResolvedValue({ ACL: 'public-read', Grants: [] } as never);
+    await expect(new CosObjectStore(env, client).testConnection('admin-a')).rejects.toThrow('私有');
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+  it('COS 测试读取失败也尝试清理，清理失败不能显示测试通过', async () => {
+    const client = new COS({ SecretId: 'fake-id', SecretKey: 'fake-secret' });
+    vi.spyOn(client, 'getBucketAcl').mockResolvedValue({ ACL: 'private', Grants: [] } as never);
+    vi.spyOn(client, 'putObject').mockResolvedValue({} as never);
+    vi.spyOn(client, 'getObject').mockRejectedValue(new Error('read failed'));
+    const remove = vi.spyOn(client, 'deleteObject').mockResolvedValue({} as never);
+    await expect(new CosObjectStore(env, client).testConnection('admin-a')).rejects.toThrow(
+      'read failed',
+    );
+    expect(remove).toHaveBeenCalledTimes(1);
+    vi.spyOn(client, 'getObject').mockResolvedValue({ Body: Buffer.from('wrong') } as never);
+    remove.mockRejectedValue(new Error('delete failed'));
+    await expect(new CosObjectStore(env, client).testConnection('admin-a')).rejects.toThrow(
+      'delete failed',
     );
   });
 });

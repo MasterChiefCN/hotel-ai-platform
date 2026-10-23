@@ -25,6 +25,7 @@ const Users = lazy(() => import('./users'));
 const Smtp = lazy(() => import('./smtp'));
 const Channels = lazy(() => import('./channels'));
 const Billing = lazy(() => import('./billing'));
+const Storage = lazy(() => import('./storage'));
 const modules = [
   {
     key: 'users',
@@ -46,6 +47,13 @@ const modules = [
     group: '平台管理',
     icon: 'credits',
     keywords: 'billing plan credit payment 套餐 积分 订阅 订单 支付',
+  },
+  {
+    key: 'storage',
+    label: '文件存储',
+    group: '系统设置',
+    icon: 'cube',
+    keywords: 'storage cos local 腾讯云 对象存储 文件 本地 设置',
   },
   {
     key: 'smtp',
@@ -357,6 +365,8 @@ function App() {
               <Users currentUser={user} />
             ) : selected === 'smtp' ? (
               <Smtp user={user} onRefresh={reload} />
+            ) : selected === 'storage' ? (
+              <Storage />
             ) : selected === 'channels' ? (
               <Channels />
             ) : (
@@ -379,7 +389,9 @@ function App() {
           </Button>
         }
       >
-        <p>在侧栏搜索并进入用户、渠道模型、套餐积分或邮件设置。支持直接收藏当前模块的网址。</p>
+        <p>
+          在侧栏搜索并进入用户、渠道模型、套餐积分、文件存储或邮件设置。支持直接收藏当前模块的网址。
+        </p>
         <p>
           套餐按北京时间自然月计费，未使用积分不结转。微信支付尚未接入，当前由管理员确认线下收款。
         </p>
@@ -391,6 +403,7 @@ function App() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ConfigProvider
+      button={{ autoInsertSpace: false }}
       locale={zhCN}
       theme={adminTheme}
       modal={{ centered: true }}

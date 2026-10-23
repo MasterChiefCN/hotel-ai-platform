@@ -62,7 +62,7 @@ jobs:
         run: pnpm typecheck
       - name: Unit and API tests
         run: pnpm test
-      - name: PostgreSQL identity, channels, billing, SMTP, permission and integrity tests
+      - name: PostgreSQL identity, channels, billing, storage, SMTP, permission and integrity tests
         run: pnpm test:integration
       - name: Build all applications
         run: pnpm build
@@ -74,7 +74,7 @@ jobs:
         run: pnpm db:seed
       - name: Install Chromium and system dependencies
         run: pnpm exec playwright install --with-deps chromium
-      - name: Browser UI navigation, channels, billing, authentication and SMTP tests
+      - name: Browser UI navigation, channels, billing, storage, authentication and SMTP tests
         run: pnpm test:e2e
       - name: Upload browser failure artifacts
         if: failure()

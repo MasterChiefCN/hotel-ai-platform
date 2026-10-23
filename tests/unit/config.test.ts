@@ -6,14 +6,19 @@ const base = {
   CHANNEL_ENCRYPTION_KEY: '1'.repeat(64),
 };
 describe('环境配置边界', () => {
-  it('默认支持无 COS 凭据的本地开发', () => {
-    expect(loadEnvironment(base).STORAGE_DRIVER).toBe('memory');
+  it('默认使用本地磁盘，生产环境不需要 COS 凭据', () => {
+    expect(loadEnvironment(base).STORAGE_LOCAL_DIR).toBe('.dev-data/storage');
+    expect(loadEnvironment({ ...base, NODE_ENV: 'production' }).STORAGE_LOCAL_DIR).toBe(
+      '.dev-data/storage',
+    );
   });
-  it('COS 模式缺失凭据时立即失败', () => {
-    expect(() => loadEnvironment({ ...base, STORAGE_DRIVER: 'cos' })).toThrow('COS_SECRET_KEY');
+  it('COS 凭据和驱动不再从部署环境读取', () => {
+    expect(
+      loadEnvironment({ ...base, STORAGE_DRIVER: 'cos', COS_SECRET_KEY: 'retired-value' }),
+    ).not.toHaveProperty('COS_SECRET_KEY');
   });
-  it('生产环境禁止内存存储', () => {
-    expect(() => loadEnvironment({ ...base, NODE_ENV: 'production' })).toThrow('STORAGE_DRIVER');
+  it('拒绝空的本地存储目录', () => {
+    expect(() => loadEnvironment({ ...base, STORAGE_LOCAL_DIR: '' })).toThrow('STORAGE_LOCAL_DIR');
   });
   it('错误信息不包含秘密值', () => {
     const secret = 'do-not-print-this-secret';

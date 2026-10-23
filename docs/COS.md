@@ -1,34 +1,43 @@
-# 腾讯云 COS
+# 文件存储与腾讯云 COS
 
-已实现服务端 ObjectStore 接口与 CosObjectStore：put、delete、signedDownloadUrl。默认 MemoryObjectStore 仅用于开发/测试，不会伪造浏览器可访问的链接。
+默认使用本地磁盘，无需任何云账号；腾讯云 COS 只在后台配置并主动启用后用于新文件。生产环境也支持本地存储。内存适配器只保留给测试，不作为部署选项。
 
-## 配置
+## 后台操作
 
-在 .env 中设置以下字段；SecretId/SecretKey 不得使用 NEXT_PUBLIC_ 或 VITE_ 前缀：
+管理员进入「系统设置 → 文件存储」（#storage）：
 
-```dotenv
-STORAGE_DRIVER=cos
-COS_SECRET_ID=填写服务端凭据
-COS_SECRET_KEY=填写服务端凭据
-COS_SECURITY_TOKEN=
-COS_BUCKET=hotel-assets-1250000000
-COS_REGION=ap-guangzhou
-COS_PREFIX=hotel-ai
-COS_SIGNED_URL_TTL_SECONDS=300
-```
+1. 填写私有桶名称（包含 APPID）、地域（例如 ap-guangzhou）、对象前缀、下载链接有效期、SecretId/SecretKey，可选临时凭据 Token。
+2. 输入当前管理员密码保存；此时仍使用本地存储，不会自动连接腾讯云。
+3. 点击「测试 COS 连接」并确认密码。测试检查桶 ACL 为私有，并在应用前缀下上传、读取比对、删除一个小文件，可能产生少量云请求费用。全部通过后才允许开启。
+4. 打开「启用腾讯云 COS」并确认密码，即时改变后续写入，无需重启容器。
 
-Bucket 填实际名称及 APPID 后缀。使用私有桶和受限 CAM 子账号/运行环境角色；权限限定应用前缀下必要的 PutObject/GetObject/DeleteObject。临时凭证可同时提供 COS_SECURITY_TOKEN；长期运行时凭证自动轮换尚未接入，后续生产角色方案应使用 SDK getAuthorization。
+启用期间配置只读，先停用再修改。修改配置或轮换凭据会使测试记录失效，须重新测试。SecretId、SecretKey 和 Token 整体使用 AES-GCM 认证加密，绑定 storage:cos:credentials:v1 用途，不回显明文或密文。留空保留现有凭据；更新或清除 Token 须重新填写 SecretId/SecretKey。自动临时凭据轮换尚未接入，到期前需手动更新。
 
-## 对象与访问
+配置只接受腾讯云官方桶名/地域格式，不提供自定义地址；SDK 使用 HTTPS、超时和重定向拒绝。连接错误脱敏，失败不会显示测试通过。测试网络调用在事务外执行，返回后复核管理员会话、密码摘要、认证策略和配置 revision，过时结果不得用于启用。配置保存、切换和测试均留审计；限流和 CSRF/管理员鉴权在 API 实施。
 
-对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。数据库保存 bucket、region、objectKey、contentType、sizeBytes；不保存临时签名 URL。
+建议使用受限 CAM 子账号。桶级测试需要 GetBucketACL，应用前缀下需要 PutObject/GetObject/DeleteObject。私有 ACL 检查不替代云端 IAM/桶策略审查，请勿额外配置匿名公开访问策略。SDK 和最小权限说明见[腾讯云官方文档](https://cloud.tencent.com/document/product/436/8629)。
 
-上传由服务端生成键。素材访问 API 必须先验证登录并核对 Asset.userId 与当前会话用户，再请求签名。存储适配器只校验应用前缀，不负责用户权限。签名 URL 默认 300 秒，最大 3600 秒。
+## 本地持久化与切换
 
-当前没有公开上传/删除接口，将在生成模块接入用户归属校验。未来浏览器直传需单独实现受限 STS 和上传完成确认；不要把永久密钥放到前端。
+- 开发默认目录 .dev-data/storage，可通过服务端 STORAGE_LOCAL_DIR 指定目录。Docker 固定 /app/data/storage，由 API、Worker 共用 storage_data 命名卷；非 root 写入，容器停止、重建和镜像升级不丢文件。
+- 本地对象以单文件封装元数据和内容，同目录临时写入后原子替换。对象键拒绝路径穿越、反斜杠和空路径段；不跟随目录/文件符号链接访问其他路径。
+- 本地文件不挂公开静态目录。仅内部签发短期 HMAC 下载链接，经 /api/v1/storage/local-download 验签后流式读取；默认 300 秒，最多 3600 秒。响应强制 attachment、nosniff 和 no-store，两个前端代理保留这些约束。链接持有者可在有效期内下载，请勿记录完整链接。
+- StorageManager.forWrite 每次读取数据库开关，返回 store、driver、bucket、region、prefix 的快照。调用方一次请求使用同一快照，Asset 保存实际 storageDriver/bucket/region/objectKey。forAsset 按素材原位置选存储，不能用当前默认驱动猜测旧文件位置。
+- 关闭 COS 不会删除或迁移云文件，本地旧文件也不随开启 COS 而迁移。旧 COS 文件仍用后台保存的凭据访问原桶；换桶/换凭据后须保留这些凭据对历史位置的权限。当前不提供自动迁移、历史凭据管理或自动轮换。
 
-## 验证状态
+对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；后续生成/素材接口必须先检查 Asset.userId，再通过 forAsset 签发下载链接。当前没有任意 key 的公开签名、上传或删除入口，用户素材管理随生成模块接入。
 
-普通测试使用模拟 SDK 验证桶、路径、内容类型、HTTPS 签名和有效期。未提供真实 COS 凭据，因此未进行真实云上传/下载或计费操作。接入后以独立测试前缀执行上传→签名下载→内容核对→删除，失败保留定位信息并脱敏。
+## 部署与备份
 
-官方参考：[COS Node.js 快速入门](https://cloud.tencent.com/document/product/436/8629)。
+部署脚本不再询问存储模式或 COS 凭据；新安装使用 production + 本地存储。Compose 也不传入 COS_* 或 STORAGE_DRIVER。旧脚本保存的这些字段会在配置下次保存时移除，不自动导入数据库；如需 COS，请在后台重新配置并启用。已有素材记录在新增迁移中标为 cos，新素材默认 local。
+
+更新前脚本停止应用写入，保存数据库、环境密钥、旧 Compose/版本及已有本地卷的 local-storage.tar.gz；旧版没有本地卷时无文件归档。恢复时应匹配同一备份的数据库、密钥和本地文件，禁止仅恢复数据库后删除原卷。COS 桶仍需独立保留/备份，脚本不会下载全桶。
+
+## API 与验证
+
+- GET /admin/storage：仅返回配置和 hasCredentials/hasSecurityToken。
+- POST /admin/storage：revision、currentPassword、enabled；可选 configuration 和完整 credentials。带配置的保存使测试失效，先停用再修改。
+- POST /admin/storage/test：revision、currentPassword，测试已保存配置。
+- GET /storage/local-download：只接受服务端签名的对象、过期时间和签名，不依赖当前默认存储开关。
+
+普通测试验证真实本地文件持久化/签名/路径边界、真实数据库/HTTP 配置与撤权竞态、模拟 COS 的私有 ACL/读写/清理和浏览器完整开关流程。Linux CI 额外验证命名卷跨进程共享、停启与更新持久化、备份恢复及两个真实前端的签名下载。未提供真实 COS 凭据，本次没有访问腾讯云或执行真实云计费操作。

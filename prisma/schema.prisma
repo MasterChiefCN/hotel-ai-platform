@@ -116,6 +116,21 @@ model SmtpSettings {
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 }
 
+// 云凭据认证加密；空配置默认本地磁盘，配置变更必须检查 revision。
+model StorageSettings {
+  id                   String    @id @default("default") @db.VarChar(20)
+  enabled              Boolean   @default(false)
+  revision             Int       @default(1)
+  bucket               String    @default("") @db.VarChar(100)
+  region               String    @default("ap-guangzhou") @db.VarChar(60)
+  prefix               String    @default("hotel-ai") @db.VarChar(80)
+  signedUrlTtlSeconds  Int       @default(300)
+  encryptedCredentials String?
+  encryptionKeyVersion Int       @default(1)
+  testedAt             DateTime? @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+}
+
 // 只存 IP/账号的 HMAC 摘要及窗口计数，不存明文登录标识。
 model AuthRateLimit {
   key     String   @id @db.Char(64)
@@ -410,17 +425,18 @@ model GenerationJob {
 }
 
 model Asset {
-  id          String         @id @default(uuid()) @db.Uuid
-  userId      String         @db.Uuid
-  jobId       String?        @db.Uuid
-  bucket      String
-  region      String
-  objectKey   String
-  contentType String
-  sizeBytes   BigInt
-  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
-  user        User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  job         GenerationJob? @relation(fields: [jobId, userId], references: [id, userId], onDelete: Restrict)
+  id            String         @id @default(uuid()) @db.Uuid
+  userId        String         @db.Uuid
+  jobId         String?        @db.Uuid
+  storageDriver String         @default("local") @db.VarChar(10)
+  bucket        String
+  region        String
+  objectKey     String
+  contentType   String
+  sizeBytes     BigInt
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  job           GenerationJob? @relation(fields: [jobId, userId], references: [id, userId], onDelete: Restrict)
 
   @@unique([bucket, objectKey])
   @@index([userId, createdAt])

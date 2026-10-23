@@ -30,6 +30,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 FROM base AS server
 ENV NODE_ENV=production API_HOST=0.0.0.0 API_PORT=4000 API_DOCS_ENABLED=false
+RUN mkdir -p /app/data/storage && chown -R node:node /app/data
 COPY --from=server-dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=server-build --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json ./

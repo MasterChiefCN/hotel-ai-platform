@@ -386,6 +386,7 @@ select {
 .ant-table-wrapper .ant-table-tbody > tr > td {
   border-color: #f0f0f4;
   font-size: 13px;
+  vertical-align: middle;
 }
 .ant-table-wrapper .ant-table-cell {
   overflow-wrap: anywhere;
@@ -396,6 +397,22 @@ select {
   border-color: transparent;
   color: #0066cc;
   box-shadow: none;
+  padding-inline: 0;
+  height: 32px;
+  letter-spacing: normal;
+}
+.ant-table-wrapper
+  .ant-table-tbody
+  .ant-btn:not(.ant-btn-primary):not(.ant-btn-dangerous)
+  + .ant-btn {
+  margin-left: 12px;
+}
+.ant-table-wrapper .ant-table-tbody .ant-space {
+  column-gap: 18px !important;
+  row-gap: 4px !important;
+}
+.ant-btn > span {
+  letter-spacing: normal;
 }
 .ant-table-wrapper .ant-table-tbody .ant-btn:not(.ant-btn-primary):not(.ant-btn-dangerous):hover {
   background: #eef5ff;
@@ -468,8 +485,90 @@ select {
 }
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 24px;
+  align-items: start;
+}
+.form-grid .ant-form-item {
+  min-width: 0;
+}
+.ant-input-number {
+  min-width: 0;
+}
+.setting-switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 20px;
+}
+.setting-switch-row > div {
+  min-width: 0;
+}
+.setting-switch-row .settings-note {
+  margin: 6px 0 0;
+}
+.setting-switch-row .ant-switch {
+  flex-shrink: 0;
+}
+.model-settings-modal .ant-modal-body {
+  max-height: min(72vh, 780px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 8px;
+}
+.dialog-section {
+  display: grid;
+  gap: 24px;
+}
+.dialog-section > .ant-form {
+  padding-top: 0;
+}
+.route-form-grid,
+.price-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  align-items: start;
+}
+.price-form-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.image-price-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 16px;
+  align-items: start;
+}
+.image-price-row > .ant-btn {
+  margin-top: 30px;
+}
+.model-settings-modal .ant-tabs-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.model-settings-modal .ant-alert {
+  margin-bottom: 16px;
+}
+@media (max-width: 600px) {
+  .form-grid,
+  .route-form-grid,
+  .price-form-grid,
+  .image-price-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .image-price-row {
+    gap: 0;
+    padding-bottom: 24px;
+  }
+  .image-price-row > .ant-btn {
+    margin-top: 0;
+    justify-self: start;
+  }
+  .model-settings-modal .ant-modal-body {
+    max-height: 70vh;
+  }
 }
 .ant-modal .ant-modal-content {
   padding: 28px;

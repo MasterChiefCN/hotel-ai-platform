@@ -16,7 +16,7 @@ Linux 服务器只需上传 `deploy.sh`，首次配置后由脚本生成 Compose
 bash deploy.sh
 ```
 
-默认选择 preview，自动生成随机数据库密码和 64 位渠道加密密钥；现有配置不重新生成。若 GHCR 拉取失败，提示输入用户名与 PAT (classic)，令牌需 read:packages 和相应镜像访问权限。输入隐藏，经 stdin 交给 docker login，不写入项目 .env 或日志。Docker 自身的凭据存储仍由该用户的 Docker 配置管理。
+默认使用 production 与本地持久化存储，自动生成随机数据库密码和 64 位渠道加密密钥；现有配置不重新生成。若 GHCR 拉取失败，提示输入用户名与 PAT (classic)，令牌需 read:packages 和相应镜像访问权限。输入隐藏，经 stdin 交给 docker login，不写入项目 .env 或日志。Docker 自身的凭据存储仍由该用户的 Docker 配置管理。
 
 部署时向导会询问用户端、后台的浏览器访问地址，填写实际的协议、域名或 IP、端口。部署后打开用户端 `/setup`，仅设置用户名和密码创建首位平台管理员；初始化完成后入口关闭。默认 SMTP 关闭，后台可选邮件验证见 [账号与权限说明](IDENTITY.md)。
 
@@ -29,12 +29,12 @@ bash deploy.sh
 ├── compose.yaml          # 脚本内嵌模板生成，无源码路径和 build
 ├── .env                  # 私密配置，权限 600
 ├── deployed-version      # 成功版本、时间和三个镜像 ID
-├── backups/              # 更新时的数据库、配置和版本备份
+├── backups/              # 更新时的数据库、本地文件、配置和版本备份
 ├── .hotel-ai-deploy       # 目录管理标记
 └── .deploy.lock          # 并发操作锁
 ```
 
-目录权限 700。数据库/Redis 使用 Docker 命名卷。部署路径和 Compose 项目名共同决定管理目标，后续命令保持同一 --dir；不要混用不同账号的 docker / sudo docker 登录信息。
+目录权限 700。数据库、Redis、本地文件使用 Docker 命名卷；API/Worker 共用 storage_data 文件卷。部署路径和 Compose 项目名共同决定管理目标，后续命令保持同一 --dir；不要混用不同账号的 docker / sudo docker 登录信息。
 
 默认项目名 hotel-ai-managed，与源码开发栈分开。发现未受管理的配置或目标项目已有 Docker 资源时拒绝覆盖。已有部署丢失 .env 时需恢复原配置，不生成新密码冒险接管旧数据库。
 
@@ -58,9 +58,9 @@ bash deploy.sh update --tag sha-完整提交SHA --dir /opt/hotel-ai
 
 对于本基线创建的新安装，升级前先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update；可以同时通过 --web-origin / --admin-origin 修正外部入口。已有数据库密码、加密密钥、账号和数据保留，已初始化的平台不会再次开放管理员创建。
 
-更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
+更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version，并归档已有本地存储卷到 local-storage.tar.gz。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
 
-备份保存在 backups/<UTC时间-随机后缀>/database.dump，均限制访问权限。更新期间会有短暂停机。数据库备份失败则终止更新；应用可能已停止，请先诊断，不要删除配置或卷。
+备份保存在 backups/<UTC时间-随机后缀>/database.dump，均限制访问权限。更新期间会有短暂停机。数据库或本地文件备份失败则终止更新；应用可能已停止，请先诊断，不要删除配置或卷。
 
 迁移/启动后失败时保留 .env.pending、备份和 .failed-version，成功版本记录不变；不会自动降级数据库或启动旧应用。排查日志后使用失败版本明确重试，例如已有部署执行：
 
@@ -72,19 +72,17 @@ bash deploy.sh update --tag sha-失败版本SHA --dir /opt/hotel-ai
 
 首次安装失败则用 deploy --tag sha-失败版本SHA 重试。脚本不提供自动数据库恢复/删除卷命令。手动恢复需结合迁移情况选择匹配镜像与备份，避免 schema 与应用不兼容。
 
-## 预览与 COS
+## 默认本地存储与可选 COS
 
-首次交互可选择 preview 或 cos。preview 使用 development/memory，无需云账号；Next.js 始终运行编译好的 production 产物。cos 模式引导填写地域、含 APPID 的桶名、SecretId、SecretKey 和可选 SecurityToken，服务端设置 production/cos。
+部署时不再选择存储方式，也不填写腾讯云凭据。首次部署默认本地存储，production 模式不依赖 COS；Next.js 始终运行编译好的 production 产物。管理员部署完成后进入「系统设置 → 文件存储」，保存 COS 配置、通过连接测试后开启；关闭即回到本地，已有文件不迁移或删除。见 [存储说明](COS.md)。
 
-密钥输入隐藏；配置不作为 shell 脚本 source。配置值用单引号保存，拒绝换行、单引号和反斜杠等不支持字符，避免读取配置时执行代码。生产 COS 的真实上传仍需另行验证。账号与普通用户/管理员鉴权已实现。
-
-非交互首次部署示例：
+非交互首次部署：
 
 ```sh
-DEPLOY_MODE=preview bash deploy.sh --dir /opt/hotel-ai --non-interactive
+bash deploy.sh --dir /opt/hotel-ai --non-interactive
 ```
 
-COS 模式通过 DEPLOY_MODE=cos 与 COS_* 环境变量提供配置；GitHub 登录可用 GHCR_USERNAME/GHCR_TOKEN 环境变量。敏感变量在安全的部署环境中注入，不直接写进 shell 命令历史。
+GitHub 登录可用 GHCR_USERNAME/GHCR_TOKEN 注入。配置不作为 shell 脚本 source，拒绝换行、单引号和反斜杠。旧 .env 中的存储模式及 COS 字段在下次保存时移除，不自动导入云凭据；原数据库和加密主密钥保留。
 
 首次也可设置 WEB_PORT、ADMIN_PORT、API_PUBLISH_PORT、WEB_ORIGIN、ADMIN_ORIGIN、IMAGE_PREFIX、IMAGE_TAG。后续以保存的 .env 为准，脚本清除 Compose 进程中的同名外部变量，防止临时环境覆盖已有凭据。--project-name 只在首次配置时指定。--skip-pull 使用已存在的本地应用镜像，用于离线/CI；PostgreSQL/Redis 镜像仍须存在或可拉取。
 
@@ -145,7 +143,7 @@ ssh -N -L 3000:127.0.0.1:3000 -L 3001:127.0.0.1:3001 用户名@服务器IP
 
 ## CI 验证
 
-运行 ShellCheck 和 Bash 语法检查。容器作业在空目录只复制 deploy.sh，真实验证首次部署、重复部署、停止/启动、凭据不变、数据库行保留、缺失/混合镜像拒绝、更新备份及实际恢复到临时测试库、迁移故障后的禁止降级和同版本重试、缺失 COS 配置与端口冲突拒绝。故障注入镜像仅存在于临时 runner，不发布。
+运行 ShellCheck 和 Bash 语法检查。容器作业在空目录只复制 deploy.sh，真实验证首次部署、重复部署、停止/启动、凭据不变、数据库行保留、缺失/混合镜像拒绝、更新备份及实际恢复到临时测试库、迁移故障后的禁止降级和同版本重试、无 COS 默认启动、共享文件卷停启/升级持久化、本地文件备份恢复与端口冲突拒绝。故障注入镜像仅存在于临时 runner，不发布。
 
 API 重建后，前端代理可能暂存旧容器 IP。部署验证会最多等待 30 秒，通过两个前端的只读就绪接口确认连接恢复；只对网络错误和 502/503/504 等暂时不可用状态等待，永久错误及超时仍失败。不会重试写操作或模型请求，后续来源、Cookie 与 CSRF 校验保持严格。
 
