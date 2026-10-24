@@ -10,6 +10,7 @@ import {
   SessionGuard,
 } from './modules/identity/security.service';
 import { VerificationService } from './modules/identity/verification.service';
+import { RecoveryService } from './modules/identity/recovery.service';
 import { MailService } from './modules/mail/mail.service';
 import { PlatformController } from './modules/platform/platform.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
@@ -69,6 +70,7 @@ import {
     IdentityService,
     SecurityService,
     VerificationService,
+    RecoveryService,
     MailService,
     CsrfGuard,
     SessionGuard,

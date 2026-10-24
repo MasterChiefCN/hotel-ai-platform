@@ -113,4 +113,18 @@ describe('PostgreSQL 数据完整性', () => {
       ),
     ).rejects.toThrow();
   });
+  it('找回密码用途必须绑定账号与密码摘要，拒绝未知用途及负数投递次数', async () => {
+    const sql = `INSERT INTO "EmailVerification" (id,email,purpose,"userId","credentialHash","policyVersion","codeHash","expiresAt")
+      VALUES ($1,'recover@example.test',$2,$3,$4,1,'hash',now()+interval '10 minutes')`;
+    const id = 'a'.repeat(64);
+    await expect(query(sql, [id, 'RESET_PASSWORD', null, null])).rejects.toThrow();
+    await expect(query(sql, [id, 'UNRECOGNIZED', userA, 'b'.repeat(64)])).rejects.toThrow();
+    await query(sql, [id, 'RESET_PASSWORD', userA, 'b'.repeat(64)]);
+    await expect(
+      query(
+        `INSERT INTO "OutboxEvent" (id,topic,"dedupeKey",payload,attempts) VALUES ($1,'test','negative','{}',-1)`,
+        [randomUUID()],
+      ),
+    ).rejects.toThrow();
+  });
 });

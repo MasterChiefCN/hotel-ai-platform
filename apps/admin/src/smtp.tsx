@@ -64,7 +64,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
           type="info"
           showIcon
           message="SMTP 为可选配置，默认关闭"
-          description="关闭时只需用户名、密码注册登录。开启后，注册及每次登录均需邮箱验证码；已有无邮箱账号登录时补绑。开关变化会退出其他会话，确保新策略立即生效。"
+          description="关闭时只需用户名、密码注册登录。开启后，注册及每次登录均需邮箱验证码；已有无邮箱账号登录时补绑。保存有效 SMTP 配置后，已绑定验证邮箱的账号也可找回密码，无需开启全平台邮箱验证。开关变化会退出其他会话，确保新策略立即生效。"
         />
         <Card title="邮件服务器配置">
           <Form

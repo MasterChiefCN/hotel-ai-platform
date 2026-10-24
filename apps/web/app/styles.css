@@ -682,6 +682,12 @@ strong {
   color: var(--muted);
   margin-top: 24px;
 }
+.auth-recovery {
+  text-align: right;
+  font-size: 14px;
+  color: var(--accent);
+  margin-top: -10px;
+}
 .auth-switch a {
   color: var(--accent);
   margin-left: 6px;

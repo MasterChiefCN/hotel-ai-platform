@@ -1,0 +1,163 @@
+import { useEffect, useState } from 'react';
+import { Alert, Button, Form, Input, Typography } from 'antd';
+import { api, messageOf } from '../../../packages/client/src';
+import type { AuthOptions, RecoveryChallenge } from '../../../packages/contracts/src/identity';
+
+export default function Recovery({ options, onBack }: { options?: AuthOptions; onBack(): void }) {
+  const [form] = Form.useForm();
+  const [challenge, setChallenge] = useState('');
+  const [email, setEmail] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown((v) => v - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+  async function sendCode(target: string) {
+    const result = await api<RecoveryChallenge>('/auth/password/recovery', 'POST', {
+      email: target,
+    });
+    setEmail(target);
+    setChallenge(result.verificationToken);
+    setNotice(result.message);
+    setCooldown(60);
+    form.setFieldValue('code', '');
+  }
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Typography.Title level={1}>{done ? '密码已重置' : '找回密码'}</Typography.Title>
+      <Typography.Paragraph>通过已绑定并验证的邮箱重置密码。</Typography.Paragraph>
+      {error && <Alert type="error" showIcon message={error} />}
+      {notice && <Alert type={done ? 'success' : 'info'} message={notice} />}
+      {options && !options.passwordResetAvailable && !done && (
+        <Alert type="info" message="平台尚未配置邮件找回，请联系管理员。" />
+      )}
+      {!done && (
+        <Form
+          className="recovery-form"
+          form={form}
+          layout="vertical"
+          onFinish={(values: {
+            email: string;
+            code: string;
+            newPassword: string;
+            confirmPassword: string;
+          }) =>
+            run(async () => {
+              if (!challenge) return sendCode(values.email);
+              const result = await api<{ message: string }>('/auth/password/reset', 'POST', {
+                verificationToken: challenge,
+                code: values.code,
+                newPassword: values.newPassword,
+                confirmPassword: values.confirmPassword,
+              });
+              form.resetFields();
+              setChallenge('');
+              setNotice(result.message);
+              setDone(true);
+            })
+          }
+        >
+          <Form.Item name="email" label="已验证邮箱" rules={[{ required: true, type: 'email' }]}>
+            <Input autoComplete="email" maxLength={254} disabled={busy || Boolean(challenge)} />
+          </Form.Item>
+          {challenge && (
+            <>
+              <Form.Item
+                name="code"
+                label="邮件验证码"
+                rules={[{ required: true, pattern: /^\d{6}$/ }]}
+              >
+                <Input
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  disabled={busy}
+                />
+              </Form.Item>
+              <Form.Item
+                name="newPassword"
+                label="新密码"
+                rules={[{ required: true, min: 12, max: 128 }]}
+              >
+                <Input.Password autoComplete="new-password" maxLength={128} disabled={busy} />
+              </Form.Item>
+              <Form.Item
+                name="confirmPassword"
+                label="确认新密码"
+                dependencies={['newPassword']}
+                rules={[
+                  { required: true },
+                  ({ getFieldValue }) => ({
+                    validator(_, value: string) {
+                      return value === getFieldValue('newPassword')
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('两次输入的密码不一致'));
+                    },
+                  }),
+                ]}
+              >
+                <Input.Password autoComplete="new-password" maxLength={128} disabled={busy} />
+              </Form.Item>
+            </>
+          )}
+          <Button
+            type="primary"
+            block
+            htmlType="submit"
+            loading={busy}
+            disabled={!options?.passwordResetAvailable}
+          >
+            {challenge ? '重置密码' : '发送重置验证码'}
+          </Button>
+          {challenge && (
+            <>
+              <Button
+                block
+                disabled={busy || cooldown > 0}
+                onClick={() => void run(() => sendCode(email))}
+              >
+                {cooldown ? `${cooldown} 秒后重新发送` : '重新发送验证码'}
+              </Button>
+              <Button
+                type="link"
+                disabled={busy}
+                onClick={() => {
+                  setChallenge('');
+                  form.resetFields();
+                  setNotice('');
+                  setError('');
+                }}
+              >
+                更换邮箱
+              </Button>
+            </>
+          )}
+        </Form>
+      )}
+      <Button className="recovery-return" type="link" onClick={onBack} disabled={busy}>
+        返回登录
+      </Button>
+      {!done && (
+        <Typography.Paragraph type="secondary">
+          验证码 10 分钟内有效。未绑定验证邮箱或无法收信，请联系管理员。
+        </Typography.Paragraph>
+      )}
+    </>
+  );
+}

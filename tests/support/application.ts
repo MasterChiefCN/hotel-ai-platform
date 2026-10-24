@@ -13,6 +13,7 @@ import { loadEnvironment } from '../../packages/config/src';
 import { freePort, testDatabase } from './database';
 import { OpenAiTransport } from '../../packages/providers/src/transport';
 import { WechatTransport } from '../../packages/payments/src/wechat';
+import { RecoveryMailer } from '../../packages/mail/src/recovery';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
@@ -114,6 +115,7 @@ export async function testApplication(
     database: db.database,
     messages,
     smtpConfig,
+    recoveryMailer: new RecoveryMailer(db.database, env),
     rejectMail: (value: boolean) => {
       rejectMail = value;
     },

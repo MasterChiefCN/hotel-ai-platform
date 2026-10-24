@@ -52,6 +52,7 @@ export class IdentityService {
     return {
       setupRequired: !policy?.initializedAt,
       emailVerificationRequired: Boolean(smtp?.enabled),
+      passwordResetAvailable: Boolean(policy?.initializedAt && smtp),
     };
   }
   private async lockPolicy(tx: Prisma.TransactionClient, initialized = true) {

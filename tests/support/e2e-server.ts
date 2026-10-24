@@ -37,6 +37,7 @@ async function main() {
           .finally(() => running.delete(task));
       })
       .then(() => payments.reconciler.tick())
+      .then(() => fixture.recoveryMailer.tick())
       .catch(() => console.error('测试 Outbox 派发失败'))
       .finally(() => {
         pumping = false;

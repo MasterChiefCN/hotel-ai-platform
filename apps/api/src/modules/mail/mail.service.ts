@@ -4,10 +4,10 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
-import { decryptSecret, encryptSecret } from '../../../../../packages/security/src';
+import { encryptSecret } from '../../../../../packages/security/src';
+import { sendPlatformMail } from '../../../../../packages/mail/src';
 import { emailSchema, parse } from '../validation';
 
 const smtpSchema = z
@@ -120,40 +120,8 @@ export class MailService {
     return this.getSettings();
   }
   async send(to: string, subject: string, text: string, allowDisabled = false) {
-    const config = await this.infra.database.smtpSettings.findUnique({ where: { id: 'default' } });
-    if (!config || (!config.enabled && !allowDisabled))
-      throw new ServiceUnavailableException('邮件服务尚未配置或未启用');
     try {
-      const password = config.encryptedPassword
-        ? decryptSecret(
-            config.encryptedPassword,
-            this.infra.env.CHANNEL_ENCRYPTION_KEY,
-            'smtp-password',
-          )
-        : '';
-      const transport = nodemailer.createTransport({
-        host: config.host,
-        port: config.port,
-        secure: config.security === 'TLS',
-        requireTLS: config.security === 'STARTTLS',
-        ignoreTLS: config.security === 'NONE',
-        auth: config.username ? { user: config.username, pass: password } : undefined,
-        tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        disableFileAccess: true,
-        disableUrlAccess: true,
-        logger: false,
-        debug: false,
-      });
-      const result = await transport.sendMail({
-        from: { name: config.fromName, address: config.fromEmail },
-        to,
-        subject,
-        text,
-      });
-      if (!result.accepted?.length || result.rejected?.length) throw new Error('delivery rejected');
+      await sendPlatformMail(this.infra.database, this.infra.env, to, subject, text, allowDisabled);
     } catch {
       // 不透出上游响应：其中可能包含账号、凭据或邮件正文。
       throw new ServiceUnavailableException('邮件投递失败，请联系管理员检查 SMTP 配置');

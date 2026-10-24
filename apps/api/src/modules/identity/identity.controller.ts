@@ -15,6 +15,7 @@ import type { Request, Response } from 'express';
 import { InfrastructureService } from '../../infrastructure.service';
 import { userSelect, uuid } from '../validation';
 import { IdentityService } from './identity.service';
+import { RecoveryService } from './recovery.service';
 import { CsrfGuard, SecurityService, SessionGuard, type AuthRequest } from './security.service';
 
 @Controller('auth')
@@ -22,6 +23,7 @@ import { CsrfGuard, SecurityService, SessionGuard, type AuthRequest } from './se
 export class IdentityController {
   constructor(
     @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(RecoveryService) private readonly recovery: RecoveryService,
     @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
   ) {}
@@ -88,6 +90,21 @@ export class IdentityController {
       where: { id: req.identity.user.id },
       select: userSelect,
     });
+  }
+  @Post('password/recovery') @HttpCode(200) recoveryCode(
+    @Req() req: Request,
+    @Body() body: unknown,
+  ) {
+    return this.recovery.request(body, req.ip ?? '');
+  }
+  @Post('password/reset') @HttpCode(200) async resetPassword(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: unknown,
+  ) {
+    const result = await this.recovery.reset(body, req.ip ?? '');
+    this.security.clearSession(req, res);
+    return result;
   }
   @Post('logout') @HttpCode(200) @UseGuards(SessionGuard) async logout(
     @Req() req: AuthRequest,

@@ -250,6 +250,11 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
               </button>
             )}
           </form>
+          {mode === 'login' && (
+            <p className="auth-recovery">
+              <Link href="/forgot-password">忘记密码？</Link>
+            </p>
+          )}
           {mode === 'register' ? (
             <p className="auth-switch">
               已有账号？ <Link href="/login">登录</Link>

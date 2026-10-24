@@ -1046,6 +1046,12 @@ select {
 .login-card form {
   margin-top: 24px;
 }
+.recovery-form > .ant-btn-block + .ant-btn-block {
+  margin-top: 12px;
+}
+.login-card .recovery-return {
+  margin: 8px 0;
+}
 .auth-caption {
   margin-top: 24px;
   text-align: center;

@@ -21,7 +21,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserView>();
   const [menu, setMenu] = useState(false);
   const isDashboard = path.startsWith('/dashboard');
-  const isAuth = ['/login', '/register', '/setup'].includes(path);
+  const isAuth = ['/login', '/register', '/setup', '/forgot-password'].includes(path);
   useEffect(() => {
     if (isDashboard) return;
     let active = true;

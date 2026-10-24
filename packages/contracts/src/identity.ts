@@ -11,11 +11,15 @@ export interface UserView {
 export interface AuthOptions {
   setupRequired: boolean;
   emailVerificationRequired: boolean;
+  passwordResetAvailable: boolean;
 }
 export interface VerificationChallenge {
   verificationToken: string;
   expiresIn: number;
   email: string;
+}
+export interface RecoveryChallenge extends VerificationChallenge {
+  message: string;
 }
 export type LoginResult =
   | { user: UserView }

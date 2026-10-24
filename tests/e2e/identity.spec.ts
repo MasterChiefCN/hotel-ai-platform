@@ -33,11 +33,28 @@ async function mailCode(page: Page, email: string) {
     messages: { to: string; text: string }[];
   };
   const code = inbox.messages
-    .filter((m) => m.to === email)
+    .filter((m) => m.to === email && /\b\d{6}\b/.test(m.text))
     .at(-1)
     ?.text.match(/\b\d{6}\b/)?.[0];
   expect(code).toBeTruthy();
   return code!;
+}
+async function recoveryCode(page: Page, email: string) {
+  let code = '';
+  await expect
+    .poll(async () => {
+      const inbox = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+        messages: { to: string; text: string }[];
+      };
+      code =
+        inbox.messages
+          .filter((m) => m.to === email && m.text.includes('找回密码验证码'))
+          .at(-1)
+          ?.text.match(/\b\d{6}\b/)?.[0] ?? '';
+      return code;
+    })
+    .toMatch(/^\d{6}$/);
+  return code;
 }
 
 test('网页初始化创建首位管理员，默认用户名密码注册登录及后台隔离', async ({ page }, testInfo) => {
@@ -63,6 +80,10 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await login(page, 'REGULAR_USER');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('account.png'), fullPage: true });
+  await logout(page);
+  await page.getByRole('link', { name: '忘记密码？' }).click();
+  await expect(page.getByRole('status')).toContainText('平台尚未配置邮件找回');
+  await expect(page.getByRole('button', { name: '发送重置验证码' })).toBeDisabled();
 });
 
 test('系统公告从后台发布到控制台，首页按钮和概览卡片随状态更新', async ({ page }) => {
@@ -989,4 +1010,101 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));
   await page.getByRole('button', { name: '验证并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
+});
+
+test('用户端及后台找回密码、确认校验、新密码登录和旧设备会话失效', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(60000);
+  await page.goto(`${web}/register`);
+  await page.getByLabel('用户名', { exact: true }).fill('recovery_browser');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByLabel('邮箱', { exact: true }).fill('recovery-browser@example.test');
+  await page.getByRole('button', { name: '发送邮箱验证码' }).click();
+  await expect(page.getByRole('status')).toContainText('验证码已发送');
+  await page.getByLabel('邮件验证码').fill(await mailCode(page, 'recovery-browser@example.test'));
+  await page.getByRole('button', { name: '注册并进入控制台' }).click();
+  await expect(page.getByRole('heading', { name: '你好，recovery_browser' })).toBeVisible();
+  const oldDevice = await browser.newContext({ storageState: await page.context().storageState() });
+  try {
+    await page.goto(`${web}/login`);
+    await page.getByRole('link', { name: '忘记密码？' }).click();
+    await expect(page.getByRole('heading', { name: '找回密码', exact: true })).toBeVisible();
+    await page.getByLabel('已验证邮箱').fill('recovery-browser@example.test');
+    await page.getByRole('button', { name: '发送重置验证码' }).click();
+    await expect(page.getByRole('status')).toContainText('如该邮箱已绑定并验证');
+    await page
+      .getByLabel('邮件验证码')
+      .fill(await recoveryCode(page, 'recovery-browser@example.test'));
+    await page.getByLabel('新密码', { exact: true }).fill('Browser-recovered-2026!');
+    await page.getByLabel('确认新密码').fill('Different-password-2026!');
+    await page.getByRole('button', { name: '重置密码', exact: true }).click();
+    await expect(page.getByText('两次输入的密码不一致', { exact: true })).toBeVisible();
+    await page.getByLabel('确认新密码').fill('Browser-recovered-2026!');
+    for (const width of [360, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        .toBe(true);
+      if (width === 360 || width === 1440) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: testInfo.outputPath(`password-recovery-${width}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+      }
+    }
+    await page.getByRole('button', { name: '重置密码', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '密码已重置' })).toBeVisible();
+    expect((await oldDevice.request.get(`${web}/api/v1/auth/me`)).status()).toBe(401);
+    await page.getByRole('link', { name: '返回登录' }).click();
+    await page.getByLabel('用户名或邮箱').fill('recovery-browser@example.test');
+    await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(
+      page.getByText('用户名、邮箱或密码错误，或账号已停用', { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel('密码', { exact: true }).fill('Browser-recovered-2026!');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(page.getByLabel('邮件验证码')).toBeVisible();
+    await page.getByLabel('邮件验证码').fill(await mailCode(page, 'recovery-browser@example.test'));
+    await page.getByRole('button', { name: '验证并进入控制台' }).click();
+    await expect(page.getByRole('heading', { name: '你好，recovery_browser' })).toBeVisible();
+    await logout(page);
+    await page.goto(admin);
+    await page.getByRole('button', { name: '忘记密码？' }).click();
+    await page.getByLabel('已验证邮箱').fill('admin@example.test');
+    await page.getByRole('button', { name: '发送重置验证码' }).click();
+    await page.getByLabel('邮件验证码').fill(await recoveryCode(page, 'admin@example.test'));
+    await page.getByLabel('新密码', { exact: true }).fill('Admin-recovered-2026!');
+    await page.getByLabel('确认新密码').fill('Admin-recovered-2026!');
+    for (const width of [360, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        .toBe(true);
+      if (width === 360 || width === 1440) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({
+          path: testInfo.outputPath(`admin-password-recovery-${width}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+      }
+    }
+    await page.getByRole('button', { name: '重置密码', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '密码已重置' })).toBeVisible();
+    await page.getByRole('button', { name: '返回登录' }).click();
+    await page.getByLabel('用户名或邮箱').fill('platform_admin');
+    await page.getByLabel('密码', { exact: true }).fill('Admin-recovered-2026!');
+    await page.getByRole('button', { name: '登录后台' }).click();
+    await expect(page.getByLabel('邮件验证码')).toBeVisible();
+    await page.getByLabel('邮件验证码').fill(await mailCode(page, 'admin@example.test'));
+    await page.getByRole('button', { name: '验证并登录', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
+  } finally {
+    await oldDevice.close();
+  }
 });

@@ -590,12 +590,16 @@ model AuditLog {
 }
 
 model OutboxEvent {
-  id          String    @id @default(uuid()) @db.Uuid
-  topic       String    @db.VarChar(100)
-  dedupeKey   String    @unique
-  payload     Json
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  publishedAt DateTime? @db.Timestamptz(3)
+  id             String    @id @default(uuid()) @db.Uuid
+  topic          String    @db.VarChar(100)
+  dedupeKey      String    @unique
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now()) @db.Timestamptz(3)
+  lastError      String?   @db.VarChar(60)
 
   @@index([publishedAt, createdAt])
 }

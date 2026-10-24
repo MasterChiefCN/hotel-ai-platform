@@ -10,11 +10,30 @@ import { OpenAiTransport } from '../../../packages/providers/src/transport';
 import { WechatTransport } from '../../../packages/payments/src/wechat';
 import { WechatEngine } from '../../../packages/payments/src/engine';
 import { WechatReconciler } from '../../../packages/payments/src/reconciliation';
+import { RecoveryMailer } from '../../../packages/mail/src/recovery';
 
 const env = loadEnvironment();
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 connection.on('error', () => console.error('Worker Redis 连接异常'));
 const database = createDatabase(env.DATABASE_URL);
+const recoveryMailer = new RecoveryMailer(database, env);
+let sendingRecovery = false;
+async function sendRecoveryMail() {
+  if (sendingRecovery) return;
+  sendingRecovery = true;
+  try {
+    const result = await recoveryMailer.tick();
+    if (result.failed) console.error('找回密码邮件投递失败，将按限制重试，请检查 SMTP 配置');
+  } catch {
+    console.error('找回密码邮件任务异常，将在下次调度重试');
+  } finally {
+    sendingRecovery = false;
+  }
+}
+const recoveryTimer = setInterval(() => {
+  void sendRecoveryMail();
+}, 5000);
+void sendRecoveryMail();
 const payments = new WechatEngine(database, env, new WechatTransport());
 const reconciler = new WechatReconciler(database, payments);
 let paymentProcessing = false;
@@ -101,6 +120,7 @@ async function shutdown() {
   closing = true;
   clearInterval(dispatchTimer);
   clearInterval(paymentTimer);
+  clearInterval(recoveryTimer);
   await generationWorker.close();
   await generationQueue.close();
   await worker.close();

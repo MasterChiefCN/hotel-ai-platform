@@ -16,6 +16,7 @@ import {
   Typography,
 } from 'antd';
 import { Brand, Icon, type IconName } from './ui';
+import Recovery from './recovery';
 import { adminTheme } from './theme';
 import zhCN from 'antd/locale/zh_CN';
 import { api, ApiError, messageOf } from '../../../packages/client/src';
@@ -83,6 +84,7 @@ const readSection = () =>
   modules.some((m) => m.key === location.hash.slice(1)) ? location.hash.slice(1) : 'users';
 
 function Login({ onLogin }: { onLogin(): void }) {
+  const [recovering, setRecovering] = useState(false);
   const [options, setOptions] = useState<AuthOptions>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -132,58 +134,76 @@ function Login({ onLogin }: { onLogin(): void }) {
     <div className="auth-screen">
       <Card className="login-card">
         <Brand />
-        <Typography.Title level={1}>智宿AI 管理后台</Typography.Title>
-        {options?.setupRequired ? (
-          <Alert
-            type="info"
-            message="请先在用户端的初始化向导创建首位平台管理员"
-            description="打开用户端 /setup 页面，设置管理员用户名和密码。"
+        {recovering ? (
+          <Recovery
+            options={options}
+            onBack={() => {
+              setRecovering(false);
+              setChallenge('');
+              setNeedsEmail(false);
+              setNotice('');
+              setError('');
+            }}
           />
         ) : (
           <>
-            <Typography.Paragraph>使用平台管理员账号登录。</Typography.Paragraph>
-            {error && <Alert type="error" showIcon message={error} />}
-            {notice && <Alert type="info" message={notice} />}
-            <Form layout="vertical" onFinish={login}>
-              <Form.Item label="用户名或邮箱" name="identifier" rules={[{ required: true }]}>
-                <Input autoComplete="username" disabled={Boolean(challenge)} />
-              </Form.Item>
-              <Form.Item label="密码" name="password" rules={[{ required: true }]}>
-                <Input.Password autoComplete="current-password" disabled={Boolean(challenge)} />
-              </Form.Item>
-              {needsEmail && (
-                <Form.Item
-                  label="绑定邮箱"
-                  name="email"
-                  rules={[{ required: true, type: 'email' }]}
-                >
-                  <Input />
-                </Form.Item>
-              )}
-              {challenge && (
-                <Form.Item
-                  label="邮件验证码"
-                  name="code"
-                  rules={[{ required: true, pattern: /^\d{6}$/ }]}
-                >
-                  <Input autoComplete="one-time-code" maxLength={6} />
-                </Form.Item>
-              )}
-              <Button type="primary" block htmlType="submit" loading={busy} disabled={!options}>
-                {challenge ? '验证并登录' : '登录后台'}
-              </Button>
-              {challenge && (
-                <Button
-                  type="link"
-                  onClick={() => {
-                    setChallenge('');
-                    setNotice('');
-                  }}
-                >
-                  重新获取验证码
+            <Typography.Title level={1}>智宿AI 管理后台</Typography.Title>
+            {options?.setupRequired ? (
+              <Alert
+                type="info"
+                message="请先在用户端的初始化向导创建首位平台管理员"
+                description="打开用户端 /setup 页面，设置管理员用户名和密码。"
+              />
+            ) : (
+              <>
+                <Typography.Paragraph>使用平台管理员账号登录。</Typography.Paragraph>
+                {error && <Alert type="error" showIcon message={error} />}
+                {notice && <Alert type="info" message={notice} />}
+                <Form layout="vertical" onFinish={login}>
+                  <Form.Item label="用户名或邮箱" name="identifier" rules={[{ required: true }]}>
+                    <Input autoComplete="username" disabled={Boolean(challenge)} />
+                  </Form.Item>
+                  <Form.Item label="密码" name="password" rules={[{ required: true }]}>
+                    <Input.Password autoComplete="current-password" disabled={Boolean(challenge)} />
+                  </Form.Item>
+                  {needsEmail && (
+                    <Form.Item
+                      label="绑定邮箱"
+                      name="email"
+                      rules={[{ required: true, type: 'email' }]}
+                    >
+                      <Input />
+                    </Form.Item>
+                  )}
+                  {challenge && (
+                    <Form.Item
+                      label="邮件验证码"
+                      name="code"
+                      rules={[{ required: true, pattern: /^\d{6}$/ }]}
+                    >
+                      <Input autoComplete="one-time-code" maxLength={6} />
+                    </Form.Item>
+                  )}
+                  <Button type="primary" block htmlType="submit" loading={busy} disabled={!options}>
+                    {challenge ? '验证并登录' : '登录后台'}
+                  </Button>
+                  {challenge && (
+                    <Button
+                      type="link"
+                      onClick={() => {
+                        setChallenge('');
+                        setNotice('');
+                      }}
+                    >
+                      重新获取验证码
+                    </Button>
+                  )}
+                </Form>
+                <Button type="link" disabled={busy || !options} onClick={() => setRecovering(true)}>
+                  忘记密码？
                 </Button>
-              )}
-            </Form>
+              </>
+            )}
           </>
         )}
       </Card>
