@@ -7,11 +7,34 @@ import { maintainBilling } from '../../../packages/billing/src/subscriptions';
 import { GenerationEngine } from '../../../packages/generation/src/engine';
 import { StorageManager } from '../../../packages/storage/src/manager';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
+import { WechatTransport } from '../../../packages/payments/src/wechat';
+import { WechatEngine } from '../../../packages/payments/src/engine';
+import { WechatReconciler } from '../../../packages/payments/src/reconciliation';
 
 const env = loadEnvironment();
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 connection.on('error', () => console.error('Worker Redis 连接异常'));
 const database = createDatabase(env.DATABASE_URL);
+const payments = new WechatEngine(database, env, new WechatTransport());
+const reconciler = new WechatReconciler(database, payments);
+let paymentProcessing = false;
+async function processPayments() {
+  if (paymentProcessing) return;
+  paymentProcessing = true;
+  try {
+    const results = await Promise.allSettled([payments.tick(), reconciler.tick()]);
+    if (results.some((result) => result.status === 'rejected'))
+      throw new Error('payment task failed');
+  } catch {
+    console.error('微信支付查单或对账任务失败，将在下次调度重试');
+  } finally {
+    paymentProcessing = false;
+  }
+}
+const paymentTimer = setInterval(() => {
+  void processPayments();
+}, 15000);
+void processPayments();
 const engine = new GenerationEngine(
   database,
   env,
@@ -77,6 +100,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   clearInterval(dispatchTimer);
+  clearInterval(paymentTimer);
   await generationWorker.close();
   await generationQueue.close();
   await worker.close();

@@ -12,6 +12,17 @@ async function proxy(request: Request) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (/\/payments\/wechat\/notify\/[a-f0-9-]+$/.test(incoming.pathname)) {
+    for (const name of [
+      'wechatpay-timestamp',
+      'wechatpay-nonce',
+      'wechatpay-signature',
+      'wechatpay-serial',
+    ]) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+  }
   let body: ArrayBuffer | undefined;
   if (!['GET', 'HEAD'].includes(request.method)) {
     const maximum = 65536;
@@ -47,7 +58,11 @@ async function proxy(request: Request) {
       redirect: 'manual',
       cache: 'no-store',
       signal: AbortSignal.timeout(
-        /\/generations\/[a-f0-9-]+\/stream$/.test(incoming.pathname) ? 660000 : 30000,
+        /\/generations\/[a-f0-9-]+\/stream$/.test(incoming.pathname)
+          ? 660000
+          : /\/billing\/orders\/[a-f0-9-]+\/(?:wechat(?:\/query)?|cancel)$/.test(incoming.pathname)
+            ? 60000
+            : 30000,
       ),
       body,
     });

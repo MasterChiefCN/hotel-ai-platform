@@ -12,6 +12,7 @@ import {
 import { monthEnd } from '../../../../packages/billing/src/calendar';
 import Modal from '../modal';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
+import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
 
 export default function Subscription({
   planId,
@@ -24,6 +25,7 @@ export default function Subscription({
 }) {
   const [plan, setPlan] = useState<PlanView>();
   const [summary, setSummary] = useState<BillingSummary>();
+  const [capability, setCapability] = useState<PaymentCapability>();
   const [pending, setPending] = useState<OrderView>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -39,12 +41,14 @@ export default function Subscription({
       api<PlanView[]>('/public/billing/plans'),
       api<BillingSummary>('/billing/summary'),
       api<PageResult<OrderView>>('/billing/orders?page=1'),
+      api<PaymentCapability>('/billing/payments'),
     ])
-      .then(([plans, billing, orders]) => {
+      .then(([plans, billing, orders, payments]) => {
         if (!active) return;
         const found = plans.find((p) => p.id === planId && p.versions.length);
         setPlan(found);
         setSummary(billing);
+        setCapability(payments);
         setError(found ? '' : '此套餐已下架或暂不可订阅，请重新选择套餐。');
         setPending(orders.items.find((o) => o.status === 'PENDING'));
       })
@@ -125,7 +129,7 @@ export default function Subscription({
             </div>
             <div>
               <dt>生效时间</dt>
-              <dd>{startsAt ? date(startsAt) : '管理员确认收款后'}</dd>
+              <dd>{startsAt ? date(startsAt) : '确认到账后'}</dd>
             </div>
             <div>
               <dt>本期截止</dt>
@@ -162,9 +166,15 @@ export default function Subscription({
           )}
           <div className="confirmation-payment">
             <span>收款方式</span>
-            <strong>管理员人工确认</strong>
+            <strong>
+              {capability?.wechat.enabled ? '微信 Native 扫码支付' : '管理员人工确认'}
+            </strong>
           </div>
-          <p className="muted fine-print">微信支付暂未接入；确认收款前不发放积分。</p>
+          <p className="muted fine-print">
+            {capability?.wechat.enabled
+              ? '提交后在订阅订单中扫码付款，确认到账后自动开通。'
+              : '微信支付尚未启用；请联系管理员核对线下收款。'}
+          </p>
           <button
             className="full-width"
             disabled={!accepted || Boolean(blocked) || busy}

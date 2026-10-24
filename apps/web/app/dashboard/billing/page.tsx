@@ -14,6 +14,8 @@ import {
 import { date, ErrorNotice, Icon, number, PageHeading, Skeleton } from '../../ui';
 import { useDashboard } from '../shell';
 import Usage from '../usage';
+import NativePayment from './payment';
+import type { PaymentCapability } from '../../../../../packages/contracts/src/payments';
 
 export default function Billing() {
   const router = useRouter();
@@ -27,6 +29,13 @@ export default function Billing() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [capability, setCapability] = useState<PaymentCapability>();
+  const [paying, setPaying] = useState<string>();
+  useEffect(() => {
+    api<PaymentCapability>('/billing/payments')
+      .then(setCapability)
+      .catch((e) => setError(messageOf(e)));
+  }, []);
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -69,6 +78,9 @@ export default function Billing() {
   }
   const subscription = summary?.subscription;
   const pending = orders?.items.find((order) => order.status === 'PENDING');
+  const pendingWechat = Boolean(
+    capability?.wechat.enabled || pending?.paymentProvider === 'WECHAT',
+  );
   const activePage = tab === 'ledger' ? ledgerPage : orderPage;
   const total = (tab === 'ledger' ? ledger?.total : orders?.total) ?? 0;
   function changePage(page: number) {
@@ -93,14 +105,19 @@ export default function Billing() {
         <div className="info-notice">
           <Icon name="info" />
           <div>
-            <strong>订阅申请待确认收款</strong>
+            <strong>{pendingWechat ? '订阅订单待付款' : '订阅申请待确认收款'}</strong>
             <p>
-              请联系管理员核对线下收款，确认后套餐与积分才会生效。申请截止：
+              {pendingWechat
+                ? '可使用微信扫码支付，确认到账后自动开通套餐。付款截止：'
+                : '请联系管理员核对线下收款，确认后套餐与积分才会生效。申请截止：'}
               {date(pending.expiresAt)}。
             </p>
           </div>
-          <button className="text-button" onClick={() => setTab('orders')}>
-            查看订单 →
+          <button
+            className="text-button"
+            onClick={() => (pendingWechat ? setPaying(pending.id) : setTab('orders'))}
+          >
+            {pendingWechat ? '微信扫码支付 →' : '查看订单 →'}
           </button>
         </div>
       )}
@@ -269,12 +286,32 @@ export default function Billing() {
                           </td>
                           <td>
                             {order.status === 'PENDING' ? (
+                              <div className="order-actions">
+                                {(capability?.wechat.enabled ||
+                                  order.paymentProvider === 'WECHAT') && (
+                                  <button
+                                    className="text-button"
+                                    disabled={busy}
+                                    onClick={() => setPaying(order.id)}
+                                  >
+                                    微信支付 / 查单
+                                  </button>
+                                )}
+                                <button
+                                  className="text-button"
+                                  disabled={busy}
+                                  onClick={() => void cancel(order)}
+                                >
+                                  取消申请
+                                </button>
+                              </div>
+                            ) : order.paymentProvider === 'WECHAT' ? (
                               <button
                                 className="text-button"
                                 disabled={busy}
-                                onClick={() => void cancel(order)}
+                                onClick={() => setPaying(order.id)}
                               >
-                                取消申请
+                                查询微信支付
                               </button>
                             ) : (
                               '—'
@@ -327,6 +364,9 @@ export default function Billing() {
         <Icon name="info" />
         <span>订阅申请需管理员确认线下收款，微信支付暂未开放。</span>
       </div>
+      {paying && (
+        <NativePayment orderId={paying} onClose={() => setPaying(undefined)} onPaid={refresh} />
+      )}
     </section>
   );
 }

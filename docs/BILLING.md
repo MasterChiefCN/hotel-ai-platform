@@ -1,6 +1,6 @@
 # 套餐、月度订阅与积分
 
-套餐面向所有用户；个人积分、订阅、订单、流水按 userId 隔离。购买套餐不会改变 USER/ADMIN 角色。已实现后台配置、个人展示、人工收款/退款、自然月发放/到期、冻结结算核心及模型生成实际扣费；微信支付留待后续。
+套餐面向所有用户；个人积分、订阅、订单、流水按 userId 隔离。购买套餐不会改变 USER/ADMIN 角色。已实现后台配置、个人展示、人工收款/退款登记、微信 Native 扫码收款及交易对账、自然月发放/到期、冻结结算核心及模型生成实际扣费。
 
 ## 套餐与单位
 
@@ -56,30 +56,31 @@ Worker 每分钟通过 BullMQ 固定调度调用共用维护服务，按批次�
 
 全部前缀 /api/v1。公开套餐目录仅返回已上架套餐当前公开版本；个人入口需会话及写操作 CSRF；管理入口额外 ADMIN，账务写入事务内再次复核。
 
-| 路径                                            | 用途                                                |
-| ----------------------------------------------- | --------------------------------------------------- |
-| GET /public/billing/plans                       | 匿名读取上架套餐的当前价格与积分公开字段            |
-| GET /billing/plans                              | 上架套餐及当前版本                                  |
-| GET /billing/summary                            | 当前个人订阅、可用/冻结积分、当月结算用量、下期额度 |
-| GET /billing/ledger、/billing/orders            | 个人流水/订单，page 分页                            |
-| POST /billing/orders                            | 提交申请；不支付、不发积分                          |
-| POST /billing/orders/:id/cancel                 | 取消自己的待确认申请                                |
-| GET/POST /admin/billing/plans                   | 历史版本、创建套餐                                  |
-| PATCH /admin/billing/plans/:id                  | 携带 expectedVersion 编辑，防并发覆盖               |
-| GET /admin/billing/orders                       | 全平台订单分页                                      |
-| POST /admin/billing/orders/:id/confirm、/refund | 人工收款/退款登记；密码、金额、备注                 |
-| GET /admin/billing/users/:id/summary、/ledger   | 管理员查询指定用户积分                              |
-| GET /admin/billing/payments                     | 支付接入能力，微信 implemented/enabled 均 false     |
+| 路径                                            | 用途                                                     |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| GET /public/billing/plans                       | 匿名读取上架套餐的当前价格与积分公开字段                 |
+| GET /billing/plans                              | 上架套餐及当前版本                                       |
+| GET /billing/summary                            | 当前个人订阅、可用/冻结积分、当月结算用量、下期额度      |
+| GET /billing/ledger、/billing/orders            | 个人流水/订单，page 分页                                 |
+| POST /billing/orders                            | 提交申请；不支付、不发积分                               |
+| POST /billing/orders/:id/cancel                 | 取消自己的待确认申请                                     |
+| GET/POST /admin/billing/plans                   | 历史版本、创建套餐                                       |
+| PATCH /admin/billing/plans/:id                  | 携带 expectedVersion 编辑，防并发覆盖                    |
+| GET /admin/billing/orders                       | 全平台订单分页                                           |
+| POST /admin/billing/orders/:id/confirm、/refund | 人工收款/退款登记；密码、金额、备注                      |
+| GET /admin/billing/users/:id/summary、/ledger   | 管理员查询指定用户积分                                   |
+| GET /admin/billing/payments                     | 支付接入能力，微信 implemented 为 true，enabled 来自配置 |
 
-## 微信支付预留
+## 微信 Native 支付
 
 用户端从公开套餐页进入确认窗口；登录或注册后先进入概览，再恢复所选套餐。确认时重新读取当前版本，明确自然月周期，并要求勾选规则。`monthUsed` 为本人北京时间当月实际 `SETTLE` 的积分消费汇总，发放、冻结、释放、到期与退款不计入。页面规范见 `USER-UI.md`。
 
-后台“支付接入”明确显示尚未接入，配置按钮禁用，不采集无用途的商户密钥。
+后台“支付接入”提供商户/AppID、证书序列号、商户私钥、API v3 密钥和微信支付公钥/平台证书的加密配置与版本管理，密码确认后检查连接及启用。用户可以在订阅订单中获取 Native 二维码，签名回调或主动查单核对金额后，同事务开通订阅和发放积分。详情、接口和上线条件见 [WECHAT-PAY.md](WECHAT-PAY.md)。
 
-- POST /billing/orders/:id/wechat：验证本人订单后返回 HTTP 501。
-- POST /payments/wechat/notify：公开占位，仅返回 HTTP 501，绝不根据传入报文开通订阅。
-- 后续需实现商户/AppID、API v3 密钥与商户/平台证书管理、原文验签/解密、商户/订单/金额/货币/交易状态核对、交易唯一性、幂等确认及退款/对账。此时独立迁移扩展 paymentProvider 约束；不得直接启用现有占位回调。
-- 当前不提供在线支付、微信自动续扣或真实支付退款，不宣称支付成功。
+- 微信单固定商户单号和配置，不能再人工确认线下收款；取消需先向微信查单及验签关单。重复回调、查单和补偿不重复发积分。
+- 同套餐下月续订可扫码付款，未来额度仍不提前使用，不支持自动续扣。
+- 截止前付款但回调迟到可在本周期有效期内补记；跨月、账号停用或订阅冲突的到账保留收款凭据并标记待核对，不给新月发额度。
+- 管理员可异步下载交易日账单、校验 SHA1 并查看金额、交易号、单边账和退款差异；报告不直接发积分，可进一步主动查微信核实。
+- 在线支付退款与资金/手续费对账尚未实现。原有退款仍只是登记已在线下完成的全额退款，不向微信或银行转账。
 
-图片生成 Outbox 已实现事务内创建、提交后派发及数据库执行去重。发放和订单状态在 PostgreSQL 同一事务完成，周期可用性来自时间窗口；不依赖异步事件达成资金一致性。自动支付及供应商账单对账后续实现；未核实的上游货币成本保留 NULL。
+图片生成 Outbox 已实现事务内创建、提交后派发及数据库执行去重。发放和订单状态在 PostgreSQL 同一事务完成，周期可用性来自时间窗口；不依赖异步事件达成资金一致性。供应商模型账单对账后续实现；未核实的上游货币成本保留 NULL。

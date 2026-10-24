@@ -118,7 +118,7 @@ assert.equal(
   200,
 );
 assert.equal((await administrator('/admin/models')).body[0].routes[0].usable, false);
-// 套餐订单真实落库，人工收款确认与微信占位不访问任何外部支付渠道。
+// 套餐订单真实落库；微信未配置时拒绝发起支付，不访问外部支付渠道。
 const planResult = await administrator('/admin/billing/plans', 'POST', {
   code: 'ci-monthly',
   name: 'CI 月度套餐',
@@ -135,7 +135,9 @@ const order = await first('/billing/orders', 'POST', {
 });
 assert.equal(order.status, 201);
 assert.equal((await first('/billing/summary')).body.available, '0');
-assert.equal((await first(`/billing/orders/${order.body.id}/wechat`, 'POST')).status, 501);
+assert.equal((await first(`/billing/orders/${order.body.id}/wechat`, 'POST')).status, 409);
+assert.equal((await first('/billing/payments')).body.wechat.implemented, true);
+assert.equal((await first('/billing/payments')).body.wechat.enabled, false);
 assert.equal((await second(`/billing/orders/${order.body.id}/cancel`, 'POST')).status, 404);
 for (let attempt = 0; attempt < 2; attempt++) {
   assert.equal(
@@ -155,5 +157,5 @@ assert.equal((await second('/billing/summary')).body.available, '0');
 assert.equal((await second('/auth/logout', 'POST')).status, 200);
 assert.equal((await second('/auth/me')).status, 401);
 console.log(
-  'Compiled identity, channels, monthly subscriptions, credits, payment placeholder, frontend proxies and user isolation passed.',
+  'Compiled identity, channels, monthly subscriptions, credits, disabled Native payment, frontend proxies and user isolation passed.',
 );

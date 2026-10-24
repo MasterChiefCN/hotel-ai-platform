@@ -2699,3 +2699,36 @@ select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.native-payment-modal {
+  text-align: center;
+}
+.native-payment-amount {
+  font-size: 36px;
+  font-weight: 650;
+  margin: 20px 0 8px;
+}
+.native-payment-code {
+  margin: 20px auto;
+}
+.native-payment-code img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+}
+.native-payment-code p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.native-payment-modal .text-button {
+  margin-top: 14px;
+}
+.order-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}

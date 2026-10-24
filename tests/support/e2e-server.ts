@@ -2,12 +2,17 @@ import { createServer } from 'node:http';
 import { testApplication } from './application';
 import { testUpstream } from './upstream';
 import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
+import { PaymentsService } from '../../apps/api/src/modules/payments/payments.service';
+import { testWechat, tradeBill } from './wechat';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
   const upstream = await testUpstream();
+  const wechat = testWechat();
+  wechat.state.bill = tradeBill([]);
   const fixture = await testApplication({
     transport: upstream.transport,
+    wechatTransport: wechat.transport,
     storageProbe: {
       check: async () => {
         /* 浏览器测试不访问真实腾讯云。 */
@@ -17,6 +22,7 @@ async function main() {
   await fixture.app.listen(4000, '127.0.0.1');
   // 浏览器测试不依赖 Redis；使用与生产 Worker 相同的 Outbox 与执行核心。
   const engine = fixture.app.get(GenerationService).engine;
+  const payments = fixture.app.get(PaymentsService);
   const running = new Set<Promise<void>>();
   let pumping = false;
   const pump = setInterval(() => {
@@ -30,6 +36,7 @@ async function main() {
           .catch(() => console.error('测试生成任务失败'))
           .finally(() => running.delete(task));
       })
+      .then(() => payments.reconciler.tick())
       .catch(() => console.error('测试 Outbox 派发失败'))
       .finally(() => {
         pumping = false;
@@ -38,14 +45,41 @@ async function main() {
   const localKey = 'hotel-ai/users/browser-fixture/test.txt';
   await fixture.storage.local.put(localKey, Buffer.from('browser-local-storage'), 'text/plain');
   const localDownload = await fixture.storage.local.signedDownloadUrl(localKey, 3600);
-  const mailbox = createServer((_req, res) => {
+  const mailbox = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url?.startsWith('/wechat/pay/')) {
+      const id = req.url.split('/').at(-1)!;
+      void fixture.database.wechatPayment
+        .findUniqueOrThrow({ where: { orderId: id } })
+        .then(async (p) => {
+          const notification = wechat.notification(wechat.paid(p.outTradeNo));
+          // 经用户端代理保留通知头与原始字节，覆盖真实公网入口路径。
+          const response = await fetch(
+            `http://127.0.0.1:3000/api/v1/payments/wechat/notify/${p.configurationId}`,
+            {
+              method: 'POST',
+              headers: { ...notification.headers, 'Content-Type': 'application/json' },
+              body: notification.body,
+            },
+          );
+          res.statusCode = response.status;
+          res.end(
+            response.status === 204 ? undefined : JSON.stringify({ message: 'callback failed' }),
+          );
+        })
+        .catch(() => {
+          res.statusCode = 500;
+          res.end('{}');
+        });
+      return;
+    }
     res.end(
       JSON.stringify({
         messages: fixture.messages,
         smtpConfig: fixture.smtpConfig,
         localDownload,
         channelFixture: { baseUrl: 'https://api.example.com', apiKey: upstream.state.key },
+        wechatFixture: { configuration: wechat.fields, credentials: wechat.credentials },
       }),
     );
   });

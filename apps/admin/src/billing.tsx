@@ -29,6 +29,11 @@ import {
 } from '../../../packages/contracts/src/billing';
 import type { UserView } from '../../../packages/contracts/src/identity';
 import { Icon, PageHeading, SectionHeading, integer } from './ui';
+import Payments from './payments';
+import {
+  paymentStatusLabel,
+  type NativePaymentView,
+} from '../../../packages/contracts/src/payments';
 const date = (value: string) =>
   new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
 const price = (minor: string) => {
@@ -65,6 +70,24 @@ export default function Billing() {
   const [ledger, setLedger] = useState<PageResult<LedgerView>>({ items: [], page: 1, total: 0 });
   const [ledgerPage, setLedgerPage] = useState(1);
   const [accountLoading, setAccountLoading] = useState(false);
+  const [wechatResult, setWechatResult] = useState<NativePaymentView>();
+  async function queryWechat(order: OrderView) {
+    setBusy(true);
+    setError('');
+    try {
+      setWechatResult(
+        await api<NativePaymentView>(
+          `/admin/billing/payments/wechat/orders/${order.id}/query`,
+          'POST',
+        ),
+      );
+      setRevision((v) => v + 1);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   const orderedPlans = [...plans].sort((a, b) => {
     const left = BigInt(a.versions[0].priceMinor);
     const right = BigInt(b.versions[0].priceMinor);
@@ -229,7 +252,18 @@ export default function Billing() {
       title: '操作',
       align: 'right',
       render: (_, o) =>
-        o.status === 'PENDING' || o.status === 'PAID' ? (
+        o.paymentProvider === 'WECHAT' ? (
+          <Space>
+            <Button type="link" loading={busy} onClick={() => void queryWechat(o)}>
+              查询微信订单
+            </Button>
+            {o.status === 'PAID' && (
+              <Button type="link" onClick={() => choosePayment(o, true)}>
+                登记线下退款
+              </Button>
+            )}
+          </Space>
+        ) : o.status === 'PENDING' || o.status === 'PAID' ? (
           <Button type="link" onClick={() => choosePayment(o, o.status === 'PAID')}>
             {o.status === 'PENDING' ? '确认线下收款' : '登记线下退款'}
           </Button>
@@ -528,28 +562,46 @@ export default function Billing() {
           {
             key: 'payments',
             label: '支付接入',
-            children: (
-              <section className="panel-surface payment-placeholder">
-                <span className="plan-icon">
-                  <Icon name="credits" size={27} />
-                </span>
-                <h2>微信支付</h2>
-                <Tag>待接入</Tag>
-                <p>
-                  在线付款与自动续费将在后续开放。当前由用户提交订阅申请，管理员核对线下收款后开通。
-                </p>
-                <Alert
-                  type="info"
-                  message="尚未接入微信支付"
-                  description="当前无法在线收款或退款。请先在线下完成资金核对，再登记收款或退款。"
-                />
-                <p>后续可在此配置商户信息与支付通知，统一管理在线支付。</p>
-                <Button disabled>配置微信支付 · 即将支持</Button>
-              </section>
-            ),
+            children: <Payments />,
           },
         ]}
       />
+      <Modal
+        title="微信订单查询结果"
+        open={Boolean(wechatResult)}
+        onCancel={() => setWechatResult(undefined)}
+        footer={<Button onClick={() => setWechatResult(undefined)}>关闭</Button>}
+      >
+        {wechatResult && (
+          <Descriptions
+            column={1}
+            items={[
+              { key: 'order', label: '订单号', children: wechatResult.orderNo },
+              {
+                key: 'state',
+                label: '微信状态',
+                children: paymentStatusLabel[wechatResult.paymentStatus ?? ''] ?? '未创建支付',
+              },
+              {
+                key: 'transaction',
+                label: '微信交易号',
+                children: wechatResult.transactionId ?? '—',
+              },
+              {
+                key: 'fulfillment',
+                label: '套餐',
+                children:
+                  wechatResult.orderStatus === 'REFUNDED'
+                    ? '已登记退款，套餐已撤销'
+                    : wechatResult.fulfillment === 'FULFILLED'
+                      ? '已开通'
+                      : (wechatResult.reviewReason ?? '未开通'),
+              },
+              { key: 'error', label: '查询', children: wechatResult.lastError ?? '已完成' },
+            ]}
+          />
+        )}
+      </Modal>
       <Modal
         title={editing ? '编辑月度套餐' : '新增月度套餐'}
         open={editing !== undefined}

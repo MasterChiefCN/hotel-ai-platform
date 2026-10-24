@@ -86,9 +86,10 @@ export async function createOrder(
 export async function confirmOrder(
   tx: Tx,
   orderId: string,
-  actorId: string,
+  actorId: string | null,
   reason: string,
   now: Date,
+  receipt?: { transactionId: string; paidAt: Date },
 ) {
   const target = await tx.order.findUnique({ where: { id: orderId } });
   if (!target) throw new BillingError(404, '订单不存在');
@@ -98,8 +99,19 @@ export async function confirmOrder(
     where: { id: orderId },
     include: { planVersion: true },
   });
+  if (!receipt && order.paymentProvider === 'WECHAT')
+    throw new BillingError(409, '微信订单须通过查单确认，不能人工登记收款');
   if (order.status === 'PAID') return order;
-  if (order.status !== 'PENDING' || order.expiresAt <= now || order.endsAt <= now)
+  const paidAt = receipt?.paidAt ?? now;
+  if (
+    (receipt
+      ? !['PENDING', 'EXPIRED'].includes(order.status) || order.paymentProvider !== 'WECHAT'
+      : order.status !== 'PENDING') ||
+    order.expiresAt <= paidAt ||
+    (!receipt && order.expiresAt <= now) ||
+    paidAt.getTime() < order.createdAt.getTime() - (receipt ? 1000 : 0) ||
+    order.endsAt <= now
+  )
     throw new BillingError(409, '订单已取消或过期，请重新申请');
   const user = await tx.user.findUniqueOrThrow({ where: { id: order.userId } });
   if (user.status !== 'ACTIVE') throw new BillingError(409, '账号已停用，不能开通订阅');
@@ -163,18 +175,20 @@ export async function confirmOrder(
       actorId,
     },
   });
-  await tx.paymentEvent.create({
-    data: {
-      orderId,
-      provider: 'MANUAL',
-      eventId: `manual:${order.id}`,
-      payload: { amountMinor: order.amountMinor.toString(), currency: order.currency },
-    },
-  });
+  // 微信收款凭据由验签入口在本事务内记录；人工收款在此追加事件。
+  if (!receipt)
+    await tx.paymentEvent.create({
+      data: {
+        orderId,
+        provider: 'MANUAL',
+        eventId: `manual:${order.id}`,
+        payload: { amountMinor: order.amountMinor.toString(), currency: order.currency },
+      },
+    });
   await tx.auditLog.create({
     data: {
       actorId,
-      action: 'billing.manual-payment',
+      action: receipt ? 'billing.wechat-payment' : 'billing.manual-payment',
       targetType: 'Order',
       targetId: order.id,
       detail: {
@@ -189,8 +203,8 @@ export async function confirmOrder(
     where: { id: order.id },
     data: {
       status: 'PAID',
-      paidAt: now,
-      paymentProvider: 'MANUAL',
+      paidAt,
+      paymentProvider: receipt ? 'WECHAT' : 'MANUAL',
       subscriptionId: subscription.id,
       periodId: period.id,
     },

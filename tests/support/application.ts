@@ -12,6 +12,7 @@ import { HttpErrorFilter } from '../../apps/api/src/http-error.filter';
 import { loadEnvironment } from '../../packages/config/src';
 import { freePort, testDatabase } from './database';
 import { OpenAiTransport } from '../../packages/providers/src/transport';
+import { WechatTransport } from '../../packages/payments/src/wechat';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
@@ -21,6 +22,7 @@ export async function testApplication(
     production?: boolean;
     transport?: OpenAiTransport;
     storageProbe?: CosConnectionProbe;
+    wechatTransport?: WechatTransport;
   } = {},
 ) {
   const db = await testDatabase();
@@ -78,6 +80,8 @@ export async function testApplication(
   });
   const builder = Test.createTestingModule({ imports: [AppModule] });
   if (options.transport) builder.overrideProvider(OpenAiTransport).useValue(options.transport);
+  if (options.wechatTransport)
+    builder.overrideProvider(WechatTransport).useValue(options.wechatTransport);
   if (options.storageProbe)
     builder.overrideProvider(CosConnectionProbe).useValue(options.storageProbe);
   const storage = new StorageManager(db.database, env);
@@ -90,7 +94,7 @@ export async function testApplication(
       readiness: async () => ({ database: true, redis: true }),
     })
     .compile();
-  const app = module.createNestApplication({ logger: false });
+  const app = module.createNestApplication({ logger: false, rawBody: true });
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new HttpErrorFilter());
   await app.init();

@@ -283,7 +283,7 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
   }
 });
 
-test('套餐上架、用户申请、后台确认收款、余额流水及微信支付占位', async ({
+test('套餐上架、用户申请、后台确认收款、余额流水及微信支付配置入口', async ({
   page,
   browser,
 }, testInfo) => {
@@ -373,9 +373,14 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await subscriber.getByRole('button', { name: '取消申请', exact: true }).click();
     await expect(subscriber.getByRole('button', { name: '续订下个月', exact: true })).toBeEnabled();
     await page.getByRole('tab', { name: '支付接入', exact: true }).click();
-    await expect(page.getByText('尚未接入微信支付', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '配置微信支付 · 即将支持' })).toBeDisabled();
-    await page.screenshot({ path: testInfo.outputPath('payment-placeholder.png'), fullPage: true });
+    await expect(
+      page.getByRole('heading', { name: '微信 Native 扫码支付', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: '配置微信 Native', exact: true })).toBeEnabled();
+    await page.screenshot({
+      path: testInfo.outputPath('payment-configuration.png'),
+      fullPage: true,
+    });
     await page.getByRole('tab', { name: '套餐配置', exact: true }).click();
     await expect(page.getByRole('heading', { name: '最近订阅' })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -778,6 +783,110 @@ test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏�
     animations: 'disabled',
   });
   await page.getByRole('button', { name: '取消', exact: true }).click();
+});
+
+test('后台配置微信 Native、用户扫码到账开通、主动查单与日账单对账', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(60000);
+  await page.goto(`${admin}/#billing`);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('tab', { name: '支付接入', exact: true }).click();
+  const fixture = (await (await page.request.get('http://127.0.0.1:43401')).json()).wechatFixture;
+  await page.getByRole('button', { name: '配置微信 Native', exact: true }).click();
+  const configuration = page.getByRole('dialog', { name: '配置微信 Native', exact: true });
+  for (const [label, value] of [
+    ['商户号 MchID', fixture.configuration.merchantId],
+    ['AppID', fixture.configuration.appId],
+    ['商户 API 证书序列号', fixture.configuration.merchantSerial],
+    ['微信支付公钥 ID / 平台证书序列号', fixture.configuration.verificationId],
+    ['公网 HTTPS 回调基础地址', fixture.configuration.notifyUrl],
+    ['API v3 密钥（32 字符）', fixture.credentials.apiV3Key],
+    ['商户 API 证书私钥 PEM', fixture.credentials.privateKey],
+    ['微信支付公钥 / 平台证书 PEM', fixture.credentials.verificationKey],
+    ['当前管理员密码', fixturePassword],
+  ])
+    await configuration.getByLabel(label, { exact: true }).fill(value);
+  await configuration.getByRole('button', { name: '加密保存配置' }).click();
+  await expect(configuration).toBeHidden();
+  async function confirmPayment() {
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('支付操作管理员密码').fill(fixturePassword);
+    await dialog.getByRole('button', { name: /确.*定|OK/ }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await page.getByRole('button', { name: '检查商户连接', exact: true }).click();
+  await confirmPayment();
+  await expect(page.getByRole('switch')).toBeEnabled();
+  await page.getByRole('switch').click();
+  await confirmPayment();
+  await expect(page.getByRole('switch')).toBeChecked();
+  await page.screenshot({
+    path: testInfo.outputPath('wechat-native-settings.png'),
+    fullPage: true,
+  });
+  const context = await browser.newContext();
+  const subscriber = await context.newPage();
+  try {
+    await register(subscriber, 'wechat_browser_user');
+    await subscriber.goto(`${web}/pricing`);
+    await subscriber
+      .getByRole('article', { name: '浏览器入门套餐' })
+      .getByRole('button', { name: '订阅此套餐' })
+      .click();
+    const subscription = subscriber.getByRole('dialog', { name: '确认订阅' });
+    await expect(subscription).toContainText('微信 Native 扫码支付');
+    await subscription.getByRole('checkbox').check();
+    await subscription.getByRole('button', { name: '提交订阅申请' }).click();
+    await expect(subscription).toBeHidden();
+    await subscriber.getByRole('button', { name: '微信扫码支付 →', exact: true }).click();
+    const pay = subscriber.getByRole('dialog', { name: '微信扫码支付', exact: true });
+    await expect(pay.getByRole('img', { name: '微信支付二维码' })).toBeVisible();
+    await subscriber.setViewportSize({ width: 390, height: 844 });
+    expect((await pay.boundingBox())!.width).toBeLessThanOrEqual(390);
+    await subscriber.screenshot({ path: testInfo.outputPath('wechat-native-mobile.png') });
+    const orders = await (await subscriber.request.get(`${web}/api/v1/billing/orders`)).json();
+    const id = orders.items[0].id;
+    expect(
+      (await subscriber.request.post(`http://127.0.0.1:43401/wechat/pay/${id}`)).status(),
+    ).toBe(204);
+    await expect(pay.getByText('支付成功，套餐已开通', { exact: true })).toBeVisible();
+    await pay.getByRole('button', { name: '完成', exact: true }).click();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
+    await subscriber.getByRole('button', { name: '查询微信支付', exact: true }).click();
+    await expect(subscriber.getByRole('dialog', { name: '微信扫码支付' })).toContainText(
+      '支付成功，套餐已开通',
+    );
+    await subscriber
+      .getByRole('dialog', { name: '微信扫码支付' })
+      .getByRole('button', { name: '完成', exact: true })
+      .click();
+    await page.getByRole('tab', { name: '支付对账', exact: true }).click();
+    await page.getByLabel('本系统订单 ID').fill(id);
+    await page.getByRole('button', { name: '查询微信订单', exact: true }).click();
+    const result = page.getByRole('dialog', { name: '微信订单查询结果' });
+    await expect(result).toContainText('支付成功');
+    await expect(result).toContainText('已开通');
+    await result.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('button', { name: '下载账单并对账', exact: true }).click();
+    await confirmPayment();
+    await expect(page.getByRole('cell', { name: '已完成', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '查看结果', exact: true }).click();
+    const detail = page.getByRole('dialog', { name: '支付对账结果' });
+    await expect(detail).toContainText('匹配 0 笔，差异 0 笔');
+    await expect(detail).toContainText('已校验账单 SHA1');
+    await page.screenshot({
+      path: testInfo.outputPath('wechat-reconciliation.png'),
+      animations: 'disabled',
+    });
+    await detail.getByRole('button', { name: '关闭', exact: true }).click();
+  } finally {
+    await context.close();
+  }
 });
 
 test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮件注册登录验证', async ({

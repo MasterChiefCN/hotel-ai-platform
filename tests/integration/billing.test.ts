@@ -198,12 +198,12 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     );
     expect(await f.database.order.count()).toBe(1);
   });
-  it('微信支付接口明确返回未接入，伪造回调不能更改订单，个人数据不可跨用户读取或取消', async () => {
-    await mutate(user, `/billing/orders/${orderId}/wechat`, {}, 501);
+  it('微信支付未启用时拒绝下单，伪造回调不能更改订单，个人数据不可跨用户读取或取消', async () => {
+    await mutate(user, `/billing/orders/${orderId}/wechat`, {}, 409);
     await stranger
       .post('/api/v1/payments/wechat/notify')
       .send({ orderId, trade_state: 'SUCCESS', amount: { total: 1500 } })
-      .expect(501);
+      .expect(400);
     await mutate(stranger, `/billing/orders/${orderId}/cancel`, {}, 404);
     expect((await stranger.get('/api/v1/billing/orders')).body.total).toBe(0);
     expect((await stranger.get('/api/v1/billing/ledger')).body.total).toBe(0);

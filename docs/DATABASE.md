@@ -13,6 +13,7 @@
 | 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger |
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                            |
 | 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement                           |
+| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation           |
 
 ```mermaid
 erDiagram
@@ -37,11 +38,15 @@ erDiagram
   AiAttempt ||--o| UsageRecord : measures
   AiRequest ||--o| GenerationJob : schedules
   GenerationJob ||--o{ Asset : produces
+  Order ||--o| WechatPayment : pays
+  WechatConfiguration ||--o{ WechatPayment : authenticates
+  WechatConfiguration ||--o{ WechatReconciliation : reconciles
+  WechatConfiguration |o--o{ WechatSettings : activates
 ```
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。新增 Announcement 后共 31 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。
+User 是业务数据和计费归属边界。新增微信支付四表后共 35 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 
@@ -73,10 +78,12 @@ User 是业务数据和计费归属边界。新增 Announcement 后共 31 张表
 
 ## 下一阶段还需落实
 
-账号/SMTP、套餐订阅、自然月发放/到期、冻结/结算/释放/人工核对状态、用户模型网关与图片 Outbox 派发已实现。账务服务锁个人账户，限制同一有效订阅、同套餐连续续订及唯一周期发放。后续仍需：找回密码、邮箱变更、微信支付和供应商账单自动对账。
+账号/SMTP、套餐订阅、自然月发放/到期、冻结/结算/释放/人工核对状态、用户模型网关与图片 Outbox、微信 Native 和交易对账已实现。账务服务锁个人账户，限制同一有效订阅、同套餐连续续订及唯一周期发放。后续仍需：找回密码、邮箱变更、在线退款和供应商账单自动对账。
 
 新增 202610230004_storage：StorageSettings 单例、加密凭据与配置 revision、有效期/启用前提约束；Asset.storageDriver 区分本地/COS，已有记录标为 cos、新增默认 local。
 
 新增 202610240001_announcements：Announcement 保存公告正文、发布和置顶状态及可选的展示窗口；SQL 约束要求标题、正文非空、展示结束晚于开始，并使发布状态与发布时间一致。共五份迁移、31 张表；不改写已发布迁移。
 
 新增 202610240002_generation：AiRequest 保存用途、加密输入/结果、错误码、执行租约和完成时间；AiAttempt 增加路由配置快照。SQL 校验用途和租约状态，禁止改写请求归属、幂等参数、用途及加密输入，UsageRecord 只追加。共六份迁移，仍为 31 张表；生成请求/冻结/图片任务/Outbox 同事务提交，实际用量/状态/结算/素材元数据同事务完成。详见 GENERATION.md。
+
+新增 202610240003_wechat_native：WechatSettings 单例与 revision/启用条件、只追加 WechatConfiguration 加密配置版本、WechatPayment 原扫码单/租约/收款凭据/开通核对状态、WechatReconciliation 异步日账单及不可变完成报告。商户单号、系统订单和微信交易号唯一；配置/订单/商品描述与到账快照不可改写，资金收据及报告不可删除；订单 paymentProvider 扩展为 WECHAT 且一旦绑定不得更改。共七份迁移、35 张表，不改写之前迁移。详见 WECHAT-PAY.md。

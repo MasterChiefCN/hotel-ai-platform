@@ -1,6 +1,6 @@
 # Hotel AI Platform
 
-面向酒店管理者与从业者的 AI SaaS。已完成基础工程、账号/会话、普通用户/管理员权限和可选 SMTP；渠道/模型目录、路由与价格版本；月度套餐、人工收款开通、自然月积分、余额与流水；文本流式生成、图片异步任务、私有素材及超时核对。微信支付和 OTA 专项工具按后续阶段接入。
+面向酒店管理者与从业者的 AI SaaS。已完成基础工程、账号/会话、普通用户/管理员权限和可选 SMTP；渠道/模型目录、路由与价格版本；月度套餐、人工/微信 Native 收款、自然月积分、余额与流水；文本流式生成、图片异步任务、私有素材及超时核对；微信后台配置、扫码回调开通、查单及交易日账单对账。OTA 专项工具按后续阶段接入。
 
 ## 先看哪里
 
@@ -9,6 +9,7 @@
 - [数据库与 ER 图](docs/DATABASE.md)
 - [账号、权限分级与可选邮件验证](docs/IDENTITY.md)
 - [积分与订阅规则](docs/BILLING.md)
+- [微信 Native 支付与对账](docs/WECHAT-PAY.md)
 - [渠道、模型与连接测试](docs/CHANNELS.md)
 - [文本、图片生成及超时核对](docs/GENERATION.md)
 - [COS 接入](docs/COS.md)
@@ -95,7 +96,7 @@ pnpm test:integration
 
 应用已有迁移使用 `pnpm db:migrate`。修改前先阅读 docs/DATABASE.md；自定义 CHECK、部分唯一索引及不可变触发器不能丢失。`db:seed` 可重复执行，只创建下架的入门（¥15/月、100 积分）和进阶（¥30/月、1000 积分）模板，不创建默认管理员。后台可审核上架或新增套餐。
 
-套餐按北京时间自然月，到下月 1 日零点积分作废；月中开通收整月费用、发完整积分，可预购同套餐下个月。当前用户提交订阅申请后由管理员确认线下收款，不支持在线支付或自动续扣。详细操作、账务边界与微信支付占位见 [套餐与积分说明](docs/BILLING.md)。
+套餐按北京时间自然月，到下月 1 日零点积分作废；月中开通收整月费用、发完整积分，可预购同套餐下个月。配置并启用微信 Native 后可扫码付款、确认到账自动开通；也可由管理员确认线下收款，不自动续扣。详细操作与账务边界见 [套餐与积分说明](docs/BILLING.md)、[微信支付说明](docs/WECHAT-PAY.md)。
 
 ## 构建后运行
 
@@ -111,6 +112,6 @@ pnpm --filter @hotel/web start
 
 把此目录作为 Codex 项目打开。建议第一条任务：
 
-> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/BILLING.md 和 docs/GENERATION.md，继续 Phase 5 支付与上线运营；先明确支付渠道及运营范围，复用既有订单、积分、审计和生成请求的幂等保护。
+> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/BILLING.md、docs/WECHAT-PAY.md 和 docs/GENERATION.md，继续 Phase 5 上线运营或 Phase 6 业务工具；微信 Native 与交易对账已接通，后续复用既有订单、积分、支付事件和审计的幂等保护。
 
 若本机没有 Docker，仍可执行 `pnpm test`、`pnpm test:integration`、`pnpm build` 和前端开发；API 就绪与 Worker 需要真实 PostgreSQL/Redis。

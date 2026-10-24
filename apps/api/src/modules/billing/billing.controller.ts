@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpException,
   Inject,
   Param,
   Patch,
@@ -47,12 +46,6 @@ export class BillingController {
   @Post('orders') create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.billing.create(req, body);
   }
-  @Post('orders/:id/cancel') cancel(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.billing.cancel(req, uuid(id));
-  }
-  @Post('orders/:id/wechat') wechat(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.billing.wechat(req.identity.user.id, uuid(id));
-  }
 }
 @Controller('admin/billing')
 @UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
@@ -93,18 +86,5 @@ export class AdminBillingController {
   }
   @Get('users/:id/ledger') ledger(@Param('id') id: string, @Query() query: unknown) {
     return this.billing.ledger(uuid(id), query);
-  }
-  @Get('payments') payments() {
-    return {
-      wechat: { implemented: false, enabled: false, notifyPath: '/api/v1/payments/wechat/notify' },
-      manualConfirmation: true,
-    };
-  }
-}
-// 占位回调绝不验收或更改订单；接入时须单独实现原文验签、解密、金额校验及幂等事务。
-@Controller('payments/wechat')
-export class WechatPlaceholderController {
-  @Post('notify') notify() {
-    throw new HttpException('微信支付尚未接入', 501);
   }
 }

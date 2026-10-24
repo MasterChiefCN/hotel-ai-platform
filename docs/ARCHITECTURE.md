@@ -17,6 +17,10 @@ flowchart TB
   worker --> storage
   api --> llm[模型渠道：文本 SSE / 图片生成]
   worker --> llm
+  api --> wx[微信支付 API v3 Native]
+  worker --> wx
+  wx --> notify[原文签名回调]
+  notify --> api
 ```
 
 ## 目录
@@ -33,7 +37,7 @@ packages/storage   ObjectStore、持久化本地存储、COS、动态选择与�
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
 packages/billing   个人账户锁、自然月订阅、冻结/结算/到期共用核心
 packages/generation 请求幂等、价格预算、单次执行、素材和恢复/核对共用核心
-prisma             31 张表、两份基线与计费/存储/公告/生成追加迁移及约束
+prisma             35 张表、两份基线与计费/存储/公告/生成/微信追加迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```
@@ -52,6 +56,8 @@ API 模块放 apps/api/src/modules。identity、platform、mail、channels、bil
 订阅、订单、发放/回收、支付事件与审计在个人账户锁内同事务提交；可用周期不依赖异步队列，暂停维护也不能消费过期或未来积分。BullMQ 固定调度每分钟清理到期账目，多 Worker 重复运行幂等。图片请求、预算及 Outbox 同事务创建，Worker 提交后派发并在数据库抢占执行，不能将队列去重视为计费正确性的唯一保证。网络调用始终在事务外，结束后事务内提交实际用量、结算和状态；超时/进程中断保留冻结待人工核对。
 
 ## 运行与可观测性
+
+微信 Native 使用 packages/payments 共享签名/解密/订单核对和账单比对，API 提供后台配置、个人支付与公开签名回调，Worker 周期查单和执行异步交易对账。收款事件、正常开通、周期和积分共享 packages/billing 的个人账户事务；到账但权益异常则保留收据待核对。账单只记录差异，不能触发未验证的发放。详见 WECHAT-PAY.md。
 
 开发/默认部署端口只绑定 127.0.0.1；API 只允许配置的前端来源，写操作校验 Origin、JSON 和会话绑定 CSRF。存活、就绪分离，开发 OpenAPI 在生产禁用；认证已有限流与敏感字段脱敏。Bash 部署、备份及 GHCR 已实现。后续增加 requestId、用量对账、告警与更细的流量治理。
 

@@ -8,7 +8,7 @@ import { HttpErrorFilter } from './http-error.filter';
 
 export async function createApp() {
   const env = loadEnvironment();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.setGlobalPrefix('api/v1');
   app.use(helmet());
   app.useGlobalFilters(new HttpErrorFilter());

@@ -19,9 +19,15 @@ import {
   BillingController,
   PublicBillingController,
   AdminBillingController,
-  WechatPlaceholderController,
 } from './modules/billing/billing.controller';
 import { BillingService } from './modules/billing/billing.service';
+import {
+  PaymentController,
+  AdminPaymentController,
+  WechatNotifyController,
+} from './modules/payments/payments.controller';
+import { PaymentsService } from './modules/payments/payments.service';
+import { WechatTransport } from '../../../packages/payments/src/wechat';
 import {
   AdminAnnouncementsController,
   AnnouncementsController,
@@ -49,7 +55,9 @@ import {
     BillingController,
     PublicBillingController,
     AdminBillingController,
-    WechatPlaceholderController,
+    PaymentController,
+    AdminPaymentController,
+    WechatNotifyController,
     AnnouncementsController,
     AdminAnnouncementsController,
   ],
@@ -68,6 +76,8 @@ import {
     ChannelsService,
     OpenAiTransport,
     BillingService,
+    PaymentsService,
+    WechatTransport,
     AnnouncementsService,
   ],
 })

@@ -321,18 +321,6 @@ export class BillingService {
       }),
     );
   }
-  async cancel(req: AuthRequest, id: string) {
-    await this.run(async (tx) => {
-      const userId = await this.actor(tx, req);
-      await lockAccount(tx, userId);
-      const order = await tx.order.findFirst({ where: { id, userId } });
-      if (!order) throw new NotFoundException('订单不存在');
-      if (order.status === 'CANCELED') return;
-      if (order.status !== 'PENDING') throw new ConflictException('仅可取消待确认的申请');
-      await tx.order.update({ where: { id }, data: { status: 'CANCELED' } });
-    });
-    return { canceled: true };
-  }
   async payment(req: AuthRequest, id: string, body: unknown, refund = false) {
     const data = parse(
       z
@@ -364,10 +352,5 @@ export class BillingService {
         include: orderInclude,
       }),
     );
-  }
-  async wechat(userId: string, id: string) {
-    if (!(await this.infra.database.order.findFirst({ where: { id, userId } })))
-      throw new NotFoundException('订单不存在');
-    throw new HttpException('微信支付尚未接入，暂不支持在线付款', 501);
   }
 }

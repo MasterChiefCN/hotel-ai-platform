@@ -489,11 +489,79 @@ model Order {
   user            User                @relation(fields: [userId], references: [id], onDelete: Restrict)
   planVersion     PlanVersion         @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   events          PaymentEvent[]
+  wechatPayment   WechatPayment?
 
   @@unique([userId, idempotencyKey])
   @@unique([periodId, userId])
   @@index([status, expiresAt])
   @@index([userId, createdAt])
+}
+
+model WechatSettings {
+  id              String               @id @default("default")
+  enabled         Boolean              @default(false)
+  revision        Int                  @default(1)
+  configurationId String?              @db.Uuid
+  testedAt        DateTime?            @db.Timestamptz(3)
+  configuration   WechatConfiguration? @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+}
+
+// 配置版本只追加；历史订单始终使用下单时的商户及验签密钥。
+model WechatConfiguration {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  merchantId           String                 @db.VarChar(32)
+  appId                String                 @db.VarChar(32)
+  merchantSerial       String                 @db.VarChar(64)
+  verificationId       String                 @db.VarChar(100)
+  notifyUrl            String                 @db.VarChar(512)
+  encryptedCredentials String
+  keyVersion           Int                    @default(1)
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  settings             WechatSettings[]
+  payments             WechatPayment[]
+  reconciliations      WechatReconciliation[]
+}
+
+model WechatPayment {
+  id               String              @id @default(uuid()) @db.Uuid
+  orderId          String              @unique @db.Uuid
+  configurationId  String              @db.Uuid
+  outTradeNo       String              @unique @db.VarChar(32)
+  description      String              @db.VarChar(127)
+  status           String              @default("CREATING") @db.VarChar(20)
+  fulfillment      String              @default("PENDING") @db.VarChar(20)
+  encryptedCodeUrl String?
+  transactionId    String?             @unique @db.VarChar(64)
+  successAt        DateTime?           @db.Timestamptz(3)
+  leaseExpiresAt   DateTime?           @db.Timestamptz(3)
+  nextCheckAt      DateTime            @default(now()) @db.Timestamptz(3)
+  lastCheckedAt    DateTime?           @db.Timestamptz(3)
+  lastError        String?             @db.VarChar(100)
+  reviewReason     String?             @db.VarChar(300)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  order            Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  configuration    WechatConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+
+  @@index([nextCheckAt, status])
+}
+
+model WechatReconciliation {
+  id              String              @id @default(uuid()) @db.Uuid
+  configurationId String              @db.Uuid
+  billDate        DateTime            @db.Date
+  idempotencyKey  String              @unique @db.VarChar(100)
+  status          String              @default("PENDING") @db.VarChar(20)
+  fileHash        String?             @db.VarChar(64)
+  totals          Json?
+  differences     Json?
+  errorCode       String?             @db.VarChar(100)
+  createdBy       String              @db.Uuid
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?           @db.Timestamptz(3)
+  leaseExpiresAt  DateTime?           @db.Timestamptz(3)
+  configuration   WechatConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
 }
 
 model PaymentEvent {

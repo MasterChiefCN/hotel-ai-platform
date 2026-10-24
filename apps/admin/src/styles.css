@@ -1092,3 +1092,14 @@ select {
   height: auto;
   border-radius: 12px;
 }
+.payment-settings {
+  padding: 24px;
+}
+.payment-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.payment-callback-url {
+  overflow-wrap: anywhere;
+}
