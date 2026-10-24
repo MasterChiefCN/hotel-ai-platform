@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
-// 仅在临时 CI Compose 数据库中显式运行，不随部署脚本自动创建账号。
+// 仅在临时 CI/集成测试数据库中显式运行，不随部署脚本自动创建账号。
 const password = randomBytes(24).toString('hex');
+const webBase = process.env.SMOKE_WEB_URL ?? 'http://web:3000';
+const adminBase = process.env.SMOKE_ADMIN_URL ?? 'http://admin:8080';
 function client(base, origin = process.env.WEB_ORIGIN) {
   const cookies = new Map();
   const send = async (path, method = 'GET', body) => {
@@ -29,7 +31,7 @@ function client(base, origin = process.env.WEB_ORIGIN) {
   };
   return send;
 }
-const administrator = client('http://web:3000');
+const administrator = client(webBase);
 assert.equal((await administrator('/auth/options')).body.setupRequired, true);
 assert.equal(
   (
@@ -41,8 +43,8 @@ assert.equal(
   201,
 );
 assert.equal((await administrator('/admin/users')).status, 200);
-const first = client('http://web:3000');
-const second = client('http://admin:8080', process.env.ADMIN_ORIGIN);
+const first = client(webBase);
+const second = client(adminBase, process.env.ADMIN_ORIGIN);
 assert.equal(
   (await first('/auth/register', 'POST', { username: 'ci_hotel_one', password })).status,
   201,
@@ -143,7 +145,6 @@ for (let attempt = 0; attempt < 2; attempt++) {
   assert.equal(
     (
       await administrator(`/admin/billing/orders/${order.body.id}/confirm`, 'POST', {
-        currentPassword: password,
         reason: 'CI 收款确认测试',
         amountMinor: '1500',
       })

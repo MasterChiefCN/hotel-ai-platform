@@ -11,12 +11,12 @@
 3. 初始化测试配置与随机密钥，生成 Prisma Client；检查格式、Bash 语法和 ShellCheck。
 4. 校验 Prisma 模型、ESLint 和全部应用 TypeScript。
 5. `pnpm test`：64 项配置、存储、密码/加密、健康 API、自然月边界、微信 RSA/AES/账单和整数金额测试。
-6. `pnpm test:integration`：147 项（本机无 TEST_REDIS_URL 时 1 项跳过），执行十二份迁移，验证 40 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种注册模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、删除接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。
+6. `pnpm test:integration`：148 项（本机无 TEST_REDIS_URL 时 1 项跳过），执行十二份迁移，验证 40 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种注册模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、删除接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。另直接执行 Compose 身份冒烟脚本验证 API 契约，避免仅在镜像构建后才发现请求字段过时。
 7. `pnpm build`：编译 API/Worker、Next.js 和 Vite 后台。
 8. 通过 Prisma 正式迁移入口应用两份基线与追加计费、存储、公告、生成、微信、密码恢复、COS 域名、参考图 SQL 到临时 public schema；连续两次 seed，验证幂等。
 9. 安装 Chromium，`pnpm test:e2e` 执行 16 项浏览器纵向流程：网页初始化与后台隔离、管理员权限/状态直接执行、公告发布与控制台展示、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水、文本/图片生成及私有下载、用户端官网/公开价格/手机导航与确认窗口、后台导航/模块地址/响应式与弹窗、本地/COS 自定义 Endpoint 配置测试开关、微信配置/手机二维码/代理原文回调开通/查单/异步对账、后台 SMTP 配置及邮件注册登录、两端邮箱找回/密码确认/新密码登录/旧设备失效及手机布局，以及参考图模型配置/独立编辑价格/大于 64 KiB 上传/看图问答/图片编辑/保留策略。微信关联额外覆盖桌面实际宽度、SMTP 开启时仅凭平台密码直接关联，注册仍验证邮箱、密码及扫码登录均无需额外验证码。
 
-CI 共 225 项测试；本机无 Redis 时 1 项跳过。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱、微信传输替身和两个前端，不需要真实外部服务或 Redis；独立 Redis/BullMQ 集成项由 TEST_REDIS_URL 启用。首次安装测试有依赖顺序，不在同一数据库上自动重试。
+CI 共 228 项测试；本机无 Redis 时 1 项跳过。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱、微信传输替身和两个前端，不需要真实外部服务或 Redis；独立 Redis/BullMQ 集成项由 TEST_REDIS_URL 启用。首次安装测试有依赖顺序，不在同一数据库上自动重试。
 
 浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。verify 最长 20 分钟。
 
@@ -43,6 +43,7 @@ verify 成功后构建并加载 server、web、admin 三个 linux/amd64 镜像�
 - 启动全部 Compose 服务，等待 PostgreSQL/Redis、迁移成功和应用健康；编译后的 seed 执行两次。
 - `smoke-compose.mjs` 检查页面/静态资源、两个前端 API 代理、本地签名文件字节及安全响应头、未认证请求拒绝、Redis → BullMQ → Worker 心跳。
 - `smoke-identity.mjs` 只在临时 Compose 数据库中创建测试管理员和两个普通用户，通过编译后的 API 与两个真实前端代理验证账号权限、渠道目录、月度套餐申请/人工收款幂等/余额流水、Native 已实现但未启用时拒绝支付及跨用户积分隔离。不调用外部模型或支付；部署脚本不会自动创建测试账号。
+- `tests/integration/compose-smoke.test.ts` 在独立测试 API/数据库上直接运行同一脚本，通过 `SMOKE_WEB_URL`、`SMOKE_ADMIN_URL` 覆盖目标地址；Compose 默认地址不变。此回归验证 HTTP/API 契约，真实容器、编译产物和两个前端代理仍由 containers 作业覆盖。
 - 停止源码栈，从只有 deploy.sh 的空目录运行真实部署生命周期：初始部署、重复部署、停止/重启、配置/凭据/数据持久化、版本一致性、备份和实际恢复、迁移失败/恢复、默认无 COS 启动、文件卷持久化/归档恢复、端口冲突，以及配置外部域名/IP 后通过真实前端代理校验来源与 Cookie。
 - 全通过才上传部署脚本 artifact，并以 GITHUB_TOKEN 发布 main 的 sha-完整提交 与 latest 标签。PR/其他分支只构建验证，不推送镜像。没有服务器自动更新。
 
@@ -57,6 +58,8 @@ COS 使用模拟 SDK，不访问腾讯云；SMTP 使用本机协议，不投递�
 早期运行在容器初始化失败，`unknown shorthand flag: 'U' in -U`。PostgreSQL `options` 健康检查单引号被 GitHub runner 参数解析拆开，测试未运行。已改为折叠 YAML + 双引号参数；不能据该失败判断业务测试有问题。[GitHub PostgreSQL 服务说明](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)。
 
 2026-10-24 的 [公告提交检查](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/40046985290) 在公告浏览器流程超时：点击退出后立即跳转后台，登出未完成，后台仍识别为普通用户，登录表单因此不存在。已统一等待真实登出完成，并补充上述挂起请求的回归场景。
+
+2026-10-24 的 [后台免二次确认提交检查](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/40079693425/job/120831889624) 在 Compose 身份冒烟的人工收款处失败：脚本仍发送已移除的 `currentPassword`，严格请求校验返回 400，预期为 201。已删除旧字段，保留金额/备注及重复收款只发一次积分的断言，并将同一脚本加入常规集成测试；修复前本机复现相同失败，修复后通过。
 
 参考图专项覆盖：真实 JPEG/PNG/WebP 解码/去 EXIF/旋转、伪造与超限拒绝、上传前限流与受限 multipart 的 Origin/CSRF、归属与复合外键、Base64/公开 CDN URL/真实 multipart 字节、独立编辑价格与图片 Token 预算、并发请求去重、排队期间能力变化、活跃请求保护、过期/主动删除/失败重试与配额、源站限量读取和参考图清理不触及生成结果。CDN 缓存按云端 TTL 自然过期，清理任务只删除源文件，不调用刷新接口。
 
