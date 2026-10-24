@@ -1,4 +1,4 @@
-# Hotel AI Platform 开发约定
+# 智宿AI 开发约定
 
 ## 项目目标与当前阶段
 

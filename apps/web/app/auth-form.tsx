@@ -99,7 +99,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   }
   const title =
     mode === 'setup'
-      ? '欢迎使用 Hotel AI'
+      ? '欢迎使用智宿AI'
       : mode === 'register'
         ? '创建你的账号'
         : challenge
@@ -121,7 +121,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
               ? '创建首位平台管理员，完成平台初始化。'
               : mode === 'register'
                 ? '开始探索酒店经营的新方式。'
-                : '登录 Hotel AI，进入你的控制台。'}
+                : '登录智宿AI，进入你的控制台。'}
           </p>
           {error && (
             <ErrorNotice

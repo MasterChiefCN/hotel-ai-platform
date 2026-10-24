@@ -45,8 +45,8 @@ export class VerificationService {
     try {
       await this.mail.send(
         email,
-        'Hotel AI 邮箱验证码',
-        `你的 Hotel AI ${purpose === 'LOGIN' ? '登录' : purpose === 'BIND' ? '绑定邮箱' : '注册'}验证码：${code}\n验证码 10 分钟内有效，最多尝试 5 次。若非本人操作，请忽略此邮件。`,
+        '智宿AI 邮箱验证码',
+        `你的智宿AI${purpose === 'LOGIN' ? '登录' : purpose === 'BIND' ? '绑定邮箱' : '注册'}验证码：${code}\n验证码 10 分钟内有效，最多尝试 5 次。若非本人操作，请忽略此邮件。`,
         purpose === 'BIND',
       );
     } catch (error) {

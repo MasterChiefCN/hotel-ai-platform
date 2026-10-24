@@ -44,7 +44,7 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.goto(web);
   await expect(page.locator('.hero').getByRole('link', { name: /登录账号/ })).toBeVisible();
   await page.goto(`${web}/register`);
-  await expect(page.getByRole('heading', { name: '欢迎使用 Hotel AI' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '欢迎使用智宿AI' })).toBeVisible();
   await expect(page.getByLabel('一次性安装码')).toHaveCount(0);
   await page.getByLabel('用户名', { exact: true }).fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
@@ -140,7 +140,7 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(admin);
-  await expect(page.getByRole('heading', { name: 'Hotel AI 管理后台' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '智宿AI 管理后台' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('admin-login.png'), animations: 'disabled' });
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);

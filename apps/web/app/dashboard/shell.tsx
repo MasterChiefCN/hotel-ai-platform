@@ -219,7 +219,7 @@ export default function DashboardShell({
             {children}
           </main>
           <div className="console-footer">
-            Hotel AI <span>让每一个想法，多一种可能。</span>
+            智宿AI <span>让每一个想法，多一种可能。</span>
           </div>
         </div>
       </div>

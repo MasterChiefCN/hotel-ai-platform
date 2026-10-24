@@ -132,7 +132,7 @@ function Login({ onLogin }: { onLogin(): void }) {
     <div className="auth-screen">
       <Card className="login-card">
         <Brand />
-        <Typography.Title level={1}>Hotel AI 管理后台</Typography.Title>
+        <Typography.Title level={1}>智宿AI 管理后台</Typography.Title>
         {options?.setupRequired ? (
           <Alert
             type="info"
@@ -187,7 +187,7 @@ function Login({ onLogin }: { onLogin(): void }) {
           </>
         )}
       </Card>
-      <p className="auth-caption">Hotel AI · 平台管理控制台</p>
+      <p className="auth-caption">智宿AI · 平台管理控制台</p>
     </div>
   );
 }
@@ -208,7 +208,7 @@ function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => {
-    document.title = user ? `${current.label} · Hotel AI 管理控制台` : 'Hotel AI 管理后台';
+    document.title = user ? `${current.label} · 智宿AI 管理控制台` : '智宿AI 管理后台';
   }, [user, current.label]);
   function navigate(key: string) {
     location.hash = key;
@@ -395,7 +395,7 @@ function App() {
             )}
           </Suspense>
           <footer className="console-footer">
-            <span>Hotel AI · 管理控制台</span>
+            <span>智宿AI · 管理控制台</span>
             <span>仅平台管理员可访问</span>
           </footer>
         </main>

@@ -114,4 +114,4 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   void shutdown();
 });
-console.log('Hotel AI Worker 已启动：图片任务、Outbox 派发、请求恢复及积分维护。');
+console.log('智宿AI Worker 已启动：图片任务、Outbox 派发、请求恢复及积分维护。');

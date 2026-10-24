@@ -105,7 +105,7 @@ export async function testApplication(
     username: 'smtp-test',
     password: 'smtp-password-fixture',
     fromEmail: 'noreply@example.test',
-    fromName: 'Hotel AI Test',
+    fromName: '智宿AI Test',
     enabled: false,
   };
   return {

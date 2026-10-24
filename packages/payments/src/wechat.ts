@@ -206,7 +206,7 @@ export class WechatClient {
       headers: {
         Authorization: `WECHATPAY2-SHA256-RSA2048 mchid="${this.configuration.merchantId}",nonce_str="${nonce}",signature="${signature}",timestamp="${timestamp}",serial_no="${this.configuration.merchantSerial}"`,
         'Wechatpay-Serial': this.configuration.verificationId,
-        'User-Agent': 'HotelAI/1.0',
+        'User-Agent': 'ZhisuAI/1.0',
         Accept: download ? 'application/octet-stream' : 'application/json',
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(body).toString(),

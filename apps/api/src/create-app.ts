@@ -21,7 +21,7 @@ export async function createApp() {
   app.enableCors({ origin: [env.WEB_ORIGIN, env.ADMIN_ORIGIN], credentials: true });
   app.enableShutdownHooks();
   if (env.API_DOCS_ENABLED && env.NODE_ENV !== 'production') {
-    const options = new DocumentBuilder().setTitle('Hotel AI Platform').setVersion('0.1.0').build();
+    const options = new DocumentBuilder().setTitle('智宿AI 平台').setVersion('0.1.0').build();
     SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, options));
   }
   return app;

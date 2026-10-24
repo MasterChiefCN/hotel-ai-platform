@@ -14,10 +14,10 @@ await import('./smoke-proxy.mjs');
 // 在 api 容器内执行，验证容器网络、静态资源、反向代理与真实 Worker。
 for (const [url, expected] of [
   ['http://api:4000/api/v1/health/ready', 'ready'],
-  ['http://web:3000/', 'Hotel AI'],
-  ['http://web:3000/login', 'Hotel AI'],
-  ['http://web:3000/register', 'Hotel AI'],
-  ['http://admin:8080/', 'Hotel AI'],
+  ['http://web:3000/', '智宿AI'],
+  ['http://web:3000/login', '智宿AI'],
+  ['http://web:3000/register', '智宿AI'],
+  ['http://admin:8080/', '智宿AI'],
   ['http://admin:8080/api/v1/health/ready', 'ready'],
   ['http://web:3000/api/v1/auth/options', 'emailVerificationRequired'],
 ]) {

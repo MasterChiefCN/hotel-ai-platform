@@ -51,7 +51,7 @@ export function Icon({
 }
 export function Brand() {
   return (
-    <Link href="/" className="brand" aria-label="Hotel AI 首页">
+    <Link href="/" className="brand" aria-label="智宿AI 首页">
       <svg
         width="32"
         height="38"
@@ -63,7 +63,7 @@ export function Brand() {
       >
         <path d="M3 39V13L15 6v33H3Zm12 0V6l12-4v37H15Zm12 0V11l7 4v24h-7Z" />
       </svg>
-      <span>Hotel AI</span>
+      <span>智宿AI</span>
     </Link>
   );
 }

@@ -114,7 +114,7 @@ export class CosObjectStore implements ObjectStore {
     )
       throw new Error('存储桶必须为私有');
     const key = assetKey(this.config.prefix, userId, 'txt');
-    const bytes = Buffer.from(`Hotel AI storage check ${randomUUID()}`);
+    const bytes = Buffer.from(`智宿AI storage check ${randomUUID()}`);
     try {
       await this.put(key, bytes, 'text/plain');
       const read = await this.client.getObject(this.location(key));

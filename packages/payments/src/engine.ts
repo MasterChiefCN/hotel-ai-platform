@@ -122,7 +122,7 @@ export class WechatEngine {
                 orderId,
                 configurationId: settings.configuration.id,
                 outTradeNo: randomUUID().replaceAll('-', ''),
-                description: `Hotel AI ${order.planVersion.plan.name}`.slice(0, 100),
+                description: `智宿AI ${order.planVersion.plan.name}`.slice(0, 100),
                 leaseExpiresAt: delay(45000),
               },
             });

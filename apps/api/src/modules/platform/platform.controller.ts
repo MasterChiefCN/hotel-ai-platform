@@ -122,8 +122,8 @@ export class PlatformController {
     await this.security.limit('smtp-test', req.identity.user.id, 10, 3600);
     await this.mail.send(
       email,
-      'Hotel AI SMTP 测试',
-      '这是一封 Hotel AI SMTP 配置测试邮件。收到此邮件表示 SMTP 服务器已接受投递。',
+      '智宿AI SMTP 测试',
+      '这是一封智宿AI SMTP 配置测试邮件。收到此邮件表示 SMTP 服务器已接受投递。',
       true,
     );
     await this.infra.database.auditLog.create({

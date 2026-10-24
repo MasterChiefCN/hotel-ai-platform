@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hotel AI Linux installer. Only Bash, core utilities and Docker Compose are required.
+# 智宿AI Linux installer. Only Bash, core utilities and Docker Compose are required.
 set +x
 set -Eeuo pipefail
 umask 077
@@ -26,7 +26,7 @@ say() { printf '[hotel-ai] %s\n' "$*"; }
 die() { printf '[hotel-ai] %s (stage: %s)\n' "$*" "$STAGE" >&2; exit 1; }
 usage() {
   cat <<'HELP'
-Hotel AI deployment (Linux amd64, Docker Compose >= 2.24)
+智宿AI deployment (Linux amd64, Docker Compose >= 2.24)
   bash deploy.sh [deploy|update|configure|status|logs|stop] [options]
   --dir PATH          Deployment directory (default /opt/hotel-ai)
   --tag TAG           Requested image tag (first deploy/update default: latest)

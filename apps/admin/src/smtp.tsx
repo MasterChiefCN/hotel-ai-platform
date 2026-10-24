@@ -33,7 +33,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
           ...value,
           port: value.port ?? 465,
           security: value.security ?? 'TLS',
-          fromName: value.fromName ?? 'Hotel AI',
+          fromName: value.fromName ?? '智宿AI',
           username: value.username ?? '',
         });
       })
@@ -76,7 +76,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
               port: 465,
               security: 'TLS',
               username: '',
-              fromName: 'Hotel AI',
+              fromName: '智宿AI',
             }}
             onFinish={(values) =>
               run(async () => {

@@ -124,7 +124,7 @@ export function Brand() {
         </svg>
       </span>
       <span>
-        <strong>Hotel AI</strong>
+        <strong>智宿AI</strong>
         <small>管理后台</small>
       </span>
     </div>
