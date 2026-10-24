@@ -17,6 +17,17 @@ async function login(page: Page, identifier: string) {
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录', exact: true }).click();
 }
+async function logout(page: Page) {
+  const response = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/v1/auth/logout' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  expect((await response).ok()).toBe(true);
+  // 等待服务端会话吊销和登录界面就绪，再导航或切换账号。
+  await expect(page.getByLabel('用户名或邮箱')).toBeVisible();
+}
 async function mailCode(page: Page, email: string) {
   const inbox = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
     messages: { to: string; text: string }[];
@@ -39,7 +50,7 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '创建管理员并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，platform_admin' })).toBeVisible();
-  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await logout(page);
   await register(page, 'regular_user');
   await expect(page.getByLabel('邮箱', { exact: true })).toHaveCount(0);
   await expect(page.getByText('普通用户', { exact: true })).toBeVisible();
@@ -48,7 +59,7 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.goto(admin);
   await expect(page.getByText('没有平台管理员权限', { exact: true })).toBeVisible();
   await page.goto(`${web}/dashboard`);
-  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await logout(page);
   await login(page, 'REGULAR_USER');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('account.png'), fullPage: true });
@@ -79,11 +90,33 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
   const announcement = await page.locator('.announcement').boundingBox();
   expect(Math.abs(firstStat!.x - usage!.x)).toBeLessThan(2);
   expect(Math.abs(lastStat!.x - announcement!.x)).toBeLessThan(2);
-  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await logout(page);
   await login(page, 'regular_user');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   await expect(page.locator('.announcement').getByText('平台公告浏览器验证')).toBeVisible();
-  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  // 挂起真实登出请求，覆盖 CI 中退出未完成便跨端导航的竞态。
+  let releaseLogout!: () => void;
+  const logoutReleased = new Promise<void>((resolve) => {
+    releaseLogout = resolve;
+  });
+  await page.route(
+    `${web}/api/v1/auth/logout`,
+    async (route) => {
+      await logoutReleased;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const logoutRequest = page.waitForRequest(`${web}/api/v1/auth/logout`);
+  const loggingOut = logout(page);
+  try {
+    await logoutRequest;
+    await expect(page.getByRole('button', { name: '退出登录', exact: true })).toBeDisabled();
+    await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
+  } finally {
+    releaseLogout();
+  }
+  await loggingOut;
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
@@ -649,7 +682,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
     fullPage: true,
     animations: 'disabled',
   });
-  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await logout(page);
   await page.goto(`${web}/register`);
   await page.getByLabel('用户名', { exact: true }).fill('verified_hotel');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
@@ -659,7 +692,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));
   await page.getByRole('button', { name: '注册并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
-  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await logout(page);
   await login(page, 'verified@example.test');
   await expect(page.getByLabel('邮件验证码')).toBeVisible();
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));

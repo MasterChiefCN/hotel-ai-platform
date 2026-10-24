@@ -18,6 +18,8 @@
 
 浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。verify 最长 20 分钟。
 
+浏览器切换账号或前后台入口前，统一等待登出 POST 成功和登录表单可见。公告流程会主动挂起一次真实登出请求，验证等待期间仍停留在原账号且退出按钮禁用，再释放请求继续导航，防止慢响应时请求被跳转中断。
+
 新增渠道覆盖：认证加密与轮换、同步差异确认、模型消失/恢复、过期结果与撤销管理员竞态、能力匹配、文本/图片协议、费用确认、价格并发与不可变历史；本地 HTTP 上游模拟协议，出站单独验证 DNS 固定、内网拦截、重定向、大小、超时与脱敏。真实付费测试仅显式运行 pnpm test:live:channel，不放入普通 CI。
 
 新增反代边界：无安装码并发初始化、生产配置内网 HTTP/IP/端口、HTTPS 在反代终止后的 Secure Cookie、严格来源与伪造转发头拒绝。
@@ -42,6 +44,8 @@ verify 成功后构建并加载 server、web、admin 三个 linux/amd64 镜像�
 
 COS 使用模拟 SDK，不访问腾讯云；SMTP 使用本机协议，不投递外部邮箱；普通 CI 不调用真实 LLM、图片或支付渠道。积分内部事务已有测试，但实际模型生成/用量计价链路、微信支付、OTA、负载测试和覆盖率门槛待实现。
 
-## 首次 CI 失败记录
+## CI 失败记录
 
 早期运行在容器初始化失败，`unknown shorthand flag: 'U' in -U`。PostgreSQL `options` 健康检查单引号被 GitHub runner 参数解析拆开，测试未运行。已改为折叠 YAML + 双引号参数；不能据该失败判断业务测试有问题。[GitHub PostgreSQL 服务说明](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)。
+
+2026-10-24 的 [公告提交检查](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/40046985290) 在公告浏览器流程超时：点击退出后立即跳转后台，登出未完成，后台仍识别为普通用户，登录表单因此不存在。已统一等待真实登出完成，并补充上述挂起请求的回归场景。
