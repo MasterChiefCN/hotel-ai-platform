@@ -3,13 +3,11 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   Descriptions,
   Form,
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Switch,
@@ -89,7 +87,6 @@ export default function Channels() {
   const [channelForm] = Form.useForm<ChannelForm>();
   const [modelForm] = Form.useForm<ModelForm>();
   const [platformForm] = Form.useForm<{ slug: string; name: string; kind: ModelKind }>();
-  const [testForm] = Form.useForm<{ acknowledgeCost: boolean; currentPassword: string }>();
   const [routeForm] = Form.useForm<{
     providerModelId: string;
     priority: number;
@@ -122,6 +119,18 @@ export default function Channels() {
     } finally {
       setBusy(false);
     }
+  }
+  async function testConnection(target: UpstreamModelView) {
+    if (!detail || busy) return;
+    setTestTarget(target);
+    setTestResult(undefined);
+    await run(async () => {
+      setTestResult(
+        await api<ConnectionTestResult>(`/admin/channels/${detail.id}/test`, 'POST', {
+          providerModelId: target.id,
+        }),
+      );
+    });
   }
   async function selectChannel(id: string) {
     setSelectedId(id);
@@ -310,9 +319,10 @@ export default function Channels() {
                 <Button type="link" disabled={busy} onClick={() => editChannel(detail)}>
                   编辑渠道
                 </Button>
-                <Popconfirm
-                  title="归档后该渠道和路由将停用，历史记录保留"
-                  onConfirm={() =>
+                <Button
+                  danger
+                  disabled={busy}
+                  onClick={() =>
                     run(async () => {
                       await api(`/admin/channels/${detail.id}`, 'DELETE', {
                         configurationVersion: detail.configurationVersion,
@@ -322,10 +332,8 @@ export default function Channels() {
                     })
                   }
                 >
-                  <Button danger disabled={busy}>
-                    归档渠道
-                  </Button>
-                </Popconfirm>
+                  归档渠道
+                </Button>
               </Space>
             )
           }
@@ -450,11 +458,7 @@ export default function Channels() {
                         </Button>
                         <Button
                           disabled={busy || !m.available || m.protocol === 'unconfigured'}
-                          onClick={() => {
-                            testForm.resetFields();
-                            setTestResult(undefined);
-                            setTestTarget(m);
-                          }}
+                          onClick={() => void testConnection(m)}
                         >
                           测试连接
                         </Button>
@@ -463,9 +467,7 @@ export default function Channels() {
                 },
               ]}
             />
-            <p className="settings-note">
-              连接测试将消耗渠道额度，执行前需确认费用并验证管理员密码。
-            </p>
+            <p className="settings-note">连接测试将调用真实上游并消耗渠道额度。</p>
           </Space>
         </Card>
       )}
@@ -627,9 +629,10 @@ export default function Channels() {
                           title: '操作',
                           width: 220,
                           render: (_, r: PlatformModelView['routes'][number]) => (
-                            <Popconfirm
-                              title="确认移除此路由？"
-                              onConfirm={() =>
+                            <Button
+                              danger
+                              disabled={busy}
+                              onClick={() =>
                                 run(async () => {
                                   await api(
                                     `/admin/models/${platform.id}/routes/${r.id}`,
@@ -639,10 +642,8 @@ export default function Channels() {
                                 })
                               }
                             >
-                              <Button danger disabled={busy}>
-                                移除路由
-                              </Button>
-                            </Popconfirm>
+                              移除路由
+                            </Button>
                           ),
                         },
                       ]}
@@ -1012,7 +1013,6 @@ export default function Channels() {
         onCancel={() => {
           if (!busy) {
             setTestTarget(undefined);
-            testForm.resetFields();
           }
         }}
       >
@@ -1028,47 +1028,14 @@ export default function Channels() {
             message={`${testResult.message}（${testResult.elapsedMs} ms）`}
           />
         )}
-        <Form
-          form={testForm}
-          name="connection-test"
-          layout="vertical"
-          onFinish={(values) =>
-            void run(async () => {
-              if (!detail || !testTarget) return;
-              setTestResult(
-                await api<ConnectionTestResult>(`/admin/channels/${detail.id}/test`, 'POST', {
-                  ...values,
-                  providerModelId: testTarget.id,
-                }),
-              );
-              testForm.setFieldValue('currentPassword', '');
-            })
-          }
+        {error && <Alert type="error" showIcon message={error} />}
+        <Button
+          type="primary"
+          loading={busy}
+          onClick={() => testTarget && void testConnection(testTarget)}
         >
-          <Form.Item
-            name="acknowledgeCost"
-            valuePropName="checked"
-            rules={[
-              {
-                validator: (_, value) =>
-                  value === true ? Promise.resolve() : Promise.reject(new Error('请确认测试费用')),
-              },
-            ]}
-          >
-            <Checkbox>我确认使用渠道额度进行测试</Checkbox>
-          </Form.Item>
-          <Form.Item name="currentPassword" label="测试操作确认密码" rules={[{ required: true }]}>
-            <Input.Password autoComplete="current-password" />
-          </Form.Item>
-          <Button
-            aria-label="执行连接测试"
-            htmlType="submit"
-            type="primary"
-            loading={busy && Boolean(testTarget)}
-          >
-            执行连接测试
-          </Button>
-        </Form>
+          重新测试
+        </Button>
       </Modal>
     </>
   );

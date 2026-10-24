@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse } from '../validation';
-import { encryptSecret, verifyPassword } from '../../../../../packages/security/src';
+import { encryptSecret } from '../../../../../packages/security/src';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { normalizeBaseUrl } from '../../../../../packages/providers/src/transport';
 import { WechatEngine, paymentActor } from '../../../../../packages/payments/src/engine';
@@ -21,8 +21,7 @@ import {
   WechatTransport,
 } from '../../../../../packages/payments/src/wechat';
 
-const proof = z.object({ currentPassword: z.string().min(1).max(128) });
-const revisionProof = proof.extend({ revision: z.number().int().positive() }).strict();
+const revisionProof = z.object({ revision: z.number().int().positive() }).strict();
 const pageSchema = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) });
 @Injectable()
 export class PaymentsService {
@@ -35,12 +34,6 @@ export class PaymentsService {
   ) {
     this.engine = new WechatEngine(infra.database, infra.env, transport);
     this.reconciler = new WechatReconciler(infra.database, this.engine);
-  }
-  async password(req: AuthRequest, input: unknown) {
-    const data = parse(proof.passthrough(), input);
-    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
-    if (!(await verifyPassword(req.identity.user.passwordHash, data.currentPassword)))
-      throw new BadRequestException('当前管理员密码错误');
   }
   async settings() {
     const s = await this.infra.database.wechatSettings.findUniqueOrThrow({
@@ -86,7 +79,7 @@ export class PaymentsService {
         .strict(),
       input,
     );
-    await this.password(req, data);
+    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
     if (Boolean(data.configuration) !== Boolean(data.credentials))
       throw new BadRequestException('修改配置时须同时提供完整商户字段和密钥');
     if (data.configuration && data.credentials) {
@@ -146,7 +139,7 @@ export class PaymentsService {
   }
   async test(req: AuthRequest, input: unknown) {
     const data = parse(revisionProof, input);
-    await this.password(req, data);
+    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
     const settings = await this.infra.database.$transaction(async (tx) => {
       const s = await this.lock(tx, req, data.revision);
       if (!s.configurationId) throw new BadRequestException('请先保存商户配置');
@@ -207,8 +200,8 @@ export class PaymentsService {
   }
   async createReconciliation(req: AuthRequest, input: unknown) {
     const data = parse(
-      proof
-        .extend({
+      z
+        .object({
           billDate: z.string(),
           configurationId: z.string().uuid().optional(),
           idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
@@ -216,7 +209,7 @@ export class PaymentsService {
         .strict(),
       input,
     );
-    await this.password(req, data);
+    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
     try {
       billDateWindow(data.billDate);
     } catch {

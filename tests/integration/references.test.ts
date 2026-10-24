@@ -99,7 +99,6 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       })
     ).body;
     await write(admin, `/admin/billing/orders/${order.id}/confirm`, {
-      currentPassword: fixturePassword,
       amountMinor: '1500',
       reason: '参考图测试线下收款',
     });
@@ -471,21 +470,15 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } }),
     ).toMatchObject({ state: 'DELETED', sha256: original.sha256, userId });
   });
-  it('保留策略只有管理员确认密码与版本后可改，不改变既有文件期限', async () => {
+  it('保留策略使用管理员会话与版本校验，无需密码确认，不改变既有文件期限', async () => {
     const ref = (await upload()).body as ReferenceView;
     const settings = (await admin.get('/api/v1/admin/storage')).body;
     const body = {
       revision: settings.revision,
-      currentPassword: fixturePassword,
+
       referenceRetentionDays: 1,
     };
     await write(user, '/admin/storage/references', body, 403);
-    await write(
-      admin,
-      '/admin/storage/references',
-      { ...body, currentPassword: 'wrong-password' },
-      400,
-    );
     await write(admin, '/admin/storage/references', { ...body, referenceRetentionDays: 31 }, 400);
     await write(admin, '/admin/storage/references', body);
     await write(admin, '/admin/storage/references', body, 409);

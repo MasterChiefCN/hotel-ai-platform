@@ -35,12 +35,7 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
       .expect(status);
   }
   async function change(body: object, status = 201, path = '/admin/storage') {
-    return post(
-      admin,
-      path,
-      { revision: (await view()).revision, currentPassword: fixturePassword, ...body },
-      status,
-    );
+    return post(admin, path, { revision: (await view()).revision, ...body }, status);
   }
   beforeAll(async () => {
     fixture = await testApplication({ storageProbe: probe });
@@ -74,11 +69,7 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
     await admin.post('/api/v1/admin/storage').send({ enabled: true }).expect(403);
     expect(probe.check).not.toHaveBeenCalled();
   });
-  it('保存完整配置前验证密码及字段；凭据认证加密且 API/审计不泄露', async () => {
-    await change(
-      { enabled: false, configuration, credentials, currentPassword: 'wrong-password' },
-      400,
-    );
+  it('管理员登录后保存配置无需重复密码，字段仍校验；凭据认证加密且 API/审计不泄露', async () => {
     await change(
       {
         enabled: false,
@@ -282,18 +273,8 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
   it('乐观版本拒绝两个管理员相互覆盖，也不允许旧版本启用', async () => {
     const stale = await view();
     await change({ enabled: false, configuration });
-    await post(
-      admin,
-      '/admin/storage',
-      { revision: stale.revision, currentPassword: fixturePassword, enabled: true },
-      409,
-    );
-    await post(
-      admin,
-      '/admin/storage/test',
-      { revision: stale.revision, currentPassword: fixturePassword },
-      409,
-    );
+    await post(admin, '/admin/storage', { revision: stale.revision, enabled: true }, 409);
+    await post(admin, '/admin/storage/test', { revision: stale.revision }, 409);
     expect(probe.check).not.toHaveBeenCalled();
   });
   it('测试期间配置变化，返回后丢弃结果，不允许据此启用', async () => {

@@ -6,7 +6,6 @@ import {
   Descriptions,
   Form,
   Input,
-  Modal,
   Skeleton,
   Space,
   Switch,
@@ -26,9 +25,6 @@ export default function SocialLogin() {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [action, setAction] = useState<Action>();
-  const [password, setPassword] = useState('');
-  const [dialogError, setDialogError] = useState('');
   const [task, setTask] = useState<{ id: string; launchUrl: string; state: string }>();
   function accept(value: SocialLoginView) {
     setSettings(value);
@@ -81,18 +77,12 @@ export default function SocialLogin() {
       clearInterval(timer);
     };
   }, [task]);
-  function confirm(next: Action) {
-    setPassword('');
-    setDialogError('');
-    setAction(next);
-  }
-  async function execute() {
-    if (!settings || !action) return;
+  async function execute(action: Action) {
+    if (!settings || busy) return;
     setBusy(true);
-    setDialogError('');
-    setNotice('');
     setError('');
-    const proof = { revision: settings.revision, currentPassword: password };
+    setNotice('');
+    const proof = { revision: settings.revision };
     try {
       if (action.kind === 'test') {
         const result = await api<{ id: string; launchUrl: string }>(
@@ -128,11 +118,8 @@ export default function SocialLogin() {
               : '微信登录已停用。',
         );
       }
-      setAction(undefined);
-      setPassword('');
     } catch (e) {
-      setDialogError(messageOf(e));
-      setPassword('');
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -178,7 +165,7 @@ export default function SocialLogin() {
                     aria-label="启用微信登录"
                     checked={settings.enabled}
                     disabled={busy || (!settings.enabled && !settings.testedAt)}
-                    onChange={(enabled) => confirm({ kind: 'enabled', enabled })}
+                    onChange={(enabled) => void execute({ kind: 'enabled', enabled })}
                   />
                 </Space>
               </div>
@@ -190,7 +177,7 @@ export default function SocialLogin() {
               <Form
                 form={form}
                 layout="vertical"
-                onFinish={(fields) => confirm({ kind: 'save', fields })}
+                onFinish={(fields) => void execute({ kind: 'save', fields })}
                 disabled={busy || settings.enabled}
               >
                 <div className="form-grid">
@@ -262,7 +249,7 @@ export default function SocialLogin() {
                   <Button
                     htmlType="button"
                     disabled={busy || settings.enabled || !settings.configured}
-                    onClick={() => confirm({ kind: 'test' })}
+                    onClick={() => void execute({ kind: 'test' })}
                   >
                     扫码验证配置
                   </Button>
@@ -279,7 +266,7 @@ export default function SocialLogin() {
                     （北京时间）
                   </p>
                 )}
-                <p className="settings-note">修改配置前先停用。保存及启停需确认管理员密码。</p>
+                <p className="settings-note">修改配置前先停用，保存后重新扫码验证。</p>
               </Form>
             </Card>
             {task && (
@@ -318,34 +305,6 @@ export default function SocialLogin() {
           </Space>
         )
       )}
-      <Modal
-        title="确认微信登录配置操作"
-        open={Boolean(action)}
-        onCancel={() => {
-          if (!busy) {
-            setAction(undefined);
-            setPassword('');
-          }
-        }}
-        footer={null}
-        destroyOnHidden
-      >
-        {dialogError && <Alert type="error" showIcon message={dialogError} />}
-        <Form layout="vertical" onFinish={() => void execute()}>
-          <Form.Item label="当前管理员密码" htmlFor="social-current-password" required>
-            <Input.Password
-              id="social-current-password"
-              autoComplete="current-password"
-              value={password}
-              maxLength={128}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" loading={busy} disabled={!password}>
-            确认
-          </Button>
-        </Form>
-      </Modal>
     </>
   );
 }

@@ -155,7 +155,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
             <p className="settings-note">
               开启前：先关闭开关保存配置 → 测试发信 → 在下方验证当前管理员邮箱 → 开启并保存。
             </p>
-            <Button type="primary" htmlType="submit" loading={busy}>
+            <Button type="primary" htmlType="submit" loading={busy} disabled={busy}>
               保存 SMTP 配置
             </Button>
           </Form>
@@ -176,7 +176,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
               >
                 <Input />
               </Form.Item>
-              <Button htmlType="submit" disabled={!settings?.configured} loading={busy}>
+              <Button htmlType="submit" disabled={busy || !settings?.configured} loading={busy}>
                 发送测试邮件
               </Button>
             </Form>
@@ -190,10 +190,10 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
                 <Form
                   name="admin-bind-email"
                   layout="vertical"
-                  onFinish={(values: { email: string; password: string }) =>
+                  onFinish={(values: { email: string }) =>
                     run(async () => {
                       const result = await api<VerificationChallenge>(
-                        '/auth/email/code',
+                        '/admin/email/code',
                         'POST',
                         values,
                       );
@@ -208,10 +208,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
                   >
                     <Input />
                   </Form.Item>
-                  <Form.Item name="password" label="当前管理员密码" rules={[{ required: true }]}>
-                    <Input.Password autoComplete="current-password" />
-                  </Form.Item>
-                  <Button htmlType="submit" disabled={!settings?.configured} loading={busy}>
+                  <Button htmlType="submit" disabled={busy || !settings?.configured} loading={busy}>
                     发送绑定验证码
                   </Button>
                 </Form>
@@ -236,7 +233,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
                     >
                       <Input maxLength={6} />
                     </Form.Item>
-                    <Button htmlType="submit" loading={busy}>
+                    <Button htmlType="submit" loading={busy} disabled={busy}>
                       验证管理员邮箱
                     </Button>
                   </Form>

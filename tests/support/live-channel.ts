@@ -63,8 +63,6 @@ async function main() {
       );
       const result = await mutate(`/admin/channels/${channel.id}/test`, {
         providerModelId: saved.id,
-        acknowledgeCost: true,
-        currentPassword: password,
       });
       console.log(
         JSON.stringify({

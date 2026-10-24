@@ -33,14 +33,13 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       .send(data)
       .expect(status);
   }
-  const proof = () => ({ currentPassword: fixturePassword });
   const settings = async () =>
     (await admin.get('/api/v1/admin/billing/payments/wechat').expect(200)).body;
   const patch = async (data: object, status = 200) =>
     mutate(
       admin,
       '/admin/billing/payments/wechat',
-      { revision: (await settings()).revision, ...proof(), ...data },
+      { revision: (await settings()).revision, ...data },
       status,
       'patch',
     );
@@ -104,7 +103,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     vi.useRealTimers();
     await f?.close();
   });
-  it('配置需管理员、CSRF、密码和版本；未启用不能创建微信单，伪造通知不能发积分', async () => {
+  it('配置需管理员会话、CSRF 和版本，无需重复密码；未启用不能创建微信单，伪造通知不能发积分', async () => {
     await user.get('/api/v1/admin/billing/payments/wechat').expect(403);
     await agent().get('/api/v1/billing/payments').expect(401);
     await admin.patch('/api/v1/admin/billing/payments/wechat').send({ enabled: true }).expect(403);
@@ -133,13 +132,6 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       },
       400,
     );
-    await mutate(
-      admin,
-      '/admin/billing/payments/wechat',
-      { revision: 1, currentPassword: 'wrong', enabled: false },
-      400,
-      'patch',
-    );
     expect(await f.database.creditGrant.count()).toBe(0);
   });
   it('商户配置加密存储且不回显，先检查商户连接再启用；签名错误不能标记测试成功', async () => {
@@ -154,7 +146,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await mutate(
       admin,
       '/admin/billing/payments/wechat',
-      { revision: 1, ...proof(), enabled: false },
+      { revision: 1, enabled: false },
       409,
       'patch',
     );
@@ -163,14 +155,14 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await mutate(
       admin,
       '/admin/billing/payments/wechat/test',
-      { revision: saved.revision, ...proof() },
+      { revision: saved.revision, ...{} },
       502,
     );
     wx.state.tamper = false;
     const tested = await mutate(
       admin,
       '/admin/billing/payments/wechat/test',
-      { revision: (await settings()).revision, ...proof() },
+      { revision: (await settings()).revision, ...{} },
       200,
     );
     expect(tested.body.responseVerified).toBe(true);
@@ -209,7 +201,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await mutate(
       admin,
       `/admin/billing/orders/${orderId}/confirm`,
-      { ...proof(), amountMinor: '1500', reason: '不能重复收取微信订单' },
+      { amountMinor: '1500', reason: '不能重复收取微信订单' },
       409,
     );
   });
@@ -427,7 +419,6 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     const key = randomUUID();
     const created = (
       await mutate(admin, '/admin/billing/payments/wechat/reconciliations', {
-        ...proof(),
         billDate: yesterday,
         configurationId: configId,
         idempotencyKey: key,
@@ -435,7 +426,6 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     ).body;
     const duplicate = (
       await mutate(admin, '/admin/billing/payments/wechat/reconciliations', {
-        ...proof(),
         billDate: yesterday,
         configurationId: configId,
         idempotencyKey: key,
@@ -478,7 +468,6 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     async function run() {
       const r = (
         await mutate(admin, '/admin/billing/payments/wechat/reconciliations', {
-          ...proof(),
           billDate: yesterday,
           idempotencyKey: randomUUID(),
         })
@@ -502,7 +491,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await mutate(
       user,
       '/admin/billing/payments/wechat/reconciliations',
-      { ...proof(), billDate: yesterday, idempotencyKey: randomUUID() },
+      { billDate: yesterday, idempotencyKey: randomUUID() },
       403,
     );
     await stranger.get('/api/v1/admin/billing/payments/wechat/reconciliations').expect(403);
@@ -613,7 +602,6 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     const pending = payments
       .test({ identity: { user: actor, session } } as AuthRequest, {
         revision: current.revision,
-        ...proof(),
       })
       .then(
         () => null,

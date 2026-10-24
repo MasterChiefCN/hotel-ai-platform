@@ -9,9 +9,9 @@
 1. 商户平台须已开通 Native 产品，并完成商户号与 AppID 绑定。
 2. 填写 MchID、AppID、商户 API 证书序列号、商户私钥 PEM、32 字符 API v3 密钥、微信支付公钥 ID/公钥 PEM。推荐公钥模式；也支持填写微信平台证书序列号和证书 PEM，保存及验签时检查证书有效期。
 3. 填写公网 HTTPS 回调基础地址，例如 `https://hotel.example.com/api/v1/payments/wechat/notify`。保存后系统自动附加配置版本 UUID，完整地址在后台显示，并在下单时发送给微信。可以使用用户端或后台公网入口；反代须保留原始请求字节及 Wechatpay-* 通知头，不能通过登录验证或 CSRF 拦截此回调。用户端 Next 代理已处理。
-4. 输入当前管理员密码，加密保存。私钥和密钥从不回显；每次修改创建不可变配置版本，修改前先停用。
+4. 直接加密保存。私钥和密钥从不回显；每次修改创建不可变配置版本，修改前先停用。
 5. “检查商户连接”查询随机测试单号，不创建支付、不扣费。返回 ORDER_NOT_EXIST 可确认查单鉴权通过；若该错误没有签名，会明确提示支付公钥仍待成功应答/通知验签验证，不能当作回调连通测试。
-6. 连接检查后可启用。配置变更和启停均校验管理员密码、会话、角色及 revision，并写脱敏审计。外部检查返回后重新验证管理员状态与配置版本。
+6. 连接检查后可启用。配置变更和启停均校验管理员会话、角色及 revision，并写脱敏审计。外部检查返回后重新验证管理员状态与配置版本。
 
 服务端通过 CHANNEL_ENCRYPTION_KEY 对全部凭据使用 AES-GCM 认证加密，绑定配置 UUID。历史配置保留用于原订单；配置表、支付事件和已完成对账报告不可改写/删除。更换主加密密钥前必须另行迁移密文，不能直接替换环境变量。
 
@@ -56,11 +56,11 @@ API、网络或进程中断后保留原支付单和商户单号；查询、重�
 | POST /billing/orders/:id/cancel                               | 微信单先查单/关单，再取消              |
 | POST /payments/wechat/notify/:configurationId                 | 原文验签/解密/核对，持久化成功返回 204 |
 | GET /admin/billing/payments/wechat                            | 脱敏配置                               |
-| PATCH /admin/billing/payments/wechat                          | 密码/revision 确认保存或启停           |
+| PATCH /admin/billing/payments/wechat                          | 会话/revision 校验保存或启停           |
 | POST /admin/billing/payments/wechat/test                      | 不付款的商户查单连接检查               |
 | GET /admin/billing/payments/wechat/configurations             | 脱敏历史版本选择                       |
 | POST /admin/billing/payments/wechat/orders/:id/query          | 管理员核查指定系统订单                 |
-| GET/POST /admin/billing/payments/wechat/reconciliations       | 对账任务列表/密码确认创建              |
+| GET/POST /admin/billing/payments/wechat/reconciliations       | 对账任务列表/会话授权创建              |
 | GET /admin/billing/payments/wechat/reconciliations/:id?page=1 | 报告与差异分页                         |
 
 ## 验证与上线

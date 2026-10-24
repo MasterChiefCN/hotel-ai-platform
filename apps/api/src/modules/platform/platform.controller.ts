@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Inject,
   Param,
   Patch,
@@ -13,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
-import { verifyPassword } from '../../../../../packages/security/src';
+import { IdentityService } from '../identity/identity.service';
 import {
   CsrfGuard,
   PlatformGuard,
@@ -36,6 +37,7 @@ export class PlatformController {
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(SecurityService) private readonly security: SecurityService,
+    @Inject(IdentityService) private readonly identity: IdentityService,
   ) {}
   @Get('users') async users(@Query() query: unknown) {
     const { page, search } = parse(pageSchema, query);
@@ -63,15 +65,12 @@ export class PlatformController {
         .object({
           status: z.enum(['ACTIVE', 'DISABLED']).optional(),
           platformRole: z.enum(['ADMIN', 'USER']).optional(),
-          currentPassword: z.string().min(1).max(128),
         })
         .strict()
         .refine((v) => v.status || v.platformRole, '请选择变更项'),
       input,
     );
     await this.security.limit('admin-user-change', req.identity.user.id, 30, 900);
-    if (!(await verifyPassword(req.identity.user.passwordHash, data.currentPassword)))
-      throw new BadRequestException('当前管理员密码错误');
     if (id === req.identity.user.id)
       throw new BadRequestException('不能在此修改自己的平台权限或状态');
     await this.infra.database.$transaction(async (tx) => {
@@ -110,6 +109,9 @@ export class PlatformController {
       });
     });
     return { message: '账号已更新，原有会话已吊销' };
+  }
+  @Post('email/code') @HttpCode(200) bindEmailCode(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.identity.bindCode(req, body, true);
   }
   @Get('smtp') smtp() {
     return this.mail.getSettings();

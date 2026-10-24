@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Avatar, Button, Input, Modal, Space, Table } from 'antd';
+import { Alert, Avatar, Button, Input, Space, Table } from 'antd';
 import { Icon, PageHeading, StatusTag } from './ui';
 import { api, messageOf } from '../../../packages/client/src';
 import type { UserView } from '../../../packages/contracts/src/identity';
@@ -11,12 +11,6 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [change, setChange] = useState<{
-    user: UserView;
-    field: 'status' | 'platformRole';
-    value: string;
-  }>();
-  const [password, setPassword] = useState('');
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -34,17 +28,14 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
       cancelled = true;
     };
   }, [page, search, revision]);
-  async function save() {
-    if (!change) return;
+  async function save(user: UserView, field: 'status' | 'platformRole', value: string) {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
-      await api(`/admin/users/${change.user.id}`, 'PATCH', {
-        [change.field]: change.value,
-        currentPassword: password,
+      await api(`/admin/users/${user.id}`, 'PATCH', {
+        [field]: value,
       });
-      setChange(undefined);
-      setPassword('');
       setRevision((v) => v + 1);
     } catch (e) {
       setError(messageOf(e));
@@ -153,23 +144,25 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
                   ) : (
                     <Space wrap>
                       <Button
+                        disabled={busy}
                         onClick={() =>
-                          setChange({
+                          void save(
                             user,
-                            field: 'status',
-                            value: user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
-                          })
+                            'status',
+                            user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE',
+                          )
                         }
                       >
                         {user.status === 'ACTIVE' ? '停用' : '启用'}
                       </Button>
                       <Button
+                        disabled={busy}
                         onClick={() =>
-                          setChange({
+                          void save(
                             user,
-                            field: 'platformRole',
-                            value: user.platformRole === 'ADMIN' ? 'USER' : 'ADMIN',
-                          })
+                            'platformRole',
+                            user.platformRole === 'ADMIN' ? 'USER' : 'ADMIN',
+                          )
                         }
                       >
                         {user.platformRole === 'ADMIN' ? '撤销平台管理员' : '设为平台管理员'}
@@ -186,29 +179,6 @@ export default function Users({ currentUser }: { currentUser: UserView }) {
             普通用户管理自己的账号；平台管理员管理全部用户与平台配置。调整账号状态或角色后，该用户原有会话立即失效。
           </span>
         </p>
-        <Modal
-          title={`确认修改 ${change?.user.username ?? ''} 的账号权限`}
-          open={Boolean(change)}
-          onCancel={() => {
-            setChange(undefined);
-            setPassword('');
-          }}
-          onOk={save}
-          confirmLoading={busy}
-          okButtonProps={{ disabled: !password }}
-        >
-          <p>此操作将吊销该账号现有会话。授予平台管理员意味着可以管理全平台用户与 SMTP 配置。</p>
-          <label>
-            输入当前管理员密码
-            <Input.Password
-              aria-label="当前管理员密码"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {error && <Alert type="error" message={error} />}
-        </Modal>
       </Space>
     </>
   );

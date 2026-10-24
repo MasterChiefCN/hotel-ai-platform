@@ -1,16 +1,9 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  type CanActivate,
-  type ExecutionContext,
-} from '@nestjs/common';
+import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { OpenAiTransport } from '../../../../../packages/providers/src/transport';
 import { GenerationEngine } from '../../../../../packages/generation/src/engine';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
-import { verifyPassword } from '../../../../../packages/security/src';
 import { parse } from '../validation';
 
 @Injectable()
@@ -36,27 +29,13 @@ export class GenerationService {
   }
   async create(req: AuthRequest, body: unknown, admin = false) {
     await this.security.limit('generation-create', req.identity.user.id, 60, 3600);
-    let input = body;
     if (admin) {
-      const { currentPassword, acknowledgeCost, ...rest } = parse(
-        z
-          .object({ currentPassword: z.string().min(1).max(128), acknowledgeCost: z.literal(true) })
-          .loose(),
-        body,
-      );
-      void acknowledgeCost;
-      await this.password(req, currentPassword);
-      input = rest;
+      await this.security.limit('generation-sensitive', req.identity.user.id, 20, 3600);
     }
-    return this.engine.create(req.identity.user.id, req.identity.session.id, input, admin);
+    return this.engine.create(req.identity.user.id, req.identity.session.id, body, admin);
   }
   async upload(req: AuthRequest, bytes: Buffer) {
     return this.engine.references.upload(req.identity.user.id, req.identity.session.id, bytes);
-  }
-  async password(req: AuthRequest, password: string) {
-    await this.security.limit('generation-sensitive', req.identity.user.id, 20, 3600);
-    if (!(await verifyPassword(req.identity.user.passwordHash, password)))
-      throw new BadRequestException('当前管理员密码错误');
   }
   page(query: unknown) {
     return parse(z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }), query)
@@ -98,7 +77,6 @@ export class GenerationService {
     const data = parse(
       z
         .object({
-          currentPassword: z.string().min(1).max(128),
           actualCredits: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
           reason: z.string().trim().min(5).max(500),
           outcome: z.enum(['succeeded', 'failed']),
@@ -106,7 +84,7 @@ export class GenerationService {
         .strict(),
       body,
     );
-    await this.password(req, data.currentPassword);
+    await this.security.limit('generation-sensitive', req.identity.user.id, 20, 3600);
     return this.engine.reconcile(
       req.identity.user.id,
       req.identity.session.id,

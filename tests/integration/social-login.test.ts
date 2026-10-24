@@ -73,7 +73,7 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     await f?.close();
   });
 
-  it('默认不开放入口，配置加密、密码/版本/角色保护；不能跳过真实扫码验证启用', async () => {
+  it('默认不开放入口，配置加密、会话/版本/角色保护；不能跳过真实扫码验证启用', async () => {
     expect((await agent().get('/api/v1/auth/options')).body.wechatLoginAvailable).toBe(false);
     const initial = (await admin.get('/api/v1/admin/social-login/wechat').expect(200)).body;
     expect(initial).toMatchObject({
@@ -82,21 +82,8 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
       configured: false,
       callbackUrl: 'http://localhost:3000/api/v1/auth/wechat/callback',
     });
-    await write(
-      admin,
-      '/admin/social-login/wechat',
-      { ...wx.fields, revision: 1, currentPassword: 'bad' },
-      400,
-      'patch',
-    );
     const saved = (
-      await write(
-        admin,
-        '/admin/social-login/wechat',
-        { ...wx.fields, revision: 1, currentPassword: fixturePassword },
-        200,
-        'patch',
-      )
+      await write(admin, '/admin/social-login/wechat', { ...wx.fields, revision: 1 }, 200, 'patch')
     ).body;
     expect(saved).toMatchObject({ hasSecret: true, configured: true, testedAt: null, revision: 2 });
     expect(JSON.stringify(saved)).not.toContain(wx.fields.appSecret);
@@ -107,19 +94,8 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     expect(
       decryptSecret(record.encryptedSecret!, '1'.repeat(64), `social:wechat:${wx.fields.appId}`),
     ).toBe(wx.fields.appSecret);
-    await write(
-      admin,
-      '/admin/social-login/wechat/enabled',
-      { enabled: true, revision: 2, currentPassword: fixturePassword },
-      400,
-    );
-    await write(
-      admin,
-      '/admin/social-login/wechat',
-      { ...wx.fields, revision: 1, currentPassword: fixturePassword },
-      409,
-      'patch',
-    );
+    await write(admin, '/admin/social-login/wechat/enabled', { enabled: true, revision: 2 }, 400);
+    await write(admin, '/admin/social-login/wechat', { ...wx.fields, revision: 1 }, 409, 'patch');
     const ordinary = await register();
     await ordinary.client.get('/api/v1/admin/social-login/wechat').expect(403);
     await agent().get('/api/v1/admin/social-login/wechat').expect(401);
@@ -131,7 +107,6 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     const test = (
       await write(admin, '/admin/social-login/wechat/test', {
         revision: s.revision,
-        currentPassword: fixturePassword,
       })
     ).body;
     expect(new URL(test.launchUrl).origin).toBe('http://localhost:3000');
@@ -169,7 +144,7 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     expect(testRow.encryptedSubject).toBeNull();
     await write(admin, '/admin/social-login/wechat/enabled', {
       revision: s.revision,
-      currentPassword: fixturePassword,
+
       enabled: true,
     });
     expect((await agent().get('/api/v1/auth/options')).body.wechatLoginAvailable).toBe(true);
@@ -298,7 +273,6 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
         appId: 'wxfedcba0987654321',
         appSecret: wx.fields.appSecret,
         revision: cfg.revision,
-        currentPassword: fixturePassword,
       },
       409,
       'patch',
@@ -695,7 +669,6 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     const test = (
       await write(admin, '/admin/social-login/wechat/test', {
         revision: cfg.revision,
-        currentPassword: fixturePassword,
       })
     ).body;
     const ticket = new URLSearchParams(new URL(test.launchUrl).hash.slice(1)).get('test');

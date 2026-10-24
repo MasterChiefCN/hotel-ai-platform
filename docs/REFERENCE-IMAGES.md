@@ -7,7 +7,7 @@
 1. 后台「渠道与模型 → 上游模型配置」明确选择参考图传输方式和最多数量（1–4）。既有模型默认不支持图片输入，不从模型名称推断。
 2. 看图文本模型须填写每张图片输入 Token 的保守预算（1–1000000），应覆盖该渠道模型及本平台允许的图片尺寸。实际按上游 usage 结算，超预算继续转人工核对，不额外扣款；不能把文件或 Base64 大小当作 Token。
 3. 图片模型在「平台模型与价格 → 积分价格」追加尺寸/质量的参考图生成积分 `editCredits`。留空的组合不支持参考图，原 `credits` 继续用于文生图，历史版本不改写。
-4. 「文件存储 → 参考图保留与清理」默认 7 天，可改为 1–30 天，需管理员密码和 revision。新提交使用新策略，缩短配置不会立即删除既有文件，无需停用 COS。
+4. 「文件存储 → 参考图保留与清理」默认 7 天，可改为 1–30 天，使用管理员会话和 revision。新提交使用新策略，缩短配置不会立即删除既有文件，无需停用 COS。
 
 ## 上传、存储与调用
 
@@ -51,14 +51,14 @@ Worker 每分钟处理最多 20 张，清理与引用绑定共用用户账户锁
 
 追加第十份迁移 `202610240006_reference_images`，新增 ReferenceImage、RequestReference，共 37 张表。位置、所有者、摘要不可变，复合外键保证请求与参考图同属用户，请求关联只追加，删除后保留元数据；不接收任意远程 URL、对象键或客户端指定的 userId。
 
-| API（前缀 /api/v1）                                       | 用途                                              |
-| --------------------------------------------------------- | ------------------------------------------------- |
-| POST /generations/references                              | multipart，单个 file；返回 ID、尺寸及期限         |
-| GET /generations/references                               | 本人未完成清理的参考图，最多 100 条               |
-| GET /generations/references/:id/download                  | 本人有效参考图预览链接                            |
-| DELETE /generations/references/:id                        | 停止引用并进入清理队列，JSON body                 |
-| POST /generations/quote、/generations、/admin/generations | 新增有序 referenceIds，最多四个，不得重复         |
-| POST /admin/storage/references                            | currentPassword、revision、referenceRetentionDays |
+| API（前缀 /api/v1）                                       | 用途                                      |
+| --------------------------------------------------------- | ----------------------------------------- |
+| POST /generations/references                              | multipart，单个 file；返回 ID、尺寸及期限 |
+| GET /generations/references                               | 本人未完成清理的参考图，最多 100 条       |
+| GET /generations/references/:id/download                  | 本人有效参考图预览链接                    |
+| DELETE /generations/references/:id                        | 停止引用并进入清理队列，JSON body         |
+| POST /generations/quote、/generations、/admin/generations | 新增有序 referenceIds，最多四个，不得重复 |
+| POST /admin/storage/references                            | revision、referenceRetentionDays          |
 
 全部入口需登录，写入保持严格 Origin/CSRF，仅上传端点接受受限 multipart，其他写入继续要求 JSON。Next 同源代理仅为此 POST 路径将 64 KiB 上限提高到 10 MiB + 64 KiB 表单余量，后台 Nginx 对此路径允许 11 MiB。外层 1Panel/Nginx/网关也须为此路径允许至少 11 MiB，否则大图会先返回 413。部署应用正式迁移；API/Worker 共用本地持久化卷。Sharp 0.35.5 复用现有依赖树版本，现作为直接生产依赖。
 

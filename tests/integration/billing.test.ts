@@ -43,7 +43,6 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       .expect(status);
   }
   const manual = (amountMinor = '1500') => ({
-    currentPassword: fixturePassword,
     reason: '线下实际收款核对',
     amountMinor,
   });
@@ -211,14 +210,8 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       'PENDING',
     );
   });
-  it('确认收款复核管理员密码和订单金额，重复确认只有一份订阅/周期/积分/支付事件', async () => {
+  it('管理员登录后直接确认收款，仍复核订单金额，重复确认只有一份订阅/周期/积分/支付事件', async () => {
     await mutate(user, `/admin/billing/orders/${orderId}/confirm`, manual(), 403);
-    await mutate(
-      admin,
-      `/admin/billing/orders/${orderId}/confirm`,
-      { ...manual(), currentPassword: 'wrong' },
-      400,
-    );
     await mutate(admin, `/admin/billing/orders/${orderId}/confirm`, manual('1'), 409);
     await mutate(admin, `/admin/billing/orders/${orderId}/confirm`, manual());
     await mutate(admin, `/admin/billing/orders/${orderId}/confirm`, manual());
@@ -604,7 +597,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       '未使用且未冻结',
     );
   });
-  it('管理员线下退款接口核对密码、生成补偿流水，重复登记不重复退款记账', async () => {
+  it('管理员线下退款接口使用登录会话、生成补偿流水，重复登记不重复退款记账', async () => {
     const order = (
       await mutate(stranger, '/billing/orders', {
         planVersionId: versionId,
@@ -613,12 +606,6 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       })
     ).body;
     await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, manual('1800'));
-    await mutate(
-      admin,
-      `/admin/billing/orders/${order.id}/refund`,
-      { ...manual('1800'), currentPassword: 'wrong' },
-      400,
-    );
     await mutate(admin, `/admin/billing/orders/${order.id}/refund`, manual('1800'));
     await mutate(admin, `/admin/billing/orders/${order.id}/refund`, manual('1800'));
     expect((await stranger.get('/api/v1/billing/summary')).body).toMatchObject({

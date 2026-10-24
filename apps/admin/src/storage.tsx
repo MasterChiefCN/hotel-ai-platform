@@ -7,7 +7,6 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   Skeleton,
   Space,
   Switch,
@@ -44,9 +43,6 @@ export default function Storage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [action, setAction] = useState<Action>();
-  const [password, setPassword] = useState('');
-  const [dialogError, setDialogError] = useState('');
   function accept(value: StorageView) {
     setSettings(value);
     referenceForm.setFieldsValue({
@@ -78,20 +74,14 @@ export default function Storage() {
   useEffect(() => {
     void refresh();
   }, []);
-  function confirm(next: Action) {
-    setPassword('');
-    setDialogError('');
-    setAction(next);
-  }
-  async function execute() {
-    if (!settings || !action) return;
+  async function execute(action: Action) {
+    if (!settings || busy) return;
     setBusy(true);
-    setDialogError('');
+    setError('');
     setNotice('');
     try {
       let body: Record<string, unknown> = {
         revision: settings.revision,
-        currentPassword: password,
       };
       if (action.kind === 'save') {
         const { secretId, secretKey, securityToken, ...configuration } = action.fields;
@@ -119,8 +109,6 @@ export default function Storage() {
         body,
       );
       accept(result);
-      setAction(undefined);
-      setPassword('');
       setNotice(
         action.kind === 'references'
           ? '参考图保留策略已保存；新提交使用新策略，已有文件不会因缩短配置立即删除。'
@@ -133,8 +121,7 @@ export default function Storage() {
                 : '已切换为本地存储，原有文件保留在原位置。',
       );
     } catch (e) {
-      setDialogError(messageOf(e));
-      setPassword('');
+      setError(messageOf(e));
       // 失败测试会使旧测试记录失效；刷新版本但保留用户正在编辑的表单。
       try {
         if (action.kind === 'test' && e instanceof ApiError && e.status === 400)
@@ -207,7 +194,7 @@ export default function Storage() {
                     aria-label="启用腾讯云 COS"
                     checked={settings.enabled}
                     disabled={busy || loading || (!settings.enabled && !settings.testedAt)}
-                    onChange={(enabled) => confirm({ kind: 'toggle', enabled })}
+                    onChange={(enabled) => void execute({ kind: 'toggle', enabled })}
                   />
                 </div>
                 <p className="settings-note">
@@ -229,7 +216,7 @@ export default function Storage() {
                   name="reference-policy"
                   layout="vertical"
                   disabled={busy}
-                  onFinish={(values) => confirm({ kind: 'references', ...values })}
+                  onFinish={(values) => void execute({ kind: 'references', ...values })}
                 >
                   <div className="form-grid">
                     <Form.Item
@@ -262,7 +249,7 @@ export default function Storage() {
                   name="cos-config"
                   layout="vertical"
                   disabled={settings.enabled || busy}
-                  onFinish={(fields) => confirm({ kind: 'save', fields })}
+                  onFinish={(fields) => void execute({ kind: 'save', fields })}
                 >
                   <div className="form-grid storage-form-grid">
                     <Form.Item
@@ -391,7 +378,7 @@ export default function Storage() {
                 </p>
                 <Button
                   disabled={!settings.hasCredentials || settings.enabled || busy}
-                  onClick={() => confirm({ kind: 'test' })}
+                  onClick={() => void execute({ kind: 'test' })}
                 >
                   测试 COS 连接
                 </Button>
@@ -400,57 +387,6 @@ export default function Storage() {
           )
         )}
       </Space>
-      <Modal
-        title={
-          action?.kind === 'references'
-            ? '确认保存参考图策略'
-            : action?.kind === 'test'
-              ? '确认测试 COS 连接'
-              : action?.kind === 'toggle'
-                ? action.enabled
-                  ? '确认启用腾讯云 COS'
-                  : '确认切换本地存储'
-                : '确认保存 COS 配置'
-        }
-        open={Boolean(action)}
-        confirmLoading={busy}
-        okText="确认操作"
-        okButtonProps={{ disabled: !password }}
-        closable={!busy}
-        maskClosable={!busy}
-        keyboard={!busy}
-        onOk={() => void execute()}
-        onCancel={() => {
-          if (!busy) {
-            setAction(undefined);
-            setPassword('');
-            setDialogError('');
-          }
-        }}
-      >
-        <p>
-          {action?.kind === 'references'
-            ? '新提交的参考图使用此保留期；已有文件不会因缩短策略立即删除。源文件删除后，CDN 缓存按自身 TTL 过期。'
-            : action?.kind === 'test'
-              ? '将向腾讯云发起小文件读写与清理请求，仅验证已保存的配置。'
-              : action?.kind === 'save'
-                ? '保存后连接测试记录将失效，本地存储继续生效；通过测试后可开启 COS。'
-                : '仅改变后续新文件的存储位置，已有文件不会自动迁移或删除。'}
-        </p>
-        <label>
-          当前管理员密码
-          <Input.Password
-            aria-label="存储操作确认密码"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onPressEnter={() => {
-              if (password && !busy) void execute();
-            }}
-          />
-        </label>
-        {dialogError && <Alert type="error" showIcon message={dialogError} />}
-      </Modal>
     </>
   );
 }

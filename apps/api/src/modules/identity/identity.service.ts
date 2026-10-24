@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -224,13 +225,20 @@ export class IdentityService {
       return this.createSession(tx, freshUser, policy.authPolicyVersion, false, userAgent);
     });
   }
-  async bindCode(req: AuthRequest, input: unknown) {
+  async bindCode(req: AuthRequest, input: unknown, admin = false) {
+    if (admin && req.identity.user.platformRole !== 'ADMIN')
+      throw new ForbiddenException('需要平台管理员权限');
     const { email, password } = parse(
-      z.object({ email: emailSchema, password: z.string().min(1).max(128) }).strict(),
+      z
+        .object({
+          email: emailSchema,
+          password: admin ? z.never().optional() : z.string().min(1).max(128),
+        })
+        .strict(),
       input,
     );
     await this.security.limit('bind-user', req.identity.user.id, 10, 3600);
-    if (!(await verifyPassword(req.identity.user.passwordHash, password)))
+    if (!admin && !(await verifyPassword(req.identity.user.passwordHash, password!)))
       throw new UnauthorizedException('当前密码错误');
     if (req.identity.user.email && req.identity.user.emailVerifiedAt)
       throw new BadRequestException('当前账号已绑定邮箱；更换邮箱将在后续版本提供');

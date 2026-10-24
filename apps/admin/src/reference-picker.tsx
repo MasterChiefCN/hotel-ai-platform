@@ -159,12 +159,6 @@ export default function ReferencePicker({
               disabled={frozen}
               aria-label={`删除参考图 ${ref.id}`}
               onClick={() => {
-                if (
-                  !window.confirm(
-                    '删除此参考图？历史请求会保留，图片将不可再次使用。公开 CDN 缓存可能延迟失效。',
-                  )
-                )
-                  return;
                 void api(`/generations/references/${ref.id}`, 'DELETE')
                   .then(async () => {
                     onChange(value.filter((r) => r.id !== ref.id));

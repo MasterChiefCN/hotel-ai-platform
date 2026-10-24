@@ -60,7 +60,6 @@ export default function Billing() {
   const [editing, setEditing] = useState<PlanView | null | undefined>();
   const [form] = Form.useForm<PlanFields>();
   const [payment, setPayment] = useState<{ order: OrderView; refund: boolean }>();
-  const [password, setPassword] = useState('');
   const [reason, setReason] = useState('');
   const [users, setUsers] = useState<UserView[]>([]);
   const [search, setSearch] = useState('');
@@ -196,7 +195,6 @@ export default function Billing() {
   function choosePayment(order: OrderView, refund: boolean) {
     setError('');
     setPayment({ order, refund });
-    setPassword('');
     setReason('');
   }
   async function confirm() {
@@ -207,10 +205,9 @@ export default function Billing() {
       await api(
         `/admin/billing/orders/${payment.order.id}/${payment.refund ? 'refund' : 'confirm'}`,
         'POST',
-        { currentPassword: password, reason, amountMinor: payment.order.amountMinor },
+        { reason, amountMinor: payment.order.amountMinor },
       );
       setPayment(undefined);
-      setPassword('');
       setReason('');
       setRevision((v) => v + 1);
       setNotice(
@@ -669,13 +666,12 @@ export default function Billing() {
         onCancel={() => {
           if (!busy) {
             setPayment(undefined);
-            setPassword('');
             setReason('');
           }
         }}
         onOk={confirm}
         confirmLoading={busy}
-        okButtonProps={{ disabled: !password || reason.trim().length < 2 }}
+        okButtonProps={{ disabled: reason.trim().length < 2 }}
       >
         <div className="payment-summary">
           <span>
@@ -698,15 +694,6 @@ export default function Billing() {
             maxLength={300}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-          />
-        </label>
-        <label>
-          确认管理员密码
-          <Input.Password
-            aria-label="确认管理员密码"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
           />
         </label>
         {error && <Alert type="error" message={error} />}

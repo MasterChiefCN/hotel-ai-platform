@@ -31,7 +31,7 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 
 ## 连接测试及费用
 
-连接测试须勾选费用确认并输入当前管理员密码，每管理员每小时最多 10 次。文本请求固定提示词、最多 16 个输出 Token；图片请求固定提示词、1 张 1024×1024、low 质量。渠道超时可配置为 1000–180000 毫秒，图片建议留足时间。
+连接测试使用当前管理员登录会话，点击后直接执行，无需重复密码或勾选确认，每管理员每小时最多 10 次。文本请求固定提示词、最多 16 个输出 Token；图片请求固定提示词、1 张 1024×1024、low 质量。渠道超时可配置为 1000–180000 毫秒，图片建议留足时间。
 
 费用归渠道账户，本阶段不会扣用户积分。调用前追加 `channel.test-started` 审计，结束追加 `channel.test-finished`，关联测试 ID、模型、状态和耗时。超时/网络失败可能已产生费用，不自动重试；进程中断可能只留下 started，需要人工核对上游。响应内容不入库、不下发浏览器，图片 URL 不自动下载；此功能校验协议响应，不代表图片资产链路已完成。
 
@@ -45,23 +45,23 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 
 统一前缀 `/api/v1/admin`，全部使用 Session + 平台 ADMIN 守卫，写操作还需 Origin、JSON 和 CSRF。
 
-| 路径                                                           | 行为                                                   |
-| -------------------------------------------------------------- | ------------------------------------------------------ |
-| GET /channels、GET /channels/:id                               | 渠道及脱敏详情、模型、待确认差异                       |
-| POST /channels、PATCH /channels/:id                            | 创建、更新/轮换密钥                                    |
-| DELETE /channels/:id                                           | 归档；body 传 configurationVersion                     |
-| POST /channels/:id/sync、/sync/apply                           | 拉取预览、确认差异；传 configurationVersion            |
-| POST /channels/:id/models、PATCH /channels/:id/models/:modelId | 手动添加/编辑；传 configurationVersion 和 model        |
-| POST /channels/:id/test                                        | providerModelId、currentPassword、acknowledgeCost=true |
-| GET /models、POST /models、PATCH /models/:id                   | 平台模型目录、创建、名称/启用状态                      |
-| POST /models/:id/routes、DELETE /models/:id/routes/:routeId    | 保存/移除路由                                          |
-| POST /models/:id/prices                                        | 追加类型化 creditRates 和 effectiveAt                  |
+| 路径                                                           | 行为                                            |
+| -------------------------------------------------------------- | ----------------------------------------------- |
+| GET /channels、GET /channels/:id                               | 渠道及脱敏详情、模型、待确认差异                |
+| POST /channels、PATCH /channels/:id                            | 创建、更新/轮换密钥                             |
+| DELETE /channels/:id                                           | 归档；body 传 configurationVersion              |
+| POST /channels/:id/sync、/sync/apply                           | 拉取预览、确认差异；传 configurationVersion     |
+| POST /channels/:id/models、PATCH /channels/:id/models/:modelId | 手动添加/编辑；传 configurationVersion 和 model |
+| POST /channels/:id/test                                        | providerModelId；使用管理员会话                 |
+| GET /models、POST /models、PATCH /models/:id                   | 平台模型目录、创建、名称/启用状态               |
+| POST /models/:id/routes、DELETE /models/:id/routes/:routeId    | 保存/移除路由                                   |
+| POST /models/:id/prices                                        | 追加类型化 creditRates 和 effectiveAt           |
 
 所有管理变更追加 AuditLog。返回只包含安全投影；模型 ID 和平台 slug 固定，变更上游标识须新建。已绑定路由的模型能力不能直接修改，请先移除路由。
 
 ## 测试
 
-普通 CI 使用本机 HTTP 测试上游，通过 Nest 测试依赖注入替换传输边界；没有生产私网开关，不依赖真实渠道。覆盖密钥认证加密、拒绝越权、预览确认、消失/恢复、失败不覆盖、配置与会话竞态、能力匹配、文本/图片端点、费用确认、版本并发和不可变价格。出站传输另测混合 DNS、IP 固定、重定向、HTML、超大响应、超时。浏览器验证保存后自动同步到启用平台模型的完整流程。
+普通 CI 使用本机 HTTP 测试上游，通过 Nest 测试依赖注入替换传输边界；没有生产私网开关，不依赖真实渠道。覆盖密钥认证加密、拒绝越权、预览确认、消失/恢复、失败不覆盖、配置与会话竞态、能力匹配、文本/图片端点、会话授权、版本并发和不可变价格。出站传输另测混合 DNS、IP 固定、重定向、HTML、超大响应、超时。浏览器验证保存后自动同步到启用平台模型的完整流程。
 
 显式真实测试：在安全环境注入 LIVE_CHANNEL_BASE_URL、LIVE_CHANNEL_API_KEY、LIVE_CHANNEL_ACK_COST=yes，运行 `pnpm test:live:channel`。可通过 LIVE_CHANNEL_TEXT_MODEL、LIVE_CHANNEL_IMAGE_MODEL 选择测试模型，默认 auto 和 gpt-image-2。脚本创建独立临时数据库/管理员/加密渠道，执行模型同步和各一次连接测试，最后清理；不写入实际部署，不打印凭据或图片。不得把真实密钥写进仓库、普通 CI 或命令历史。
 

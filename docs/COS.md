@@ -9,9 +9,9 @@
 管理员进入「系统设置 → 文件存储」（#storage）：
 
 1. 填写私有桶名称（包含 APPID）、地域（例如 ap-guangzhou）、必填 Endpoint 域名、对象前缀、下载链接有效期、SecretId/SecretKey，可选公开 CDN 加速域名和临时凭据 Token。
-2. 输入当前管理员密码保存；此时仍使用本地存储，不会自动连接腾讯云。
-3. 点击「测试 COS 连接」并确认密码。测试检查桶 ACL 为私有，并在应用前缀下上传、读取比对、删除一个小文件，可能产生少量云请求费用。全部通过后才允许开启。
-4. 打开「启用腾讯云 COS」并确认密码，即时改变后续写入，无需重启容器。
+2. 保存配置；此时仍使用本地存储，不会自动连接腾讯云。
+3. 点击「测试 COS 连接」。测试检查桶 ACL 为私有，并在应用前缀下上传、读取比对、删除一个小文件，可能产生少量云请求费用。全部通过后才允许开启。
+4. 打开「启用腾讯云 COS」，即时改变后续写入，无需重启容器。
 
 启用期间配置只读，先停用再修改。修改配置或轮换凭据会使测试记录失效，须重新测试。SecretId、SecretKey 和 Token 整体使用 AES-GCM 认证加密，绑定 storage:cos:credentials:v1 用途，不回显明文或密文。留空保留现有凭据；更新或清除 Token 须重新填写 SecretId/SecretKey。自动临时凭据轮换尚未接入，到期前需手动更新。
 
@@ -55,8 +55,8 @@ CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临�
 ## API 与验证
 
 - GET /admin/storage：仅返回非秘密配置（含 endpoint、cdnDomain）和 hasCredentials/hasSecurityToken。
-- POST /admin/storage：revision、currentPassword、enabled；可选 configuration 和完整 credentials。configuration 内 endpoint 必填，cdnDomain 可省略、NULL 或空字符串（清除）；带配置的保存使测试失效，先停用再修改。
-- POST /admin/storage/test：revision、currentPassword，测试已保存配置。
+- POST /admin/storage：revision、enabled；可选 configuration 和完整 credentials。configuration 内 endpoint 必填，cdnDomain 可省略、NULL 或空字符串（清除）；带配置的保存使测试失效，先停用再修改。
+- POST /admin/storage/test：revision，测试已保存配置。
 - GET /storage/local-download：只接受服务端签名的对象、过期时间和签名，不依赖当前默认存储开关。
 
 普通测试验证真实本地文件持久化/签名/路径边界、真实数据库/HTTP 配置与撤权竞态、模拟 COS 的私有 ACL/读写/清理和浏览器完整开关流程。Linux CI 额外验证命名卷跨进程共享、停启与更新持久化、备份恢复及两个真实前端的签名下载。未提供真实 COS 凭据，本次没有访问腾讯云或执行真实云计费操作。

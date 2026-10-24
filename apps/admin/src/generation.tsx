@@ -3,7 +3,6 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   Form,
   Input,
   InputNumber,
@@ -37,13 +36,10 @@ type Values = {
   prompt: string;
   maxOutputTokens: number;
   specification?: string;
-  currentPassword: string;
-  acknowledgeCost: boolean;
 };
 type Proof = {
   actualCredits: string;
   reason: string;
-  currentPassword: string;
   outcome: 'succeeded' | 'failed';
 };
 export default function Generation() {
@@ -129,8 +125,6 @@ export default function Generation() {
         ...input(v),
         ...quote,
         idempotencyKey: key.current,
-        currentPassword: v.currentPassword,
-        acknowledgeCost: v.acknowledgeCost,
       });
       setResult(r);
       if (r.kind === 'text' && r.status === 'PENDING')
@@ -140,7 +134,6 @@ export default function Generation() {
       setError(`${messageOf(e)} 重试提交沿用原请求，不会重复调用；也可查询原请求。`);
     } finally {
       setBusy(false);
-      form.setFieldValue('currentPassword', '');
     }
   }
   async function reconcile(v: Proof) {
@@ -178,19 +171,14 @@ export default function Generation() {
                   <Form
                     form={form}
                     layout="vertical"
-                    initialValues={{ maxOutputTokens: 1024, acknowledgeCost: false }}
+                    initialValues={{ maxOutputTokens: 1024 }}
                     onFinish={generate}
                     onValuesChange={(changed) => {
                       if ('modelId' in changed) {
                         setReferences([]);
                         form.setFieldValue('specification', undefined);
                       }
-                      if (
-                        Object.keys(changed).some(
-                          (k) => !['currentPassword', 'acknowledgeCost'].includes(k),
-                        )
-                      )
-                        setQuote(undefined);
+                      setQuote(undefined);
                     }}
                   >
                     <Form.Item label="生成模型" name="modelId" rules={[{ required: true }]}>
@@ -252,36 +240,13 @@ export default function Generation() {
                     {quote && (
                       <>
                         <p>本次最多冻结 {quote.maxCredits} 积分；未知用量保留冻结，核对后结算。</p>
-                        <Form.Item
-                          name="acknowledgeCost"
-                          valuePropName="checked"
-                          rules={[
-                            {
-                              validator: (_, value) =>
-                                value
-                                  ? Promise.resolve()
-                                  : Promise.reject(new Error('请确认费用归属')),
-                            },
-                          ]}
-                        >
-                          <Checkbox disabled={busy || uploading}>
-                            我确认使用本人积分和渠道额度进行测试
-                          </Checkbox>
-                        </Form.Item>
-                        <Form.Item
-                          label="当前管理员密码"
-                          name="currentPassword"
-                          rules={[{ required: true }]}
-                        >
-                          <Input.Password autoComplete="current-password" />
-                        </Form.Item>
                         <Button
                           type="primary"
                           htmlType="submit"
                           loading={busy}
                           disabled={uploading}
                         >
-                          确认生成
+                          开始生成
                         </Button>
                       </>
                     )}
@@ -438,9 +403,6 @@ export default function Generation() {
             rules={[{ required: true, min: 5, max: 500 }]}
           >
             <Input.TextArea rows={3} />
-          </Form.Item>
-          <Form.Item label="当前管理员密码" name="currentPassword" rules={[{ required: true }]}>
-            <Input.Password autoComplete="current-password" />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={busy}>
             确认结算并释放剩余冻结

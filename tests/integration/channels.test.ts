@@ -216,27 +216,18 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       200,
     );
   });
-  it('文本和图片连接测试分别调用正确端点，强制费用确认和管理员密码，记录审计', async () => {
+  it('文本和图片连接测试只需管理员会话和模型参数，调用正确端点并记录审计', async () => {
     const p = await detail();
     await change(
       admin,
       `/admin/channels/${channelId}/test`,
-      { providerModelId: modelId, currentPassword: fixturePassword },
-      'post',
-      400,
-    );
-    await change(
-      admin,
-      `/admin/channels/${channelId}/test`,
-      { providerModelId: modelId, currentPassword: 'wrong', acknowledgeCost: true },
+      { providerModelId: 'invalid' },
       'post',
       400,
     );
     for (const model of p.models.filter((m) => m.enabled)) {
       const result = await change(admin, `/admin/channels/${channelId}/test`, {
         providerModelId: model.id,
-        currentPassword: fixturePassword,
-        acknowledgeCost: true,
       });
       expect(result.body).toMatchObject({ success: true, code: 'OK', mayHaveIncurredCost: true });
     }
@@ -254,8 +245,6 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
     upstream.state.status = 500;
     const failed = await change(admin, `/admin/channels/${channelId}/test`, {
       providerModelId: modelId,
-      currentPassword: fixturePassword,
-      acknowledgeCost: true,
     });
     expect(failed.body).toMatchObject({ success: false, code: 'HTTP_500' });
     expect(JSON.stringify(failed.body)).not.toContain(upstream.state.key);
@@ -447,13 +436,7 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
   });
   it('管理员在等待上游时被停用，完成后的同步结果不得写入', async () => {
     const userId = (await ordinary.get('/api/v1/auth/me').expect(200)).body.id as string;
-    await change(
-      admin,
-      `/admin/users/${userId}`,
-      { platformRole: 'ADMIN', currentPassword: fixturePassword },
-      'patch',
-      200,
-    );
+    await change(admin, `/admin/users/${userId}`, { platformRole: 'ADMIN' }, 'patch', 200);
     const secondary = request.agent(fixture.app.getHttpServer());
     await change(
       secondary,
@@ -479,13 +462,7 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       await expect
         .poll(() => upstream.state.calls.length, { timeout: 2000 })
         .toBeGreaterThan(calls);
-      await change(
-        admin,
-        `/admin/users/${userId}`,
-        { status: 'DISABLED', currentPassword: fixturePassword },
-        'patch',
-        200,
-      );
+      await change(admin, `/admin/users/${userId}`, { status: 'DISABLED' }, 'patch', 200);
     } finally {
       release();
       upstream.state.hold = null;

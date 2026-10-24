@@ -8,7 +8,7 @@ import {
 import type { Prisma, StorageSettings } from '@prisma/client';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
-import { encryptSecret, verifyPassword } from '../../../../../packages/security/src';
+import { encryptSecret } from '../../../../../packages/security/src';
 import {
   cosConfiguration,
   cosCredentialsSchema,
@@ -19,9 +19,7 @@ import { SecurityService, type AuthRequest } from '../identity/security.service'
 import { parse } from '../validation';
 
 type Identity = AuthRequest['identity'];
-const proof = z
-  .object({ revision: z.number().int().positive(), currentPassword: z.string().min(1).max(128) })
-  .strict();
+const proof = z.object({ revision: z.number().int().positive() }).strict();
 const saveSchema = proof
   .extend({
     enabled: z.boolean(),
@@ -62,11 +60,6 @@ export class StorageService {
       session.user.passwordHash !== identity.user.passwordHash
     )
       throw new ForbiddenException('管理员状态或会话已变化，请重新登录');
-  }
-  private async password(identity: Identity, password: string) {
-    await this.security.limit('storage-change', identity.user.id, 20, 3600);
-    if (!(await verifyPassword(identity.user.passwordHash, password)))
-      throw new BadRequestException('当前管理员密码错误');
   }
   private async lock(tx: Prisma.TransactionClient, identity: Identity, revision: number) {
     await this.actor(tx, identity);
@@ -117,7 +110,7 @@ export class StorageService {
       }),
       input,
     );
-    await this.password(identity, data.currentPassword);
+    await this.security.limit('storage-change', identity.user.id, 20, 3600);
     return this.infra.database.$transaction(async (tx) => {
       await this.lock(tx, identity, data.revision);
       const next = await tx.storageSettings.update({
@@ -143,7 +136,7 @@ export class StorageService {
   }
   async save(identity: Identity, input: unknown) {
     const data = parse(saveSchema, input);
-    await this.password(identity, data.currentPassword);
+    await this.security.limit('storage-change', identity.user.id, 20, 3600);
     return this.infra.database.$transaction(async (tx) => {
       const old = await this.lock(tx, identity, data.revision);
       if (old.enabled && (data.configuration || data.credentials))
@@ -198,7 +191,7 @@ export class StorageService {
   }
   async test(identity: Identity, input: unknown) {
     const data = parse(proof, input);
-    await this.password(identity, data.currentPassword);
+    await this.security.limit('storage-change', identity.user.id, 20, 3600);
     const settings = await this.infra.database.$transaction((tx) =>
       this.lock(tx, identity, data.revision),
     );

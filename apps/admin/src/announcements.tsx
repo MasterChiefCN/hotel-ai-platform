@@ -41,7 +41,6 @@ export default function Announcements() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<AnnouncementView | null | undefined>();
-  const [removing, setRemoving] = useState<AnnouncementView>();
   const [form] = Form.useForm<FormValues>();
   useEffect(() => {
     let active = true;
@@ -113,13 +112,12 @@ export default function Announcements() {
       setBusy(false);
     }
   }
-  async function remove() {
-    if (!removing) return;
+  async function remove(item: AnnouncementView) {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
-      await api(`/admin/announcements/${removing.id}`, 'DELETE');
-      setRemoving(undefined);
+      await api(`/admin/announcements/${item.id}`, 'DELETE');
       setNotice('公告已删除');
       setRevision((v) => v + 1);
     } catch (cause) {
@@ -140,9 +138,7 @@ export default function Announcements() {
         }
       />
       <Space className="module-stack" direction="vertical" size="large">
-        {error && editing === undefined && !removing && (
-          <Alert type="error" showIcon message={error} />
-        )}
+        {error && editing === undefined && <Alert type="error" showIcon message={error} />}
         {notice && (
           <Alert type="success" showIcon closable onClose={() => setNotice('')} message={notice} />
         )}
@@ -237,14 +233,7 @@ export default function Announcements() {
                     <Button type="link" onClick={() => open(item)}>
                       编辑
                     </Button>
-                    <Button
-                      type="link"
-                      danger
-                      onClick={() => {
-                        setError('');
-                        setRemoving(item);
-                      }}
-                    >
+                    <Button type="link" danger disabled={busy} onClick={() => void remove(item)}>
                       删除
                     </Button>
                   </Space>
@@ -306,23 +295,6 @@ export default function Announcements() {
             已发布公告仅在设定的时间范围内向登录用户展示。撤下后会立即从用户端隐藏。
           </p>
         </Form>
-      </Modal>
-      <Modal
-        title="删除公告"
-        open={Boolean(removing)}
-        okText="确认删除"
-        okButtonProps={{ danger: true, loading: busy }}
-        cancelButtonProps={{ disabled: busy }}
-        onOk={remove}
-        onCancel={() => {
-          if (!busy) {
-            setRemoving(undefined);
-            setError('');
-          }
-        }}
-      >
-        {error && <Alert type="error" showIcon message={error} className="page-feedback" />}
-        <p>确定删除“{removing?.title}”吗？删除后用户端将不再显示此公告。</p>
       </Modal>
     </>
   );

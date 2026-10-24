@@ -10,7 +10,7 @@ import { Prisma, type Provider } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
-import { decryptSecret, encryptSecret, verifyPassword } from '../../../../../packages/security/src';
+import { decryptSecret, encryptSecret } from '../../../../../packages/security/src';
 import {
   normalizeBaseUrl,
   OpenAiTransport,
@@ -425,17 +425,13 @@ export class ChannelsService {
       z
         .object({
           providerModelId: uuidSchema,
-          currentPassword: z.string().min(1).max(128),
-          acknowledgeCost: z.literal(true),
         })
         .strict(),
       input,
     );
     await this.security.limit('channel-test', actor.userId, 10, 3600);
     const { p, model, testId } = await this.infra.database.$transaction(async (tx) => {
-      const user = await this.actor(tx, actor);
-      if (!(await verifyPassword(user.passwordHash, data.currentPassword)))
-        throw new BadRequestException('当前管理员密码错误');
+      await this.actor(tx, actor);
       const p = await this.lock(tx, actor, id);
       const model = await tx.providerModel.findFirst({
         where: { id: data.providerModelId, providerId: id, available: true },

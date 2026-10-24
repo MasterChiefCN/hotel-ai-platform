@@ -78,7 +78,6 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
         })
       ).body;
       await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, {
-        currentPassword: fixturePassword,
         amountMinor: '1500',
         reason: '测试线下收款',
       });
@@ -268,7 +267,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       expect(upstream.state.calls).toHaveLength(count);
     }
   });
-  it('超出预算不超扣；管理员核对需密码、依据与权限且只能结算一次', async () => {
+  it('超出预算不超扣；管理员核对需有效会话、依据与权限且只能结算一次', async () => {
     const { view } = await create();
     upstream.state.excessiveUsage = true;
     try {
@@ -282,18 +281,11 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       charged: '0',
     });
     const proof = {
-      currentPassword: fixturePassword,
       actualCredits: '17',
       reason: '已查询上游账单并核对实际消费',
       outcome: 'succeeded',
     };
     await mutate(user, `/admin/generations/${view.id}/reconcile`, proof, 403);
-    await mutate(
-      admin,
-      `/admin/generations/${view.id}/reconcile`,
-      { ...proof, currentPassword: 'wrong' },
-      400,
-    );
     await mutate(
       admin,
       `/admin/generations/${view.id}/reconcile`,
@@ -373,22 +365,14 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       }),
     ).rejects.toThrow();
   });
-  it('管理员工作台费用归本人，必须确认并验证密码', async () => {
+  it('管理员工作台使用登录会话，无需重复密码或勾选确认，费用归本人', async () => {
     const { body, view } = await create(admin);
     await engine.execute(view.id);
-    await mutate(admin, '/admin/generations', { ...body, idempotencyKey: randomUUID() }, 400);
-    await mutate(
-      admin,
-      '/admin/generations',
-      { ...body, idempotencyKey: randomUUID(), currentPassword: 'wrong', acknowledgeCost: true },
-      400,
-    );
+    await mutate(user, '/admin/generations', { ...body, idempotencyKey: randomUUID() }, 403);
     const r = (
       await mutate(admin, '/admin/generations', {
         ...body,
         idempotencyKey: randomUUID(),
-        currentPassword: fixturePassword,
-        acknowledgeCost: true,
       })
     ).body;
     await engine.execute(r.id);
@@ -471,7 +455,6 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       admin,
       `/admin/generations/${r.view.id}/reconcile`,
       {
-        currentPassword: fixturePassword,
         actualCredits: '0',
         reason: '没有完整结果不能确认成功',
         outcome: 'succeeded',
@@ -479,7 +462,6 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       400,
     );
     await mutate(admin, `/admin/generations/${r.view.id}/reconcile`, {
-      currentPassword: fixturePassword,
       actualCredits: '0',
       reason: '上游账单确认未发生消费',
       outcome: 'failed',
@@ -508,7 +490,6 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       })
     ).body;
     await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, {
-      currentPassword: fixturePassword,
       amountMinor: '100',
       reason: '测试小额套餐收款',
     });

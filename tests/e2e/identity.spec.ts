@@ -88,6 +88,25 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await expect(page.getByRole('button', { name: '发送重置验证码' })).toBeDisabled();
 });
 
+test('管理员权限与状态调整直接执行，无重复密码输入或确认弹窗', async ({ page }) => {
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  const row = page.getByRole('row').filter({ hasText: 'regular_user' });
+  for (const [button, result] of [
+    ['设为平台管理员', '撤销平台管理员'],
+    ['撤销平台管理员', '设为平台管理员'],
+    ['停用', '启用'],
+    ['启用', '停用'],
+  ]) {
+    await row.getByRole('button', { name: button, exact: true }).click();
+    await expect(row.getByRole('button', { name: result, exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('input[autocomplete="current-password"]')).toHaveCount(0);
+  }
+});
+
 test('系统公告从后台发布到控制台，首页按钮和概览卡片随状态更新', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(admin);
@@ -150,10 +169,6 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
     .filter({ hasText: '平台公告浏览器验证' })
     .getByRole('button', { name: '删除' })
     .click();
-  await page
-    .getByRole('dialog', { name: '删除公告' })
-    .getByRole('button', { name: '确认删除' })
-    .click();
   await expect(page.getByText('公告已删除')).toBeVisible();
 });
 
@@ -206,9 +221,7 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: '配置 auto', exact: true }) });
   await textRow.getByRole('button', { name: '测试连接', exact: true }).click();
-  await page.getByRole('checkbox', { name: '我确认使用渠道额度进行测试' }).check();
-  await page.getByLabel('测试操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '执行连接测试' }).click();
+
   await expect(page.getByText(/上游响应验证通过/)).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
@@ -370,7 +383,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await page.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await page.getByRole('button', { name: '确认线下收款', exact: true }).click();
     await page.getByLabel('收款或退款备注', { exact: true }).fill('浏览器测试线下收款确认');
-    await page.getByLabel('确认管理员密码', { exact: true }).fill(fixturePassword);
+
     await page.getByRole('button', { name: '确定', exact: true }).click();
     await expect(
       page.getByText('已确认收款，订阅和积分已按周期发放。', { exact: true }),
@@ -473,7 +486,6 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     acceptCalendarMonth: true,
   });
   await write(`/admin/billing/orders/${order.id}/confirm`, {
-    currentPassword: fixturePassword,
     amountMinor: '1500',
     reason: '工作台测试套餐收款',
   });
@@ -543,9 +555,8 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     await page.getByText('酒店文本 · 文本', { exact: true }).click();
     await page.getByLabel('创作需求').fill('酒店工作台测试');
     await page.getByRole('button', { name: '计算预算' }).click();
-    await page.getByRole('checkbox', { name: '我确认使用本人积分和渠道额度进行测试' }).check();
-    await page.getByLabel('当前管理员密码').fill(fixturePassword);
-    await page.getByRole('button', { name: '确认生成', exact: true }).click();
+
+    await page.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(page.getByText('酒店营销方案', { exact: true })).toBeVisible();
     await expect(page.getByText('实际结算 1 积分', { exact: false })).toBeVisible();
     expect(
@@ -601,8 +612,7 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
   await page.getByRole('menuitem', { name: '文件存储', exact: true }).click();
   await page.getByLabel('已使用参考图保留天数').fill('7');
   await page.getByRole('button', { name: '保存参考图策略', exact: true }).click();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+
   await expect(page.getByText(/参考图保留策略已保存/)).toBeVisible();
   const context = await browser.newContext();
   const subscriber = await context.newPage();
@@ -631,7 +641,6 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
       })
     ).json();
     await write(`/admin/billing/orders/${order.id}/confirm`, {
-      currentPassword: fixturePassword,
       amountMinor: '1500',
       reason: '参考图浏览器测试收款',
     });
@@ -693,9 +702,8 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
     await expect(page.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
     await page.getByLabel('创作需求').fill('管理员看图测试');
     await page.getByRole('button', { name: '计算预算', exact: true }).click();
-    await page.getByRole('checkbox', { name: '我确认使用本人积分和渠道额度进行测试' }).check();
-    await page.getByLabel('当前管理员密码').fill(fixturePassword);
-    await page.getByRole('button', { name: '确认生成', exact: true }).click();
+
+    await page.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(page.getByText('实际结算 1 积分', { exact: false })).toBeVisible();
   } finally {
     await context.close();
@@ -937,9 +945,8 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   await page.getByLabel('Endpoint 域名', { exact: true }).fill(endpoint);
   // CDN 留空也可保存，原有私有源站下载模式继续可用。
   await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeVisible();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
   await expect(page.getByText('COS 配置已保存，请测试连接后启用。', { exact: true })).toBeVisible();
   await expect(page.getByLabel('COS SecretKey', { exact: true })).toHaveValue('');
   expect(
@@ -955,19 +962,16 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   ).toBeVisible();
   await page.getByLabel('CDN 加速域名（可选）', { exact: true }).fill('https://cdn.example.com/');
   await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+
   await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
   await expect(page.getByLabel('CDN 加速域名（可选）', { exact: true })).toHaveValue(
     'https://cdn.example.com',
   );
   await page.getByRole('button', { name: '测试 COS 连接', exact: true }).click();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+
   await expect(page.getByText('连接测试通过，可以开启腾讯云 COS。', { exact: true })).toBeVisible();
   await toggle.click();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+
   await expect(toggle).toBeChecked();
   await expect(page.getByLabel('存储桶名称', { exact: true })).toBeDisabled();
   await expect(page.getByLabel('Endpoint 域名', { exact: true })).toBeDisabled();
@@ -979,8 +983,7 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
     animations: 'disabled',
   });
   await toggle.click();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+
   await expect(toggle).not.toBeChecked();
   await page.reload();
   await expect(toggle).not.toBeChecked();
@@ -999,17 +1002,15 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '测试 COS 连接', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '确认测试 COS 连接' });
-  expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await expect(page.getByText('连接测试通过，可以开启腾讯云 COS。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.screenshot({
-    path: testInfo.outputPath('storage-mobile-dialog.png'),
+    path: testInfo.outputPath('storage-mobile.png'),
     animations: 'disabled',
   });
-  await page.getByRole('button', { name: '取消', exact: true }).click();
   await page.getByLabel('CDN 加速域名（可选）', { exact: true }).fill('');
   await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
-  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
-  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+
   await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
   const cleared = await (await page.request.get(`${admin}/api/v1/admin/storage`)).json();
   expect(cleared).toMatchObject({ endpoint, cdnDomain: null, testedAt: null, enabled: false });
@@ -1038,22 +1039,13 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     ['API v3 密钥（32 字符）', fixture.credentials.apiV3Key],
     ['商户 API 证书私钥 PEM', fixture.credentials.privateKey],
     ['微信支付公钥 / 平台证书 PEM', fixture.credentials.verificationKey],
-    ['当前管理员密码', fixturePassword],
   ])
     await configuration.getByLabel(label, { exact: true }).fill(value);
   await configuration.getByRole('button', { name: '加密保存配置' }).click();
   await expect(configuration).toBeHidden();
-  async function confirmPayment() {
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('支付操作管理员密码').fill(fixturePassword);
-    await dialog.getByRole('button', { name: /确.*定|OK/ }).click();
-    await expect(dialog).toBeHidden();
-  }
   await page.getByRole('button', { name: '检查商户连接', exact: true }).click();
-  await confirmPayment();
   await expect(page.getByRole('switch')).toBeEnabled();
   await page.getByRole('switch').click();
-  await confirmPayment();
   await expect(page.getByRole('switch')).toBeChecked();
   await page.screenshot({
     path: testInfo.outputPath('wechat-native-settings.png'),
@@ -1109,7 +1101,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     await expect(result).toContainText('已开通');
     await result.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('button', { name: '下载账单并对账', exact: true }).click();
-    await confirmPayment();
+
     // 界面每 5 秒刷新排队任务，断言须覆盖至少一次刷新及 HTTP 返回。
     await expect(page.getByRole('cell', { name: '已完成', exact: true })).toBeVisible({
       timeout: 15000,
@@ -1185,15 +1177,10 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await page.getByLabel('AppID', { exact: true }).fill(fixture.appId);
   await page.getByLabel('AppSecret', { exact: true }).fill(fixture.appSecret);
   await page.getByRole('button', { name: '保存配置', exact: true }).click();
-  let dialog = page.getByRole('dialog', { name: '确认微信登录配置操作' });
-  await dialog.getByLabel('当前管理员密码').fill(fixturePassword);
-  await dialog.getByRole('button', { name: '确认', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await expect(page.getByText('配置已保存，请完成扫码验证后启用。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: '扫码验证配置', exact: true }).click();
-  dialog = page.getByRole('dialog', { name: '确认微信登录配置操作' });
-  await dialog.getByLabel('当前管理员密码').fill(fixturePassword);
-  await dialog.getByRole('button', { name: '确认', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('link', { name: '打开扫码测试页面' })).toBeVisible();
   const launchUrl = await page.getByRole('link', { name: '打开扫码测试页面' }).getAttribute('href');
   const testPage = await page.context().newPage();
   await testPage.goto(launchUrl!);
@@ -1208,10 +1195,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
     timeout: 12000,
   });
   await page.getByRole('switch', { name: '启用微信登录' }).click();
-  dialog = page.getByRole('dialog', { name: '确认微信登录配置操作' });
-  await dialog.getByLabel('当前管理员密码').fill(fixturePassword);
-  await dialog.getByRole('button', { name: '确认', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('switch', { name: '启用微信登录' })).toBeChecked();
   for (const width of [360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect
@@ -1339,11 +1323,19 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   await page.getByRole('button', { name: '保存 SMTP 配置' }).click();
   await expect(page.getByText('操作成功', { exact: true })).toBeVisible();
   await page.getByLabel('测试收件邮箱').fill('delivery@example.test');
+  const testMailResponse = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/admin/smtp/test') && r.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: '发送测试邮件' }).click();
-  await expect(page.getByText('操作成功', { exact: true }).last()).toBeVisible();
+  expect((await testMailResponse).status()).toBe(201);
   await page.getByLabel('管理员邮箱', { exact: true }).fill('admin@example.test');
-  await page.getByLabel('当前管理员密码', { exact: true }).fill(fixturePassword);
+  const bindEmailResponse = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/admin/email/code') && r.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: '发送绑定验证码' }).click();
+  const binding = await bindEmailResponse;
+  expect(binding.request().postDataJSON()).toEqual({ email: 'admin@example.test' });
+  expect(binding.status()).toBe(200);
   await expect(page.getByLabel('邮件验证码')).toBeVisible();
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'admin@example.test'));
   await page.getByRole('button', { name: '验证管理员邮箱' }).click();

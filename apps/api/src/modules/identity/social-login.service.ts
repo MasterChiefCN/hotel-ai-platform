@@ -35,7 +35,7 @@ export const WECHAT_FLOW_COOKIE = 'hotel_wechat_flow';
 const token = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
 const code = z.string().regex(/^\d{6}$/);
 const password = z.string().min(1).max(128);
-const proof = z.object({ revision: z.number().int().positive(), currentPassword: password });
+const proof = z.object({ revision: z.number().int().positive() });
 const unavailable = '微信认证已失效或状态已变化，请重新扫码';
 type Tx = Prisma.TransactionClient;
 type Actor = AuthRequest['identity'];
@@ -86,11 +86,6 @@ export class SocialLoginService {
       throw new ConflictException('微信登录配置已变化，请刷新后重试');
     return { settings, policy };
   }
-  private async confirm(actor: Actor, value: string) {
-    await this.security.limit('social-config', actor.user.id, 20, 3600);
-    if (!(await verifyPassword(actor.user.passwordHash, value)))
-      throw new BadRequestException('当前管理员密码错误');
-  }
   private async audit(
     tx: Tx,
     actorId: string,
@@ -138,7 +133,7 @@ export class SocialLoginService {
         .strict(),
       input,
     );
-    await this.confirm(actor, data.currentPassword);
+    await this.security.limit('social-config', actor.user.id, 20, 3600);
     await this.infra.database.$transaction(async (tx) => {
       const { settings: old } = await this.administrator(tx, actor, data.revision);
       if (old.enabled) throw new BadRequestException('请先停用微信登录，再修改配置');
@@ -165,7 +160,7 @@ export class SocialLoginService {
   }
   async enabled(actor: Actor, input: unknown) {
     const data = parse(proof.extend({ enabled: z.boolean() }).strict(), input);
-    await this.confirm(actor, data.currentPassword);
+    await this.security.limit('social-config', actor.user.id, 20, 3600);
     await this.infra.database.$transaction(async (tx) => {
       const { settings } = await this.administrator(tx, actor, data.revision);
       if (data.enabled && (!settings.testedAt || !settings.encryptedSecret))
@@ -186,7 +181,7 @@ export class SocialLoginService {
   }
   async test(actor: Actor, input: unknown) {
     const data = parse(proof.strict(), input);
-    await this.confirm(actor, data.currentPassword);
+    await this.security.limit('social-config', actor.user.id, 20, 3600);
     this.publicCallback();
     const ticket = randomToken();
     const flow = await this.infra.database.$transaction(async (tx) => {

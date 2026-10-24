@@ -5,7 +5,7 @@ Phase 4 已实现单渠道完整调用链：用户生成页面、管理员测试
 ## 使用前提
 
 1. 管理员启用渠道和上游模型，配置同能力的平台路由及已生效积分价格，再启用平台模型。
-2. 用户开通本月套餐且有足够可用积分。管理员测试工作台同样使用当前管理员本人的套餐和积分，另需密码和渠道费用确认；没有免费测试或替其他用户扣费的入口。
+2. 用户开通本月套餐且有足够可用积分。管理员测试工作台同样使用当前管理员本人的套餐和积分，使用当前登录会话授权并展示费用，无需重复密码或勾选确认；没有免费测试或替其他用户扣费的入口。
 3. API、Worker、PostgreSQL、Redis 正常运行。默认图片写本地共享文件卷；启用 COS 后新图片写私有桶，旧素材仍按原存储位置访问。
 
 用户端“运营策划”提供文本创作，“视图工厂”提供图片生成。先选择模型和参数、计算预算，再确认使用积分。生成记录可查看原请求及结果；重试提交使用同一幂等标识。刷新或连接中断后从记录查询原请求，不重新调用上游。
@@ -48,7 +48,7 @@ Worker 每五秒派发未确认的图片 Outbox 到 BullMQ，入队成功后才�
 - 明确的调用前拒绝及上游 HTTP 400/401/403/404/422/429：FAILED，释放预算，保留状态码。
 - 网络异常、超时、5xx、坏响应、缺失用量、预算超出或存储失败：UNKNOWN，冻结转 RECONCILIATION，不自动释放或重试。
 - 超过十分钟仍未开始的 PENDING 请求可确认未发送，标记失败并释放；RUNNING 执行租约十分钟过期表示进程中断，保留冻结待核对。
-- 管理员先用请求/上游编号查账，再填写已核实消费积分、生成结果、核对依据及当前密码。确认无消费才能填 0；金额不能超过冻结。没有可用结果时不能标记成功。
+- 管理员先用请求/上游编号查账，再填写已核实消费积分、生成结果、核对依据，使用管理员会话提交。确认无消费才能填 0；金额不能超过冻结。没有可用结果时不能标记成功。
 - 核对在账户锁内幂等结算并追加审计，历史用量不可改写。重复核对返回 409，账本不重复扣款。
 
 ## API
@@ -64,9 +64,9 @@ Worker 每五秒派发未确认的图片 Outbox 到 BullMQ，入队成功后才�
 | GET /generations/:id                         | 本人请求、结果、实际用量及积分                                                                       |
 | POST /generations/:id/stream                 | 执行或查询本人文本请求                                                                               |
 | GET /generations/assets/:id/download         | 本人私有素材短期链接                                                                                 |
-| POST /admin/generations                      | 本人测试；另传 currentPassword、acknowledgeCost=true                                                 |
+| POST /admin/generations                      | 本人测试；使用有效管理员会话；参数同用户生成                                                         |
 | GET /admin/generations/reconciliation?page=1 | 全平台 UNKNOWN 请求，每页二十条                                                                      |
-| POST /admin/generations/:id/reconcile        | currentPassword、actualCredits、reason、outcome=succeeded/failed                                     |
+| POST /admin/generations/:id/reconcile        | actualCredits、reason、outcome=succeeded/failed                                                      |
 
 ## 验证范围
 

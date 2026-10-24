@@ -12,7 +12,6 @@ import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse, uuidSchema } from '../validation';
-import { verifyPassword } from '../../../../../packages/security/src';
 import { BillingError, monthEnd, monthStart } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
 import {
@@ -325,7 +324,6 @@ export class BillingService {
     const data = parse(
       z
         .object({
-          currentPassword: z.string().min(1).max(128),
           reason: z.string().trim().min(2).max(300),
           amountMinor: positive,
         })
@@ -333,8 +331,6 @@ export class BillingService {
       body,
     );
     await this.security.limit('billing-manual', req.identity.user.id, 20, 900);
-    if (!(await verifyPassword(req.identity.user.passwordHash, data.currentPassword)))
-      throw new BadRequestException('当前管理员密码错误');
     const order = await this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
       const target = await tx.order.findUnique({ where: { id } });

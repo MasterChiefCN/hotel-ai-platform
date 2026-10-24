@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -37,12 +37,8 @@ type Fields = {
   apiV3Key: string;
   privateKey: string;
   verificationKey: string;
-  currentPassword: string;
 };
-type Action =
-  | { kind: 'test' }
-  | { kind: 'toggle'; enabled: boolean }
-  | { kind: 'reconcile'; idempotencyKey: string };
+type Action = { kind: 'test' } | { kind: 'toggle'; enabled: boolean } | { kind: 'reconcile' };
 type Detail = {
   id: string;
   status: string;
@@ -61,9 +57,8 @@ export default function Payments() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [form] = Form.useForm<Fields>();
-  const [action, setAction] = useState<Action>();
-  const [password, setPassword] = useState('');
   const [dialogError, setDialogError] = useState('');
+  const reconciliationKey = useRef({ parameters: '', key: '' });
   const [billDate, setBillDate] = useState(() =>
     new Date(Date.now() + 8 * 3600000 - 86400000).toISOString().slice(0, 10),
   );
@@ -105,23 +100,22 @@ export default function Payments() {
     }, 5000);
     return () => clearInterval(timer);
   }, [runs.items, page]);
-  function confirm(a: Action) {
-    setPassword('');
-    setDialogError('');
-    setAction(a);
-  }
-  async function execute() {
-    if (!settings || !action) return;
+  async function execute(action: Action) {
+    if (!settings || busy) return;
     setBusy(true);
-    setDialogError('');
+    setError('');
+    setNotice('');
     try {
       if (action.kind === 'reconcile') {
+        const parameters = JSON.stringify([billDate, configurationId]);
+        if (reconciliationKey.current.parameters !== parameters || !reconciliationKey.current.key)
+          reconciliationKey.current = { parameters, key: crypto.randomUUID() };
         await api(`${base}/reconciliations`, 'POST', {
           billDate,
           configurationId,
-          idempotencyKey: action.idempotencyKey,
-          currentPassword: password,
+          idempotencyKey: reconciliationKey.current.key,
         });
+        reconciliationKey.current.key = '';
         setNotice('对账任务已提交；Worker 将下载微信日账单并生成差异，请稍候查看结果。');
       } else {
         const s = await api<WechatSettingsView & { message?: string }>(
@@ -129,7 +123,6 @@ export default function Payments() {
           action.kind === 'test' ? 'POST' : 'PATCH',
           {
             revision: settings.revision,
-            currentPassword: password,
             ...(action.kind === 'toggle' ? { enabled: action.enabled } : {}),
           },
         );
@@ -139,12 +132,9 @@ export default function Payments() {
             (s.enabled ? '微信 Native 已启用' : '微信 Native 已停用；历史订单仍可接收回调和查询'),
         );
       }
-      setAction(undefined);
-      setPassword('');
       await load();
     } catch (e) {
-      setDialogError(messageOf(e));
-      setPassword('');
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -153,14 +143,13 @@ export default function Payments() {
     if (!settings) return;
     setBusy(true);
     setDialogError('');
-    const { apiV3Key, privateKey, verificationKey, currentPassword, ...configuration } = fields;
+    const { apiV3Key, privateKey, verificationKey, ...configuration } = fields;
     try {
       const s = await api<WechatSettingsView>(base, 'PATCH', {
         revision: settings.revision,
         enabled: false,
         configuration,
         credentials: { apiV3Key, privateKey, verificationKey },
-        currentPassword,
       });
       setSettings(s);
       setEditing(false);
@@ -169,7 +158,6 @@ export default function Payments() {
       await load();
     } catch (e) {
       setDialogError(messageOf(e));
-      form.setFieldValue('currentPassword', '');
     } finally {
       setBusy(false);
     }
@@ -282,7 +270,7 @@ export default function Payments() {
                       disabled={!settings || !c || !settings.testedAt || busy}
                       checkedChildren="启用"
                       unCheckedChildren="停用"
-                      onChange={(enabled) => confirm({ kind: 'toggle', enabled })}
+                      onChange={(enabled) => void execute({ kind: 'toggle', enabled })}
                     />
                   }
                 />
@@ -348,7 +336,7 @@ export default function Payments() {
                   >
                     配置微信 Native
                   </Button>
-                  <Button disabled={!c || busy} onClick={() => confirm({ kind: 'test' })}>
+                  <Button disabled={!c || busy} onClick={() => void execute({ kind: 'test' })}>
                     检查商户连接
                   </Button>
                 </Space>
@@ -394,9 +382,7 @@ export default function Payments() {
                     <Button
                       type="primary"
                       disabled={!configurationId || !billDate || busy}
-                      onClick={() =>
-                        confirm({ kind: 'reconcile', idempotencyKey: crypto.randomUUID() })
-                      }
+                      onClick={() => void execute({ kind: 'reconcile' })}
                     >
                       下载账单并对账
                     </Button>
@@ -543,51 +529,11 @@ export default function Payments() {
           >
             <Input.TextArea rows={4} autoComplete="off" placeholder="-----BEGIN PUBLIC KEY-----" />
           </Form.Item>
-          <Form.Item name="currentPassword" label="当前管理员密码" rules={[{ required: true }]}>
-            <Input.Password autoComplete="current-password" />
-          </Form.Item>
           {dialogError && <Alert type="error" message={dialogError} />}
           <Button type="primary" block htmlType="submit" loading={busy}>
             加密保存配置
           </Button>
         </Form>
-      </Modal>
-      <Modal
-        title={
-          action?.kind === 'reconcile'
-            ? '确认执行支付对账'
-            : action?.kind === 'test'
-              ? '检查微信商户连接'
-              : '确认更改支付状态'
-        }
-        open={Boolean(action)}
-        onCancel={() => {
-          if (!busy) {
-            setAction(undefined);
-            setPassword('');
-          }
-        }}
-        onOk={() => void execute()}
-        confirmLoading={busy}
-        okButtonProps={{ disabled: !password }}
-      >
-        <p>
-          {action?.kind === 'reconcile'
-            ? `下载 ${billDate} 的交易账单，记录订单差异，不发起付款或退款。`
-            : action?.kind === 'test'
-              ? '向微信查询随机测试单号，不创建支付、不扣费。'
-              : '此操作影响新扫码订单；历史订单仍可核查到账。'}
-        </p>
-        <label>
-          当前管理员密码
-          <Input.Password
-            aria-label="支付操作管理员密码"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {dialogError && <Alert type="error" message={dialogError} />}
       </Modal>
       <Modal
         title="支付对账结果"

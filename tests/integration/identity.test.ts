@@ -200,34 +200,9 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
   });
   it('只能授予普通用户或管理员角色，变更后旧会话立即失效', async () => {
     const path = `/admin/users/${outsiderId}`;
-    await post(
-      member,
-      path,
-      { platformRole: 'ADMIN', currentPassword: fixturePassword },
-      'patch',
-      403,
-    );
-    await post(
-      owner,
-      path,
-      { platformRole: 'OWNER', currentPassword: fixturePassword },
-      'patch',
-      400,
-    );
-    await post(
-      owner,
-      path,
-      { platformRole: 'ADMIN', currentPassword: 'wrong-password' },
-      'patch',
-      400,
-    );
-    await post(
-      owner,
-      path,
-      { platformRole: 'ADMIN', currentPassword: fixturePassword },
-      'patch',
-      200,
-    );
+    await post(member, path, { platformRole: 'ADMIN' }, 'patch', 403);
+    await post(owner, path, { platformRole: 'OWNER' }, 'patch', 400);
+    await post(owner, path, { platformRole: 'ADMIN' }, 'patch', 200);
     await outsider.get('/api/v1/admin/users').expect(401);
     await post(
       outsider,
@@ -237,13 +212,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       200,
     );
     await outsider.get('/api/v1/admin/users').expect(200);
-    await post(
-      owner,
-      path,
-      { platformRole: 'USER', currentPassword: fixturePassword },
-      'patch',
-      200,
-    );
+    await post(owner, path, { platformRole: 'USER' }, 'patch', 200);
     await outsider.get('/api/v1/admin/users').expect(401);
     await post(
       outsider,
@@ -269,31 +238,25 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await post(owner, '/admin/smtp/test', { email: 'test-delivery@example.test' });
     expect(fixture.messages.some((m) => m.to === 'test-delivery@example.test')).toBe(true);
   });
-  it('邮件失败明确报错，无伪成功；绑定邮箱要求密码和一次性验证码', async () => {
+  it('后台绑定邮箱无需重复密码，仍校验管理员会话、CSRF 和一次性邮件凭证', async () => {
+    await post(member, '/admin/email/code', { email: 'blocked@example.test' }, 'post', 403);
+    await post(agent(), '/admin/email/code', { email: 'blocked@example.test' }, 'post', 401);
+    await owner
+      .post('/api/v1/admin/email/code')
+      .send({ email: 'blocked@example.test' })
+      .expect(403);
     await post(
-      owner,
+      member,
       '/auth/email/code',
       { email: 'wrong@example.test', password: 'wrong' },
       'post',
       401,
     );
     fixture.rejectMail(true);
-    await post(
-      owner,
-      '/auth/email/code',
-      { email: 'fail@example.test', password: fixturePassword },
-      'post',
-      503,
-    );
+    await post(owner, '/admin/email/code', { email: 'fail@example.test' }, 'post', 503);
     fixture.rejectMail(false);
     const proof = (
-      await post(
-        owner,
-        '/auth/email/code',
-        { email: 'admin@example.test', password: fixturePassword },
-        'post',
-        200,
-      )
+      await post(owner, '/admin/email/code', { email: 'admin@example.test' }, 'post', 200)
     ).body;
     const code = fixture.code('admin@example.test');
     await post(
@@ -438,13 +401,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     );
   });
   it('平台禁用账号立即吊销会话；不能修改自己的平台角色，关闭 SMTP 恢复密码登录', async () => {
-    await post(
-      owner,
-      `/admin/users/${memberId}`,
-      { status: 'DISABLED', currentPassword: fixturePassword },
-      'patch',
-      200,
-    );
+    await post(owner, `/admin/users/${memberId}`, { status: 'DISABLED' }, 'patch', 200);
     await member.get('/api/v1/auth/me').expect(401);
     await post(
       member,
@@ -453,13 +410,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       'post',
       401,
     );
-    await post(
-      owner,
-      `/admin/users/${ownerId}`,
-      { platformRole: 'USER', currentPassword: fixturePassword },
-      'patch',
-      400,
-    );
+    await post(owner, `/admin/users/${ownerId}`, { platformRole: 'USER' }, 'patch', 400);
     await post(owner, '/admin/smtp', fixture.smtpConfig);
     const device = agent();
     await post(
@@ -498,5 +449,49 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       fixture.rejectMail(false);
     }
     await post(owner, '/admin/smtp', fixture.smtpConfig);
+  });
+  it('移除二次确认后的全部后台写入口仍拒绝普通用户、失效会话与缺失 CSRF', async () => {
+    const regular = agent();
+    await post(regular, '/auth/register', {
+      username: 'guard_regression',
+      password: fixturePassword,
+    });
+    const expired = agent();
+    await post(
+      expired,
+      '/auth/login',
+      { identifier: 'owner', password: fixturePassword },
+      'post',
+      200,
+    );
+    await post(expired, '/auth/logout', {}, 'post', 200);
+    const writes = [
+      ['patch', `/admin/users/${memberId}`],
+      ['post', '/admin/storage'],
+      ['post', '/admin/storage/test'],
+      ['post', '/admin/storage/references'],
+      ['patch', '/admin/billing/payments/wechat'],
+      ['post', '/admin/billing/payments/wechat/test'],
+      ['post', '/admin/billing/payments/wechat/reconciliations'],
+      ['post', `/admin/billing/orders/${memberId}/confirm`],
+      ['post', `/admin/billing/orders/${memberId}/refund`],
+      ['post', `/admin/channels/${memberId}/test`],
+      ['post', '/admin/generations'],
+      ['post', `/admin/generations/${memberId}/reconcile`],
+      ['patch', '/admin/social-login/wechat'],
+      ['post', '/admin/social-login/wechat/enabled'],
+      ['post', '/admin/social-login/wechat/test'],
+      ['post', '/admin/email/code'],
+      ['post', '/admin/smtp'],
+      ['post', '/admin/smtp/test'],
+    ] as const;
+    for (const [method, path] of writes) {
+      await post(regular, path, {}, method, 403);
+      await post(expired, path, {}, method, 401);
+      await owner[method](`/api/v1${path}`)
+        .set('Origin', 'http://localhost:3000')
+        .send({})
+        .expect(403);
+    }
   });
 });
