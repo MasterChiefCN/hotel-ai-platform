@@ -11,6 +11,14 @@
   --soft: #f0f0ed;
   --sidebar: #f3f3f0;
 }
+.social-provider-title {
+  font-size: 18px;
+  font-weight: 600;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
 * {
   box-sizing: border-box;
 }

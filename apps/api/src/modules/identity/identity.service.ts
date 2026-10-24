@@ -42,27 +42,31 @@ export class IdentityService {
     @Inject(VerificationService) private readonly verification: VerificationService,
   ) {}
   async options() {
-    const [policy, smtp] = await Promise.all([
+    const [policy, smtp, social] = await Promise.all([
       this.infra.database.platformSettings.findUnique({ where: { id: 'default' } }),
       this.infra.database.smtpSettings.findUnique({
         where: { id: 'default' },
         select: { enabled: true },
       }),
+      this.infra.database.socialLoginSettings.findUnique({ where: { id: 'wechat' } }),
     ]);
     return {
       setupRequired: !policy?.initializedAt,
       emailVerificationRequired: Boolean(smtp?.enabled),
       passwordResetAvailable: Boolean(policy?.initializedAt && smtp),
+      wechatLoginAvailable: Boolean(
+        policy?.initializedAt && social?.enabled && social.testedAt && social.encryptedSecret,
+      ),
     };
   }
-  private async lockPolicy(tx: Prisma.TransactionClient, initialized = true) {
+  async lockPolicy(tx: Prisma.TransactionClient, initialized = true) {
     await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR UPDATE`;
     const policy = await tx.platformSettings.findUniqueOrThrow({ where: { id: 'default' } });
     if (initialized && !policy.initializedAt) throw new BadRequestException('请先完成平台初始化');
     const smtp = await tx.smtpSettings.findUnique({ where: { id: 'default' } });
     return { ...policy, emailRequired: Boolean(smtp?.enabled) };
   }
-  private async createUser(
+  async createUser(
     tx: Prisma.TransactionClient,
     username: string,
     passwordHash: string,
@@ -90,12 +94,13 @@ export class IdentityService {
     });
     return user;
   }
-  private async createSession(
+  async createSession(
     tx: Prisma.TransactionClient,
     user: User,
     policyVersion: number,
     mfa: boolean,
     userAgent?: string,
+    externalIdentityId?: string,
   ) {
     const token = randomToken();
     const expiresAt = new Date(Date.now() + 7 * 86400000);
@@ -107,6 +112,8 @@ export class IdentityService {
         userAgent: userAgent?.slice(0, 300),
         authPolicyVersion: policyVersion,
         emailMfaVerified: mfa,
+        authMethod: externalIdentityId ? 'WECHAT' : 'PASSWORD',
+        externalIdentityId,
       },
     });
     // 最多保留 20 个有效设备会话。

@@ -14,6 +14,7 @@ import { freePort, testDatabase } from './database';
 import { OpenAiTransport } from '../../packages/providers/src/transport';
 import { WechatTransport } from '../../packages/payments/src/wechat';
 import { RecoveryMailer } from '../../packages/mail/src/recovery';
+import { WechatLoginTransport } from '../../apps/api/src/modules/identity/wechat.transport';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
@@ -24,6 +25,7 @@ export async function testApplication(
     transport?: OpenAiTransport;
     storageProbe?: CosConnectionProbe;
     wechatTransport?: WechatTransport;
+    wechatLoginTransport?: WechatLoginTransport;
   } = {},
 ) {
   const db = await testDatabase();
@@ -83,6 +85,8 @@ export async function testApplication(
   if (options.transport) builder.overrideProvider(OpenAiTransport).useValue(options.transport);
   if (options.wechatTransport)
     builder.overrideProvider(WechatTransport).useValue(options.wechatTransport);
+  if (options.wechatLoginTransport)
+    builder.overrideProvider(WechatLoginTransport).useValue(options.wechatLoginTransport);
   if (options.storageProbe)
     builder.overrideProvider(CosConnectionProbe).useValue(options.storageProbe);
   const storage = new StorageManager(db.database, env);

@@ -11,6 +11,12 @@ import {
 } from './modules/identity/security.service';
 import { VerificationService } from './modules/identity/verification.service';
 import { RecoveryService } from './modules/identity/recovery.service';
+import {
+  SocialLoginController,
+  AdminSocialLoginController,
+} from './modules/identity/social-login.controller';
+import { SocialLoginService } from './modules/identity/social-login.service';
+import { WechatLoginTransport } from './modules/identity/wechat.transport';
 import { MailService } from './modules/mail/mail.service';
 import { PlatformController } from './modules/platform/platform.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
@@ -51,6 +57,8 @@ import {
     StorageController,
     LocalDownloadController,
     IdentityController,
+    SocialLoginController,
+    AdminSocialLoginController,
     PlatformController,
     ChannelsController,
     BillingController,
@@ -72,6 +80,8 @@ import {
     SecurityService,
     VerificationService,
     RecoveryService,
+    SocialLoginService,
+    WechatLoginTransport,
     MailService,
     CsrfGuard,
     SessionGuard,

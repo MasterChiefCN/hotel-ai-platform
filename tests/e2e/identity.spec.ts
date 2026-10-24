@@ -1139,6 +1139,154 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
   }
 });
 
+test('微信后台扫码验证、注册关联、已有账号关联和自动登录，无解绑或额外确认提示', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(90000);
+  const fixture = (await (await page.request.get('http://127.0.0.1:43401')).json())
+    .wechatLoginFixture as { appId: string; appSecret: string };
+  let subject = 'wechat_config_browser';
+  await page.context().route('https://open.weixin.qq.com/connect/qrconnect*', async (route) => {
+    const source = new URL(route.request().url());
+    const result = await page.request.post('http://127.0.0.1:43401/wechat-login/code', {
+      data: { openid: subject },
+    });
+    const value = (await result.json()) as { code: string };
+    const target = new URL(source.searchParams.get('redirect_uri')!);
+    target.searchParams.set('state', source.searchParams.get('state')!);
+    target.searchParams.set('code', value.code);
+    await route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html lang="zh"><meta charset="UTF-8"><body><p>隔离测试微信授权页面</p><a target="_top" href="${target.toString().replaceAll('&', '&amp;')}">测试微信确认授权</a></body></html>`,
+    });
+  });
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '第三方登录', exact: true }).click();
+  await page.getByLabel('AppID', { exact: true }).fill(fixture.appId);
+  await page.getByLabel('AppSecret', { exact: true }).fill(fixture.appSecret);
+  await page.getByRole('button', { name: '保存配置', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: '确认微信登录配置操作' });
+  await dialog.getByLabel('当前管理员密码').fill(fixturePassword);
+  await dialog.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: '扫码验证配置', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: '确认微信登录配置操作' });
+  await dialog.getByLabel('当前管理员密码').fill(fixturePassword);
+  await dialog.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const launchUrl = await page.getByRole('link', { name: '打开扫码测试页面' }).getAttribute('href');
+  const testPage = await page.context().newPage();
+  await testPage.goto(launchUrl!);
+  await testPage
+    .frameLocator('iframe[title="微信扫码登录"]')
+    .getByRole('link', { name: '测试微信确认授权' })
+    .click();
+  await expect(testPage.getByRole('heading', { name: '扫码验证通过' })).toBeVisible();
+  expect((await testPage.request.get(`${web}/api/v1/auth/me`)).status()).toBe(200);
+  // 同源测试保留原管理员 Cookie；扫码测试本身没有改变正式会话。
+  await expect(page.getByText('扫码验证通过，可以启用微信登录。', { exact: true })).toBeVisible({
+    timeout: 12000,
+  });
+  await page.getByRole('switch', { name: '启用微信登录' }).click();
+  dialog = page.getByRole('dialog', { name: '确认微信登录配置操作' });
+  await dialog.getByLabel('当前管理员密码').fill(fixturePassword);
+  await dialog.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+  }
+  await page.screenshot({ path: testInfo.outputPath('wechat-admin-1440.png'), fullPage: true });
+  await testPage.close();
+  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(page.getByRole('button', { name: '登录后台' })).toBeVisible();
+  await page.goto(`${web}/login`);
+  await expect(page.getByRole('link', { name: '微信登录', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('wechat-login-1440.png'), fullPage: true });
+  subject = 'wechat_register_browser';
+  await page.getByRole('link', { name: '微信登录', exact: true }).click();
+  await page
+    .frameLocator('iframe[title="微信扫码登录"]')
+    .getByRole('link', { name: '测试微信确认授权' })
+    .click();
+  await expect(page.getByRole('heading', { name: '关联你的平台账号' })).toBeVisible();
+  expect((await page.request.get(`${web}/api/v1/auth/me`)).status()).toBe(401);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByText(/不能解绑|永久关联|更换微信或转移/)).toHaveCount(0);
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+    if (width === 390 || width === 1440)
+      await page.screenshot({
+        path: testInfo.outputPath(`wechat-link-${width}.png`),
+        fullPage: true,
+      });
+  }
+  await page.getByRole('tab', { name: '注册并关联' }).click();
+  await page.getByLabel('用户名', { exact: true }).fill('wechat_browser_new');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '注册并关联', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '你好，wechat_browser_new' })).toBeVisible();
+  await page.goto(`${web}/dashboard/settings`);
+  await expect(page.getByText('已关联', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /解绑|解除关联/ })).toHaveCount(0);
+  await logout(page);
+  await page.getByRole('link', { name: '微信登录', exact: true }).click();
+  await page
+    .frameLocator('iframe[title="微信扫码登录"]')
+    .getByRole('link', { name: '测试微信确认授权' })
+    .click();
+  await expect(page.getByRole('heading', { name: '你好，wechat_browser_new' })).toBeVisible();
+
+  // 使用第二个隔离浏览器账号，验证已有账号的归属沿用。
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  try {
+    await register(other, 'wechat_existing_browser');
+    const original = (await (await other.request.get(`${web}/api/v1/auth/me`)).json()) as {
+      id: string;
+    };
+    await logout(other);
+    await context.route('https://open.weixin.qq.com/connect/qrconnect*', async (route) => {
+      const source = new URL(route.request().url());
+      const value = (await (
+        await other.request.post('http://127.0.0.1:43401/wechat-login/code', {
+          data: { openid: 'wechat_existing_browser_subject' },
+        })
+      ).json()) as { code: string };
+      const target = new URL(source.searchParams.get('redirect_uri')!);
+      target.searchParams.set('state', source.searchParams.get('state')!);
+      target.searchParams.set('code', value.code);
+      await route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<a target="_top" href="${target.toString().replaceAll('&', '&amp;')}">测试微信确认授权</a>`,
+      });
+    });
+    await other.getByRole('link', { name: '微信登录', exact: true }).click();
+    await other
+      .frameLocator('iframe[title="微信扫码登录"]')
+      .getByRole('link', { name: '测试微信确认授权' })
+      .click();
+    await other.getByLabel('用户名或邮箱').fill('wechat_existing_browser');
+    await other.getByLabel('密码', { exact: true }).fill(fixturePassword);
+    await other.getByRole('button', { name: '验证并关联', exact: true }).click();
+    await expect(
+      other.getByRole('heading', { name: '你好，wechat_existing_browser' }),
+    ).toBeVisible();
+    expect((await (await other.request.get(`${web}/api/v1/auth/me`)).json()).id).toBe(original.id);
+  } finally {
+    await context.close();
+  }
+});
+
 test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮件注册登录验证', async ({
   page,
 }, testInfo) => {

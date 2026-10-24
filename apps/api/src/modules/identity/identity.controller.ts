@@ -120,7 +120,14 @@ export class IdentityController {
   @Get('sessions') @UseGuards(SessionGuard) async sessions(@Req() req: AuthRequest) {
     const sessions = await this.infra.database.session.findMany({
       where: { userId: req.identity.user.id, revokedAt: null, expiresAt: { gt: new Date() } },
-      select: { id: true, createdAt: true, expiresAt: true, lastSeenAt: true, userAgent: true },
+      select: {
+        id: true,
+        createdAt: true,
+        expiresAt: true,
+        lastSeenAt: true,
+        userAgent: true,
+        authMethod: true,
+      },
       orderBy: { createdAt: 'desc' },
     });
     return sessions.map((session) => ({

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
 import { date, ErrorNotice, Icon, Skeleton } from '../ui';
+import WechatAccount from './wechat-account';
 import type {
   SessionView,
   UserView,
@@ -166,6 +167,7 @@ export default function AccountSecurity({
           </details>
         )}
       </section>
+      <WechatAccount />
       <section className="panel">
         <h2>登录密码</h2>
         <form

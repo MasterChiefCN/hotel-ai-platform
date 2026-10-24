@@ -29,6 +29,7 @@ const Billing = lazy(() => import('./billing'));
 const Storage = lazy(() => import('./storage'));
 const Announcements = lazy(() => import('./announcements'));
 const Generation = lazy(() => import('./generation'));
+const SocialLogin = lazy(() => import('./social-login'));
 const modules = [
   {
     key: 'generation',
@@ -78,6 +79,13 @@ const modules = [
     group: '系统设置',
     icon: 'mail',
     keywords: 'smtp email 邮件 邮箱 验证 设置',
+  },
+  {
+    key: 'social-login',
+    label: '第三方登录',
+    group: '系统设置',
+    icon: 'lock',
+    keywords: 'social wechat oauth 微信 第三方 登录 关联',
   },
 ] satisfies { key: string; label: string; group: string; icon: IconName; keywords: string }[];
 const readSection = () =>
@@ -404,6 +412,8 @@ function App() {
               <Smtp user={user} onRefresh={reload} />
             ) : selected === 'storage' ? (
               <Storage />
+            ) : selected === 'social-login' ? (
+              <SocialLogin />
             ) : selected === 'channels' ? (
               <Channels />
             ) : selected === 'announcements' ? (

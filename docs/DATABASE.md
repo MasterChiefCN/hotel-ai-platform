@@ -46,7 +46,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。新增参考图与请求关联后共 37 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
+User 是业务数据和计费归属边界。新增微信登录与账号关联后共 40 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 
@@ -93,3 +93,5 @@ User 是业务数据和计费归属边界。新增参考图与请求关联后共
 新增 202610240005_cos_domains：StorageSettings 增加 endpoint（COS 配置必填）及可空的 cdnDomain。既有桶按 bucket/region 回填原官方 Endpoint，保留启用和测试状态；SQL 约束 Endpoint 与桶/地域匹配，公开 CDN 为归一化 HTTPS 根域名。共九份迁移，仍为 35 张表。上传/删除使用 Endpoint，下载按可选公开 CDN 分流，详见 COS.md。
 
 新增 202610240006_reference_images：ReferenceImage 保存参考图用户归属、实际位置、尺寸/摘要、状态/期限与清理租约；RequestReference 用同用户复合外键关联请求且只追加。位置、摘要与用户不可改写，清理后保留元数据。ProviderModel 增加显式图片输入方式、数量及 Token 预算，StorageSettings 增加 1–30 天保留期。共十份迁移、37 张表，不改写原迁移。详见 REFERENCE-IMAGES.md。
+
+新增 202610240007_wechat_login：SocialLoginSettings、ExternalIdentity、OAuthTransaction 及 Session 认证来源和同用户外键，合计十一份迁移、40 张表。微信身份双向唯一，关系不可修改或删除；不提供解绑/换绑。邮件证明新增 WECHAT 用途，保留密码找回原约束。详见 WECHAT-LOGIN.md。

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ErrorNotice, Icon } from './ui';
+import WechatIcon from './wechat-icon';
 import { api, messageOf } from '../../../packages/client/src';
 import type {
   AuthOptions,
@@ -254,6 +255,15 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             <p className="auth-recovery">
               <Link href="/forgot-password">忘记密码？</Link>
             </p>
+          )}
+          {mode === 'login' && options?.wechatLoginAvailable && !challenge && (
+            <div className="wechat-login-entry">
+              <p className="auth-divider">其他登录方式</p>
+              <Link className="button outline wechat-button" href="/login/wechat">
+                <WechatIcon /> 微信登录
+              </Link>
+              <p className="fine-print muted">首次微信登录需关联平台账号</p>
+            </div>
           )}
           {mode === 'register' ? (
             <p className="auth-switch">

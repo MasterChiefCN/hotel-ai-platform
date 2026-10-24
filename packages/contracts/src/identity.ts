@@ -12,6 +12,7 @@ export interface AuthOptions {
   setupRequired: boolean;
   emailVerificationRequired: boolean;
   passwordResetAvailable: boolean;
+  wechatLoginAvailable?: boolean;
 }
 export interface VerificationChallenge {
   verificationToken: string;
@@ -37,6 +38,7 @@ export interface SessionView {
   expiresAt: string;
   userAgent: string | null;
   current: boolean;
+  authMethod?: 'PASSWORD' | 'WECHAT';
 }
 export interface SmtpView {
   configured: boolean;

@@ -4,15 +4,20 @@ import { testUpstream } from './upstream';
 import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
 import { PaymentsService } from '../../apps/api/src/modules/payments/payments.service';
 import { testWechat, tradeBill } from './wechat';
+import { testWechatLogin } from './wechat-login';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
   const upstream = await testUpstream();
   const wechat = testWechat();
+  const wechatLogin = testWechatLogin();
   wechat.state.bill = tradeBill([]);
   const fixture = await testApplication({
+    webOrigin: 'http://127.0.0.1:3000',
+    adminOrigin: 'http://127.0.0.1:3001',
     transport: upstream.transport,
     wechatTransport: wechat.transport,
+    wechatLoginTransport: wechatLogin.transport,
     storageProbe: {
       check: async () => {
         /* 浏览器测试不访问真实腾讯云。 */
@@ -48,6 +53,25 @@ async function main() {
   const localDownload = await fixture.storage.local.signedDownloadUrl(localKey, 3600);
   const mailbox = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/wechat-login/code') {
+      let body = '';
+      req.on('data', (chunk: Buffer) => {
+        body += chunk.toString();
+        if (body.length > 1024) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const value = JSON.parse(body) as { openid?: unknown };
+          if (typeof value.openid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.openid))
+            throw new Error();
+          res.end(JSON.stringify({ code: wechatLogin.issue(value.openid) }));
+        } catch {
+          res.statusCode = 400;
+          res.end('{}');
+        }
+      });
+      return;
+    }
     if (req.method === 'POST' && req.url?.startsWith('/wechat/pay/')) {
       const id = req.url.split('/').at(-1)!;
       void fixture.database.wechatPayment
@@ -81,6 +105,7 @@ async function main() {
         localDownload,
         channelFixture: { baseUrl: 'https://api.example.com', apiKey: upstream.state.key },
         wechatFixture: { configuration: wechat.fields, credentials: wechat.credentials },
+        wechatLoginFixture: wechatLogin.fields,
       }),
     );
   });

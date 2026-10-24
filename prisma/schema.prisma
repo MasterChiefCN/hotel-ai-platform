@@ -44,39 +44,97 @@ enum LedgerKind {
 }
 
 model User {
-  id              String           @id @default(uuid()) @db.Uuid
-  username        String           @unique @db.VarChar(32)
-  email           String?          @unique @db.VarChar(254)
-  passwordHash    String
-  displayName     String?          @db.VarChar(100)
-  status          UserStatus       @default(ACTIVE)
-  platformRole    String           @default("USER") @db.VarChar(30)
-  emailVerifiedAt DateTime?        @db.Timestamptz(3)
-  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
-  sessions        Session[]
-  requests        AiRequest[]
-  subscriptions   Subscription[]
-  account         CreditAccount?
-  assets          Asset[]
-  referenceImages ReferenceImage[]
-  orders          Order[]
+  id                 String             @id @default(uuid()) @db.Uuid
+  username           String             @unique @db.VarChar(32)
+  email              String?            @unique @db.VarChar(254)
+  passwordHash       String
+  displayName        String?            @db.VarChar(100)
+  status             UserStatus         @default(ACTIVE)
+  platformRole       String             @default("USER") @db.VarChar(30)
+  emailVerifiedAt    DateTime?          @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @db.Timestamptz(3)
+  sessions           Session[]
+  requests           AiRequest[]
+  subscriptions      Subscription[]
+  account            CreditAccount?
+  assets             Asset[]
+  referenceImages    ReferenceImage[]
+  orders             Order[]
+  externalIdentities ExternalIdentity[]
 }
 
 model Session {
-  id                String    @id @default(uuid()) @db.Uuid
-  userId            String    @db.Uuid
-  tokenHash         String    @unique
-  expiresAt         DateTime  @db.Timestamptz(3)
-  revokedAt         DateTime? @db.Timestamptz(3)
-  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
-  lastSeenAt        DateTime  @default(now()) @db.Timestamptz(3)
-  userAgent         String?   @db.VarChar(300)
-  emailMfaVerified  Boolean   @default(false)
-  authPolicyVersion Int       @default(1)
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @db.Uuid
+  tokenHash          String            @unique
+  expiresAt          DateTime          @db.Timestamptz(3)
+  revokedAt          DateTime?         @db.Timestamptz(3)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  lastSeenAt         DateTime          @default(now()) @db.Timestamptz(3)
+  userAgent          String?           @db.VarChar(300)
+  emailMfaVerified   Boolean           @default(false)
+  authPolicyVersion  Int               @default(1)
+  authMethod         String            @default("PASSWORD") @db.VarChar(20)
+  externalIdentityId String?           @db.Uuid
+  externalIdentity   ExternalIdentity? @relation(fields: [externalIdentityId, userId], references: [id, userId], onDelete: Restrict)
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+}
+
+model SocialLoginSettings {
+  id                   String    @id @default("wechat") @db.VarChar(20)
+  appId                String    @default("") @db.VarChar(32)
+  encryptedSecret      String?
+  encryptionKeyVersion Int       @default(1)
+  enabled              Boolean   @default(false)
+  revision             Int       @default(1)
+  testedAt             DateTime? @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+model ExternalIdentity {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  provider         String    @default("wechat") @db.VarChar(20)
+  appId            String    @db.VarChar(32)
+  subjectHash      String    @db.Char(64)
+  encryptedSubject String
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sessions         Session[]
+
+  @@unique([id, userId])
+  @@unique([userId, provider])
+  @@unique([provider, appId, subjectHash])
+}
+
+model OAuthTransaction {
+  id                 String   @id @default(uuid()) @db.Uuid
+  stateHash          String   @unique @db.Char(64)
+  browserHash        String?  @unique @db.Char(64)
+  handoffHash        String?  @unique @db.Char(64)
+  sessionHash        String   @db.Char(64)
+  purpose            String   @db.VarChar(20)
+  state              String   @default("CREATED") @db.VarChar(20)
+  appId              String   @db.VarChar(32)
+  configRevision     Int
+  policyVersion      Int
+  subjectHash        String?  @db.Char(64)
+  encryptedSubject   String?
+  externalIdentityId String?  @db.Uuid
+  pendingUserId      String?  @db.Uuid
+  actorSessionId     String?  @db.Uuid
+  credentialHash     String?  @db.Char(64)
+  mode               String?  @db.VarChar(20)
+  email              String?  @db.VarChar(254)
+  verificationId     String?  @db.Char(64)
+  error              String?  @db.VarChar(40)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt          DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
 }
 
 // 邮箱验证码仅保存带密钥哈希；错误次数和冷却时间跨 API 实例共享。

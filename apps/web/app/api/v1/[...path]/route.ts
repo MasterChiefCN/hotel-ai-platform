@@ -77,6 +77,20 @@ async function proxy(request: Request) {
       'Content-Type': response.headers.get('content-type') ?? 'application/json',
       'Cache-Control': 'no-store',
     });
+    if (incoming.pathname === '/api/v1/auth/wechat/callback' && request.method === 'GET') {
+      const location = response.headers.get('location');
+      const allowed = new Set([
+        '/dashboard',
+        '/dashboard/settings',
+        '/login/wechat',
+        '/login/wechat/link',
+        '/login/wechat?error=authorization',
+      ]);
+      if (response.status !== 303 || !location || !allowed.has(location))
+        return Response.json({ message: '微信认证返回地址无效，请重新登录' }, { status: 502 });
+      outgoing.set('Location', location);
+      outgoing.set('Referrer-Policy', 'no-referrer');
+    }
     // 保留私有素材的下载约束，防止用户内容作为同源 HTML/SVG 被执行。
     for (const name of ['content-disposition', 'x-content-type-options', 'x-accel-buffering']) {
       const value = response.headers.get(name);

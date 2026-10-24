@@ -150,3 +150,7 @@ API 重建后，前端代理可能暂存旧容器 IP。部署验证会最多等�
 验证成功后才发布正常的三个镜像和可下载的 deploy.sh artifact。工作流不会部署到你的服务器。
 
 参考图上传：应用第十份迁移后，API/Worker 共用原本地文件卷或 COS。外层 1Panel/Nginx/网关须对 POST /api/v1/generations/references 放行至少 11 MiB 请求体；应用与内置前端代理仍单独限制文件为 10 MiB。后台启用模型图片输入、配置图片编辑价格和保留期，按需在云端设置参考图短 CDN 缓存期限，见 REFERENCE-IMAGES.md。
+
+## 微信登录回调
+
+微信网站应用登录为后台可选配置，与 Native 支付独立。应用第十一份迁移并同步更新 API/用户端/后台后，在“第三方登录”保存凭据、完成真实扫码测试再启用。WEB_ORIGIN 必须为开放平台允许的实际 HTTPS 公网域名；复制只读回调地址并配置开放平台回调域。外层 Nginx/1Panel 应对 /api/v1/auth/wechat/callback 关闭访问日志或去除查询串，避免记录 code/state；不缓存该路径，保留 303 Location 和 Set-Cookie。后台和用户端可使用不同域名，测试通过单次 fragment 票据认领，不能跨域复制正式登录 Cookie。详见 WECHAT-LOGIN.md。

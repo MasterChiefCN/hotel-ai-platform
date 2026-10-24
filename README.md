@@ -8,6 +8,7 @@
 - [架构与模块边界](docs/ARCHITECTURE.md)
 - [数据库与 ER 图](docs/DATABASE.md)
 - [账号、权限分级与可选邮件验证](docs/IDENTITY.md)
+- [微信登录与账号关联](docs/WECHAT-LOGIN.md)
 - [积分与订阅规则](docs/BILLING.md)
 - [微信 Native 支付与对账](docs/WECHAT-PAY.md)
 - [渠道、模型与连接测试](docs/CHANNELS.md)
@@ -75,6 +76,8 @@ pnpm dev
 用户端和后台登录页均提供「忘记密码？」。配置有效 SMTP 后，已绑定并验证邮箱的账号可通过邮件验证码重置密码，无需开启全平台登录邮件验证。重置后全部设备退出，须用新密码正常登录；邮件由 Worker 异步投递，未绑定验证邮箱或不能收信时需联系管理员。详见 [密码找回](docs/IDENTITY.md#找回密码)。
 
 ## 常用命令
+
+用户端支持可选微信扫码登录。在后台“第三方登录”保存网站应用 AppID/AppSecret，完成真实扫码配置验证后启用；首次微信登录可关联原平台账号或注册并关联，已关联账号沿用原订阅、积分和邮件验证规则。微信关联为永久关系，无解绑或换绑功能，用户端无额外确认提示。需应用第十一份迁移，使用配置好的 HTTPS 公网回调域名；微信登录与微信 Native 支付配置独立。见 [接入说明](docs/WECHAT-LOGIN.md)。
 
 ```sh
 pnpm dev:api
