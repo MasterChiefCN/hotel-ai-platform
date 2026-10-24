@@ -8,11 +8,14 @@ export interface CosConfig {
   securityToken?: string;
   bucket: string;
   region: string;
+  endpoint: string;
+  cdnDomain: string | null;
   prefix: string;
   signedUrlTtlSeconds: number;
 }
 
 export interface ObjectStore {
+  readonly publicDownloads?: boolean;
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   signedDownloadUrl(key: string, expiresIn?: number): Promise<string>;
   delete(key: string): Promise<void>;
@@ -55,6 +58,9 @@ export class MemoryObjectStore implements ObjectStore {
 }
 
 export class CosObjectStore implements ObjectStore {
+  get publicDownloads() {
+    return Boolean(this.config.cdnDomain);
+  }
   private readonly client: COS;
   constructor(
     private readonly config: CosConfig,
@@ -67,6 +73,8 @@ export class CosObjectStore implements ObjectStore {
         SecretKey: config.secretKey,
         ...(config.securityToken ? { SecurityToken: config.securityToken } : {}),
         Protocol: 'https:',
+        Domain: new URL(config.endpoint).hostname,
+        AutoSwitchHost: false,
         Timeout: 10000,
         FollowRedirect: false,
       });
@@ -75,7 +83,12 @@ export class CosObjectStore implements ObjectStore {
     assertObjectKey(key);
     if (!key.startsWith(`${this.config.prefix}/users/`))
       throw new Error('对象键不属于当前应用前缀');
-    return { Bucket: this.config.bucket, Region: this.config.region, Key: key };
+    return {
+      Bucket: this.config.bucket,
+      Region: this.config.region,
+      Key: key,
+      Domain: new URL(this.config.endpoint).hostname,
+    };
   }
   async put(key: string, body: Buffer, contentType: string): Promise<void> {
     await this.client.putObject({ ...this.location(key), Body: body, ContentType: contentType });
@@ -84,11 +97,13 @@ export class CosObjectStore implements ObjectStore {
     key: string,
     expiresIn = this.config.signedUrlTtlSeconds,
   ): Promise<string> {
+    const location = this.location(key);
+    if (this.config.cdnDomain) return `${this.config.cdnDomain}/${key}`;
     if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 3600)
       throw new Error('签名有效期必须为 1–3600 秒');
     return new Promise((resolve, reject) => {
       this.client.getObjectUrl(
-        { ...this.location(key), Sign: true, Protocol: 'https:', Expires: expiresIn },
+        { ...location, Sign: true, Protocol: 'https:', Expires: expiresIn },
         (error, data) => {
           if (error) reject(error);
           else resolve(data.Url);
@@ -100,10 +115,12 @@ export class CosObjectStore implements ObjectStore {
     await this.client.deleteObject(this.location(key));
   }
   async testConnection(userId: string) {
-    const acl = await this.client.getBucketAcl({
+    const bucket = {
       Bucket: this.config.bucket,
       Region: this.config.region,
-    });
+      Domain: new URL(this.config.endpoint).hostname,
+    };
+    const acl = await this.client.getBucketAcl(bucket);
     if (
       acl.ACL !== 'private' ||
       acl.Grants.some(

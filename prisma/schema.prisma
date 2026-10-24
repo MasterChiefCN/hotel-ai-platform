@@ -139,6 +139,8 @@ model StorageSettings {
   revision             Int       @default(1)
   bucket               String    @default("") @db.VarChar(100)
   region               String    @default("ap-guangzhou") @db.VarChar(60)
+  endpoint             String    @default("") @db.VarChar(270)
+  cdnDomain            String?   @db.VarChar(270)
   prefix               String    @default("hotel-ai") @db.VarChar(80)
   signedUrlTtlSeconds  Int       @default(300)
   encryptedCredentials String?

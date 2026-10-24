@@ -3,6 +3,7 @@ import type { Environment } from '../../config/src';
 import { CosObjectStore, type ObjectStore } from './index';
 import { LocalObjectStore } from './local';
 import { cosConfiguration, cosFieldsSchema } from './settings';
+import { defaultCosEndpoint } from './domains';
 
 // 每次写入读取数据库开关，API/Worker 无需重启；素材始终保存自己的实际位置。
 export class StorageManager {
@@ -49,11 +50,15 @@ export class StorageManager {
       where: { id: 'default' },
     });
     const config = cosConfiguration(settings, this.env.CHANNEL_ENCRYPTION_KEY);
-    // 关闭 COS 不影响原素材；旧位置使用保存的凭据签名，不跟随当前写入桶。
+    // 关闭 COS 不影响原素材；按素材保存的桶位置访问，不跟随当前写入桶。
+    const sameBucket = config.bucket === asset.bucket && config.region === asset.region;
     const location = cosFieldsSchema.parse({
       ...config,
       bucket: asset.bucket,
       region: asset.region,
+      // 当前域名仅绑定当前桶，换桶后不能把历史文件导向另一个桶/CDN。
+      endpoint: sameBucket ? config.endpoint : defaultCosEndpoint(asset.bucket, asset.region),
+      cdnDomain: sameBucket ? config.cdnDomain : null,
       prefix: asset.objectKey.split('/')[0],
     });
     return new CosObjectStore({ ...config, ...location });

@@ -19,6 +19,7 @@ import {
   generationStatus,
   type GenerationModel,
   type GenerationView,
+  type AssetDownloadView,
 } from '../../../packages/contracts/src/generation';
 import { PageHeading } from './ui';
 type Pending = {
@@ -52,6 +53,7 @@ export default function Generation() {
   const [result, setResult] = useState<GenerationView>();
   const [partial, setPartial] = useState('');
   const [url, setUrl] = useState('');
+  const [publicDownload, setPublicDownload] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<{ items: Pending[]; total: number }>({
@@ -269,8 +271,11 @@ export default function Generation() {
                       <Button
                         key={a.id}
                         onClick={() => {
-                          void api<{ url: string }>(`/generations/assets/${a.id}/download`)
-                            .then((r) => setUrl(r.url))
+                          void api<AssetDownloadView>(`/generations/assets/${a.id}/download`)
+                            .then((r) => {
+                              setUrl(r.url);
+                              setPublicDownload(r.expiresIn === null);
+                            })
                             .catch((e) => setError(messageOf(e)));
                         }}
                       >
@@ -281,7 +286,7 @@ export default function Generation() {
                       <div className="workbench-image">
                         <img src={url} alt="生成图片" referrerPolicy="no-referrer" />
                         <a href={url} target="_blank" rel="noreferrer">
-                          下载原图（五分钟内有效）
+                          {publicDownload ? '下载原图（CDN 加速）' : '下载原图（五分钟内有效）'}
                         </a>
                       </div>
                     )}

@@ -760,7 +760,9 @@ test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', as
   expect(pageErrors).toEqual([]);
 });
 
-test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏配置', async ({ page }, testInfo) => {
+test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试启停及窄屏配置', async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${admin}/#storage`);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
@@ -782,11 +784,36 @@ test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏�
   await page.getByLabel('COS SecretId', { exact: true }).fill('browser-test-id');
   await page.getByLabel('COS SecretKey', { exact: true }).fill('browser-test-key');
   await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await expect(page.getByText('请填写 Endpoint 域名', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
+  const endpoint = 'https://browser-assets-1250000000.cos.ap-guangzhou.myqcloud.com';
+  await page.getByLabel('Endpoint 域名', { exact: true }).fill(endpoint);
+  // CDN 留空也可保存，原有私有源站下载模式继续可用。
+  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeVisible();
   await page.getByLabel('存储操作确认密码').fill(fixturePassword);
   await page.getByRole('button', { name: '确认操作', exact: true }).click();
   await expect(page.getByText('COS 配置已保存，请测试连接后启用。', { exact: true })).toBeVisible();
   await expect(page.getByLabel('COS SecretKey', { exact: true })).toHaveValue('');
+  expect(
+    (await (await page.request.get(`${admin}/api/v1/admin/storage`)).json()).cdnDomain,
+  ).toBeNull();
+  await page
+    .getByLabel('CDN 加速域名（可选）', { exact: true })
+    .fill('http://cdn.example.com/path');
+  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
+  await expect(
+    page.getByText('填写 HTTPS 域名，不含路径、端口或参数', { exact: true }),
+  ).toBeVisible();
+  await page.getByLabel('CDN 加速域名（可选）', { exact: true }).fill('https://cdn.example.com/');
+  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
+  await expect(page.getByLabel('CDN 加速域名（可选）', { exact: true })).toHaveValue(
+    'https://cdn.example.com',
+  );
   await page.getByRole('button', { name: '测试 COS 连接', exact: true }).click();
   await page.getByLabel('存储操作确认密码').fill(fixturePassword);
   await page.getByRole('button', { name: '确认操作', exact: true }).click();
@@ -796,6 +823,8 @@ test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏�
   await page.getByRole('button', { name: '确认操作', exact: true }).click();
   await expect(toggle).toBeChecked();
   await expect(page.getByLabel('存储桶名称', { exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Endpoint 域名', { exact: true })).toBeDisabled();
+  await expect(page.getByLabel('CDN 加速域名（可选）', { exact: true })).toBeDisabled();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: testInfo.outputPath('storage-desktop.png'),
@@ -811,11 +840,15 @@ test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏�
   await expect(page.getByLabel('存储桶名称', { exact: true })).toHaveValue(
     'browser-assets-1250000000',
   );
+  await expect(page.getByLabel('Endpoint 域名', { exact: true })).toHaveValue(endpoint);
+  await expect(page.getByLabel('CDN 加速域名（可选）', { exact: true })).toHaveValue(
+    'https://cdn.example.com',
+  );
   for (const width of [360, 390, 768]) {
     await page.setViewportSize({ width, height: 1000 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width,
-    );
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '测试 COS 连接', exact: true }).click();
@@ -826,6 +859,13 @@ test('后台默认本地存储，保存 COS、测试、启用与停用及窄屏�
     animations: 'disabled',
   });
   await page.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByLabel('CDN 加速域名（可选）', { exact: true }).fill('');
+  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
+  const cleared = await (await page.request.get(`${admin}/api/v1/admin/storage`)).json();
+  expect(cleared).toMatchObject({ endpoint, cdnDomain: null, testedAt: null, enabled: false });
 });
 
 test('后台配置微信 Native、用户扫码到账开通、主动查单与日账单对账', async ({
@@ -919,7 +959,10 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     await result.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('button', { name: '下载账单并对账', exact: true }).click();
     await confirmPayment();
-    await expect(page.getByRole('cell', { name: '已完成', exact: true })).toBeVisible();
+    // 界面每 5 秒刷新排队任务，断言须覆盖至少一次刷新及 HTTP 返回。
+    await expect(page.getByRole('cell', { name: '已完成', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await expect(page.getByRole('region', { name: '选定账单汇总' })).toContainText('¥0.00');
     await page.getByRole('button', { name: '查看结果', exact: true }).click();
     const detail = page.getByRole('dialog', { name: '支付对账结果' });
@@ -1094,7 +1137,8 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
         });
       }
     }
-    await page.getByRole('button', { name: '重置密码', exact: true }).click();
+    // Ant Design 的装饰性 loading 图标可能仍出现在可访问名称中，按按钮文字匹配。
+    await page.getByRole('button', { name: /重置密码/ }).click();
     await expect(page.getByRole('heading', { name: '密码已重置' })).toBeVisible();
     await page.getByRole('button', { name: '返回登录' }).click();
     await page.getByLabel('用户名或邮箱').fill('platform_admin');

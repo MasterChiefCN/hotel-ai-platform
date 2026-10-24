@@ -13,6 +13,11 @@ export interface GenerationInput {
   size: string;
   quality: string;
 }
+export interface AssetDownloadView {
+  url: string;
+  // 公开 CDN 链接没有应用签名有效期。
+  expiresIn: number | null;
+}
 export interface GenerationView {
   id: string;
   modelName: string;

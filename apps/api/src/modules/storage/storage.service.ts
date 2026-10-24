@@ -88,6 +88,8 @@ export class StorageService {
       revision: settings.revision,
       bucket: settings.bucket,
       region: settings.region,
+      endpoint: settings.endpoint,
+      cdnDomain: settings.cdnDomain,
       prefix: settings.prefix,
       signedUrlTtlSeconds: settings.signedUrlTtlSeconds,
       hasCredentials: Boolean(settings.encryptedCredentials),
@@ -111,6 +113,8 @@ export class StorageService {
       const fields = data.configuration ?? {
         bucket: old.bucket,
         region: old.region,
+        endpoint: old.endpoint,
+        cdnDomain: old.cdnDomain,
         prefix: old.prefix,
         signedUrlTtlSeconds: old.signedUrlTtlSeconds,
       };

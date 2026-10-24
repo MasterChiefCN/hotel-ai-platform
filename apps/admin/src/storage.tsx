@@ -16,10 +16,13 @@ import {
 import { api, ApiError, messageOf } from '../../../packages/client/src';
 import type { StorageView } from '../../../packages/contracts/src/storage';
 import { Icon, PageHeading } from './ui';
+import { isCosEndpoint, normalizeStorageDomain } from '../../../packages/storage/src/domains';
 
 type Fields = {
   bucket: string;
   region: string;
+  endpoint: string;
+  cdnDomain?: string;
   prefix: string;
   signedUrlTtlSeconds: number;
   secretId?: string;
@@ -43,6 +46,8 @@ export default function Storage() {
     form.setFieldsValue({
       bucket: value.bucket,
       region: value.region,
+      endpoint: value.endpoint,
+      cdnDomain: value.cdnDomain ?? '',
       prefix: value.prefix,
       signedUrlTtlSeconds: value.signedUrlTtlSeconds,
       secretId: '',
@@ -129,6 +134,17 @@ export default function Storage() {
         (!secretId || !secretKey)
       )
         throw new Error('请同时填写 SecretId 和 SecretKey');
+    },
+  });
+  const domainRule = (endpoint: boolean) => ({
+    validator: async (_rule: unknown, value: string | undefined) => {
+      if (!value?.trim() && !endpoint) return;
+      const domain = normalizeStorageDomain(value ?? '');
+      if (
+        endpoint &&
+        !isCosEndpoint(domain, form.getFieldValue('bucket'), form.getFieldValue('region'))
+      )
+        throw new Error('填写与存储桶、地域匹配的腾讯云 COS 源站域名');
     },
   });
   return (
@@ -220,6 +236,29 @@ export default function Storage() {
                       <Input placeholder="ap-guangzhou" />
                     </Form.Item>
                     <Form.Item
+                      label="Endpoint 域名"
+                      name="endpoint"
+                      dependencies={['bucket', 'region']}
+                      rules={[
+                        { required: true, message: '请填写 Endpoint 域名' },
+                        domainRule(true),
+                      ]}
+                      extra="填写桶的 HTTPS 源站域名。上传、删除始终走此域名；未配置 CDN 时下载也走此域名。"
+                    >
+                      <Input
+                        placeholder="https://hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com"
+                        maxLength={270}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label="CDN 加速域名（可选）"
+                      name="cdnDomain"
+                      rules={[domainRule(false)]}
+                      extra="公开 CDN 域名，留空使用 Endpoint 下载。配置后，文件通过 CDN 公开链接访问，无需签名。"
+                    >
+                      <Input placeholder="https://cdn.example.com" maxLength={270} />
+                    </Form.Item>
+                    <Form.Item
                       label="对象前缀"
                       name="prefix"
                       rules={[{ required: true, pattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/ }]}
@@ -274,6 +313,10 @@ export default function Storage() {
                   <p className="settings-note">
                     所有云凭据仅保存加密密文，不会回显。建议使用受限子账号；测试需要 GetBucketACL
                     及应用前缀下 PutObject、GetObject、DeleteObject 权限。
+                  </p>
+                  <p className="settings-note">
+                    使用公开 CDN 时，请在腾讯云完成域名绑定、HTTPS 和私有桶回源授权。连接测试只验证
+                    Endpoint 的桶权限及文件读写，不验证 CDN 的解析、缓存和回源配置。
                   </p>
                   <Button type="primary" htmlType="submit">
                     保存 COS 配置

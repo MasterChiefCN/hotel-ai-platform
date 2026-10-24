@@ -18,6 +18,8 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
   const configuration = {
     bucket: 'hotel-assets-1250000000',
     region: 'ap-guangzhou',
+    endpoint: 'https://hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com',
+    cdnDomain: null as string | null,
     prefix: 'hotel-ai',
     signedUrlTtlSeconds: 120,
   };
@@ -61,6 +63,8 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
       revision: 1,
       hasCredentials: false,
       testedAt: null,
+      endpoint: '',
+      cdnDomain: null,
     });
     expect((await fixture.storage.forWrite()).store).toBeInstanceOf(LocalObjectStore);
     await request(fixture.app.getHttpServer()).get('/api/v1/admin/storage').expect(401);
@@ -96,6 +100,17 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
       400,
     );
     await change({ enabled: true }, 400);
+    for (const patch of [
+      { endpoint: undefined },
+      { endpoint: 'https://127.0.0.1' },
+      { endpoint: 'https://hotel-assets-1250000000.cos.ap-shanghai.myqcloud.com' },
+      { cdnDomain: 'https://cdn.example.com/private' },
+      { cdnDomain: 'http://cdn.example.com' },
+    ])
+      await change(
+        { enabled: false, configuration: { ...configuration, ...patch }, credentials },
+        400,
+      );
     const saved = await change({ enabled: false, configuration, credentials });
     expect(saved.body).toMatchObject({
       enabled: false,
@@ -175,6 +190,8 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
         ...configuration,
         bucket: 'another-bucket-1250000000',
         region: 'ap-shanghai',
+        endpoint: 'https://another-bucket-1250000000.cos.ap-shanghai.myqcloud.com',
+        cdnDomain: 'https://new-cdn.example.com',
         prefix: 'new-prefix',
       },
     });
@@ -192,6 +209,75 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
     });
     const url = await oldCos.signedDownloadUrl('hotel-ai/users/user-a/old.png');
     expect(new URL(url).hostname).toBe('hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com');
+  });
+  it('公开 CDN 保存/启用后用于同桶全部前缀的文件；清空后恢复 Endpoint 签名，变更使连接测试失效', async () => {
+    await change({
+      enabled: false,
+      configuration: {
+        ...configuration,
+        endpoint: configuration.endpoint.slice(8) + '/',
+        cdnDomain: 'https://CDN.example.com/',
+      },
+    });
+    expect(await view()).toMatchObject({
+      endpoint: configuration.endpoint,
+      cdnDomain: 'https://cdn.example.com',
+      testedAt: null,
+    });
+    await change({ enabled: true }, 400);
+    await change({}, 201, '/admin/storage/test');
+    await change({ enabled: true });
+    const selection = await fixture.storage.forWrite();
+    const key = 'hotel-ai/users/user-a/image.png';
+    expect(selection.store.publicDownloads).toBe(true);
+    expect(await selection.store.signedDownloadUrl(key)).toBe(`https://cdn.example.com/${key}`);
+    await change({ enabled: false });
+    // 停用只改变写入目的地；同桶历史 COS 文件仍使用公开 CDN。
+    const old = await fixture.storage.forAsset({
+      storageDriver: 'cos',
+      bucket: configuration.bucket,
+      region: configuration.region,
+      objectKey: 'old-prefix/users/user-a/image.png',
+    });
+    expect(await old.signedDownloadUrl('old-prefix/users/user-a/image.png')).toBe(
+      'https://cdn.example.com/old-prefix/users/user-a/image.png',
+    );
+    const owner = await fixture.database.user.findUniqueOrThrow({
+      where: { username: 'storage_user' },
+    });
+    const asset = await fixture.database.asset.create({
+      data: {
+        userId: owner.id,
+        storageDriver: 'cos',
+        bucket: configuration.bucket,
+        region: configuration.region,
+        objectKey: key,
+        contentType: 'image/png',
+        sizeBytes: 12,
+      },
+    });
+    const path = `/api/v1/generations/assets/${asset.id}/download`;
+    expect((await user.get(path).expect(200)).body).toEqual({
+      url: `https://cdn.example.com/${key}`,
+      expiresIn: null,
+    });
+    await admin.get(path).expect(404);
+    await request(fixture.app.getHttpServer()).get(path).expect(401);
+    await change({ enabled: false, configuration: { ...configuration, cdnDomain: '  ' } });
+    expect(await view()).toMatchObject({ cdnDomain: null, testedAt: null });
+    const direct = await fixture.storage.forAsset({
+      storageDriver: 'cos',
+      bucket: configuration.bucket,
+      region: configuration.region,
+      objectKey: key,
+    });
+    const url = new URL(await direct.signedDownloadUrl(key));
+    expect(url.origin).toBe(configuration.endpoint);
+    expect(url.searchParams.has('q-signature')).toBe(true);
+    const directResponse = (await user.get(path).expect(200)).body;
+    expect(directResponse.expiresIn).toBe(300);
+    expect(new URL(directResponse.url).origin).toBe(configuration.endpoint);
+    expect(new URL(directResponse.url).searchParams.has('q-signature')).toBe(true);
   });
   it('乐观版本拒绝两个管理员相互覆盖，也不允许旧版本启用', async () => {
     const stale = await view();
@@ -272,6 +358,15 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
     await expect(
       fixture.database.$executeRawUnsafe('UPDATE "StorageSettings" SET "signedUrlTtlSeconds"=3601'),
     ).rejects.toThrow();
+    for (const sql of [
+      'UPDATE "StorageSettings" SET endpoint=\'\'',
+      'UPDATE "StorageSettings" SET endpoint=\'https://127.0.0.1\'',
+      'UPDATE "StorageSettings" SET endpoint=\'https://wrong-bucket.cos.ap-guangzhou.myqcloud.com\'',
+      'UPDATE "StorageSettings" SET "cdnDomain"=\'http://cdn.example.com\'',
+      'UPDATE "StorageSettings" SET "cdnDomain"=\'https://cdn.example.com/path\'',
+      'UPDATE "StorageSettings" SET "cdnDomain"=\'https://cdn.local\'',
+    ])
+      await expect(fixture.database.$executeRawUnsafe(sql)).rejects.toThrow();
     await expect(
       fixture.database.$executeRawUnsafe('INSERT INTO "StorageSettings" (id) VALUES (\'another\')'),
     ).rejects.toThrow();

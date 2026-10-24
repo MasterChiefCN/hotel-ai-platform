@@ -6,16 +6,31 @@
 
 管理员进入「系统设置 → 文件存储」（#storage）：
 
-1. 填写私有桶名称（包含 APPID）、地域（例如 ap-guangzhou）、对象前缀、下载链接有效期、SecretId/SecretKey，可选临时凭据 Token。
+1. 填写私有桶名称（包含 APPID）、地域（例如 ap-guangzhou）、必填 Endpoint 域名、对象前缀、下载链接有效期、SecretId/SecretKey，可选公开 CDN 加速域名和临时凭据 Token。
 2. 输入当前管理员密码保存；此时仍使用本地存储，不会自动连接腾讯云。
 3. 点击「测试 COS 连接」并确认密码。测试检查桶 ACL 为私有，并在应用前缀下上传、读取比对、删除一个小文件，可能产生少量云请求费用。全部通过后才允许开启。
 4. 打开「启用腾讯云 COS」并确认密码，即时改变后续写入，无需重启容器。
 
 启用期间配置只读，先停用再修改。修改配置或轮换凭据会使测试记录失效，须重新测试。SecretId、SecretKey 和 Token 整体使用 AES-GCM 认证加密，绑定 storage:cos:credentials:v1 用途，不回显明文或密文。留空保留现有凭据；更新或清除 Token 须重新填写 SecretId/SecretKey。自动临时凭据轮换尚未接入，到期前需手动更新。
 
-配置只接受腾讯云官方桶名/地域格式，不提供自定义地址；SDK 使用 HTTPS、超时和重定向拒绝。连接错误脱敏，失败不会显示测试通过。测试网络调用在事务外执行，返回后复核管理员会话、密码摘要、认证策略和配置 revision，过时结果不得用于启用。配置保存、切换和测试均留审计；限流和 CSRF/管理员鉴权在 API 实施。
+Endpoint 必须为与桶和地域匹配的腾讯云 COS 桶源站域名，例如 `https://hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com`，也支持对应的 tencentcos.cn 域名；不接受任意服务器地址。CDN 可填写自有公网域名，例如 `https://cdn.example.com`。两者均支持省略 https://、末尾斜杠和前后空白，保存时统一为小写 HTTPS origin；禁止路径、端口、查询参数、片段、用户凭据、IP 和本地域名。SDK 使用指定 Endpoint、HTTPS、超时和重定向拒绝，关闭 SDK 自动切换域名，避免请求绕过指定源站。连接错误脱敏，失败不会显示测试通过。测试网络调用在事务外执行，返回后复核管理员会话、密码摘要、认证策略和配置 revision，过时结果不得用于启用。配置保存、切换和测试均留审计；限流和 CSRF/管理员鉴权在 API 实施。
 
 建议使用受限 CAM 子账号。桶级测试需要 GetBucketACL，应用前缀下需要 PutObject/GetObject/DeleteObject。私有 ACL 检查不替代云端 IAM/桶策略审查，请勿额外配置匿名公开访问策略。SDK 和最小权限说明见[腾讯云官方文档](https://cloud.tencent.com/document/product/436/8629)。
+
+## Endpoint 与公开 CDN
+
+| 配置           | 上传、删除、桶检查与连接测试读取 | 用户查看/下载                          |
+| -------------- | -------------------------------- | -------------------------------------- |
+| 仅 Endpoint    | Endpoint                         | Endpoint 的短期 COS 签名链接           |
+| Endpoint + CDN | Endpoint                         | CDN 域名 + 原始对象键的公开 HTTPS 链接 |
+
+CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临时 Token，不需要 CDN 鉴权密钥；链接没有应用签名过期时间。私有桶本身仍保持私有，需要管理员在腾讯云完成 CDN 域名、CNAME、HTTPS 及私有桶回源授权，公开 CDN 的任意链接持有者可以访问文件。腾讯云的[CDN 加速说明](https://cloud.tencent.com/document/product/436/18670)与[预签名下载说明](https://cloud.tencent.com/document/product/436/14116)解释了 CDN 与 COS 签名的区别。
+
+配置 CDN 后，同桶同地域的既有文件和新文件均默认走 CDN，不受对象前缀变更影响；停用 COS 只改变新写入位置，同桶旧 COS 文件仍按此下载配置访问。CDN 留空或清除后恢复 Endpoint 签名下载，无需迁移文件。换桶/地域后，当前 CDN 不用于历史其他桶，旧素材仍从其原始桶的官方 Endpoint 签名访问，避免错误指向新桶。清除配置不清除云端 CDN 缓存，需要时在腾讯云另行刷新。
+
+连接测试只验证 Endpoint 的私有桶权限、写入、原始字节读取和删除，不向公开 CDN 发起请求，也不声称验证了 CDN 的 DNS、缓存或回源。测试文件始终从 Endpoint 读取，避免缓存影响连接测试。CDN 不可用时不自动回退源站，请修正或清空配置。
+
+追加迁移 `202610240005_cos_domains` 为 StorageSettings 增加 endpoint 和 cdnDomain。已有桶自动回填原始官方 Endpoint，CDN 默认 NULL，保留原启用状态、凭据、revision 和测试记录；首次空配置仍默认本地。升级应用使用正式迁移入口，不改写已发布迁移。
 
 ## 本地持久化与切换
 
@@ -25,7 +40,7 @@
 - StorageManager.forWrite 每次读取数据库开关，返回 store、driver、bucket、region、prefix 的快照。调用方一次请求使用同一快照，Asset 保存实际 storageDriver/bucket/region/objectKey。forAsset 按素材原位置选存储，不能用当前默认驱动猜测旧文件位置。
 - 关闭 COS 不会删除或迁移云文件，本地旧文件也不随开启 COS 而迁移。旧 COS 文件仍用后台保存的凭据访问原桶；换桶/换凭据后须保留这些凭据对历史位置的权限。当前不提供自动迁移、历史凭据管理或自动轮换。
 
-对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；生成模块的 `/generations/assets/:id/download` 已先检查 Asset.userId，再通过 forAsset 签发五分钟下载链接。当前没有任意 key 的公开签名、上传或删除入口，图片生成与素材权限见 GENERATION.md。
+对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；生成模块的 `/generations/assets/:id/download` 先检查 Asset.userId，再通过 forAsset 取得链接。API 返回 `{url, expiresIn}`：本地或 COS 源站签名为 300 秒，公开 CDN 为 NULL；两端图片预览与下载共用此 URL，并准确显示链接类型。当前没有任意 key 的公开签名、上传或删除入口，图片生成与素材权限见 GENERATION.md。
 
 ## 部署与备份
 
@@ -35,8 +50,8 @@
 
 ## API 与验证
 
-- GET /admin/storage：仅返回配置和 hasCredentials/hasSecurityToken。
-- POST /admin/storage：revision、currentPassword、enabled；可选 configuration 和完整 credentials。带配置的保存使测试失效，先停用再修改。
+- GET /admin/storage：仅返回非秘密配置（含 endpoint、cdnDomain）和 hasCredentials/hasSecurityToken。
+- POST /admin/storage：revision、currentPassword、enabled；可选 configuration 和完整 credentials。configuration 内 endpoint 必填，cdnDomain 可省略、NULL 或空字符串（清除）；带配置的保存使测试失效，先停用再修改。
 - POST /admin/storage/test：revision、currentPassword，测试已保存配置。
 - GET /storage/local-download：只接受服务端签名的对象、过期时间和签名，不依赖当前默认存储开关。
 

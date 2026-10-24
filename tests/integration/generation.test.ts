@@ -410,6 +410,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     expect((await engine.view(broken.view.id, userId)).status).toBe('UNKNOWN');
     const bytes = new Map<string, Buffer>();
     const store = {
+      publicDownloads: false,
       put: async (key: string, data: Buffer) => {
         bytes.set(key, data);
       },
@@ -439,6 +440,10 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       expect(original).toHaveBeenCalledWith(
         expect.objectContaining({ storageDriver: 'cos', bucket: 'private-123456' }),
       );
+      store.publicDownloads = true;
+      const cdn = await user.get(`/api/v1/generations/assets/${asset.id}/download`).expect(200);
+      expect(cdn.body.expiresIn).toBeNull();
+      await stranger.get(`/api/v1/generations/assets/${asset.id}/download`).expect(404);
     } finally {
       write.mockRestore();
       original.mockRestore();

@@ -304,7 +304,10 @@ export class GenerationEngine {
     const asset = await this.db.asset.findFirst({ where: { id, userId } });
     if (!asset) invalid('素材不存在', 404);
     const store = await this.storage.forAsset(asset);
-    return { url: await store.signedDownloadUrl(asset.objectKey, 300), expiresIn: 300 };
+    return {
+      url: await store.signedDownloadUrl(asset.objectKey, 300),
+      expiresIn: store.publicDownloads ? null : 300,
+    };
   }
   async execute(id: string, delta: (text: string) => void = () => {}) {
     const original = await this.db.aiRequest.findUnique({

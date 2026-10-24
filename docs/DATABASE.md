@@ -89,3 +89,5 @@ User 是业务数据和计费归属边界。新增微信支付四表后共 35 �
 新增 202610240003_wechat_native：WechatSettings 单例与 revision/启用条件、只追加 WechatConfiguration 加密配置版本、WechatPayment 原扫码单/租约/收款凭据/开通核对状态、WechatReconciliation 异步日账单及不可变完成报告。商户单号、系统订单和微信交易号唯一；配置/订单/商品描述与到账快照不可改写，资金收据及报告不可删除；订单 paymentProvider 扩展为 WECHAT 且一旦绑定不得更改。共七份迁移、35 张表，不改写之前迁移。详见 WECHAT-PAY.md。
 
 新增 202610240004_password_recovery：EmailVerification 允许 `RESET_PASSWORD`，数据库要求此用途具备 userId 与 credentialHash；保留原有次数、邮箱归一化和有效期约束。OutboxEvent 增加认领租约、尝试次数、下次尝试时间和固定错误码，次数不可为负；找回邮件只保存绑定事件 UUID 的认证加密正文，投递后清空。共八份迁移，仍为 35 张表。升级使用正式迁移入口，不改写已发布文件。
+
+新增 202610240005_cos_domains：StorageSettings 增加 endpoint（COS 配置必填）及可空的 cdnDomain。既有桶按 bucket/region 回填原官方 Endpoint，保留启用和测试状态；SQL 约束 Endpoint 与桶/地域匹配，公开 CDN 为归一化 HTTPS 根域名。共九份迁移，仍为 35 张表。上传/删除使用 Endpoint，下载按可选公开 CDN 分流，详见 COS.md。

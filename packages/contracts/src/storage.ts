@@ -4,6 +4,8 @@ export interface StorageView {
   revision: number;
   bucket: string;
   region: string;
+  endpoint: string;
+  cdnDomain: string | null;
   prefix: string;
   signedUrlTtlSeconds: number;
   hasCredentials: boolean;

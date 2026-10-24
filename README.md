@@ -102,6 +102,8 @@ pnpm test:integration
 
 ## 构建后运行
 
+COS 在后台「文件存储」配置：Endpoint 为必填桶源站域名，公开 CDN 加速域名可选；上传和删除始终使用 Endpoint，配置 CDN 后查看/下载使用无签名的 CDN 公开链接，未配置则使用 Endpoint 签名链接。已有桶配置通过新增迁移自动补齐 Endpoint。详见 [COS 接入](docs/COS.md)。
+
 ```sh
 node --env-file=.env dist/apps/api/src/main.js
 node --env-file=.env dist/apps/worker/src/main.js
