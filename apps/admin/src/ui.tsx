@@ -19,6 +19,11 @@ const paths = {
       <path d="M3 9h18M6 15h4" />
     </>
   ),
+  speaker: (
+    <>
+      <path d="M4 9h4l9-5v16l-9-5H4V9Zm4 6 2 6h3l-2-5M21 8a8 8 0 0 1 0 8" />
+    </>
+  ),
   mail: (
     <>
       <rect x="2.5" y="4.5" width="19" height="15" rx="3" />

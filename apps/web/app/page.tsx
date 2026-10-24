@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { FeatureCards, Geometry, Icon } from './ui';
+import { HomePrimaryAction } from './chrome';
 export default function Home() {
   return (
     <div className="home-page">
@@ -13,9 +14,7 @@ export default function Home() {
           </h1>
           <p className="intro">连接 AI 能力，探索更高效的运营与创作。</p>
           <div className="actions">
-            <Link className="button" href="/register">
-              创建账号 <Icon name="arrow" size={19} />
-            </Link>
+            <HomePrimaryAction />
             <Link className="plain-link" href="/pricing">
               查看套餐 <Icon name="external" size={17} />
             </Link>

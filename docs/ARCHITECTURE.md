@@ -31,7 +31,7 @@ packages/database  Prisma Client 工厂
 packages/storage   ObjectStore、持久化本地存储、COS、动态选择与测试内存适配器
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
 packages/billing   个人账户锁、自然月订阅、冻结/结算/到期共用核心
-prisma             30 张表、两份基线与计费/存储追加迁移及约束
+prisma             31 张表、两份基线与计费/存储/公告追加迁移及约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
 ```

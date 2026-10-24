@@ -22,6 +22,11 @@ import {
   WechatPlaceholderController,
 } from './modules/billing/billing.controller';
 import { BillingService } from './modules/billing/billing.service';
+import {
+  AdminAnnouncementsController,
+  AnnouncementsController,
+} from './modules/announcements/announcements.controller';
+import { AnnouncementsService } from './modules/announcements/announcements.service';
 
 import { StorageController, LocalDownloadController } from './modules/storage/storage.controller';
 import { StorageService, CosConnectionProbe } from './modules/storage/storage.service';
@@ -38,6 +43,8 @@ import { StorageService, CosConnectionProbe } from './modules/storage/storage.se
     PublicBillingController,
     AdminBillingController,
     WechatPlaceholderController,
+    AnnouncementsController,
+    AdminAnnouncementsController,
   ],
   providers: [
     InfrastructureService,
@@ -53,6 +60,7 @@ import { StorageService, CosConnectionProbe } from './modules/storage/storage.se
     ChannelsService,
     OpenAiTransport,
     BillingService,
+    AnnouncementsService,
   ],
 })
 export class AppModule {}

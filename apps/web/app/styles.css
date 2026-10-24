@@ -1053,9 +1053,12 @@ input:disabled {
 }
 .overview-detail-grid {
   display: grid;
-  grid-template-columns: 1.7fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin: 20px 0 30px;
+}
+.usage-panel {
+  grid-column: span 2;
 }
 .usage-numbers {
   display: flex;
@@ -1141,6 +1144,55 @@ input:disabled {
 }
 .announcement .empty-state {
   padding: 42px 10px 22px;
+}
+.announcement-list {
+  display: grid;
+  gap: 0;
+  margin-top: 15px;
+}
+.announcement-item {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.announcement-item h3 {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.announcement-item p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 7px 0;
+}
+.announcement-item small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.announcement-pin {
+  color: var(--accent);
+  font-size: 11px;
+  margin-right: 7px;
+}
+.announcement-more {
+  display: inline-flex;
+  margin-top: 14px;
+}
+.announcement-preview .announcement-item p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.announcement-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  margin-top: 22px;
+  font-size: 13px;
 }
 .empty-state {
   text-align: center;
@@ -1794,7 +1846,8 @@ td small {
     font-size: 23px;
   }
   .overview-detail-grid {
-    grid-template-columns: 1.4fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
   }
   .compact.feature-card {
     padding: 20px;
@@ -2229,6 +2282,9 @@ td small {
     grid-template-columns: 1fr;
     gap: 16px;
     margin: 18px 0 26px;
+  }
+  .usage-panel {
+    grid-column: auto;
   }
   .panel {
     padding: 21px;

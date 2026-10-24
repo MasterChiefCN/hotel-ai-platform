@@ -30,6 +30,8 @@ async function mailCode(page: Page, email: string) {
 }
 
 test('网页初始化创建首位管理员，默认用户名密码注册登录及后台隔离', async ({ page }, testInfo) => {
+  await page.goto(web);
+  await expect(page.locator('.hero').getByRole('link', { name: /登录账号/ })).toBeVisible();
   await page.goto(`${web}/register`);
   await expect(page.getByRole('heading', { name: '欢迎使用 Hotel AI' })).toBeVisible();
   await expect(page.getByLabel('一次性安装码')).toHaveCount(0);
@@ -50,6 +52,53 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await login(page, 'REGULAR_USER');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('account.png'), fullPage: true });
+});
+
+test('系统公告从后台发布到控制台，首页按钮和概览卡片随状态更新', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '系统公告' }).click();
+  await page.getByRole('button', { name: '新建公告' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建公告' });
+  await dialog.getByLabel('标题').fill('平台公告浏览器验证');
+  await dialog.getByLabel('正文（纯文本）').fill('平台通知已发布。');
+  await dialog.getByRole('switch', { name: '发布' }).click();
+  await dialog.getByRole('button', { name: '保存公告' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto(web);
+  await expect(page.locator('.hero').getByRole('link', { name: /进入控制台/ })).toBeVisible();
+  await page.goto(`${web}/dashboard`);
+  await expect(page.locator('.announcement').getByText('平台公告浏览器验证')).toBeVisible();
+  const firstStat = await page.locator('.stat-card').first().boundingBox();
+  const lastStat = await page.locator('.stat-card').last().boundingBox();
+  const usage = await page.locator('.usage-panel').boundingBox();
+  const announcement = await page.locator('.announcement').boundingBox();
+  expect(Math.abs(firstStat!.x - usage!.x)).toBeLessThan(2);
+  expect(Math.abs(lastStat!.x - announcement!.x)).toBeLessThan(2);
+  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await login(page, 'regular_user');
+  await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
+  await expect(page.locator('.announcement').getByText('平台公告浏览器验证')).toBeVisible();
+  await page.getByRole('button', { name: '退出登录', exact: true }).click();
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '系统公告' }).click();
+  await page
+    .getByRole('row')
+    .filter({ hasText: '平台公告浏览器验证' })
+    .getByRole('button', { name: '删除' })
+    .click();
+  await page
+    .getByRole('dialog', { name: '删除公告' })
+    .getByRole('button', { name: '确认删除' })
+    .click();
+  await expect(page.getByText('公告已删除')).toBeVisible();
 });
 
 test('后台保存渠道后自动拉取、确认模型、测试连接并配置平台路由和价格', async ({

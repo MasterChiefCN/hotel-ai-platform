@@ -102,6 +102,22 @@ model PlatformSettings {
   authPolicyVersion Int       @default(1)
 }
 
+model Announcement {
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String    @db.VarChar(120)
+  content     String    @db.VarChar(5000)
+  published   Boolean   @default(false)
+  pinned      Boolean   @default(false)
+  startsAt    DateTime? @db.Timestamptz(3)
+  endsAt      DateTime? @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([published, pinned, publishedAt])
+  @@index([updatedAt])
+}
+
 model SmtpSettings {
   id                   String   @id @default("default") @db.VarChar(20)
   host                 String   @db.VarChar(253)

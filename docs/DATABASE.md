@@ -12,7 +12,7 @@
 | 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                |
 | 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger |
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                            |
-| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent                                         |
+| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement                           |
 
 ```mermaid
 erDiagram
@@ -41,7 +41,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界，共 30 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。
+User 是业务数据和计费归属边界。新增 Announcement 后共 31 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 
@@ -75,4 +75,6 @@ User 是业务数据和计费归属边界，共 30 张表。每个用户一个 C
 
 账号/SMTP、套餐订阅、自然月发放/到期、冻结/结算/释放/未知核对状态已实现。账务服务锁个人账户，限制同一有效订阅、同套餐连续续订及唯一周期发放。后续仍需：找回密码、邮箱变更、用户模型网关与实际费用计算、Outbox 派发、微信支付和真实账目对账。
 
-新增 202610230004_storage：StorageSettings 单例、加密凭据与配置 revision、有效期/启用前提约束；Asset.storageDriver 区分本地/COS，已有记录标为 cos、新增默认 local。共四份迁移、30 张表；当前用户版本可正式 migrate deploy 升级，不改写已发布迁移。
+新增 202610230004_storage：StorageSettings 单例、加密凭据与配置 revision、有效期/启用前提约束；Asset.storageDriver 区分本地/COS，已有记录标为 cos、新增默认 local。
+
+新增 202610240001_announcements：Announcement 保存公告正文、发布和置顶状态及可选的展示窗口；SQL 约束要求标题、正文非空、展示结束晚于开始，并使发布状态与发布时间一致。共五份迁移、31 张表；不改写已发布迁移。

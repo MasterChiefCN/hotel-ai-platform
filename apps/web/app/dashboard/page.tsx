@@ -4,6 +4,7 @@ import { yuan } from '../../../../packages/contracts/src/billing';
 import { date, ErrorNotice, FeatureCards, Icon, number, PageHeading, Skeleton } from '../ui';
 import { useDashboard } from './shell';
 import Usage from './usage';
+import AnnouncementPreview from './announcement-preview';
 export default function Dashboard() {
   const { user, summary, summaryError, refresh } = useDashboard();
   return (
@@ -59,11 +60,7 @@ export default function Dashboard() {
                 <Icon name="speaker" size={21} />
                 系统公告
               </h2>
-              <div className="empty-state">
-                <Icon name="document" size={32} />
-                <h3>暂无公告</h3>
-                <p>平台通知将在这里显示。</p>
-              </div>
+              <AnnouncementPreview />
             </section>
           </div>
         </>

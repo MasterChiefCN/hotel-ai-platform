@@ -26,6 +26,7 @@ const Smtp = lazy(() => import('./smtp'));
 const Channels = lazy(() => import('./channels'));
 const Billing = lazy(() => import('./billing'));
 const Storage = lazy(() => import('./storage'));
+const Announcements = lazy(() => import('./announcements'));
 const modules = [
   {
     key: 'users',
@@ -47,6 +48,13 @@ const modules = [
     group: '平台管理',
     icon: 'credits',
     keywords: 'billing plan credit payment 套餐 积分 订阅 订单 支付',
+  },
+  {
+    key: 'announcements',
+    label: '系统公告',
+    group: '平台管理',
+    icon: 'speaker',
+    keywords: 'announcement notice 系统 公告 通知 发布',
   },
   {
     key: 'storage',
@@ -369,6 +377,8 @@ function App() {
               <Storage />
             ) : selected === 'channels' ? (
               <Channels />
+            ) : selected === 'announcements' ? (
+              <Announcements />
             ) : (
               <Billing />
             )}
@@ -390,7 +400,7 @@ function App() {
         }
       >
         <p>
-          在侧栏搜索并进入用户、渠道模型、套餐积分、文件存储或邮件设置。支持直接收藏当前模块的网址。
+          在侧栏搜索并进入用户、渠道模型、套餐积分、系统公告、文件存储或邮件设置。支持直接收藏当前模块的网址。
         </p>
         <p>
           套餐按北京时间自然月计费，未使用积分不结转。微信支付尚未接入，当前由管理员确认线下收款。
