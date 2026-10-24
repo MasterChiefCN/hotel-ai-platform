@@ -99,7 +99,7 @@ export class MailService {
         });
         await tx.session.update({
           where: { id: sessionId },
-          data: { authPolicyVersion: policy.authPolicyVersion, emailMfaVerified: data.enabled },
+          data: { authPolicyVersion: policy.authPolicyVersion },
         });
         await tx.emailVerification.deleteMany({});
       }

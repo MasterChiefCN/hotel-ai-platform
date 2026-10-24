@@ -19,7 +19,6 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<string>();
-  const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -68,28 +67,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             ? { email, verificationToken: challenge, code }
             : {}),
         });
-      else {
-        const result = challenge
-          ? await api<LoginResult>('/auth/login/verify', 'POST', {
-              verificationToken: challenge,
-              code,
-            })
-          : await api<LoginResult>('/auth/login', 'POST', {
-              identifier: username,
-              password,
-              ...(needsEmail ? { email } : {}),
-            });
-        if ('requiresEmailVerification' in result) {
-          setNeedsEmail(result.requiresEmail);
-          setChallenge(result.verificationToken);
-          setNotice(
-            result.requiresEmail
-              ? '平台已开启邮箱验证，请补绑邮箱后继续。'
-              : `验证码已发送至 ${result.email}，输入验证码完成登录。`,
-          );
-          return;
-        }
-      }
+      else await api<LoginResult>('/auth/login', 'POST', { identifier: username, password });
       router.replace('/dashboard');
       router.refresh();
     } catch (e) {
@@ -99,13 +77,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
     }
   }
   const title =
-    mode === 'setup'
-      ? '欢迎使用智宿AI'
-      : mode === 'register'
-        ? '创建你的账号'
-        : challenge
-          ? '验证你的邮箱'
-          : '欢迎回来';
+    mode === 'setup' ? '欢迎使用智宿AI' : mode === 'register' ? '创建你的账号' : '欢迎回来';
   return (
     <section className="auth">
       {mode === 'setup' && <p className="eyebrow">首次安装</p>}
@@ -145,7 +117,6 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                 required
                 pattern={mode === 'login' ? undefined : '[a-zA-Z][a-zA-Z0-9_]{2,31}'}
                 maxLength={mode === 'login' ? 254 : 32}
-                disabled={mode === 'login' && Boolean(challenge)}
               />
             </label>
             {mode !== 'login' && (
@@ -166,7 +137,6 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                   maxLength={128}
                   required
                   placeholder={mode === 'login' ? '输入密码' : '至少 12 位'}
-                  disabled={mode === 'login' && Boolean(challenge)}
                 />
                 <button
                   type="button"
@@ -180,7 +150,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
               </span>
             </label>
             {mode !== 'login' && <small>至少 12 位，建议使用密码管理器生成。</small>}
-            {((mode === 'register' && options?.emailVerificationRequired) || needsEmail) && (
+            {mode === 'register' && options?.emailVerificationRequired && (
               <label>
                 邮箱
                 <input
@@ -205,7 +175,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                 {cooldown ? `${cooldown} 秒后重新发送` : '发送邮箱验证码'}
               </button>
             )}
-            {(challenge || (mode === 'register' && options?.emailVerificationRequired)) && (
+            {mode === 'register' && options?.emailVerificationRequired && (
               <label>
                 邮件验证码
                 <input
@@ -233,30 +203,15 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                   ? '创建管理员并进入控制台'
                   : mode === 'register'
                     ? '注册并进入控制台'
-                    : challenge
-                      ? '验证并进入控制台'
-                      : '登录'}
+                    : '登录'}
             </button>
-            {mode === 'login' && challenge && (
-              <button
-                type="button"
-                className="outline"
-                onClick={() => {
-                  setChallenge(undefined);
-                  setCode('');
-                  setNotice('');
-                }}
-              >
-                重新输入账号 / 获取验证码
-              </button>
-            )}
           </form>
           {mode === 'login' && (
             <p className="auth-recovery">
               <Link href="/forgot-password">忘记密码？</Link>
             </p>
           )}
-          {mode === 'login' && options?.wechatLoginAvailable && !challenge && (
+          {mode === 'login' && options?.wechatLoginAvailable && (
             <div className="wechat-login-entry">
               <p className="auth-divider">其他登录方式</p>
               <Link className="button outline wechat-button" href="/login/wechat">
@@ -277,7 +232,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
           <p className="auth-note">
             {mode === 'setup'
               ? '初始化完成后，此入口将自动关闭。'
-              : options?.emailVerificationRequired
+              : mode === 'register' && options?.emailVerificationRequired
                 ? '平台已开启邮件验证，请验证邮箱后继续。'
                 : mode === 'register'
                   ? '默认无需邮箱，创建账号即可进入控制台。'

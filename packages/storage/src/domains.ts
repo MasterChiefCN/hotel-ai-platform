@@ -19,10 +19,3 @@ export function normalizeStorageDomain(value: string): string {
 export function defaultCosEndpoint(bucket: string, region: string): string {
   return `https://${bucket}.cos.${region}.myqcloud.com`;
 }
-
-export function isCosEndpoint(endpoint: string, bucket: string, region: string): boolean {
-  return (
-    endpoint === defaultCosEndpoint(bucket, region) ||
-    endpoint === `https://${bucket}.cos.${region}.tencentcos.cn`
-  );
-}

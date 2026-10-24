@@ -45,7 +45,7 @@ export class SocialLoginController {
   private respond(
     req: Request,
     res: Response,
-    result: Awaited<ReturnType<SocialLoginService['link']>>,
+    result: Awaited<ReturnType<SocialLoginService['register']>>,
   ) {
     if ('token' in result) {
       this.security.setSession(req, res, result.token, result.expiresAt);
@@ -93,13 +93,6 @@ export class SocialLoginController {
   @Post('wechat/cancel') cancel(@Req() req: Request) {
     return this.social.cancel(req);
   }
-  @Post('wechat/login') async login(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @Body() body: unknown,
-  ) {
-    return this.respond(req, res, await this.social.login(req, body));
-  }
   @Post('wechat/link') async link(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -116,13 +109,6 @@ export class SocialLoginController {
     @Body() body: unknown,
   ) {
     return this.respond(req, res, await this.social.register(req, body));
-  }
-  @Post('wechat/verify') async verify(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @Body() body: unknown,
-  ) {
-    return this.respond(req, res, await this.social.verify(req, body));
   }
   @Get('identities/wechat') @UseGuards(SessionGuard) identity(@Req() req: AuthRequest) {
     return this.social.identityView(req.identity);

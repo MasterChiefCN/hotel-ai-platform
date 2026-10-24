@@ -9,6 +9,7 @@ import { Brand, ComingBadge, ErrorNotice, Icon, Skeleton } from '../ui';
 import Modal from '../modal';
 import { takePlan } from '../subscription-intent';
 import Subscription from './subscription';
+import NativePayment from './billing/payment';
 
 interface DashboardState {
   user: UserView;
@@ -17,6 +18,7 @@ interface DashboardState {
   refresh(): Promise<void>;
   revision: number;
   openSubscription(planId: string): void;
+  openPayment(orderId: string): void;
 }
 const DashboardContext = createContext<DashboardState | null>(null);
 export function useDashboard() {
@@ -48,6 +50,7 @@ export default function DashboardShell({
   const [busy, setBusy] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState<string>();
+  const [paying, setPaying] = useState<string>();
   const refresh = useCallback(async () => {
     const results = await Promise.allSettled([
       api<UserView>('/auth/me'),
@@ -181,7 +184,15 @@ export default function DashboardShell({
   const label = links.find((link) => link.href === path)?.label ?? '账号设置';
   return (
     <DashboardContext.Provider
-      value={{ user, summary, summaryError, refresh, revision, openSubscription: setSelected }}
+      value={{
+        user,
+        summary,
+        summaryError,
+        refresh,
+        revision,
+        openSubscription: setSelected,
+        openPayment: setPaying,
+      }}
     >
       <div className="console-shell">
         <a href="#main-content" className="skip-link">
@@ -228,11 +239,20 @@ export default function DashboardShell({
           key={selected}
           planId={selected}
           onClose={() => setSelected(undefined)}
-          onComplete={async () => {
+          onComplete={async (order, payWithWechat) => {
             setSelected(undefined);
-            await refresh();
+            if (payWithWechat && order.status === 'PENDING') setPaying(order.id);
             router.push('/dashboard/billing');
+            await refresh();
           }}
+        />
+      )}
+      {paying && (
+        <NativePayment
+          key={paying}
+          orderId={paying}
+          onClose={() => setPaying(undefined)}
+          onPaid={refresh}
         />
       )}
     </DashboardContext.Provider>

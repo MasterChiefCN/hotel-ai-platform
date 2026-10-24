@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { migrationFolders } from './migrations';
 import { createServer } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -38,7 +39,7 @@ export async function testDatabase() {
       `postgresql://postgres:postgres@${socket.getServerConn()}/postgres?connection_limit=1&sslmode=disable`,
     );
   }
-  for (const folder of (await readdir('prisma/migrations')).filter((f) => /^\d/.test(f)).sort()) {
+  for (const folder of await migrationFolders()) {
     const sql = await readFile(`prisma/migrations/${folder}/migration.sql`, 'utf8');
     if (pg) await pg.query(sql);
     else await embedded!.exec(sql);

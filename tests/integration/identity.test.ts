@@ -312,11 +312,12 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     );
     expect((await owner.get('/api/v1/auth/me')).body.emailVerifiedAt).toBeTruthy();
   });
-  it('开启 SMTP 后旧会话吊销，密码校验完成也不能跳过邮件登录；原无邮箱账号可补绑', async () => {
+  it('开启注册邮箱验证仍吊销旧会话，用户名密码登录不需要验证码，邮箱可主动绑定', async () => {
     await post(owner, '/admin/smtp', { ...fixture.smtpConfig, enabled: true });
     await member.get('/api/v1/auth/me').expect(401);
     await owner.get('/api/v1/auth/me').expect(200);
-    const needs = (
+    const sent = fixture.messages.length;
+    const result = (
       await post(
         member,
         '/auth/login',
@@ -325,26 +326,26 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
         200,
       )
     ).body;
-    expect(needs.requiresEmail).toBe(true);
+    expect(result.user.id).toBe(memberId);
+    expect(result.requiresEmailVerification).toBeUndefined();
+    expect(fixture.messages).toHaveLength(sent);
+    await member.get('/api/v1/auth/me').expect(200);
     const proof = (
       await post(
         member,
-        '/auth/login',
-        { identifier: 'member_one', password: fixturePassword, email: 'member@example.test' },
+        '/auth/email/code',
+        { email: 'member@example.test', password: fixturePassword },
         'post',
         200,
       )
     ).body;
-    expect(proof.requiresEmailVerification).toBe(true);
-    await member.get('/api/v1/auth/me').expect(401);
     await post(
       member,
-      '/auth/login/verify',
+      '/auth/email/verify',
       { verificationToken: proof.verificationToken, code: fixture.code('member@example.test') },
       'post',
       200,
     );
-    await member.get('/api/v1/auth/me').expect(200);
   });
   it('开启 SMTP 后邮箱注册强制验证码，验证码次数、重放和重复邮箱均受保护', async () => {
     const newcomer = agent();
@@ -400,25 +401,19 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await post(newcomer, '/auth/register', payload, 'post', 400);
     await post(newcomer, '/auth/register-code', { email: 'NEW@example.test' }, 'post', 409);
   });
-  it('邮箱登录仍要求密码和新验证码；退出及修改密码不可复用旧挑战', async () => {
+  it('邮箱加密码直接登录；改密吊销其他设备，旧密码和旧验证码入口均失效', async () => {
     await fixture.database.authRateLimit.deleteMany({});
     const device = agent();
-    const proof = (
-      await post(
-        device,
-        '/auth/login',
-        { identifier: 'MEMBER@EXAMPLE.TEST', password: fixturePassword },
-        'post',
-        200,
-      )
-    ).body;
+    const count = fixture.messages.length;
     await post(
       device,
-      '/auth/login/verify',
-      { verificationToken: proof.verificationToken, code: fixture.code('member@example.test') },
+      '/auth/login',
+      { identifier: 'MEMBER@EXAMPLE.TEST', password: fixturePassword },
       'post',
       200,
     );
+    await device.get('/api/v1/auth/me').expect(200);
+    expect(fixture.messages).toHaveLength(count);
     await post(
       member,
       '/auth/password',
@@ -430,9 +425,9 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await post(
       device,
       '/auth/login/verify',
-      { verificationToken: proof.verificationToken, code: fixture.code('member@example.test') },
+      { verificationToken: 'a'.repeat(43), code: '000000' },
       'post',
-      400,
+      404,
     );
     await post(
       device,
@@ -476,37 +471,32 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     );
     await device.get('/api/v1/auth/me').expect(200);
   });
-  it('密码变化后即使验证码记录重新出现，也不能使用旧密码签发的登录凭证', async () => {
+  it('邮件服务失败不影响密码登录，SMTP 开启也不会发出登录验证码', async () => {
     await fixture.database.authRateLimit.deleteMany({});
     await post(owner, '/admin/smtp', { ...fixture.smtpConfig, enabled: true });
-    const device = agent();
-    const proof = (
+    const device = agent(),
+      count = fixture.messages.length;
+    fixture.rejectMail(true);
+    try {
       await post(
         device,
         '/auth/login',
-        { identifier: 'other_hotel', password: fixturePassword, email: 'other@example.test' },
+        { identifier: 'other_hotel', password: 'incorrect-password' },
+        'post',
+        401,
+      );
+      await post(
+        device,
+        '/auth/login',
+        { identifier: 'other_hotel', password: fixturePassword },
         'post',
         200,
-      )
-    ).body;
-    const user = await fixture.database.user.findUniqueOrThrow({ where: { id: outsiderId } });
-    const { hashPassword } = await import('../../packages/security/src');
-    await fixture.database.user.update({
-      where: { id: outsiderId },
-      data: { passwordHash: await hashPassword('new-strong-password-for-race') },
-    });
-    await post(
-      device,
-      '/auth/login/verify',
-      { verificationToken: proof.verificationToken, code: fixture.code('other@example.test') },
-      'post',
-      401,
-    );
-    await device.get('/api/v1/auth/me').expect(401);
-    await fixture.database.user.update({
-      where: { id: outsiderId },
-      data: { passwordHash: user.passwordHash },
-    });
+      );
+      await device.get('/api/v1/auth/me').expect(200);
+      expect(fixture.messages).toHaveLength(count);
+    } finally {
+      fixture.rejectMail(false);
+    }
     await post(owner, '/admin/smtp', fixture.smtpConfig);
   });
 });

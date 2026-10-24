@@ -468,63 +468,43 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     expect((await a.client.get('/api/v1/auth/identities/wechat')).body.linked).toBe(true);
     expect(await f.database.externalIdentity.count({ where: { userId: b.user.id } })).toBe(0);
   });
-  it('已关联微信仍需邮件验证码，正常登录验证码不能用作关联证明，重放失败', async () => {
+  it('SMTP 开启时已关联微信扫码直接登录，不发验证码，旧邮件登录入口已移除', async () => {
     await enable();
     const a = await associated();
-    const email = 'wechat-login@example.test';
     await f.database.user.update({
       where: { id: a.user.id },
-      data: { email, emailVerifiedAt: new Date() },
+      data: { email: 'wechat-login@example.test', emailVerifiedAt: new Date() },
     });
     await write(admin, '/admin/smtp', { ...f.smtpConfig });
     await f.database.smtpSettings.update({ where: { id: 'default' }, data: { enabled: true } });
-    const browser = agent();
-    expect((await identify(browser, a.openid)).response.headers.location).toBe('/login/wechat');
-    await browser.get('/api/v1/auth/me').expect(401);
-    const challenge = (await write(browser, '/auth/wechat/login')).body;
-    expect(challenge.requiresEmailVerification).toBe(true);
-    await write(
-      browser,
-      '/auth/login/verify',
-      { verificationToken: challenge.verificationToken, code: f.code(email) },
-      400,
-    );
-    const entered = await write(browser, '/auth/wechat/verify', {
-      verificationToken: challenge.verificationToken,
-      code: f.code(email),
-    });
-    expect(entered.body.user.id).toBe(a.user.id);
+    const browser = agent(),
+      count = f.messages.length;
+    const proofs = await f.database.emailVerification.count({ where: { purpose: 'WECHAT' } });
+    expect((await identify(browser, a.openid)).response.headers.location).toBe('/dashboard');
+    expect((await browser.get('/api/v1/auth/me').expect(200)).body.id).toBe(a.user.id);
+    expect(f.messages).toHaveLength(count);
+    expect(await f.database.emailVerification.count({ where: { purpose: 'WECHAT' } })).toBe(proofs);
+    await write(browser, '/auth/wechat/login', {}, 404);
     await write(
       browser,
       '/auth/wechat/verify',
-      { verificationToken: challenge.verificationToken, code: f.code(email) },
-      400,
+      { verificationToken: 'a'.repeat(43), code: '000000' },
+      404,
     );
-    const session = (await browser.get('/api/v1/auth/sessions')).body.find(
-      (x: { current: boolean }) => x.current,
-    );
-    expect(
-      (await f.database.session.findUniqueOrThrow({ where: { id: session.id } })).emailMfaVerified,
-    ).toBe(true);
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId: a.user.id, authMethod: 'WECHAT', revokedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(session.emailMfaVerified).toBe(false);
   });
-  it('无邮箱的已关联账号须先验证平台密码再补绑邮箱，不能只凭微信填写新邮箱', async () => {
+  it('旧无邮箱账号微信扫码登录不补绑邮箱，也不改写原邮箱', async () => {
     await enable();
     const a = await associated();
     await f.database.smtpSettings.update({ where: { id: 'default' }, data: { enabled: true } });
     const browser = agent();
-    await identify(browser, a.openid);
-    await write(browser, '/auth/wechat/login', { email: 'legacy-wechat@example.test' }, 400);
-    const challenge = (
-      await write(browser, '/auth/wechat/login', {
-        password: fixturePassword,
-        email: 'legacy-wechat@example.test',
-      })
-    ).body;
-    await write(browser, '/auth/wechat/verify', {
-      verificationToken: challenge.verificationToken,
-      code: f.code('legacy-wechat@example.test'),
-    });
-    expect((await browser.get('/api/v1/auth/me')).body.emailVerifiedAt).toBeTruthy();
+    expect((await identify(browser, a.openid)).response.headers.location).toBe('/dashboard');
+    const user = (await browser.get('/api/v1/auth/me').expect(200)).body;
+    expect(user).toMatchObject({ id: a.user.id, email: null, emailVerifiedAt: null });
   });
   it('邮件模式注册并关联绑定本次微信事务，另一个浏览器的验证码不可挪用', async () => {
     await enable();
@@ -590,7 +570,7 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     expect(await f.database.creditAccount.count({ where: { userId: winner } })).toBe(1);
     expect(await f.database.externalIdentity.count({ where: { userId: winner } })).toBe(1);
   });
-  it('已有账号关联在邮件验证完成前不创建关系，验证期间改密会使证明失效', async () => {
+  it('SMTP 开启时已有账号凭用户名或邮箱和密码直接关联，不签发邮件证明且会话策略仍生效', async () => {
     await enable();
     const a = await register();
     const email = 'wechat-link@example.test';
@@ -601,39 +581,49 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     await f.database.smtpSettings.update({ where: { id: 'default' }, data: { enabled: true } });
     const browser = agent();
     await identify(browser);
-    const challenge = (
-      await write(browser, '/auth/wechat/link', {
-        identifier: a.user.username,
-        password: fixturePassword,
-      })
-    ).body;
-    expect(challenge.requiresEmailVerification).toBe(true);
+    await write(
+      browser,
+      '/auth/wechat/link',
+      { identifier: email, password: 'Incorrect-password!' },
+      401,
+    );
     expect(await f.database.externalIdentity.count({ where: { userId: a.user.id } })).toBe(0);
     await browser.get('/api/v1/auth/me').expect(401);
-    await write(
-      browser,
-      '/auth/wechat/verify',
-      { verificationToken: challenge.verificationToken, code: '000000' },
-      400,
-    );
-    await f.database.user.update({
-      where: { id: a.user.id },
-      data: { passwordHash: await hashPassword('Changed-link-password!') },
+    const proofs = await f.database.emailVerification.count({ where: { purpose: 'WECHAT' } });
+    const result = await write(browser, '/auth/wechat/link', {
+      identifier: email,
+      password: fixturePassword,
     });
-    await write(
-      browser,
-      '/auth/wechat/verify',
-      { verificationToken: challenge.verificationToken, code: f.code(email) },
-      400,
-    );
-    expect(await f.database.externalIdentity.count({ where: { userId: a.user.id } })).toBe(0);
+    expect(result.body).toMatchObject({ user: { id: a.user.id, email } });
+    expect(result.body.requiresEmailVerification).toBeUndefined();
+    expect(await f.database.emailVerification.count({ where: { purpose: 'WECHAT' } })).toBe(proofs);
+    expect((await browser.get('/api/v1/auth/me').expect(200)).body.id).toBe(a.user.id);
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId: a.user.id, authMethod: 'WECHAT', revokedAt: null },
+    });
+    expect(session).toMatchObject({ emailMfaVerified: false });
+    await expect(
+      f.database.session.update({
+        where: { id: session.id },
+        data: { externalIdentityId: null },
+      }),
+    ).rejects.toThrow();
+    await f.database.session.update({
+      where: { id: session.id },
+      data: { authPolicyVersion: { increment: 1 } },
+    });
+    await browser.get('/api/v1/auth/me').expect(401);
   });
-  it('已有账号完成邮件验证后才关联；不能向其他账号占用的邮箱发出补绑验证码', async () => {
+  it('关联不接受新邮箱，不改写原邮箱；密码验证后直接关联并投递安全通知', async () => {
     await enable();
     const original = await register(),
       occupied = await register();
     const email = 'wechat-link-success@example.test',
       taken = 'wechat-taken@example.test';
+    await f.database.user.update({
+      where: { id: original.user.id },
+      data: { email, emailVerifiedAt: new Date() },
+    });
     await f.database.user.update({
       where: { id: occupied.user.id },
       data: { email: taken, emailVerifiedAt: new Date() },
@@ -646,19 +636,12 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
       browser,
       '/auth/wechat/link',
       { identifier: original.user.username, password: fixturePassword, email: taken },
-      409,
+      400,
     );
     expect(f.messages).toHaveLength(count);
-    const challenge = (
-      await write(browser, '/auth/wechat/link', {
-        identifier: original.user.username,
-        password: fixturePassword,
-        email,
-      })
-    ).body;
-    await write(browser, '/auth/wechat/verify', {
-      verificationToken: challenge.verificationToken,
-      code: f.code(email),
+    await write(browser, '/auth/wechat/link', {
+      identifier: original.user.username,
+      password: fixturePassword,
     });
     expect((await browser.get('/api/v1/auth/me')).body).toMatchObject({
       id: original.user.id,

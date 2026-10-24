@@ -95,3 +95,7 @@ User 是业务数据和计费归属边界。新增微信登录与账号关联后
 新增 202610240006_reference_images：ReferenceImage 保存参考图用户归属、实际位置、尺寸/摘要、状态/期限与清理租约；RequestReference 用同用户复合外键关联请求且只追加。位置、摘要与用户不可改写，清理后保留元数据。ProviderModel 增加显式图片输入方式、数量及 Token 预算，StorageSettings 增加 1–30 天保留期。共十份迁移、37 张表，不改写原迁移。详见 REFERENCE-IMAGES.md。
 
 新增 202610240007_wechat_login：SocialLoginSettings、ExternalIdentity、OAuthTransaction 及 Session 认证来源和同用户外键，合计十一份迁移、40 张表。微信身份双向唯一，关系不可修改或删除；不提供解绑/换绑。邮件证明新增 WECHAT 用途，保留密码找回原约束。详见 WECHAT-LOGIN.md。
+
+新增 202610240008_cos_custom_endpoint：放宽 StorageSettings 的 Endpoint 官方域名匹配限制，支持已绑定的自定义 HTTPS 源站，保留必填与根域名格式约束。配置、凭据、启用和测试状态不变。合计十二份迁移，仍为 40 张表。
+
+登录邮箱验证码已按用户要求移除；密码及微信登录不新增证明字段。已发布 Session.emailMfaVerified 与验证码历史用途字段保留用于兼容，不再作为登录会话有效性的前提。

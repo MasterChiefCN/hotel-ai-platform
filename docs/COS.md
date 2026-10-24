@@ -15,7 +15,7 @@
 
 启用期间配置只读，先停用再修改。修改配置或轮换凭据会使测试记录失效，须重新测试。SecretId、SecretKey 和 Token 整体使用 AES-GCM 认证加密，绑定 storage:cos:credentials:v1 用途，不回显明文或密文。留空保留现有凭据；更新或清除 Token 须重新填写 SecretId/SecretKey。自动临时凭据轮换尚未接入，到期前需手动更新。
 
-Endpoint 必须为与桶和地域匹配的腾讯云 COS 桶源站域名，例如 `https://hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com`，也支持对应的 tencentcos.cn 域名；不接受任意服务器地址。CDN 可填写自有公网域名，例如 `https://cdn.example.com`。两者均支持省略 https://、末尾斜杠和前后空白，保存时统一为小写 HTTPS origin；禁止路径、端口、查询参数、片段、用户凭据、IP 和本地域名。SDK 使用指定 Endpoint、HTTPS、超时和重定向拒绝，关闭 SDK 自动切换域名，避免请求绕过指定源站。连接错误脱敏，失败不会显示测试通过。测试网络调用在事务外执行，返回后复核管理员会话、密码摘要、认证策略和配置 revision，过时结果不得用于启用。配置保存、切换和测试均留审计；限流和 CSRF/管理员鉴权在 API 实施。
+Endpoint 必填，支持腾讯云 COS 官方桶域名，以及已绑定到该桶的自定义源站域名，例如 `https://cos.example.com`；按用户要求，不再校验域名必须匹配桶名和地域。CDN 可填写自有公网域名，例如 `https://cdn.example.com`。两者均支持省略 https://、末尾斜杠和前后空白，保存时统一为小写 HTTPS origin；禁止路径、端口、查询参数、片段、用户凭据、IP 和本地域名。自定义源站通过 SDK 的 Domain 参数用于请求和 Host 签名，配置方式见[腾讯云自定义访问域名说明](https://cloud.tencent.com/document/product/436/55438)。Endpoint 填源站，公开加速域名填 CDN 字段。SDK 保留 HTTPS、超时和重定向拒绝，关闭自动切换域名。连接错误脱敏，失败不会显示测试通过。测试网络调用在事务外执行，返回后复核管理员会话、密码摘要、认证策略和配置 revision，过时结果不得用于启用。配置保存、切换和测试均留审计；限流和 CSRF/管理员鉴权在 API 实施。
 
 建议使用受限 CAM 子账号。桶级测试需要 GetBucketACL，应用前缀下需要 PutObject/GetObject/DeleteObject。私有 ACL 检查不替代云端 IAM/桶策略审查，请勿额外配置匿名公开访问策略。SDK 和最小权限说明见[腾讯云官方文档](https://cloud.tencent.com/document/product/436/8629)。
 
@@ -33,6 +33,8 @@ CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临�
 连接测试只验证 Endpoint 的私有桶权限、写入、原始字节读取和删除，不向公开 CDN 发起请求，也不声称验证了 CDN 的 DNS、缓存或回源。测试文件始终从 Endpoint 读取，避免缓存影响连接测试。CDN 不可用时不自动回退源站，请修正或清空配置。
 
 追加迁移 `202610240005_cos_domains` 为 StorageSettings 增加 endpoint 和 cdnDomain。已有桶自动回填原始官方 Endpoint，CDN 默认 NULL，保留原启用状态、凭据、revision 和测试记录；首次空配置仍默认本地。升级应用使用正式迁移入口，不改写已发布迁移。
+
+追加第十二份迁移 `202610240008_cos_custom_endpoint`，将数据库的官方域名匹配限制改为 HTTPS 根域名格式约束，前端和 API 同步放开。迁移不改写既有配置、凭据、启用和测试状态；保存新的自定义 Endpoint 后，仍按原流程测试再启用。
 
 ## 本地持久化与切换
 

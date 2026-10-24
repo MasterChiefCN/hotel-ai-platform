@@ -58,7 +58,11 @@ export default function WechatLogin() {
           const prior = await api<WechatFlowView>('/auth/wechat/flow').catch(() => undefined);
           if (prior?.purpose === 'TEST' && prior.state !== 'DONE')
             return { flow: prior, error: '测试页面已刷新或失效，请返回管理后台重新发起扫码验证。' };
-          if (prior && ['IDENTIFIED', 'EMAIL', 'DONE'].includes(prior.state)) {
+          if (
+            prior &&
+            (prior.state === 'DONE' ||
+              (!prior.linked && ['IDENTIFIED', 'EMAIL'].includes(prior.state)))
+          ) {
             const me = prior.purpose === 'BIND' ? await api<UserView>('/auth/me') : undefined;
             return {
               flow: { ...prior, state: prior.state === 'EMAIL' ? 'IDENTIFIED' : prior.state },
@@ -164,52 +168,27 @@ export default function WechatLogin() {
     setError('');
     setNotice('');
     try {
-      const result =
-        flow?.state === 'EMAIL' && challenge
-          ? await api<WechatResult>('/auth/wechat/verify', 'POST', {
-              verificationToken: challenge,
-              code,
-            })
-          : flow?.linked
-            ? await api<WechatResult>('/auth/wechat/login', 'POST', {
-                ...(flow.needsEmail ? { password, email } : {}),
-              })
-            : mode === 'register'
-              ? await api<WechatResult>('/auth/wechat/register', 'POST', {
-                  username,
-                  password,
-                  ...(flow?.emailRequired ? { email, verificationToken: challenge, code } : {}),
-                })
-              : await api<WechatResult>('/auth/wechat/link', 'POST', {
-                  identifier: username,
-                  password,
-                  ...(flow?.emailRequired && email ? { email } : {}),
-                });
-      if ('requiresEmailVerification' in result) {
-        setChallenge(result.verificationToken);
-        setCode('');
-        setPassword('');
-        setCooldown(60);
-        setFlow(await api<WechatFlowView>('/auth/wechat/flow'));
-        setNotice(`验证码已发送至 ${result.email}，完成验证后继续。`);
-      } else
-        window.location.assign(flow?.purpose === 'BIND' ? '/dashboard/settings' : '/dashboard');
+      if (mode === 'register')
+        await api<WechatResult>('/auth/wechat/register', 'POST', {
+          username,
+          password,
+          ...(flow?.emailRequired ? { email, verificationToken: challenge, code } : {}),
+        });
+      else await api<WechatResult>('/auth/wechat/link', 'POST', { identifier: username, password });
+      window.location.assign(flow?.purpose === 'BIND' ? '/dashboard/settings' : '/dashboard');
     } catch (e) {
       setError(messageOf(e));
     } finally {
       setBusy(false);
     }
   }
-  const emailStep = flow?.state === 'EMAIL';
   const linking = Boolean(flow && !flow.linked && ['IDENTIFIED', 'EMAIL'].includes(flow.state));
   const src = qr
     ? `https://open.weixin.qq.com/connect/qrconnect?${new URLSearchParams({ appid: qr.appId, scope: 'snsapi_login', redirect_uri: qr.callbackUrl, state: qr.state, login_type: 'jssdk', self_redirect: 'false', style: 'black' })}`
     : undefined;
   return (
     <section className={`auth wechat-auth ${linking ? 'wechat-link-page' : ''}`}>
-      <h1>
-        {linking ? '关联你的平台账号' : emailStep || flow?.linked ? '验证你的邮箱' : '微信登录'}
-      </h1>
+      <h1>{linking ? '关联你的平台账号' : '微信登录'}</h1>
       <p className="auth-description">
         {linking
           ? '微信认证已完成，请选择要关联的智宿AI账号。'
@@ -258,9 +237,9 @@ export default function WechatLogin() {
           </button>
         </div>
       )}
-      {(linking || (flow?.linked && ['IDENTIFIED', 'EMAIL'].includes(flow.state))) && (
+      {linking && (
         <div className={linking ? 'wechat-link-panel' : ''}>
-          {linking && !emailStep && flow?.purpose !== 'BIND' && (
+          {linking && flow?.purpose !== 'BIND' && (
             <div className="wechat-tabs" role="tablist" aria-label="账号关联方式">
               {(['link', 'register'] as const).map((value) => (
                 <button
@@ -285,10 +264,56 @@ export default function WechatLogin() {
           )}
           <div className={linking ? 'wechat-link-columns' : ''}>
             <form onSubmit={submit}>
-              {emailStep ? (
+              <h2>{mode === 'link' ? '已有账号，验证后关联' : '创建平台账号并关联'}</h2>
+              <label>
+                {mode === 'link' ? '用户名或邮箱' : '用户名'}
+                <input
+                  required
+                  autoComplete="username"
+                  maxLength={mode === 'register' ? 32 : 254}
+                  pattern={mode === 'register' ? '[a-zA-Z][a-zA-Z0-9_]{2,31}' : undefined}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </label>
+              <label>
+                密码
+                <input
+                  required
+                  type="password"
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                  minLength={mode === 'register' ? 12 : undefined}
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              {mode === 'register' && (
+                <small>用户名 3–32 位，以英文字母开头；密码至少 12 位。</small>
+              )}
+              {mode === 'register' && flow?.emailRequired && (
                 <>
-                  <h2>完成邮件验证</h2>
-                  <p className="muted">验证码发送至 {flow?.email}。</p>
+                  <label>
+                    邮箱
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setChallenge(undefined);
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="outline"
+                    type="button"
+                    disabled={busy || !email || cooldown > 0}
+                    onClick={() => void sendRegistrationCode()}
+                  >
+                    {cooldown ? String(cooldown) + ' 秒后重新发送' : '发送邮箱验证码'}
+                  </button>
                   <label>
                     邮件验证码
                     <input
@@ -302,88 +327,11 @@ export default function WechatLogin() {
                     />
                   </label>
                 </>
-              ) : (
-                <>
-                  {linking && (
-                    <>
-                      <h2>{mode === 'link' ? '已有账号，验证后关联' : '创建平台账号并关联'}</h2>
-                      <label>
-                        {mode === 'link' ? '用户名或邮箱' : '用户名'}
-                        <input
-                          required
-                          autoComplete="username"
-                          maxLength={mode === 'register' ? 32 : 254}
-                          pattern={mode === 'register' ? '[a-zA-Z][a-zA-Z0-9_]{2,31}' : undefined}
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value)}
-                        />
-                      </label>
-                    </>
-                  )}
-                  {(linking || flow?.needsEmail) && (
-                    <label>
-                      {flow?.linked ? '平台密码' : '密码'}
-                      <input
-                        required
-                        type="password"
-                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                        minLength={mode === 'register' ? 12 : undefined}
-                        maxLength={128}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
-                    </label>
-                  )}
-                  {mode === 'register' && linking && (
-                    <small>用户名 3–32 位，以英文字母开头；密码至少 12 位。</small>
-                  )}
-                  {flow?.emailRequired && (linking || flow.needsEmail) && (
-                    <label>
-                      {mode === 'register' ? '邮箱' : '绑定邮箱（原账号无邮箱时填写）'}
-                      <input
-                        type="email"
-                        required={mode === 'register' || Boolean(flow?.linked)}
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          if (mode === 'register') setChallenge(undefined);
-                        }}
-                      />
-                    </label>
-                  )}
-                  {mode === 'register' && linking && flow?.emailRequired && (
-                    <>
-                      <button
-                        className="outline"
-                        type="button"
-                        disabled={busy || !email || cooldown > 0}
-                        onClick={() => void sendRegistrationCode()}
-                      >
-                        {cooldown ? `${cooldown} 秒后重新发送` : '发送邮箱验证码'}
-                      </button>
-                      <label>
-                        邮件验证码
-                        <input
-                          required
-                          inputMode="numeric"
-                          pattern="[0-9]{6}"
-                          maxLength={6}
-                          autoComplete="one-time-code"
-                          value={code}
-                          onChange={(e) => setCode(e.target.value)}
-                        />
-                      </label>
-                    </>
-                  )}
-                  {linking && (
-                    <>
-                      <Link className="wechat-recovery" href="/forgot-password">
-                        忘记密码？
-                      </Link>
-                    </>
-                  )}
-                </>
+              )}
+              {mode === 'link' && (
+                <Link className="wechat-recovery" href="/forgot-password">
+                  忘记密码？
+                </Link>
               )}
               <button
                 type="submit"
@@ -391,31 +339,8 @@ export default function WechatLogin() {
                   busy || (mode === 'register' && Boolean(flow?.emailRequired) && !challenge)
                 }
               >
-                {busy
-                  ? '处理中…'
-                  : emailStep
-                    ? '验证并继续'
-                    : flow?.linked
-                      ? '发送邮箱验证码'
-                      : mode === 'register'
-                        ? '注册并关联'
-                        : '验证并关联'}
+                {busy ? '处理中…' : mode === 'register' ? '注册并关联' : '验证并关联'}
               </button>
-              {emailStep && (
-                <button
-                  type="button"
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setChallenge(undefined);
-                    setCode('');
-                    setPassword('');
-                    setFlow({ ...flow, state: 'IDENTIFIED' });
-                  }}
-                >
-                  {cooldown ? `返回重填（${cooldown} 秒后可重发）` : '返回重填 / 重新获取验证码'}
-                </button>
-              )}
             </form>
             {linking && (
               <aside className="wechat-link-explanation">
@@ -423,7 +348,7 @@ export default function WechatLogin() {
                 <p>保留订阅与积分</p>
                 <p>保留生成记录和素材</p>
                 <p>下次可使用微信登录</p>
-                {flow?.emailRequired && (
+                {flow?.emailRequired && mode === 'register' && (
                   <p className="fine-print muted">平台已开启邮件验证，完成邮箱验证后继续。</p>
                 )}
               </aside>

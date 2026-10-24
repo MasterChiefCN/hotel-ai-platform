@@ -18,7 +18,7 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
   const configuration = {
     bucket: 'hotel-assets-1250000000',
     region: 'ap-guangzhou',
-    endpoint: 'https://hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com',
+    endpoint: 'https://cos.example.com',
     cdnDomain: null as string | null,
     prefix: 'hotel-ai',
     signedUrlTtlSeconds: 120,
@@ -103,7 +103,7 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
     for (const patch of [
       { endpoint: undefined },
       { endpoint: 'https://127.0.0.1' },
-      { endpoint: 'https://hotel-assets-1250000000.cos.ap-shanghai.myqcloud.com' },
+      { endpoint: 'http://cos.example.com' },
       { cdnDomain: 'https://cdn.example.com/private' },
       { cdnDomain: 'http://cdn.example.com' },
     ])
@@ -361,7 +361,7 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
     for (const sql of [
       'UPDATE "StorageSettings" SET endpoint=\'\'',
       'UPDATE "StorageSettings" SET endpoint=\'https://127.0.0.1\'',
-      'UPDATE "StorageSettings" SET endpoint=\'https://wrong-bucket.cos.ap-guangzhou.myqcloud.com\'',
+      'UPDATE "StorageSettings" SET endpoint=\'https://cos.example.com/path\'',
       'UPDATE "StorageSettings" SET "cdnDomain"=\'http://cdn.example.com\'',
       'UPDATE "StorageSettings" SET "cdnDomain"=\'https://cdn.example.com/path\'',
       'UPDATE "StorageSettings" SET "cdnDomain"=\'https://cdn.local\'',

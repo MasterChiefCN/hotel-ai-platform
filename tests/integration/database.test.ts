@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { migrationFolders } from '../support/migrations';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { Client } from 'pg';
@@ -22,7 +23,7 @@ describe('PostgreSQL 数据完整性', () => {
       await pg.query(`CREATE SCHEMA "${schema}"`);
       await pg.query(`SET search_path TO "${schema}"`);
     } else embedded = new PGlite();
-    for (const file of (await readdir('prisma/migrations')).filter((f) => /^\d/.test(f)).sort()) {
+    for (const file of await migrationFolders()) {
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);

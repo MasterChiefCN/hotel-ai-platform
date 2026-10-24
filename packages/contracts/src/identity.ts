@@ -22,15 +22,7 @@ export interface VerificationChallenge {
 export interface RecoveryChallenge extends VerificationChallenge {
   message: string;
 }
-export type LoginResult =
-  | { user: UserView }
-  | {
-      requiresEmailVerification: true;
-      requiresEmail: boolean;
-      verificationToken?: string;
-      email?: string;
-      message?: string;
-    };
+export type LoginResult = { user: UserView };
 export interface SessionView {
   id: string;
   createdAt: string;

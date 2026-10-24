@@ -96,42 +96,17 @@ function Login({ onLogin }: { onLogin(): void }) {
   const [options, setOptions] = useState<AuthOptions>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [challenge, setChallenge] = useState('');
-  const [needsEmail, setNeedsEmail] = useState(false);
-  const [notice, setNotice] = useState('');
   useEffect(() => {
     api<AuthOptions>('/auth/options')
       .then(setOptions)
       .catch((e) => setError(messageOf(e)));
   }, []);
-  async function login(values: {
-    identifier: string;
-    password: string;
-    email?: string;
-    code?: string;
-  }) {
+  async function login(values: { identifier: string; password: string }) {
     setBusy(true);
     setError('');
     try {
-      const result = challenge
-        ? await api<LoginResult>('/auth/login/verify', 'POST', {
-            verificationToken: challenge,
-            code: values.code,
-          })
-        : await api<LoginResult>('/auth/login', 'POST', {
-            identifier: values.identifier,
-            password: values.password,
-            ...(needsEmail ? { email: values.email } : {}),
-          });
-      if ('requiresEmailVerification' in result) {
-        setNeedsEmail(result.requiresEmail);
-        setChallenge(result.verificationToken ?? '');
-        setNotice(
-          result.requiresEmail
-            ? '平台已开启邮件验证，请补绑邮箱继续登录。'
-            : `验证码已发送至 ${result.email}`,
-        );
-      } else onLogin();
+      await api<LoginResult>('/auth/login', 'POST', values);
+      onLogin();
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -147,9 +122,6 @@ function Login({ onLogin }: { onLogin(): void }) {
             options={options}
             onBack={() => {
               setRecovering(false);
-              setChallenge('');
-              setNeedsEmail(false);
-              setNotice('');
               setError('');
             }}
           />
@@ -166,46 +138,16 @@ function Login({ onLogin }: { onLogin(): void }) {
               <>
                 <Typography.Paragraph>使用平台管理员账号登录。</Typography.Paragraph>
                 {error && <Alert type="error" showIcon message={error} />}
-                {notice && <Alert type="info" message={notice} />}
                 <Form layout="vertical" onFinish={login}>
                   <Form.Item label="用户名或邮箱" name="identifier" rules={[{ required: true }]}>
-                    <Input autoComplete="username" disabled={Boolean(challenge)} />
+                    <Input autoComplete="username" />
                   </Form.Item>
                   <Form.Item label="密码" name="password" rules={[{ required: true }]}>
-                    <Input.Password autoComplete="current-password" disabled={Boolean(challenge)} />
+                    <Input.Password autoComplete="current-password" />
                   </Form.Item>
-                  {needsEmail && (
-                    <Form.Item
-                      label="绑定邮箱"
-                      name="email"
-                      rules={[{ required: true, type: 'email' }]}
-                    >
-                      <Input />
-                    </Form.Item>
-                  )}
-                  {challenge && (
-                    <Form.Item
-                      label="邮件验证码"
-                      name="code"
-                      rules={[{ required: true, pattern: /^\d{6}$/ }]}
-                    >
-                      <Input autoComplete="one-time-code" maxLength={6} />
-                    </Form.Item>
-                  )}
                   <Button type="primary" block htmlType="submit" loading={busy} disabled={!options}>
-                    {challenge ? '验证并登录' : '登录后台'}
+                    登录后台
                   </Button>
-                  {challenge && (
-                    <Button
-                      type="link"
-                      onClick={() => {
-                        setChallenge('');
-                        setNotice('');
-                      }}
-                    >
-                      重新获取验证码
-                    </Button>
-                  )}
                 </Form>
                 <Button type="link" disabled={busy || !options} onClick={() => setRecovering(true)}>
                   忘记密码？

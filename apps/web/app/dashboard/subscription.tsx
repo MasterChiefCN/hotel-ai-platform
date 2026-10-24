@@ -21,7 +21,7 @@ export default function Subscription({
 }: {
   planId: string;
   onClose(): void;
-  onComplete(): Promise<void>;
+  onComplete(order: OrderView, payWithWechat: boolean): Promise<void>;
 }) {
   const [plan, setPlan] = useState<PlanView>();
   const [summary, setSummary] = useState<BillingSummary>();
@@ -77,12 +77,12 @@ export default function Subscription({
     if (!key.current)
       key.current = `sub_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
     try {
-      await api('/billing/orders', 'POST', {
+      const order = await api<OrderView>('/billing/orders', 'POST', {
         planVersionId: version.id,
         idempotencyKey: key.current,
         acceptCalendarMonth: accepted,
       });
-      await onComplete();
+      await onComplete(order, Boolean(capability?.wechat.enabled));
     } catch (cause) {
       setError(messageOf(cause));
       if (cause instanceof ApiError && cause.status === 409) {
@@ -172,7 +172,7 @@ export default function Subscription({
           </div>
           <p className="muted fine-print">
             {capability?.wechat.enabled
-              ? '提交后在订阅订单中扫码付款，确认到账后自动开通。'
+              ? '提交后自动打开微信支付二维码，确认到账后自动开通。'
               : '微信支付尚未启用；请联系管理员核对线下收款。'}
           </p>
           <button

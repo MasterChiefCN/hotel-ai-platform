@@ -73,8 +73,7 @@ export class SocialLoginService {
       session.userId !== actor.user.id ||
       session.user.status !== 'ACTIVE' ||
       session.user.passwordHash !== actor.user.passwordHash ||
-      session.authPolicyVersion !== policy.authPolicyVersion ||
-      (policy.emailRequired && !session.emailMfaVerified)
+      session.authPolicyVersion !== policy.authPolicyVersion
     )
       throw new ForbiddenException('账号状态或会话已变化，请重新登录');
     return { policy, user: session.user };
@@ -314,8 +313,7 @@ export class SocialLoginService {
         session.expiresAt <= new Date() ||
         session.user.status !== 'ACTIVE' ||
         tokenHash(session.user.passwordHash) !== flow.credentialHash ||
-        session.authPolicyVersion !== policy.authPolicyVersion ||
-        (policy.emailRequired && !session.emailMfaVerified)
+        session.authPolicyVersion !== policy.authPolicyVersion
       )
         throw new BadRequestException(unavailable);
     }
@@ -395,7 +393,6 @@ export class SocialLoginService {
       expiresAt: flow.expiresAt,
       linked: Boolean(flow.externalIdentityId),
       emailRequired: Boolean(smtp?.enabled),
-      needsEmail: Boolean(smtp?.enabled && !user?.email),
       email: flow.email ?? user?.email ?? null,
       mode: flow.mode,
       error: invalid ? 'EXPIRED' : flow.error,
@@ -543,7 +540,7 @@ export class SocialLoginService {
         data.code!,
       );
       return await this.infra.database.$transaction(async (tx) => {
-        const { flow, policy } = await this.checked(tx, req, ['EXCHANGING']);
+        const { flow } = await this.checked(tx, req, ['EXCHANGING']);
         if (flow.id !== snapshot.flow.id) throw new BadRequestException(unavailable);
         if (flow.purpose === 'TEST') {
           await this.testActor(tx, flow);
@@ -568,7 +565,7 @@ export class SocialLoginService {
           },
         });
         if (flow.purpose === 'BIND') {
-          // 主动关联仍需在确认页验证当前平台密码及按需邮箱，不在 GET 回调直接绑定。
+          // 主动关联仍需验证当前平台密码，不在 GET 回调直接绑定。
           const session = flow.actorSessionId
             ? await tx.session.findUnique({ where: { id: flow.actorSessionId } })
             : null;
@@ -601,7 +598,6 @@ export class SocialLoginService {
             credentialHash: tokenHash(user.passwordHash),
           },
         });
-        if (policy.emailRequired) return { redirect: '/login/wechat' };
         return {
           redirect: '/dashboard',
           session: await this.complete(tx, req, pending, user, false, false),
@@ -630,106 +626,18 @@ export class SocialLoginService {
       throw new UnauthorizedException('用户名、邮箱或密码错误，或账号已停用');
     return user;
   }
-  private async issue(
-    req: Request,
-    flow: OAuthTransaction,
-    mode: 'LOGIN' | 'LINK',
-    user: User,
-    email: string,
-  ) {
-    const credential = tokenHash(user.passwordHash);
-    const occupied = await this.infra.database.user.findUnique({ where: { email } });
-    if (occupied && occupied.id !== user.id) throw new ConflictException('邮箱已被使用');
-    const challenge = await this.verification.issue(
-      email,
-      'WECHAT',
-      flow.policyVersion,
-      user.id,
-      this.mailHash(flow, mode, email, credential),
-    );
-    try {
-      await this.infra.database.$transaction(async (tx) => {
-        const current = await this.checked(tx, req, ['IDENTIFIED', 'EMAIL']);
-        const fresh = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-        if (
-          !current.policy.emailRequired ||
-          current.flow.id !== flow.id ||
-          fresh.passwordHash !== user.passwordHash ||
-          fresh.status !== 'ACTIVE' ||
-          (fresh.email && fresh.email !== email)
-        )
-          throw new BadRequestException(unavailable);
-        await tx.oAuthTransaction.update({
-          where: { id: flow.id },
-          data: {
-            state: 'EMAIL',
-            mode,
-            pendingUserId: user.id,
-            credentialHash: credential,
-            email,
-            verificationId: tokenHash(challenge.verificationToken),
-          },
-        });
-      });
-    } catch (error) {
-      await this.infra.database.emailVerification.deleteMany({
-        where: { id: tokenHash(challenge.verificationToken) },
-      });
-      throw error;
-    }
-    return { requiresEmailVerification: true as const, ...challenge };
-  }
-  async login(req: Request, input: unknown) {
-    const data = parse(
-      z.object({ password: password.optional(), email: emailSchema.optional() }).strict(),
-      input,
-    );
-    await this.security.limit('social-login-ip', req.ip ?? '', 150, 900);
-    const { flow, policy } = await this.infra.database.$transaction((tx) =>
-      this.checked(tx, req, ['IDENTIFIED', 'EMAIL']),
-    );
-    if (!flow.externalIdentityId || !flow.pendingUserId || flow.purpose !== 'LOGIN')
-      throw new BadRequestException(unavailable);
-    const user = await this.infra.database.user.findUniqueOrThrow({
-      where: { id: flow.pendingUserId },
-    });
-    if (user.status !== 'ACTIVE' || tokenHash(user.passwordHash) !== flow.credentialHash)
-      throw new BadRequestException(unavailable);
-    if (!policy.emailRequired)
-      return this.infra.database.$transaction(async (tx) => {
-        const current = await this.checked(tx, req, ['IDENTIFIED', 'EMAIL']);
-        if (current.policy.emailRequired) throw new BadRequestException(unavailable);
-        return this.complete(
-          tx,
-          req,
-          current.flow,
-          await tx.user.findUniqueOrThrow({ where: { id: user.id } }),
-          false,
-          false,
-        );
-      });
-    if (
-      !user.email &&
-      (!data.password || !(await verifyPassword(user.passwordHash, data.password)))
-    )
-      throw new BadRequestException('补绑邮箱前请验证平台密码');
-    const email = user.email ?? data.email;
-    if (!email) throw new BadRequestException('请填写邮箱');
-    return this.issue(req, flow, 'LOGIN', user, email);
-  }
   async link(req: Request, input: unknown) {
     const data = parse(
       z
         .object({
           identifier: z.string().trim().toLowerCase().min(1).max(254),
           password,
-          email: emailSchema.optional(),
         })
         .strict(),
       input,
     );
     await this.security.limit('social-link-ip', req.ip ?? '', 150, 900);
-    const { flow, policy } = await this.infra.database.$transaction((tx) =>
+    const { flow } = await this.infra.database.$transaction((tx) =>
       this.checked(tx, req, ['IDENTIFIED', 'EMAIL']),
     );
     if (flow.externalIdentityId || flow.purpose === 'TEST')
@@ -740,15 +648,9 @@ export class SocialLoginService {
       (user.id !== flow.pendingUserId || tokenHash(user.passwordHash) !== flow.credentialHash)
     )
       throw new BadRequestException('请验证当前平台账号');
-    if (policy.emailRequired) {
-      const email = user.email ?? data.email;
-      if (!email) throw new BadRequestException('平台已开启邮件验证，请填写绑定邮箱');
-      return this.issue(req, flow, 'LINK', user, email);
-    }
     return this.infra.database.$transaction(async (tx) => {
       const current = await this.checked(tx, req, ['IDENTIFIED', 'EMAIL']);
-      if (current.policy.emailRequired || current.flow.id !== flow.id)
-        throw new BadRequestException(unavailable);
+      if (current.flow.id !== flow.id) throw new BadRequestException(unavailable);
       return this.complete(
         tx,
         req,
@@ -852,38 +754,6 @@ export class SocialLoginService {
         current.policy.emailRequired,
         true,
       );
-    });
-  }
-  async verify(req: Request, input: unknown) {
-    const data = parse(z.object({ verificationToken: token, code }).strict(), input);
-    await this.security.limit('social-verify-ip', req.ip ?? '', 50, 900);
-    const mail = await this.verification.check(data.verificationToken, data.code, 'WECHAT');
-    return this.infra.database.$transaction(async (tx) => {
-      const { flow, policy } = await this.checked(tx, req, ['EMAIL']);
-      if (
-        !policy.emailRequired ||
-        flow.verificationId !== mail.id ||
-        !flow.pendingUserId ||
-        !flow.email ||
-        !['LOGIN', 'LINK'].includes(flow.mode ?? '') ||
-        mail.userId !== flow.pendingUserId ||
-        mail.email !== flow.email ||
-        mail.credentialHash !== this.mailHash(flow, flow.mode!, flow.email, flow.credentialHash!)
-      )
-        throw new BadRequestException(unavailable);
-      const user = await tx.user.findUniqueOrThrow({ where: { id: flow.pendingUserId } });
-      if (
-        user.status !== 'ACTIVE' ||
-        tokenHash(user.passwordHash) !== flow.credentialHash ||
-        (user.email && user.email !== flow.email)
-      )
-        throw new BadRequestException(unavailable);
-      await this.verification.consume(tx, mail.id, policy.authPolicyVersion);
-      const updated = await tx.user.update({
-        where: { id: user.id },
-        data: { email: flow.email, emailVerifiedAt: new Date() },
-      });
-      return this.complete(tx, req, flow, updated, true, flow.mode === 'LINK');
     });
   }
   async identityView(actor: Actor) {

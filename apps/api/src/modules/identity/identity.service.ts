@@ -196,7 +196,6 @@ export class IdentityService {
         .object({
           identifier: z.string().trim().toLowerCase().min(1).max(254),
           password: z.string().min(1).max(128),
-          email: emailSchema.optional(),
         })
         .strict(),
       input,
@@ -216,63 +215,13 @@ export class IdentityService {
     );
     if (!user || !valid || user.status !== 'ACTIVE')
       throw new UnauthorizedException('用户名、邮箱或密码错误，或账号已停用');
-    const policy = await this.infra.database.platformSettings.findUniqueOrThrow({
-      where: { id: 'default' },
-    });
-    const options = await this.options();
-    if (!policy.initializedAt) throw new BadRequestException('请先完成平台初始化');
-    if (options.emailVerificationRequired) {
-      const email = user.email ?? data.email;
-      if (!email)
-        return {
-          requiresEmailVerification: true as const,
-          requiresEmail: true,
-          message: '平台已开启邮箱验证，请补绑邮箱后登录',
-        };
-      const existing = await this.infra.database.user.findUnique({ where: { email } });
-      if (existing && existing.id !== user.id) throw new ConflictException('邮箱已被使用');
-      const challenge = await this.verification.issue(
-        email,
-        'LOGIN',
-        policy.authPolicyVersion,
-        user.id,
-        tokenHash(user.passwordHash),
-      );
-      return { requiresEmailVerification: true as const, requiresEmail: false, ...challenge };
-    }
-    return this.infra.database.$transaction(async (tx) => {
-      const current = await this.lockPolicy(tx);
-      const freshUser = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-      if (
-        current.emailRequired ||
-        freshUser.status !== 'ACTIVE' ||
-        freshUser.passwordHash !== user.passwordHash
-      )
-        throw new UnauthorizedException('登录方式或账号状态已变化，请重试');
-      return this.createSession(tx, freshUser, current.authPolicyVersion, false, userAgent);
-    });
-  }
-  async verifyLogin(input: unknown, ip: string, userAgent?: string) {
-    const data = parse(proofSchema, input);
-    await this.security.limit('login-verify-ip', ip, 50, 900);
-    const proof = await this.verification.check(data.verificationToken, data.code, 'LOGIN');
     return this.infra.database.$transaction(async (tx) => {
       const policy = await this.lockPolicy(tx);
-      if (!policy.emailRequired || !proof.userId)
-        throw new BadRequestException('登录方式已变化，请重新登录');
-      await this.verification.consume(tx, proof.id, policy.authPolicyVersion);
-      const user = await tx.user.findUniqueOrThrow({ where: { id: proof.userId } });
-      if (
-        user.status !== 'ACTIVE' ||
-        proof.credentialHash !== tokenHash(user.passwordHash) ||
-        (user.email && user.email !== proof.email)
-      )
-        throw new UnauthorizedException('账号状态已变化，请重新登录');
-      const updated = await tx.user.update({
-        where: { id: user.id },
-        data: { email: proof.email, emailVerifiedAt: new Date() },
-      });
-      return this.createSession(tx, updated, policy.authPolicyVersion, true, userAgent);
+      if (!policy.initializedAt) throw new BadRequestException('请先完成平台初始化');
+      const freshUser = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
+      if (freshUser.status !== 'ACTIVE' || freshUser.passwordHash !== user.passwordHash)
+        throw new UnauthorizedException('账号状态或密码已变化，请重试');
+      return this.createSession(tx, freshUser, policy.authPolicyVersion, false, userAgent);
     });
   }
   async bindCode(req: AuthRequest, input: unknown) {
@@ -372,13 +321,7 @@ export class IdentityService {
           detail: {},
         },
       });
-      return this.createSession(
-        tx,
-        user,
-        policy.authPolicyVersion,
-        policy.emailRequired,
-        req.get('user-agent'),
-      );
+      return this.createSession(tx, user, policy.authPolicyVersion, false, req.get('user-agent'));
     });
   }
 }

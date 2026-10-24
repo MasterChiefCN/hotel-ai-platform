@@ -1,4 +1,4 @@
-import type { UserView, VerificationChallenge } from './identity';
+import type { UserView } from './identity';
 export interface SocialLoginView {
   enabled: boolean;
   configured: boolean;
@@ -20,13 +20,11 @@ export interface WechatFlowView {
   expiresAt: string;
   linked: boolean;
   emailRequired: boolean;
-  needsEmail: boolean;
   email: string | null;
   mode: string | null;
   error: string | null;
 }
-export type WechatResult =
-  { user: UserView } | ({ requiresEmailVerification: true } & VerificationChallenge);
+export type WechatResult = { user: UserView };
 export interface WechatIdentityView {
   linked: boolean;
   available: boolean;

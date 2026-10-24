@@ -49,7 +49,7 @@ API 模块放 apps/api/src/modules。identity、platform、mail、channels、bil
 
 ## 接口规则
 
-前缀 /api/v1；开发环境提供 OpenAPI。认证使用 HttpOnly Cookie，会话凭证只存哈希；服务端只区分 USER/ADMIN，个人业务数据按 userId 校验归属。默认用户名密码，SMTP 开启后注册和登录增加邮箱验证；网页初始化保护首次管理员。BigInt 对外传字符串。文本输出采用 SSE，图片通过异步任务获取结果。
+前缀 /api/v1；开发环境提供 OpenAPI。认证使用 HttpOnly Cookie，会话凭证只存哈希；服务端只区分 USER/ADMIN，个人业务数据按 userId 校验归属。默认用户名密码，SMTP 开启后仅注册增加邮箱验证，账号密码和已关联微信登录均无需邮箱验证码；网页初始化保护首次管理员。BigInt 对外传字符串。文本输出采用 SSE，图片通过异步任务获取结果。
 
 ## 外部调用与一致性
 

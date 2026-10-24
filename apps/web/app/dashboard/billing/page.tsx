@@ -14,12 +14,12 @@ import {
 import { date, ErrorNotice, Icon, number, PageHeading, Skeleton } from '../../ui';
 import { useDashboard } from '../shell';
 import Usage from '../usage';
-import NativePayment from './payment';
 import type { PaymentCapability } from '../../../../../packages/contracts/src/payments';
 
 export default function Billing() {
   const router = useRouter();
-  const { summary, summaryError, refresh, revision, openSubscription } = useDashboard();
+  const { summary, summaryError, refresh, revision, openSubscription, openPayment } =
+    useDashboard();
   const [tab, setTab] = useState<'ledger' | 'orders'>('ledger');
   const [orders, setOrders] = useState<PageResult<OrderView>>();
   const [ledger, setLedger] = useState<PageResult<LedgerView>>();
@@ -30,7 +30,6 @@ export default function Billing() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [capability, setCapability] = useState<PaymentCapability>();
-  const [paying, setPaying] = useState<string>();
   useEffect(() => {
     api<PaymentCapability>('/billing/payments')
       .then(setCapability)
@@ -115,7 +114,7 @@ export default function Billing() {
           </div>
           <button
             className="text-button"
-            onClick={() => (pendingWechat ? setPaying(pending.id) : setTab('orders'))}
+            onClick={() => (pendingWechat ? openPayment(pending.id) : setTab('orders'))}
           >
             {pendingWechat ? '微信扫码支付 →' : '查看订单 →'}
           </button>
@@ -292,7 +291,7 @@ export default function Billing() {
                                   <button
                                     className="text-button"
                                     disabled={busy}
-                                    onClick={() => setPaying(order.id)}
+                                    onClick={() => openPayment(order.id)}
                                   >
                                     微信支付 / 查单
                                   </button>
@@ -309,7 +308,7 @@ export default function Billing() {
                               <button
                                 className="text-button"
                                 disabled={busy}
-                                onClick={() => setPaying(order.id)}
+                                onClick={() => openPayment(order.id)}
                               >
                                 查询微信支付
                               </button>
@@ -362,11 +361,12 @@ export default function Billing() {
       </div>
       <div className="info-notice billing-note">
         <Icon name="info" />
-        <span>订阅申请需管理员确认线下收款，微信支付暂未开放。</span>
+        <span>
+          {capability?.wechat.enabled
+            ? '支持微信扫码支付，确认到账后自动开通套餐。'
+            : '订阅申请需管理员确认线下收款，微信支付暂未开放。'}
+        </span>
       </div>
-      {paying && (
-        <NativePayment orderId={paying} onClose={() => setPaying(undefined)} onPaid={refresh} />
-      )}
     </section>
   );
 }

@@ -72,18 +72,7 @@ export class IdentityController {
     @Body() body: unknown,
   ) {
     const result = await this.identity.login(body, req.ip ?? '', req.get('user-agent'));
-    return 'token' in result ? this.respond(req, res, result) : result;
-  }
-  @Post('login/verify') @HttpCode(200) async verifyLogin(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @Body() body: unknown,
-  ) {
-    return this.respond(
-      req,
-      res,
-      await this.identity.verifyLogin(body, req.ip ?? '', req.get('user-agent')),
-    );
+    return this.respond(req, res, result);
   }
   @Get('me') @UseGuards(SessionGuard) me(@Req() req: AuthRequest) {
     return this.infra.database.user.findUniqueOrThrow({

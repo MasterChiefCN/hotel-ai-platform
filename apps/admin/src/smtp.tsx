@@ -55,7 +55,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
     <>
       <PageHeading
         title="SMTP 与邮件验证"
-        description="配置邮件服务，按需启用注册与登录邮箱验证。"
+        description="配置邮件服务，按需启用注册邮箱验证及邮件找回密码。"
       />
       <Space className="module-stack" direction="vertical" size="large">
         {contextHolder}
@@ -64,7 +64,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
           type="info"
           showIcon
           message="SMTP 为可选配置，默认关闭"
-          description="关闭时只需用户名、密码注册登录。开启后，注册及每次登录均需邮箱验证码；已有无邮箱账号登录时补绑。保存有效 SMTP 配置后，已绑定验证邮箱的账号也可找回密码，无需开启全平台邮箱验证。开关变化会退出其他会话，确保新策略立即生效。"
+          description="开启后，新账号注册时需要验证邮箱；账号密码登录、微信登录和已有账号关联微信均不需要邮箱验证码。SMTP 配置有效时，已验证邮箱的账号可找回密码，无需开启注册邮箱验证。开关变化仍会退出其他会话。"
         />
         <Card title="邮件服务器配置">
           <Form
@@ -149,8 +149,8 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
                 <Switch />
               </Form.Item>
             )}
-            <Form.Item name="enabled" valuePropName="checked" label="启用全平台邮箱验证">
-              <Switch aria-label="启用全平台邮箱验证" />
+            <Form.Item name="enabled" valuePropName="checked" label="启用注册邮箱验证">
+              <Switch aria-label="启用注册邮箱验证" />
             </Form.Item>
             <p className="settings-note">
               开启前：先关闭开关保存配置 → 测试发信 → 在下方验证当前管理员邮箱 → 开启并保存。
@@ -186,7 +186,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
               <p>已验证邮箱：{user.email}</p>
             ) : (
               <>
-                <p>验证邮箱后才可开启全平台邮箱验证，避免管理员被锁在后台之外。</p>
+                <p>验证管理员邮箱后可开启注册邮箱验证，并用于接收安全通知。</p>
                 <Form
                   name="admin-bind-email"
                   layout="vertical"

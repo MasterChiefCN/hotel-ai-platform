@@ -16,7 +16,7 @@ import {
 import { api, ApiError, messageOf } from '../../../packages/client/src';
 import type { StorageView } from '../../../packages/contracts/src/storage';
 import { Icon, PageHeading } from './ui';
-import { isCosEndpoint, normalizeStorageDomain } from '../../../packages/storage/src/domains';
+import { normalizeStorageDomain } from '../../../packages/storage/src/domains';
 
 type Fields = {
   bucket: string;
@@ -159,12 +159,7 @@ export default function Storage() {
   const domainRule = (endpoint: boolean) => ({
     validator: async (_rule: unknown, value: string | undefined) => {
       if (!value?.trim() && !endpoint) return;
-      const domain = normalizeStorageDomain(value ?? '');
-      if (
-        endpoint &&
-        !isCosEndpoint(domain, form.getFieldValue('bucket'), form.getFieldValue('region'))
-      )
-        throw new Error('填写与存储桶、地域匹配的腾讯云 COS 源站域名');
+      normalizeStorageDomain(value ?? '');
     },
   });
   return (
@@ -260,7 +255,7 @@ export default function Storage() {
                   type="info"
                   showIcon
                   message="保存配置 → 测试连接 → 开启 COS"
-                  description="仅使用腾讯云官方地域和私有桶，不需要在部署脚本中填写云凭据。COS 启用期间请先停用，再修改配置。"
+                  description="支持 COS 官方域名和已绑定的自定义源站域名，使用私有桶。COS 启用期间请先停用，再修改配置。"
                 />
                 <Form
                   form={form}
@@ -293,12 +288,11 @@ export default function Storage() {
                     <Form.Item
                       label="Endpoint 域名"
                       name="endpoint"
-                      dependencies={['bucket', 'region']}
                       rules={[
                         { required: true, message: '请填写 Endpoint 域名' },
                         domainRule(true),
                       ]}
-                      extra="填写桶的 HTTPS 源站域名。上传、删除始终走此域名；未配置 CDN 时下载也走此域名。"
+                      extra="填写 COS 官方域名或已绑定的自定义 HTTPS 源站域名。上传、删除走此域名；未配置 CDN 时下载也走此域名。"
                     >
                       <Input
                         placeholder="https://hotel-assets-1250000000.cos.ap-guangzhou.myqcloud.com"

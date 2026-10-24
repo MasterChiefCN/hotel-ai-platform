@@ -124,17 +124,12 @@ export class SecurityService {
     const policy = await this.infra.database.platformSettings.findUnique({
       where: { id: 'default' },
     });
-    const smtp = await this.infra.database.smtpSettings.findUnique({
-      where: { id: 'default' },
-      select: { enabled: true },
-    });
     if (
       !session ||
       session.revokedAt ||
       session.expiresAt <= new Date() ||
       session.user.status !== 'ACTIVE' ||
-      session.authPolicyVersion !== policy?.authPolicyVersion ||
-      (smtp?.enabled && (!session.emailMfaVerified || !session.user.emailVerifiedAt))
+      session.authPolicyVersion !== policy?.authPolicyVersion
     )
       throw new UnauthorizedException('会话已失效，请重新登录');
     req.identity = { user: session.user, session };

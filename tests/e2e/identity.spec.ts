@@ -358,6 +358,9 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       .check();
     await confirmation.getByRole('button', { name: '提交订阅申请', exact: true }).click();
     await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
+    await expect(subscriber.getByRole('dialog', { name: '微信扫码支付', exact: true })).toHaveCount(
+      0,
+    );
     await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '待确认收款', exact: true })).toBeVisible();
     await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
@@ -930,7 +933,7 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
   await expect(page.getByText('请填写 Endpoint 域名', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
-  const endpoint = 'https://browser-assets-1250000000.cos.ap-guangzhou.myqcloud.com';
+  const endpoint = 'https://cos.example.com';
   await page.getByLabel('Endpoint 域名', { exact: true }).fill(endpoint);
   // CDN 留空也可保存，原有私有源站下载模式继续可用。
   await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
@@ -1071,8 +1074,12 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     await subscription.getByRole('checkbox').check();
     await subscription.getByRole('button', { name: '提交订阅申请' }).click();
     await expect(subscription).toBeHidden();
-    await subscriber.getByRole('button', { name: '微信扫码支付 →', exact: true }).click();
     const pay = subscriber.getByRole('dialog', { name: '微信扫码支付', exact: true });
+    await expect(pay.getByRole('img', { name: '微信支付二维码' })).toBeVisible();
+    await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
+    await pay.getByRole('button', { name: '稍后在订阅订单中继续', exact: true }).click();
+    await expect(pay).toBeHidden();
+    await subscriber.getByRole('button', { name: '微信扫码支付 →', exact: true }).click();
     await expect(pay.getByRole('img', { name: '微信支付二维码' })).toBeVisible();
     await subscriber.setViewportSize({ width: 390, height: 844 });
     expect((await pay.boundingBox())!.width).toBeLessThanOrEqual(390);
@@ -1134,6 +1141,15 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
       animations: 'disabled',
       fullPage: true,
     });
+    await subscriber.setViewportSize({ width: 1440, height: 1000 });
+    await subscriber.getByRole('button', { name: '续订下个月', exact: true }).click();
+    const renewal = subscriber.getByRole('dialog', { name: '确认续订', exact: true });
+    await renewal.getByRole('checkbox').check();
+    await renewal.getByRole('button', { name: '提交订阅申请', exact: true }).click();
+    await expect(renewal).toBeHidden();
+    await expect(pay.getByRole('img', { name: '微信支付二维码' })).toBeVisible();
+    await pay.getByRole('button', { name: '稍后在订阅订单中继续', exact: true }).click();
+    await expect(pay).toBeHidden();
   } finally {
     await context.close();
   }
@@ -1219,11 +1235,21 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   expect((await page.request.get(`${web}/api/v1/auth/me`)).status()).toBe(401);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByText(/不能解绑|永久关联|更换微信或转移/)).toHaveCount(0);
+  await expect(page.getByLabel('绑定邮箱（原账号无邮箱时填写）')).toHaveCount(0);
   for (const width of [360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
+    if (width === 1440) {
+      expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(1000);
+      expect(
+        (await page.locator('.wechat-link-columns form').boundingBox())!.width,
+      ).toBeGreaterThan(500);
+      expect((await page.locator('.wechat-link-explanation').boundingBox())!.width).toBeGreaterThan(
+        300,
+      );
+    }
     if (width === 390 || width === 1440)
       await page.screenshot({
         path: testInfo.outputPath(`wechat-link-${width}.png`),
@@ -1231,6 +1257,8 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
       });
   }
   await page.getByRole('tab', { name: '注册并关联' }).click();
+  expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(1000);
+  await page.screenshot({ path: testInfo.outputPath('wechat-register-1440.png'), fullPage: true });
   await page.getByLabel('用户名', { exact: true }).fill('wechat_browser_new');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '注册并关联', exact: true }).click();
@@ -1287,7 +1315,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   }
 });
 
-test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮件注册登录验证', async ({
+test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注册邮箱验证', async ({
   page,
 }, testInfo) => {
   await page.goto(admin);
@@ -1320,7 +1348,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'admin@example.test'));
   await page.getByRole('button', { name: '验证管理员邮箱' }).click();
   await expect(page.getByText('已验证邮箱：admin@example.test')).toBeVisible();
-  await page.getByRole('switch', { name: '启用全平台邮箱验证' }).click();
+  await page.getByRole('switch', { name: '启用注册邮箱验证' }).click();
   await page.getByRole('button', { name: '保存 SMTP 配置' }).click();
   await expect(page.getByText('操作成功', { exact: true }).last()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -1341,10 +1369,104 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启邮
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
   await logout(page);
   await login(page, 'verified@example.test');
-  await expect(page.getByLabel('邮件验证码')).toBeVisible();
-  await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));
-  await page.getByRole('button', { name: '验证并进入控制台' }).click();
+  await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '你好，verified_hotel' })).toBeVisible();
+});
+
+test('SMTP 开启时注册验证邮箱，密码登录及微信登录和关联均无需额外验证码', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60000);
+  const email = 'wechat-smtp-browser@example.test';
+  await page.goto(`${web}/register`);
+  await page.getByLabel('用户名', { exact: true }).fill('wechat_smtp_browser');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByLabel('邮箱', { exact: true }).fill(email);
+  await page.getByRole('button', { name: '发送邮箱验证码' }).click();
+  await expect(page.getByRole('status')).toContainText('验证码已发送');
+  await page.getByLabel('邮件验证码').fill(await mailCode(page, email));
+  await page.getByRole('button', { name: '注册并进入控制台' }).click();
+  await expect(page.getByRole('heading', { name: '你好，wechat_smtp_browser' })).toBeVisible();
+  await logout(page);
+  let subject = 'wechat_smtp_existing';
+  await page.context().route('https://open.weixin.qq.com/connect/qrconnect*', async (route) => {
+    const source = new URL(route.request().url());
+    const value = (await (
+      await page.request.post('http://127.0.0.1:43401/wechat-login/code', {
+        data: { openid: subject },
+      })
+    ).json()) as { code: string };
+    const target = new URL(source.searchParams.get('redirect_uri')!);
+    target.searchParams.set('state', source.searchParams.get('state')!);
+    target.searchParams.set('code', value.code);
+    await route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<a target="_top" href="${target.toString().replaceAll('&', '&amp;')}">测试微信确认授权</a>`,
+    });
+  });
+  async function scan() {
+    await page.getByRole('link', { name: '微信登录', exact: true }).click();
+    await page
+      .frameLocator('iframe[title="微信扫码登录"]')
+      .getByRole('link', {
+        name: '测试微信确认授权',
+      })
+      .click();
+  }
+  await scan();
+  await expect(page.getByRole('heading', { name: '关联你的平台账号' })).toBeVisible();
+  await expect(page.getByLabel('邮箱', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
+  for (const mode of ['关联已有账号', '注册并关联']) {
+    await page.getByRole('tab', { name: mode, exact: true }).click();
+    for (const width of [360, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        .toBe(true);
+      if (width === 1440)
+        expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(
+          1000,
+        );
+      if (width === 390 || width === 1440)
+        await page.screenshot({
+          path: testInfo.outputPath(
+            `wechat-smtp-${mode === '关联已有账号' ? 'link' : 'register'}-${width}.png`,
+          ),
+          fullPage: true,
+        });
+    }
+  }
+  await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('邮件验证码')).toBeVisible();
+  await page.getByRole('tab', { name: '关联已有账号', exact: true }).click();
+  await page.getByLabel('用户名或邮箱').fill(email);
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/auth/wechat/link') && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: '验证并关联', exact: true }).click();
+  expect((await response).status()).toBe(201);
+  await expect(page.getByRole('heading', { name: '你好，wechat_smtp_browser' })).toBeVisible();
+  expect((await page.request.get(`${web}/api/v1/auth/me`)).status()).toBe(200);
+  await logout(page);
+  await scan();
+  await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '你好，wechat_smtp_browser' })).toBeVisible();
+  await logout(page);
+  subject = 'wechat_smtp_new';
+  await scan();
+  await page.getByRole('tab', { name: '注册并关联', exact: true }).click();
+  const registeredEmail = 'wechat-smtp-new@example.test';
+  await page.getByLabel('用户名', { exact: true }).fill('wechat_smtp_new');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByLabel('邮箱', { exact: true }).fill(registeredEmail);
+  await expect(page.getByRole('button', { name: '注册并关联', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '发送邮箱验证码', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('验证码已发送');
+  await page.getByLabel('邮件验证码').fill(await mailCode(page, registeredEmail));
+  await page.getByRole('button', { name: '注册并关联', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '你好，wechat_smtp_new' })).toBeVisible();
 });
 
 test('用户端及后台找回密码、确认校验、新密码登录和旧设备会话失效', async ({
@@ -1403,9 +1525,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     ).toBeVisible();
     await page.getByLabel('密码', { exact: true }).fill('Browser-recovered-2026!');
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await expect(page.getByLabel('邮件验证码')).toBeVisible();
-    await page.getByLabel('邮件验证码').fill(await mailCode(page, 'recovery-browser@example.test'));
-    await page.getByRole('button', { name: '验证并进入控制台' }).click();
+    await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '你好，recovery_browser' })).toBeVisible();
     await logout(page);
     await page.goto(admin);
@@ -1436,9 +1556,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await page.getByLabel('用户名或邮箱').fill('platform_admin');
     await page.getByLabel('密码', { exact: true }).fill('Admin-recovered-2026!');
     await page.getByRole('button', { name: '登录后台' }).click();
-    await expect(page.getByLabel('邮件验证码')).toBeVisible();
-    await page.getByLabel('邮件验证码').fill(await mailCode(page, 'admin@example.test'));
-    await page.getByRole('button', { name: '验证并登录', exact: true }).click();
+    await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
   } finally {
     await oldDevice.close();

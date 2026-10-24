@@ -186,7 +186,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
       agent(),
       '/auth/login/verify',
       { verificationToken: challenge.verificationToken, code },
-      400,
+      404,
     );
     for (let n = 0; n < 5; n++)
       await post(

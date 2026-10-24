@@ -25,13 +25,16 @@ describe('COS 存储适配边界', () => {
       (params.Output as Writable).end(Buffer.from('source-image'));
       return {} as never;
     });
-    const store = new CosObjectStore({ ...env, cdnDomain: 'https://cdn.example.com' }, client);
+    const store = new CosObjectStore(
+      { ...env, endpoint: 'https://cos.example.com', cdnDomain: 'https://cdn.example.com' },
+      client,
+    );
     const key = 'hotel-ai/users/user-a/references/image.png';
     expect(await store.get(key, 100)).toEqual(Buffer.from('source-image'));
     expect(get).toHaveBeenCalledWith(
       expect.objectContaining({
         Key: key,
-        Domain: 'test-1250000000.cos.ap-guangzhou.myqcloud.com',
+        Domain: 'cos.example.com',
       }),
     );
     await expect(store.get(key, 5)).rejects.toThrow('素材过大');
@@ -88,7 +91,10 @@ describe('COS 存储适配边界', () => {
     const client = new COS({ SecretId: 'fake-id', SecretKey: 'fake-secret' });
     const sign = vi.spyOn(client, 'getObjectUrl');
     const key = 'hotel-ai/users/user-a/image.png';
-    const store = new CosObjectStore({ ...env, cdnDomain: 'https://cdn.example.com' }, client);
+    const store = new CosObjectStore(
+      { ...env, endpoint: 'https://cos.example.com', cdnDomain: 'https://cdn.example.com' },
+      client,
+    );
     expect(store.publicDownloads).toBe(true);
     expect(await store.signedDownloadUrl(key)).toBe(`https://cdn.example.com/${key}`);
     expect(sign).not.toHaveBeenCalled();
@@ -101,27 +107,32 @@ describe('COS 存储适配边界', () => {
     for (const operation of [put, remove])
       expect(operation).toHaveBeenCalledWith(
         expect.objectContaining({
-          Domain: 'test-1250000000.cos.ap-guangzhou.myqcloud.com',
+          Domain: 'cos.example.com',
           Key: key,
         }),
       );
   });
-  it('未配置 CDN 的真实 SDK 链接使用指定 Endpoint，保留 COS 签名和临时 Token', async () => {
-    const store = new CosObjectStore({
-      ...env,
-      endpoint: 'https://test-1250000000.cos.ap-guangzhou.tencentcos.cn',
-      securityToken: 'temporary-test-token',
-    });
-    const url = new URL(await store.signedDownloadUrl('hotel-ai/users/a/file.png', 120));
-    expect(store.publicDownloads).toBe(false);
-    expect(url.origin).toBe('https://test-1250000000.cos.ap-guangzhou.tencentcos.cn');
-    expect(url.searchParams.get('q-signature')).toMatch(/^[a-f0-9]+$/);
-    expect(url.searchParams.get('q-header-list')).toBe('host');
-    expect(url.searchParams.get('x-cos-security-token')).toBe('temporary-test-token');
-    const times = url.searchParams.get('q-sign-time')!.split(';').map(Number);
-    expect(times[1]! - times[0]!).toBe(120);
+  it('未配置 CDN 的真实 SDK 链接支持官方和自定义 Endpoint，保留签名和临时 Token', async () => {
+    for (const endpoint of [
+      'https://test-1250000000.cos.ap-guangzhou.tencentcos.cn',
+      'https://cos.example.com',
+    ]) {
+      const store = new CosObjectStore({
+        ...env,
+        endpoint,
+        securityToken: 'temporary-test-token',
+      });
+      const url = new URL(await store.signedDownloadUrl('hotel-ai/users/a/file.png', 120));
+      expect(store.publicDownloads).toBe(false);
+      expect(url.origin).toBe(endpoint);
+      expect(url.searchParams.get('q-signature')).toMatch(/^[a-f0-9]+$/);
+      expect(url.searchParams.get('q-header-list')).toBe('host');
+      expect(url.searchParams.get('x-cos-security-token')).toBe('temporary-test-token');
+      const times = url.searchParams.get('q-sign-time')!.split(';').map(Number);
+      expect(times[1]! - times[0]!).toBe(120);
+    }
   });
-  it('域名归一化；Endpoint 必填且绑定桶/地域；CDN 可留空且拒绝非 HTTPS/路径/凭据/内网', () => {
+  it('域名归一化；Endpoint 必填且支持自定义域名；CDN 可留空，拒绝非 HTTPS/路径/凭据/内网', () => {
     expect(
       cosFieldsSchema.parse({
         ...env,
@@ -150,11 +161,9 @@ describe('COS 存储适配边界', () => {
       if (value)
         expect(cosFieldsSchema.safeParse({ ...env, cdnDomain: value }).success).toBe(false);
     }
-    expect(
-      cosFieldsSchema.safeParse({ ...env, endpoint: env.endpoint.replace('test-', 'other-') })
-        .success,
-    ).toBe(false);
-    expect(cosFieldsSchema.safeParse({ ...env, region: 'ap-shanghai' }).success).toBe(false);
+    expect(cosFieldsSchema.parse({ ...env, endpoint: ' COS.Example.com/ ' }).endpoint).toBe(
+      'https://cos.example.com',
+    );
   });
   it('COS 测试验证私有 ACL 和实际字节，成功后删除临时对象', async () => {
     const client = new COS({ SecretId: 'fake-id', SecretKey: 'fake-secret' });
@@ -168,7 +177,11 @@ describe('COS 存储适配边界', () => {
     });
     vi.spyOn(client, 'getObject').mockImplementation(async () => ({ Body: uploaded }) as never);
     const remove = vi.spyOn(client, 'deleteObject').mockResolvedValue({} as never);
-    await new CosObjectStore(env, client).testConnection('admin-a');
+    await new CosObjectStore(
+      { ...env, endpoint: 'https://cos.example.com' },
+      client,
+    ).testConnection('admin-a');
+    expect(acl).toHaveBeenCalledWith(expect.objectContaining({ Domain: 'cos.example.com' }));
     expect(put).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledWith(
       expect.objectContaining({

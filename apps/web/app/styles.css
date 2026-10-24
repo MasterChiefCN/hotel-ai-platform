@@ -669,8 +669,8 @@ strong {
   display: block;
   margin: 0 auto;
 }
-.wechat-link-page {
-  max-width: 920px;
+.auth.wechat-link-page {
+  max-width: 1040px;
 }
 .wechat-identity {
   display: flex;
@@ -712,12 +712,13 @@ strong {
 }
 .wechat-link-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
-  gap: 38px;
-  padding: 32px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  gap: 48px;
+  padding: 40px;
 }
-.wechat-link-columns form {
+.auth .wechat-link-columns form {
   margin: 0;
+  align-content: start;
 }
 .wechat-link-columns h2 {
   font-size: 20px;
@@ -759,7 +760,7 @@ strong {
 .wechat-account-row .button {
   margin-left: auto;
 }
-@media (max-width: 700px) {
+@media (max-width: 820px) {
   .wechat-link-columns {
     grid-template-columns: minmax(0, 1fr);
     padding: 24px 18px;
