@@ -1,6 +1,8 @@
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request } from 'node:https';
+import { StringDecoder } from 'node:string_decoder';
+import { SseParser } from '../../contracts/src/sse';
 
 export class UpstreamError extends Error {
   constructor(public readonly code: string) {
@@ -70,91 +72,138 @@ export interface UpstreamRequest {
   body?: object;
 }
 // 可替换的测试边界；生产实现始终校验 DNS 并将连接固定到已校验 IP。
-export class OpenAiTransport {
-  async json(input: UpstreamRequest): Promise<unknown> {
-    const url = new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`);
-    const hostname = url.hostname.replace(/^\[|\]$/g, '');
-    const signal = AbortSignal.timeout(input.timeoutMs);
-    try {
-      const addresses = await Promise.race([
-        lookup(hostname, { all: true, verbatim: true }),
-        new Promise<never>((_resolve, reject) =>
-          signal.addEventListener('abort', () => reject(new UpstreamError('TIMEOUT')), {
-            once: true,
-          }),
-        ),
-      ]);
-      if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address)))
-        throw new UpstreamError('UNSAFE_URL');
-      const address = addresses[0]!;
-      const payload = input.body ? JSON.stringify(input.body) : undefined;
-      return await new Promise<unknown>((resolve, reject) => {
-        const req = request(
-          {
-            protocol: 'https:',
-            hostname: address.address,
-            family: address.family,
-            servername: hostname,
-            port: url.port || 443,
-            path: url.pathname,
-            method: payload ? 'POST' : 'GET',
-            agent: false,
-            signal,
-            headers: {
-              Host: url.host,
-              Authorization: `Bearer ${input.apiKey}`,
-              Accept: 'application/json',
-              ...(payload
-                ? {
-                    'Content-Type': 'application/json',
-                    'Content-Length': Buffer.byteLength(payload),
-                  }
-                : {}),
-            },
+async function transfer(
+  url: URL,
+  timeoutMs: number,
+  limit: number,
+  input?: UpstreamRequest,
+  onChunk?: (chunk: Buffer) => void,
+) {
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    const addresses = await Promise.race([
+      lookup(hostname, { all: true, verbatim: true }),
+      new Promise<never>((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(new UpstreamError('TIMEOUT')), {
+          once: true,
+        }),
+      ),
+    ]);
+    if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address)))
+      throw new UpstreamError('UNSAFE_URL');
+    const address = addresses[0]!;
+    const payload = input?.body ? JSON.stringify(input.body) : undefined;
+    return await new Promise<Buffer>((resolve, reject) => {
+      const req = request(
+        {
+          protocol: 'https:',
+          hostname: address.address,
+          family: address.family,
+          servername: hostname,
+          port: url.port || 443,
+          path: url.pathname + url.search,
+          method: payload ? 'POST' : 'GET',
+          agent: false,
+          signal,
+          headers: {
+            Host: url.host,
+            ...(input ? { Authorization: `Bearer ${input.apiKey}` } : {}),
+            Accept: onChunk ? 'text/event-stream' : input ? 'application/json' : 'image/*',
+            ...(payload
+              ? {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(payload),
+                }
+              : {}),
           },
-          (res) => {
-            const status = res.statusCode ?? 0;
-            // 不跟随重定向，不回传可能含 Key、提示词或 HTML 的上游错误正文。
-            if (status < 200 || status >= 300) {
-              res.destroy();
-              reject(
-                new UpstreamError(
-                  status >= 300 && status < 400 ? 'REDIRECT_BLOCKED' : `HTTP_${status}`,
-                ),
-              );
-              return;
-            }
-            const limit =
-              input.endpoint === 'images/generations' ? 24 * 1024 * 1024 : 2 * 1024 * 1024;
-            let size = 0;
-            const chunks: Buffer[] = [];
-            res.on('data', (chunk: Buffer) => {
-              size += chunk.length;
-              if (size > limit) {
-                res.destroy();
-                reject(new UpstreamError('RESPONSE_TOO_LARGE'));
-              } else chunks.push(chunk);
-            });
-            res.on('error', () =>
-              reject(new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')),
+        },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          // 不跟随重定向，不回传可能含 Key、提示词或 HTML 的上游错误正文。
+          if (status < 200 || status >= 300) {
+            res.destroy();
+            reject(
+              new UpstreamError(
+                status >= 300 && status < 400 ? 'REDIRECT_BLOCKED' : `HTTP_${status}`,
+              ),
             );
-            res.on('end', () => {
+            return;
+          }
+          let size = 0;
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > limit) {
+              res.destroy();
+              reject(new UpstreamError('RESPONSE_TOO_LARGE'));
+            } else {
               try {
-                resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+                if (onChunk) onChunk(chunk);
+                else chunks.push(chunk);
               } catch {
+                res.destroy();
                 reject(new UpstreamError('INVALID_RESPONSE'));
               }
-            });
-          },
-        );
-        req.on('error', () =>
-          reject(new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')),
-        );
-        req.end(payload);
-      });
-    } catch (error) {
-      if (error instanceof UpstreamError) throw error;
-      throw new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR');
+            }
+          });
+          res.on('error', () =>
+            reject(new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')),
+          );
+          res.on('end', () => {
+            resolve(Buffer.concat(chunks));
+          });
+        },
+      );
+      req.on('error', () =>
+        reject(new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')),
+      );
+      req.end(payload);
+    });
+  } catch (error) {
+    if (error instanceof UpstreamError) throw error;
+    throw new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR');
+  }
+}
+export class OpenAiTransport {
+  async json(input: UpstreamRequest): Promise<unknown> {
+    const bytes = await transfer(
+      new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`),
+      input.timeoutMs,
+      input.endpoint === 'images/generations' ? 24 * 1024 * 1024 : 2 * 1024 * 1024,
+      input,
+    );
+    try {
+      return JSON.parse(bytes.toString('utf8')) as unknown;
+    } catch {
+      throw new UpstreamError('INVALID_RESPONSE');
     }
   }
+  stream?: (input: UpstreamRequest, consume: (data: string) => void) => Promise<void> = async (
+    input,
+    consume,
+  ) => {
+    const decoder = new StringDecoder('utf8');
+    const parser = new SseParser(consume);
+    await transfer(
+      new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`),
+      input.timeoutMs,
+      2 * 1024 * 1024,
+      input,
+      (chunk) => parser.push(decoder.write(chunk)),
+    );
+    parser.push(decoder.end());
+  };
+  download?: (value: string, timeoutMs: number) => Promise<Buffer> = async (value, timeoutMs) => {
+    let url: URL;
+    try {
+      url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error();
+      // URL 的查询签名可保留，绝不把渠道 Authorization 发送给素材域名。
+      normalizeBaseUrl(`${url.origin}/v1`);
+    } catch {
+      throw new UpstreamError('UNSAFE_URL');
+    }
+    return transfer(url, timeoutMs, 16 * 1024 * 1024);
+  };
 }

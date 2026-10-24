@@ -1,6 +1,6 @@
 # Hotel AI Platform
 
-面向酒店管理者与从业者的 AI SaaS。已完成基础工程、账号/会话、普通用户/管理员权限和可选 SMTP；渠道/模型目录、路由与价格版本；月度套餐、人工收款开通、自然月积分、余额与流水。微信支付预留，用户生成入口和 OTA/营销工具按后续阶段接入。
+面向酒店管理者与从业者的 AI SaaS。已完成基础工程、账号/会话、普通用户/管理员权限和可选 SMTP；渠道/模型目录、路由与价格版本；月度套餐、人工收款开通、自然月积分、余额与流水；文本流式生成、图片异步任务、私有素材及超时核对。微信支付和 OTA 专项工具按后续阶段接入。
 
 ## 先看哪里
 
@@ -10,6 +10,7 @@
 - [账号、权限分级与可选邮件验证](docs/IDENTITY.md)
 - [积分与订阅规则](docs/BILLING.md)
 - [渠道、模型与连接测试](docs/CHANNELS.md)
+- [文本、图片生成及超时核对](docs/GENERATION.md)
 - [COS 接入](docs/COS.md)
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
@@ -110,6 +111,6 @@ pnpm --filter @hotel/web start
 
 把此目录作为 Codex 项目打开。建议第一条任务：
 
-> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/BILLING.md 和 docs/CHANNELS.md，实施 Phase 4 文本/图片用户生成网关，复用已有套餐、积分冻结结算核心、权限与不可变价格版本；完成验证并更新状态文档。
+> 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/BILLING.md 和 docs/GENERATION.md，继续 Phase 5 支付与上线运营；先明确支付渠道及运营范围，复用既有订单、积分、审计和生成请求的幂等保护。
 
 若本机没有 Docker，仍可执行 `pnpm test`、`pnpm test:integration`、`pnpm build` 和前端开发；API 就绪与 Worker 需要真实 PostgreSQL/Redis。

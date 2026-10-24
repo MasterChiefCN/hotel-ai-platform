@@ -4,11 +4,51 @@ import { loadEnvironment } from '../../../packages/config/src';
 import { QUEUES, type MaintenanceJob } from '../../../packages/contracts/src';
 import { createDatabase } from '../../../packages/database/src';
 import { maintainBilling } from '../../../packages/billing/src/subscriptions';
+import { GenerationEngine } from '../../../packages/generation/src/engine';
+import { StorageManager } from '../../../packages/storage/src/manager';
+import { OpenAiTransport } from '../../../packages/providers/src/transport';
 
 const env = loadEnvironment();
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 connection.on('error', () => console.error('Worker Redis 连接异常'));
 const database = createDatabase(env.DATABASE_URL);
+const engine = new GenerationEngine(
+  database,
+  env,
+  new OpenAiTransport(),
+  new StorageManager(database, env),
+);
+const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
+const generationWorker = new Worker<{ requestId: string }>(
+  QUEUES.generation,
+  (job) => engine.execute(job.data.requestId),
+  { connection, concurrency: 2, maxStalledCount: 0 },
+);
+generationWorker.on('error', () => console.error('生成任务 Worker 异常'));
+generationWorker.on('failed', (job) => console.error(`生成任务处理失败：${job?.id ?? 'unknown'}`));
+let dispatching = false;
+async function dispatch() {
+  if (dispatching) return;
+  dispatching = true;
+  try {
+    await engine.recover();
+    await engine.dispatch(async (requestId) => {
+      await generationQueue.add(
+        'image',
+        { requestId },
+        { jobId: requestId, attempts: 1, removeOnComplete: 100, removeOnFail: 100 },
+      );
+    });
+  } catch {
+    console.error('生成任务派发失败，将重试派发；不会重试上游调用');
+  } finally {
+    dispatching = false;
+  }
+}
+const dispatchTimer = setInterval(() => {
+  void dispatch();
+}, 5000);
+void dispatch();
 const queue = new Queue<MaintenanceJob>(QUEUES.maintenance, { connection });
 void queue
   .upsertJobScheduler(
@@ -36,6 +76,9 @@ let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
+  clearInterval(dispatchTimer);
+  await generationWorker.close();
+  await generationQueue.close();
   await worker.close();
   await queue.close();
   await database.$disconnect();
@@ -47,4 +90,4 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   void shutdown();
 });
-console.log('Hotel AI Worker 已启动，注册心跳和每分钟积分到期维护任务。');
+console.log('Hotel AI Worker 已启动：图片任务、Outbox 派发、请求恢复及积分维护。');

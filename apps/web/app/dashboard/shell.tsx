@@ -27,8 +27,8 @@ export function useDashboard() {
 const links = [
   { href: '/dashboard', label: '概览', icon: 'chart' as const },
   { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const },
-  { href: '/dashboard/operations', label: '运营策划', icon: 'document' as const, soon: true },
-  { href: '/dashboard/visual-factory', label: '视图工厂', icon: 'grid' as const, soon: true },
+  { href: '/dashboard/operations', label: '运营策划', icon: 'document' as const, soon: false },
+  { href: '/dashboard/visual-factory', label: '视图工厂', icon: 'grid' as const, soon: false },
   { href: '/dashboard/billing', label: '订阅与积分', icon: 'card' as const },
 ];
 export default function DashboardShell({

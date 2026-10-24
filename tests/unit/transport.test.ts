@@ -37,6 +37,11 @@ describe('出站 DNS 固定、重定向、大小和超时保护', () => {
     } else if (mode === 'error') {
       res.writeHead(401);
       res.end('fixture-secret');
+    } else if (mode === 'sse') {
+      res.write('data: {"text":"酒店"}\r\n');
+      res.end('\r\ndata: [DONE]\n\n');
+    } else if (mode === 'image') {
+      res.end(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     } else {
       res.end(JSON.stringify({ ok: true, auth: Boolean(req.headers.authorization) }));
     }
@@ -108,5 +113,42 @@ describe('出站 DNS 固定、重定向、大小和超时保护', () => {
     mode = 'timeout';
     await expect(new OpenAiTransport().json(input)).rejects.toThrow('TIMEOUT');
     expect(calls).toBe(1);
+  });
+  it('流式响应解析跨块事件，沿用 DNS 固定、大小与超时限制', async () => {
+    mode = 'sse';
+    const events: string[] = [];
+    await new OpenAiTransport().stream!(
+      { ...input, endpoint: 'chat/completions', body: { stream: true } },
+      (data) => events.push(data),
+    );
+    expect(events).toEqual(['{"text":"酒店"}', '[DONE]']);
+    mode = 'huge';
+    await expect(new OpenAiTransport().stream!(input, () => {})).rejects.toThrow(
+      'RESPONSE_TOO_LARGE',
+    );
+  });
+  it('图片下载不携带渠道密钥，拒绝私网、混合 DNS 和跳转', async () => {
+    const transport = new OpenAiTransport();
+    for (const url of [
+      'http://public.example.com/a.png',
+      'https://127.0.0.1/a.png',
+      'https://user:pass@public.example.com/a.png',
+    ])
+      await expect(transport.download!(url, 1000)).rejects.toThrow('UNSAFE_URL');
+    mode = 'image';
+    expect(
+      await transport.download!('https://cdn.example.com/image.png?signature=temporary', 1000),
+    ).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(state.options[0]).toMatchObject({ path: '/image.png?signature=temporary' });
+    expect((state.options[0] as RequestOptions).headers).not.toHaveProperty('Authorization');
+    state.addresses.push({ address: '10.0.0.1', family: 4 });
+    await expect(transport.download!('https://cdn.example.com/image.png', 1000)).rejects.toThrow(
+      'UNSAFE_URL',
+    );
+    state.addresses.pop();
+    mode = 'redirect';
+    await expect(transport.download!('https://cdn.example.com/image.png', 1000)).rejects.toThrow(
+      'REDIRECT_BLOCKED',
+    );
   });
 });

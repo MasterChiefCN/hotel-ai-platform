@@ -1,0 +1,43 @@
+import type { CreditRates, ModelKind } from './channels';
+export interface GenerationModel {
+  id: string;
+  name: string;
+  kind: ModelKind;
+  priceVersionId: string;
+  rates: CreditRates;
+}
+export interface GenerationInput {
+  modelId: string;
+  prompt: string;
+  maxOutputTokens: number;
+  size: string;
+  quality: string;
+}
+export interface GenerationView {
+  id: string;
+  modelName: string;
+  kind: string;
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN';
+  errorCode: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  reserved: string;
+  charged: string;
+  text: string | null;
+  assets: { id: string; contentType: string; sizeBytes: string }[];
+  usage: {
+    inputTokens: string | null;
+    cachedInputTokens: string | null;
+    outputTokens: string | null;
+    imageCount: number | null;
+    costAmount: string | null;
+    costCurrency: string | null;
+  } | null;
+}
+export const generationStatus: Record<GenerationView['status'], string> = {
+  PENDING: '等待处理',
+  RUNNING: '生成中',
+  SUCCEEDED: '已完成',
+  FAILED: '失败',
+  UNKNOWN: '等待核对',
+};

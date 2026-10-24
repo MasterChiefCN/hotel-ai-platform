@@ -30,10 +30,17 @@ import { AnnouncementsService } from './modules/announcements/announcements.serv
 
 import { StorageController, LocalDownloadController } from './modules/storage/storage.controller';
 import { StorageService, CosConnectionProbe } from './modules/storage/storage.service';
+import { GenerationService } from './modules/generation/generation.service';
+import {
+  AdminGenerationController,
+  GenerationController,
+} from './modules/generation/generation.controller';
 
 @Module({
   controllers: [
     HealthController,
+    GenerationController,
+    AdminGenerationController,
     StorageController,
     LocalDownloadController,
     IdentityController,
@@ -48,6 +55,7 @@ import { StorageService, CosConnectionProbe } from './modules/storage/storage.se
   ],
   providers: [
     InfrastructureService,
+    GenerationService,
     StorageService,
     CosConnectionProbe,
     IdentityService,

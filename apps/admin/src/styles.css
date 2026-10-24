@@ -1075,3 +1075,20 @@ select {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.workbench-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  max-height: 600px;
+  overflow: auto;
+}
+.workbench-image {
+  display: grid;
+  gap: 12px;
+}
+.workbench-image img {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  border-radius: 12px;
+}

@@ -25,7 +25,7 @@
 - StorageManager.forWrite 每次读取数据库开关，返回 store、driver、bucket、region、prefix 的快照。调用方一次请求使用同一快照，Asset 保存实际 storageDriver/bucket/region/objectKey。forAsset 按素材原位置选存储，不能用当前默认驱动猜测旧文件位置。
 - 关闭 COS 不会删除或迁移云文件，本地旧文件也不随开启 COS 而迁移。旧 COS 文件仍用后台保存的凭据访问原桶；换桶/换凭据后须保留这些凭据对历史位置的权限。当前不提供自动迁移、历史凭据管理或自动轮换。
 
-对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；后续生成/素材接口必须先检查 Asset.userId，再通过 forAsset 签发下载链接。当前没有任意 key 的公开签名、上传或删除入口，用户素材管理随生成模块接入。
+对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；生成模块的 `/generations/assets/:id/download` 已先检查 Asset.userId，再通过 forAsset 签发五分钟下载链接。当前没有任意 key 的公开签名、上传或删除入口，图片生成与素材权限见 GENERATION.md。
 
 ## 部署与备份
 

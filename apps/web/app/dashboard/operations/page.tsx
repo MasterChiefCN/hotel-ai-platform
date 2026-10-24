@@ -1,4 +1,4 @@
-import Placeholder from '../placeholder';
+import Generation from '../generation';
 export default function Operations() {
-  return <Placeholder />;
+  return <Generation />;
 }

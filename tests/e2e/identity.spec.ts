@@ -389,7 +389,147 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   }
 });
 
-test('官网公开价格、控制台功能占位、窄屏导航及订阅窗口', async ({ page }, testInfo) => {
+test('文本和图片生成、私有下载及管理员工作台费用归属', async ({ page, browser }, testInfo) => {
+  test.setTimeout(60000);
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('menuitem', { name: '生成工作台' })).toBeVisible();
+  async function write(path: string, body: object, method = 'POST') {
+    const csrf = (await (await page.request.get(`${admin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const res = await page.request.fetch(`${admin}/api/v1${path}`, {
+      method,
+      headers: { Origin: admin, 'x-csrf-token': csrf, 'Content-Type': 'application/json' },
+      data: body,
+    });
+    expect(res.ok()).toBe(true);
+    return res.json();
+  }
+  const channels = await (await page.request.get(`${admin}/api/v1/admin/channels`)).json();
+  const channel = await (
+    await page.request.get(`${admin}/api/v1/admin/channels/${channels[0].id}`)
+  ).json();
+  const upstreamImage = channel.models.find(
+    (m: { upstreamId: string }) => m.upstreamId === 'gpt-image-2',
+  );
+  await write(
+    `/admin/channels/${channel.id}/models/${upstreamImage.id}`,
+    {
+      configurationVersion: channel.configurationVersion,
+      model: {
+        upstreamId: upstreamImage.upstreamId,
+        protocol: 'images_generations',
+        capabilities: ['image-generation'],
+        enabled: true,
+      },
+    },
+    'PATCH',
+  );
+  const models = await (await page.request.get(`${admin}/api/v1/admin/models`)).json();
+  const imageModel = models.find((m: { slug: string }) => m.slug === 'hotel-image');
+  await write(`/admin/models/${imageModel.id}/routes`, {
+    providerModelId: upstreamImage.id,
+    priority: 100,
+    enabled: true,
+  });
+  await write(`/admin/models/${imageModel.id}`, { enabled: true }, 'PATCH');
+  const plans = await (await page.request.get(`${admin}/api/v1/billing/plans`)).json();
+  const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
+  const order = await write('/billing/orders', {
+    planVersionId: plan.versions[0].id,
+    idempotencyKey: crypto.randomUUID(),
+    acceptCalendarMonth: true,
+  });
+  await write(`/admin/billing/orders/${order.id}/confirm`, {
+    currentPassword: fixturePassword,
+    amountMinor: '1500',
+    reason: '工作台测试套餐收款',
+  });
+  const context = await browser.newContext();
+  const subscriber = await context.newPage();
+  try {
+    await login(subscriber, 'billing_browser_user');
+    await expect(
+      subscriber.getByRole('heading', { name: '你好，billing_browser_user' }),
+    ).toBeVisible();
+    await subscriber.goto(`${web}/dashboard/operations`);
+    await subscriber.getByLabel('创作需求').fill('写一份酒店营销方案');
+    await subscriber.getByRole('button', { name: '计算预算' }).click();
+    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成文本' }).check();
+    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    const result = subscriber.getByRole('article', { name: '生成结果' });
+    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible();
+    await expect(result).toContainText('酒店营销方案');
+    await expect(result).toContainText('已结算 1 积分');
+    await subscriber.screenshot({
+      path: testInfo.outputPath('text-generation.png'),
+      fullPage: true,
+    });
+    await subscriber.goto(`${web}/dashboard/visual-factory`);
+    await subscriber.getByLabel('创作需求').fill('清晨的酒店庭院');
+    await subscriber.getByRole('button', { name: '计算预算' }).click();
+    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成一张图片' }).check();
+    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible({ timeout: 15000 });
+    await expect(result).toContainText('已结算 50 积分');
+    await result.getByRole('button', { name: '查看图片与下载' }).click();
+    const image = result.getByRole('img', { name: '本次生成的图片' });
+    await expect(image).toBeVisible();
+    await expect
+      .poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('image-generation.png'),
+      fullPage: true,
+    });
+    const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    const imageRequest = history.items.find((r: { kind: string }) => r.kind === 'image-generation');
+    const anonymous = await browser.newContext();
+    try {
+      expect(
+        (
+          await anonymous.request.get(
+            `${web}/api/v1/generations/assets/${imageRequest.assets[0].id}/download`,
+          )
+        ).status(),
+      ).toBe(401);
+    } finally {
+      await anonymous.close();
+    }
+    const balance = await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json();
+    expect(balance.available).toBe('49');
+    await subscriber.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await subscriber.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('image-generation-mobile.png'),
+      fullPage: true,
+    });
+    await page.getByRole('menuitem', { name: '生成工作台' }).click();
+    await page.getByLabel('生成模型').click();
+    await page.getByText('酒店文本 · 文本', { exact: true }).click();
+    await page.getByLabel('创作需求').fill('酒店工作台测试');
+    await page.getByRole('button', { name: '计算预算' }).click();
+    await page.getByRole('checkbox', { name: '我确认使用本人积分和渠道额度进行测试' }).check();
+    await page.getByLabel('当前管理员密码').fill(fixturePassword);
+    await page.getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect(page.getByText('酒店营销方案', { exact: true })).toBeVisible();
+    await expect(page.getByText('实际结算 1 积分', { exact: false })).toBeVisible();
+    expect(
+      (await (await page.request.get(`${admin}/api/v1/billing/summary`)).json()).available,
+    ).toBe('99');
+    await page.screenshot({
+      path: testInfo.outputPath('generation-workbench.png'),
+      fullPage: true,
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -447,7 +587,7 @@ test('官网公开价格、控制台功能占位、窄屏导航及订阅窗口',
   await drawer.getByRole('link', { name: /运营策划/ }).click();
   await expect(drawer).toBeHidden();
   await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByLabel('创作需求')).toBeVisible();
   await page.getByRole('button', { name: '打开导航' }).click();
   await drawer.getByRole('link', { name: /视图工厂/ }).click();
   await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();

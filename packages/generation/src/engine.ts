@@ -1,0 +1,786 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Prisma, type PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import type { Environment } from '../../config/src';
+import { Credits, lockAccount } from '../../billing/src/credits';
+import { BillingError } from '../../billing/src/calendar';
+import { decryptSecret, encryptSecret } from '../../security/src';
+import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
+import { assetKey } from '../../storage/src';
+import { StorageManager } from '../../storage/src/manager';
+import { creditRatesSchema } from '../../contracts/src/prices';
+import type { GenerationView } from '../../contracts/src/generation';
+import { budget, generationInput, textCharge, type Input, type Usage } from './pricing';
+
+type Tx = Prisma.TransactionClient;
+const include = {
+  platformModel: true,
+  reservation: true,
+  job: { include: { assets: true } },
+  attempts: { include: { usage: true }, orderBy: { sequence: 'asc' as const } },
+} as const;
+const routes = {
+  enabled: true,
+  providerModel: { enabled: true, available: true, provider: { enabled: true, archivedAt: null } },
+} as const;
+const token = z.number().int().min(0).max(1000000000);
+const usageSchema = z.object({
+  prompt_tokens: token,
+  completion_tokens: token,
+  prompt_tokens_details: z.object({ cached_tokens: token }).optional(),
+});
+const chunkSchema = z.object({
+  id: z.string().max(200).optional(),
+  choices: z.array(
+    z.object({
+      index: z.number().int().optional(),
+      delta: z.object({ content: z.string().nullable().optional() }),
+      finish_reason: z.string().nullable().optional(),
+    }),
+  ),
+  usage: usageSchema.nullable().optional(),
+});
+const createSchema = generationInput
+  .extend({
+    idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
+    priceVersionId: z.uuid(),
+    maxCredits: z.string().regex(/^[1-9][0-9]{0,18}$/),
+  })
+  .strict();
+function invalid(message: string, status = 400): never {
+  throw new BillingError(status, message);
+}
+
+export class GenerationEngine {
+  readonly credits: Credits;
+  constructor(
+    readonly db: PrismaClient,
+    readonly env: Environment,
+    readonly transport: OpenAiTransport,
+    readonly storage: StorageManager,
+  ) {
+    this.credits = new Credits(db);
+  }
+  private encrypt(id: string, value: string, part: 'input' | 'result') {
+    return encryptSecret(value, this.env.CHANNEL_ENCRYPTION_KEY, `generation:${id}:${part}:v1`);
+  }
+  private decrypt(id: string, value: string, part: 'input' | 'result') {
+    return decryptSecret(value, this.env.CHANNEL_ENCRYPTION_KEY, `generation:${id}:${part}:v1`);
+  }
+  async authorize(tx: Tx, userId: string, sessionId: string, admin = false) {
+    // 保持与身份/账务变更相同的政策锁 -> 账户锁顺序。
+    await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR SHARE`;
+    const [session, policy] = await Promise.all([
+      tx.session.findUnique({ where: { id: sessionId }, include: { user: true } }),
+      tx.platformSettings.findUniqueOrThrow({ where: { id: 'default' } }),
+    ]);
+    if (
+      !session ||
+      session.userId !== userId ||
+      session.revokedAt ||
+      session.expiresAt <= new Date() ||
+      session.user.status !== 'ACTIVE' ||
+      session.authPolicyVersion !== policy.authPolicyVersion ||
+      (admin && session.user.platformRole !== 'ADMIN')
+    )
+      invalid('账号状态或会话已变化，请重新登录', 403);
+  }
+  private async model(tx: Tx | PrismaClient, id: string) {
+    const model = await tx.platformModel.findFirst({
+      where: { id, enabled: true },
+      include: {
+        prices: {
+          where: { effectiveAt: { lte: new Date() } },
+          orderBy: [{ effectiveAt: 'desc' }, { version: 'desc' }],
+          take: 1,
+        },
+        routes: {
+          where: routes,
+          include: { providerModel: { include: { provider: true } } },
+          orderBy: [{ priority: 'asc' }, { id: 'asc' }],
+          take: 1,
+        },
+      },
+    });
+    if (!model || !model.prices[0] || !model.routes[0])
+      invalid('模型尚未启用或没有有效价格和路由', 409);
+    const rates = creditRatesSchema.parse(model.prices[0].creditRates);
+    const upstream = model.routes[0].providerModel;
+    if (
+      rates.kind !== model.kind ||
+      upstream.protocol !== (model.kind === 'text' ? 'chat_completions' : 'images_generations') ||
+      !Array.isArray(upstream.capabilities) ||
+      !upstream.capabilities.includes(model.kind)
+    )
+      invalid('模型能力配置不匹配', 409);
+    return { model, rates, price: model.prices[0], route: model.routes[0] };
+  }
+  async models() {
+    const models = await this.db.platformModel.findMany({
+      where: { enabled: true },
+      orderBy: { name: 'asc' },
+    });
+    const result = [];
+    for (const item of models) {
+      try {
+        const { model, rates, price } = await this.model(this.db, item.id);
+        result.push({
+          id: model.id,
+          name: model.name,
+          kind: rates.kind,
+          priceVersionId: price.id,
+          rates,
+        });
+      } catch (error) {
+        if (!(error instanceof BillingError)) throw error;
+      }
+    }
+    return result;
+  }
+  async quote(body: unknown) {
+    const parsed = generationInput.safeParse(body);
+    if (!parsed.success) invalid('生成参数无效');
+    const selected = await this.model(this.db, parsed.data.modelId);
+    return {
+      priceVersionId: selected.price.id,
+      maxCredits: budget(selected.rates, parsed.data).toString(),
+    };
+  }
+  async create(userId: string, sessionId: string, body: unknown, admin = false) {
+    const parsed = createSchema.safeParse(body);
+    if (!parsed.success) invalid('生成参数无效');
+    const { idempotencyKey, priceVersionId, maxCredits, ...input } = parsed.data;
+    const payloadHash = createHash('sha256')
+      .update(JSON.stringify({ ...input, priceVersionId, maxCredits, admin }))
+      .digest('hex');
+    const id = await this.db.$transaction(
+      async (tx) => {
+        await this.authorize(tx, userId, sessionId, admin);
+        await lockAccount(tx, userId);
+        const existing = await tx.aiRequest.findUnique({
+          where: { userId_idempotencyKey: { userId, idempotencyKey } },
+        });
+        if (existing) {
+          if (existing.payloadHash !== payloadHash) invalid('同一幂等标识的参数不同', 409);
+          return existing.id;
+        }
+        const now = new Date();
+        if (
+          !(await tx.subscriptionPeriod.findFirst({
+            where: {
+              userId,
+              voidedAt: null,
+              startsAt: { lte: now },
+              endsAt: { gt: now },
+              subscription: { status: 'ACTIVE' },
+            },
+          }))
+        )
+          invalid('请先开通本月套餐', 402);
+        const active = await tx.aiRequest.count({
+          where: { userId, status: { in: ['PENDING', 'RUNNING'] } },
+        });
+        if (active >= 3) invalid('最多同时处理三个生成请求', 429);
+        const { model, price, rates, route } = await this.model(tx, input.modelId);
+        if (price.id !== priceVersionId) invalid('模型价格已变化，请重新确认预算', 409);
+        const amount = budget(rates, input);
+        if (BigInt(maxCredits) !== amount) invalid('预算已变化，请重新确认', 409);
+        const requestId = randomUUID();
+        await tx.aiRequest.create({
+          data: {
+            id: requestId,
+            userId,
+            platformModelId: model.id,
+            priceVersionId: price.id,
+            idempotencyKey,
+            payloadHash,
+            purpose: admin ? 'admin-test' : 'user',
+            encryptedInput: this.encrypt(
+              requestId,
+              JSON.stringify({ ...input, sessionId }),
+              'input',
+            ),
+          },
+        });
+        await this.credits.reserve(userId, requestId, amount, () => now, tx);
+        await tx.aiAttempt.create({
+          data: {
+            userId,
+            requestId,
+            providerModelId: route.providerModelId,
+            sequence: 1,
+            routeSnapshot: {
+              routeId: route.id,
+              providerId: route.providerModel.providerId,
+              providerName: route.providerModel.provider.name,
+              upstreamId: route.providerModel.upstreamId,
+              protocol: route.providerModel.protocol,
+              configurationVersion: route.providerModel.provider.configurationVersion,
+              priceVersionId: price.id,
+              creditRates: price.creditRates,
+              providerCost: null,
+            },
+          },
+        });
+        if (model.kind === 'image-generation') {
+          await tx.generationJob.create({
+            data: {
+              userId,
+              requestId,
+              queueJobId: requestId,
+              parameters: { size: input.size, quality: input.quality, count: 1 },
+            },
+          });
+          await tx.outboxEvent.create({
+            data: {
+              topic: 'generation.image',
+              dedupeKey: `generation:${requestId}`,
+              payload: { requestId },
+            },
+          });
+        }
+        await tx.auditLog.create({
+          data: {
+            actorId: userId,
+            action: 'generation.created',
+            targetType: 'AiRequest',
+            targetId: requestId,
+            detail: { purpose: admin ? 'admin-test' : 'user', modelId: model.id, maxCredits },
+          },
+        });
+        return requestId;
+      },
+      { timeout: 10000 },
+    );
+    return this.view(id, userId);
+  }
+  async view(id: string, userId: string): Promise<GenerationView> {
+    const r = await this.db.aiRequest.findFirst({ where: { id, userId }, include });
+    if (!r) invalid('请求不存在', 404);
+    const usage = r.attempts[0]?.usage;
+    return {
+      id: r.id,
+      modelName: r.platformModel.name,
+      kind: r.platformModel.kind,
+      status: r.status,
+      errorCode: r.errorCode,
+      createdAt: r.createdAt.toISOString(),
+      completedAt: r.completedAt?.toISOString() ?? null,
+      reserved: r.reservation?.amount.toString() ?? '0',
+      charged: r.reservation?.settled.toString() ?? '0',
+      text: r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null,
+      assets: (r.job?.assets ?? []).map((a) => ({
+        id: a.id,
+        contentType: a.contentType,
+        sizeBytes: a.sizeBytes.toString(),
+      })),
+      usage: usage
+        ? {
+            inputTokens: usage.inputTokens?.toString() ?? null,
+            cachedInputTokens: usage.cachedInputTokens?.toString() ?? null,
+            outputTokens: usage.outputTokens?.toString() ?? null,
+            imageCount: usage.imageCount,
+            costAmount: usage.costAmount?.toString() ?? null,
+            costCurrency: usage.costCurrency,
+          }
+        : null,
+    };
+  }
+  async history(userId: string, page: number) {
+    const where = { userId };
+    const [items, total] = await Promise.all([
+      this.db.aiRequest.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * 10,
+        take: 10,
+        select: { id: true },
+      }),
+      this.db.aiRequest.count({ where }),
+    ]);
+    return { items: await Promise.all(items.map((r) => this.view(r.id, userId))), page, total };
+  }
+  async asset(id: string, userId: string) {
+    const asset = await this.db.asset.findFirst({ where: { id, userId } });
+    if (!asset) invalid('素材不存在', 404);
+    const store = await this.storage.forAsset(asset);
+    return { url: await store.signedDownloadUrl(asset.objectKey, 300), expiresIn: 300 };
+  }
+  async execute(id: string, delta: (text: string) => void = () => {}) {
+    const original = await this.db.aiRequest.findUnique({
+      where: { id },
+      include: { attempts: { take: 1 }, priceVersion: true, reservation: true },
+    });
+    if (!original?.encryptedInput || !original.attempts[0] || original.status !== 'PENDING') return;
+    const input = JSON.parse(this.decrypt(id, original.encryptedInput, 'input')) as Input & {
+      sessionId: string;
+    };
+    const attempt = original.attempts[0];
+    let text = '',
+      sent = false,
+      usage: Usage | undefined,
+      imageCount: number | undefined,
+      upstreamId: string | undefined;
+    const started = Date.now();
+    let claimed = false;
+    try {
+      claimed = await this.db.$transaction(async (tx) => {
+        // 先取得政策锁，再锁账户；失效会话会在 claim 后由 finish 释放预算。
+        await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR SHARE`;
+        await lockAccount(tx, original.userId);
+        const changed = await tx.aiRequest.updateMany({
+          where: { id, status: 'PENDING' },
+          data: { status: 'RUNNING', leaseExpiresAt: new Date(Date.now() + 600000) },
+        });
+        if (!changed.count) return false;
+        await tx.aiAttempt.update({ where: { id: attempt.id }, data: { status: 'RUNNING' } });
+        await tx.generationJob.updateMany({
+          where: { requestId: id },
+          data: { status: 'RUNNING' },
+        });
+        return true;
+      });
+      if (!claimed) return;
+      const selected = await this.db.$transaction(async (tx) => {
+        await this.authorize(
+          tx,
+          original.userId,
+          input.sessionId,
+          original.purpose === 'admin-test',
+        );
+        const reservation = await tx.creditReservation.findUniqueOrThrow({
+          where: { requestId: id },
+          include: { allocations: { include: { grant: true } } },
+        });
+        const now = new Date();
+        if (
+          reservation.status !== 'HELD' ||
+          reservation.allocations.some((a) => a.grant.validFrom > now || a.grant.expiresAt <= now)
+        )
+          invalid('排队期间原冻结积分已到期，请重新提交', 402);
+        const route = await tx.modelRoute.findFirst({
+          where: {
+            ...routes,
+            platformModelId: original.platformModelId,
+            providerModelId: attempt.providerModelId,
+            platformModel: { enabled: true },
+          },
+          include: { providerModel: { include: { provider: true } } },
+        });
+        if (!route) invalid('渠道或模型已停用', 409);
+        const snapshot = attempt.routeSnapshot as Record<string, Prisma.JsonValue> | null;
+        if (snapshot?.configurationVersion !== route.providerModel.provider.configurationVersion)
+          invalid('渠道配置已变化，请重新提交', 409);
+        return route;
+      });
+      const p = selected.providerModel.provider;
+      const config = {
+        baseUrl: p.baseUrl,
+        timeoutMs: p.timeoutMs,
+        apiKey: decryptSecret(
+          p.encryptedApiKey,
+          this.env.CHANNEL_ENCRYPTION_KEY,
+          `provider:${p.id}:api-key:v1`,
+        ),
+      };
+      const rates = creditRatesSchema.parse(original.priceVersion.creditRates);
+      if (rates.kind === 'text') {
+        if (!this.transport.stream) throw new UpstreamError('STREAM_UNAVAILABLE');
+        let done = false,
+          finished = false;
+        sent = true;
+        await this.transport.stream(
+          {
+            ...config,
+            endpoint: 'chat/completions',
+            body: {
+              model: selected.providerModel.upstreamId,
+              messages: [{ role: 'user', content: input.prompt }],
+              max_tokens: input.maxOutputTokens,
+              stream: true,
+              stream_options: { include_usage: true },
+              store: false,
+            },
+          },
+          (data) => {
+            if (done) throw new UpstreamError('INVALID_RESPONSE');
+            if (data === '[DONE]') {
+              done = true;
+              return;
+            }
+            const chunk = chunkSchema.parse(JSON.parse(data) as unknown);
+            if (chunk.id) upstreamId = chunk.id;
+            for (const choice of chunk.choices) {
+              if ((choice.index ?? 0) !== 0) continue;
+              if (choice.delta.content) {
+                text += choice.delta.content;
+                if (text.length > 200000) throw new UpstreamError('RESPONSE_TOO_LARGE');
+                delta(choice.delta.content);
+              }
+              if (choice.finish_reason) finished = true;
+            }
+            if (chunk.usage) {
+              const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
+              if (cached > chunk.usage.prompt_tokens) throw new UpstreamError('INVALID_USAGE');
+              usage = {
+                input: BigInt(chunk.usage.prompt_tokens),
+                cached: BigInt(cached),
+                output: BigInt(chunk.usage.completion_tokens),
+              };
+            }
+          },
+        );
+        if (!done || !finished || !usage || !text)
+          throw new UpstreamError('MISSING_USAGE_OR_RESULT');
+        await this.finish(id, {
+          status: 'SUCCEEDED',
+          actual: textCharge(rates, usage),
+          text,
+          usage,
+          upstreamId,
+          latency: Date.now() - started,
+        });
+      } else {
+        sent = true;
+        const response = z
+          .object({
+            data: z
+              .array(
+                z.object({
+                  b64_json: z
+                    .string()
+                    .max(24 * 1024 * 1024)
+                    .optional(),
+                  url: z.string().max(4096).optional(),
+                }),
+              )
+              .length(1),
+          })
+          .parse(
+            await this.transport.json({
+              ...config,
+              endpoint: 'images/generations',
+              body: {
+                model: selected.providerModel.upstreamId,
+                prompt: input.prompt,
+                n: 1,
+                size: input.size,
+                quality: input.quality,
+              },
+            }),
+          );
+        const item = response.data[0]!;
+        let bytes: Buffer;
+        if (
+          item.b64_json &&
+          item.b64_json.length % 4 === 0 &&
+          /^[A-Za-z0-9+/]*={0,2}$/.test(item.b64_json)
+        )
+          bytes = Buffer.from(item.b64_json, 'base64');
+        else if (item.url && this.transport.download)
+          bytes = await this.transport.download(item.url, p.timeoutMs);
+        else throw new UpstreamError('INVALID_IMAGE');
+        imageCount = 1;
+        const type = imageType(bytes);
+        const location = await this.storage.forWrite();
+        const objectKey = assetKey(location.prefix, original.userId, type.extension);
+        await location.store.put(objectKey, bytes, type.contentType);
+        try {
+          await this.finish(id, {
+            status: 'SUCCEEDED',
+            actual: BigInt(
+              rates.images.find((r) => r.size === input.size && r.quality === input.quality)!
+                .credits,
+            ),
+            imageCount,
+            latency: Date.now() - started,
+            asset: {
+              storageDriver: location.driver,
+              bucket: location.bucket,
+              region: location.region,
+              objectKey,
+              contentType: type.contentType,
+              sizeBytes: BigInt(bytes.length),
+            },
+          });
+        } catch (error) {
+          // 只有明确回滚才能清理；数据库提交结果不明时保留私有文件，
+          // 避免元数据已经提交却删除了用户已付费的图片。
+          if (error instanceof BillingError) await location.store.delete(objectKey).catch(() => {});
+          throw error;
+        }
+      }
+    } catch (error) {
+      if (!claimed) throw error;
+      const code =
+        error instanceof UpstreamError
+          ? error.code
+          : error instanceof BillingError
+            ? 'PRECONDITION_CHANGED'
+            : 'INVALID_RESPONSE_OR_STORAGE';
+      const rejected = !sent || /^(HTTP_(400|401|403|404|422|429))$/.test(code);
+      await this.finish(id, {
+        status: rejected ? 'FAILED' : 'UNKNOWN',
+        ...(rejected ? { actual: 0n } : {}),
+        text,
+        usage,
+        imageCount,
+        upstreamId,
+        latency: Date.now() - started,
+        code,
+      });
+    }
+  }
+  private async finish(
+    id: string,
+    result: {
+      status: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN';
+      actual?: bigint;
+      text?: string;
+      usage?: Usage;
+      imageCount?: number;
+      upstreamId?: string;
+      latency: number;
+      code?: string;
+      asset?: {
+        storageDriver: string;
+        bucket: string;
+        region: string;
+        objectKey: string;
+        contentType: string;
+        sizeBytes: bigint;
+      };
+    },
+  ) {
+    const request = await this.db.aiRequest.findUniqueOrThrow({ where: { id } });
+    await this.db.$transaction(
+      async (tx) => {
+        await lockAccount(tx, request.userId);
+        const current = await tx.aiRequest.findUniqueOrThrow({
+          where: { id },
+          include: { reservation: true, priceVersion: true, attempts: true, job: true },
+        });
+        if (current.status !== 'RUNNING') throw new BillingError(409, '请求已经完成或等待核对');
+        const a = current.attempts[0]!;
+        let status = result.status;
+        let code = result.code;
+        if (result.actual !== undefined && result.actual > current.reservation!.amount) {
+          status = 'UNKNOWN';
+          code = 'BUDGET_EXCEEDED';
+        }
+        if (status === 'UNKNOWN')
+          await tx.creditReservation.update({
+            where: { requestId: id },
+            data: { status: 'RECONCILIATION' },
+          });
+        else
+          await this.credits.settle(request.userId, id, result.actual ?? 0n, () => new Date(), tx);
+        const encryptedResult = result.text ? this.encrypt(id, result.text, 'result') : undefined;
+        await tx.aiRequest.update({
+          where: { id },
+          data: {
+            status,
+            errorCode: code ?? null,
+            encryptedResult,
+            leaseExpiresAt: null,
+            completedAt: new Date(),
+          },
+        });
+        await tx.aiAttempt.update({
+          where: { id: a.id },
+          data: {
+            status,
+            errorCode: code ?? null,
+            latencyMs: result.latency,
+            upstreamRequestId: result.upstreamId,
+          },
+        });
+        await tx.usageRecord.create({
+          data: {
+            userId: request.userId,
+            attemptId: a.id,
+            inputTokens: result.usage?.input,
+            cachedInputTokens: result.usage?.cached,
+            outputTokens: result.usage?.output,
+            imageCount: result.imageCount,
+            usageSource: result.usage || result.imageCount ? 'upstream' : 'unknown',
+            priceSnapshot: {
+              priceVersionId: current.priceVersionId,
+              creditRates: current.priceVersion.creditRates,
+              route: a.routeSnapshot,
+              providerCost: null,
+            },
+            rawUsage: result.usage
+              ? {
+                  inputTokens: result.usage.input.toString(),
+                  cachedInputTokens: result.usage.cached.toString(),
+                  outputTokens: result.usage.output.toString(),
+                }
+              : Prisma.JsonNull,
+          },
+        });
+        if (current.job) {
+          await tx.generationJob.update({ where: { id: current.job.id }, data: { status } });
+          if (result.asset)
+            await tx.asset.create({
+              data: { ...result.asset, userId: request.userId, jobId: current.job.id },
+            });
+        }
+        await tx.auditLog.create({
+          data: {
+            actorId: request.userId,
+            action: 'generation.finished',
+            targetType: 'AiRequest',
+            targetId: id,
+            detail: {
+              status,
+              code: code ?? null,
+              actualCredits: status === 'UNKNOWN' ? null : (result.actual ?? 0n).toString(),
+              upstreamRequestId: result.upstreamId ?? null,
+            },
+          },
+        });
+      },
+      { timeout: 10000 },
+    );
+  }
+  async dispatch(enqueue: (id: string) => Promise<void>) {
+    const events = await this.db.outboxEvent.findMany({
+      where: { topic: 'generation.image', publishedAt: null },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+    });
+    for (const event of events) {
+      const { requestId } = z.object({ requestId: z.uuid() }).parse(event.payload);
+      await enqueue(requestId);
+      await this.db.outboxEvent.updateMany({
+        where: { id: event.id, publishedAt: null },
+        data: { publishedAt: new Date() },
+      });
+    }
+  }
+  async recover(now = new Date()) {
+    const stale = await this.db.aiRequest.findMany({
+      where: {
+        encryptedInput: { not: null },
+        OR: [
+          { status: 'RUNNING', leaseExpiresAt: { lte: now } },
+          { status: 'PENDING', createdAt: { lt: new Date(now.getTime() - 600000) } },
+        ],
+      },
+      take: 100,
+    });
+    for (const r of stale)
+      await this.db.$transaction(async (tx) => {
+        await lockAccount(tx, r.userId);
+        const changed = await tx.aiRequest.updateMany({
+          where: {
+            id: r.id,
+            status: r.status,
+            ...(r.status === 'RUNNING' ? { leaseExpiresAt: { lte: now } } : {}),
+          },
+          data: {
+            status: r.status === 'RUNNING' ? 'UNKNOWN' : 'FAILED',
+            leaseExpiresAt: null,
+            completedAt: now,
+            errorCode: r.status === 'RUNNING' ? 'PROCESS_INTERRUPTED' : 'QUEUE_EXPIRED',
+          },
+        });
+        if (!changed.count) return;
+        if (r.status === 'RUNNING')
+          await tx.creditReservation.updateMany({
+            where: { requestId: r.id, status: 'HELD' },
+            data: { status: 'RECONCILIATION' },
+          });
+        else await this.credits.settle(r.userId, r.id, 0n, () => now, tx);
+        const status = r.status === 'RUNNING' ? 'UNKNOWN' : 'FAILED';
+        await tx.aiAttempt.updateMany({
+          where: { requestId: r.id },
+          data: { status, errorCode: 'PROCESS_INTERRUPTED' },
+        });
+        await tx.generationJob.updateMany({ where: { requestId: r.id }, data: { status } });
+        await tx.auditLog.create({
+          data: {
+            action: 'generation.recovered',
+            targetType: 'AiRequest',
+            targetId: r.id,
+            detail: { status },
+          },
+        });
+      });
+  }
+  async reconcile(
+    userId: string,
+    sessionId: string,
+    id: string,
+    actual: bigint,
+    reason: string,
+    outcome: 'succeeded' | 'failed',
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        await this.authorize(tx, userId, sessionId, true);
+        const request = await tx.aiRequest.findUnique({
+          where: { id },
+          include: { reservation: true, job: { include: { assets: true } } },
+        });
+        if (!request) invalid('请求不存在', 404);
+        await lockAccount(tx, request.userId);
+        const current = await tx.aiRequest.findUniqueOrThrow({ where: { id } });
+        if (current.status !== 'UNKNOWN') invalid('仅等待核对的请求允许登记', 409);
+        await this.credits.settle(request.userId, id, actual, () => new Date(), tx);
+        if (outcome === 'succeeded' && !request.encryptedResult && !request.job?.assets.length)
+          invalid('没有可用结果，不能登记为生成完成');
+        const status = outcome === 'succeeded' ? 'SUCCEEDED' : 'FAILED';
+        await tx.aiRequest.update({
+          where: { id },
+          data: { status, completedAt: new Date(), errorCode: 'MANUALLY_RECONCILED' },
+        });
+        await tx.aiAttempt.updateMany({ where: { requestId: id }, data: { status } });
+        await tx.generationJob.updateMany({ where: { requestId: id }, data: { status } });
+        await tx.auditLog.create({
+          data: {
+            actorId: userId,
+            action: 'generation.reconciled',
+            targetType: 'AiRequest',
+            targetId: id,
+            detail: { actualCredits: actual.toString(), reason, outcome },
+          },
+        });
+        return { status, actualCredits: actual.toString() };
+      },
+      { timeout: 10000 },
+    );
+  }
+}
+function imageType(bytes: Buffer) {
+  if (!bytes.length || bytes.length > 16 * 1024 * 1024) throw new UpstreamError('INVALID_IMAGE');
+  if (
+    bytes.length >= 45 &&
+    bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+    bytes.toString('ascii', 12, 16) === 'IHDR' &&
+    bytes.toString('ascii', bytes.length - 8, bytes.length - 4) === 'IEND' &&
+    bytes.readUInt32BE(16) > 0 &&
+    bytes.readUInt32BE(16) <= 8192 &&
+    bytes.readUInt32BE(20) > 0 &&
+    bytes.readUInt32BE(20) <= 8192
+  )
+    return { extension: 'png', contentType: 'image/png' };
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 255 &&
+    bytes[1] === 216 &&
+    bytes[2] === 255 &&
+    bytes[bytes.length - 2] === 255 &&
+    bytes[bytes.length - 1] === 217
+  )
+    return { extension: 'jpg', contentType: 'image/jpeg' };
+  if (
+    bytes.length >= 20 &&
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WEBP' &&
+    bytes.readUInt32LE(4) + 8 === bytes.length
+  )
+    return { extension: 'webp', contentType: 'image/webp' };
+  throw new UpstreamError('INVALID_IMAGE');
+}

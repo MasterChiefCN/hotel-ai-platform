@@ -27,7 +27,15 @@ const Channels = lazy(() => import('./channels'));
 const Billing = lazy(() => import('./billing'));
 const Storage = lazy(() => import('./storage'));
 const Announcements = lazy(() => import('./announcements'));
+const Generation = lazy(() => import('./generation'));
 const modules = [
+  {
+    key: 'generation',
+    label: '生成工作台',
+    group: '平台管理',
+    icon: 'channels',
+    keywords: 'generation text image 文本 图片 测试 核对',
+  },
   {
     key: 'users',
     label: '用户管理',
@@ -379,6 +387,8 @@ function App() {
               <Channels />
             ) : selected === 'announcements' ? (
               <Announcements />
+            ) : selected === 'generation' ? (
+              <Generation />
             ) : (
               <Billing />
             )}
@@ -400,7 +410,7 @@ function App() {
         }
       >
         <p>
-          在侧栏搜索并进入用户、渠道模型、套餐积分、系统公告、文件存储或邮件设置。支持直接收藏当前模块的网址。
+          在侧栏搜索并进入生成工作台、用户、渠道模型、套餐积分、系统公告、文件存储或邮件设置。支持直接收藏当前模块的网址。
         </p>
         <p>
           套餐按北京时间自然月计费，未使用积分不结转。微信支付尚未接入，当前由管理员确认线下收款。

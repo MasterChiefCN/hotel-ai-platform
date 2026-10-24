@@ -3,7 +3,7 @@
 ## 项目目标与当前阶段
 
 面向酒店管理者和从业者的 AI SaaS。技术基线：TypeScript、Next.js 用户端、React/Vite/Ant Design 后台、NestJS API、BullMQ Worker、PostgreSQL、Redis、本地持久化存储与可选腾讯云 COS。
-当前已完成 Phase 0 基础工程及 Phase 1 账号与两级用户权限、Phase 2 渠道与模型目录、Phase 3 月度套餐与积分核心。后续范围与验收见 `docs/ROADMAP.md`；完成情况和已验证命令见 `docs/STATUS.md`。用户当次指令优先于本文件。
+当前已完成 Phase 0 基础工程及 Phase 1 账号与两级用户权限、Phase 2 渠道与模型目录、Phase 3 月度套餐与积分核心、Phase 4 单渠道文本/图片生成链路。后续范围与验收见 `docs/ROADMAP.md`；生成规则见 `docs/GENERATION.md`，完成情况和已验证命令见 `docs/STATUS.md`。用户当次指令优先于本文件。
 
 ## 开始工作
 

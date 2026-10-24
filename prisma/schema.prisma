@@ -373,6 +373,12 @@ model AiRequest {
   // 同 key 不同 payload 必须返回冲突。
   payloadHash     String             @db.Char(64)
   status          RequestStatus      @default(PENDING)
+  purpose         String             @default("user") @db.VarChar(20)
+  encryptedInput  String?
+  encryptedResult String?
+  errorCode       String?            @db.VarChar(80)
+  leaseExpiresAt  DateTime?          @db.Timestamptz(3)
+  completedAt     DateTime?          @db.Timestamptz(3)
   createdAt       DateTime           @default(now()) @db.Timestamptz(3)
   user            User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   platformModel   PlatformModel      @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
@@ -383,6 +389,7 @@ model AiRequest {
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
+  @@index([status, leaseExpiresAt])
   @@index([userId, createdAt])
 }
 
@@ -396,6 +403,7 @@ model AiAttempt {
   upstreamRequestId String?
   latencyMs         Int?
   errorCode         String?
+  routeSnapshot     Json?
   createdAt         DateTime      @default(now()) @db.Timestamptz(3)
   request           AiRequest     @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
   providerModel     ProviderModel @relation(fields: [providerModelId], references: [id], onDelete: Restrict)

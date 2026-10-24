@@ -1,4 +1,7 @@
 import { createServer } from 'node:http';
+import { SseParser } from '../../packages/contracts/src/sse';
+export const fixturePng =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6WQAAAAASUVORK5CYII=';
 import {
   OpenAiTransport,
   type UpstreamRequest,
@@ -11,6 +14,10 @@ export async function testUpstream() {
     models: ['auto', 'gpt-image-2'],
     status: 200,
     invalid: false,
+    missingUsage: false,
+    invalidUsage: false,
+    excessiveUsage: false,
+    truncatedStream: false,
     key: 'fixture-channel-key',
     calls: [] as { endpoint: string; body?: Record<string, unknown> }[],
     hold: null as null | Promise<void>,
@@ -23,7 +30,7 @@ export async function testUpstream() {
     const endpoint = req.url!.replace('/v1/', '');
     state.calls.push({ endpoint, body });
     if (state.hold) await state.hold;
-    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Type', body?.stream ? 'text/event-stream' : 'application/json');
     res.statusCode = req.headers.authorization === `Bearer ${state.key}` ? state.status : 401;
     if (res.statusCode !== 200) {
       res.end(JSON.stringify({ error: `never-expose ${state.key}` }));
@@ -35,10 +42,23 @@ export async function testUpstream() {
     }
     if (endpoint === 'models')
       res.end(JSON.stringify({ data: state.models.map((id) => ({ id })) }));
-    else if (endpoint === 'chat/completions')
+    else if (endpoint === 'chat/completions' && body?.stream) {
+      res.write(
+        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: '酒店' }, finish_reason: null }] })}\n\n`,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      res.write(
+        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: '营销方案' }, finish_reason: 'stop' }] })}\n\n`,
+      );
+      if (!state.missingUsage)
+        res.write(
+          `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: state.excessiveUsage ? 1000000 : 4, prompt_tokens_details: { cached_tokens: state.invalidUsage ? 11 : 2 } } })}\n\n`,
+        );
+      res.end(state.truncatedStream ? '' : 'data: [DONE]\n\n');
+    } else if (endpoint === 'chat/completions')
       res.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }));
     else if (endpoint === 'images/generations')
-      res.end(JSON.stringify({ data: [{ b64_json: 'aW1hZ2UtZml4dHVyZQ==' }] }));
+      res.end(JSON.stringify({ data: [{ b64_json: fixturePng }] }));
     else {
       res.statusCode = 404;
       res.end('{}');
@@ -48,6 +68,20 @@ export async function testUpstream() {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('test upstream unavailable');
   const transport: OpenAiTransport = {
+    async stream(input, consume) {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/${input.endpoint}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${input.apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(input.body),
+        signal: AbortSignal.timeout(input.timeoutMs),
+      });
+      if (!response.ok) throw new UpstreamError(`HTTP_${response.status}`);
+      const parser = new SseParser(consume);
+      const decoder = new TextDecoder();
+      for await (const chunk of response.body!)
+        parser.push(decoder.decode(chunk, { stream: true }));
+      parser.push(decoder.decode());
+    },
     async json(input: UpstreamRequest) {
       const response = await fetch(`http://127.0.0.1:${address.port}/v1/${input.endpoint}`, {
         method: input.body ? 'POST' : 'GET',

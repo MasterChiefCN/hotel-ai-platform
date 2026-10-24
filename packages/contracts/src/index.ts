@@ -1,4 +1,4 @@
-export const QUEUES = { maintenance: 'hotel-maintenance' } as const;
+export const QUEUES = { maintenance: 'hotel-maintenance', generation: 'hotel-generation' } as const;
 export type MaintenanceJob = { kind: 'heartbeat' | 'billing' };
 
 // 保持业务入口稳定；具体适配器在渠道模块阶段实现。

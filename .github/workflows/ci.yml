@@ -10,6 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
+      redis:
+        image: redis:7.4.6-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
       postgres:
         image: postgres:17.6-alpine
         env:
@@ -25,6 +33,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://hotel:test_only@localhost:5432/hotel_ai_test
       TEST_DATABASE_URL: postgresql://hotel:test_only@localhost:5432/hotel_ai_test
+      TEST_REDIS_URL: redis://localhost:6379/15
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check out repository

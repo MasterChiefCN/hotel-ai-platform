@@ -159,7 +159,6 @@ export function FeatureCards({ dashboard = false }: { dashboard?: boolean }) {
           <div>
             <div className="feature-title">
               <h3>{feature.title}</h3>
-              <ComingBadge />
             </div>
             <p>{feature.text}</p>
           </div>

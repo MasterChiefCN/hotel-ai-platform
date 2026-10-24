@@ -1,12 +1,17 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
+import { BillingError } from '../../../packages/billing/src/calendar';
 
 @Catch()
 export class HttpErrorFilter implements ExceptionFilter {
   private readonly logger = new Logger('HttpError');
   catch(error: unknown, host: ArgumentsHost) {
     const response = host.switchToHttp().getResponse<Response>();
+    if (error instanceof BillingError) {
+      response.status(error.status).json({ message: error.message });
+      return;
+    }
     if (error instanceof HttpException) {
       response.status(error.getStatus()).json(error.getResponse());
       return;

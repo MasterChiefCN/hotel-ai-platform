@@ -1,4 +1,4 @@
-import Placeholder from '../placeholder';
+import Generation from '../generation';
 export default function VisualFactory() {
-  return <Placeholder visual />;
+  return <Generation image />;
 }
