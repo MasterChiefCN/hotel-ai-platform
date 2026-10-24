@@ -145,7 +145,7 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
-  await expect(page.getByRole('cell', { name: 'regular_user', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /^regular_user/ })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath('admin-users.png'),
     fullPage: true,
@@ -154,7 +154,7 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   const operationHeader = page.getByRole('columnheader', { name: '操作', exact: true });
   const firstAction = page
     .getByRole('row')
-    .filter({ has: page.getByRole('cell', { name: 'regular_user', exact: true }) })
+    .filter({ has: page.getByRole('cell', { name: /^regular_user/ }) })
     .getByRole('button', { name: '停用', exact: true });
   const labelLeft = await operationHeader.evaluate(
     (el) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft),
@@ -649,6 +649,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
 });
 
 test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto(`${admin}/#billing`);
@@ -714,6 +715,27 @@ test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', as
   await page.getByRole('heading', { name: '套餐与积分', exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('admin-desktop.png'), animations: 'disabled' });
+  for (const [section, title] of [
+    ['users', '用户管理'],
+    ['channels', '渠道与模型'],
+    ['announcements', '系统公告'],
+    ['storage', '文件存储'],
+    ['smtp', 'SMTP 与邮件验证'],
+    ['generation', '生成工作台'],
+  ]) {
+    await page.getByRole('menuitem', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    for (const width of [360, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
+    await page.screenshot({
+      path: testInfo.outputPath(`admin-${section}-retheme.png`),
+      animations: 'disabled',
+    });
+  }
   expect(pageErrors).toEqual([]);
 });
 
@@ -790,6 +812,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
   browser,
 }, testInfo) => {
   test.setTimeout(60000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${admin}/#billing`);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
@@ -827,6 +850,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
   await page.screenshot({
     path: testInfo.outputPath('wechat-native-settings.png'),
     fullPage: true,
+    animations: 'disabled',
   });
   const context = await browser.newContext();
   const subscriber = await context.newPage();
@@ -875,6 +899,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     await page.getByRole('button', { name: '下载账单并对账', exact: true }).click();
     await confirmPayment();
     await expect(page.getByRole('cell', { name: '已完成', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: '选定账单汇总' })).toContainText('¥0.00');
     await page.getByRole('button', { name: '查看结果', exact: true }).click();
     const detail = page.getByRole('dialog', { name: '支付对账结果' });
     await expect(detail).toContainText('匹配 0 笔，差异 0 笔');
@@ -884,6 +909,23 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
       animations: 'disabled',
     });
     await detail.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: testInfo.outputPath('wechat-reconciliation-page.png'),
+      animations: 'disabled',
+    });
+    for (const width of [360, 390, 768]) {
+      await page.setViewportSize({ width, height: 1000 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: testInfo.outputPath('wechat-reconciliation-mobile.png'),
+      animations: 'disabled',
+      fullPage: true,
+    });
   } finally {
     await context.close();
   }

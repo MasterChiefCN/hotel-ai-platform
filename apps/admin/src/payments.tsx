@@ -11,7 +11,6 @@ import {
   Switch,
   Table,
   Tabs,
-  Tag,
   type TableProps,
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
@@ -25,7 +24,7 @@ import {
   type PaymentDifference,
   type ReconciliationTotals,
 } from '../../../packages/contracts/src/payments';
-import { SectionHeading } from './ui';
+import { Icon, SectionHeading, StatusTag } from './ui';
 const base = '/admin/billing/payments/wechat';
 const date = (s: string) =>
   new Date(s).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
@@ -55,6 +54,7 @@ type Detail = {
   fileHash: string | null;
 };
 export default function Payments() {
+  const [activeTab, setActiveTab] = useState('configuration');
   const [settings, setSettings] = useState<WechatSettingsView>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -199,16 +199,30 @@ export default function Payments() {
       title: '状态',
       dataIndex: 'status',
       render: (v: string) => (
-        <Tag color={v === 'COMPLETED' ? 'green' : v === 'FAILED' ? 'red' : 'default'}>
+        <StatusTag tone={v === 'COMPLETED' ? 'success' : v === 'FAILED' ? 'error' : 'neutral'}>
           {reconciliationStatusLabel[v]}
-        </Tag>
+        </StatusTag>
       ),
     },
     {
       title: '微信 / 本地',
       render: (_, r) => (r.totals ? `${r.totals.billRows} / ${r.totals.localRows}` : '—'),
     },
-    { title: '差异', render: (_, r) => r.totals?.differenceCount ?? '—' },
+    {
+      title: '账单金额',
+      render: (_, r) => (r.totals ? `¥${yuan(r.totals.wechatAmountMinor)}` : '—'),
+    },
+    {
+      title: '差异',
+      render: (_, r) =>
+        r.totals ? (
+          <StatusTag tone={r.totals.differenceCount ? 'warning' : 'success'}>
+            {r.totals.differenceCount ? `${r.totals.differenceCount} 项差异` : '全部一致'}
+          </StatusTag>
+        ) : (
+          '—'
+        ),
+    },
     { title: '执行时间', dataIndex: 'createdAt', render: date },
     {
       title: '操作',
@@ -220,13 +234,39 @@ export default function Payments() {
     },
   ];
   const c = settings?.configuration;
+  const selectedRun = runs.items.find(
+    (r) =>
+      r.configurationId === configurationId && r.billDate.slice(0, 10) === billDate && r.totals,
+  );
   return (
-    <Space direction="vertical" size="large" className="full-width">
+    <div className="module-stack payment-module">
       {error && <Alert type="error" showIcon message={error} />}
       {notice && (
         <Alert type="success" showIcon closable message={notice} onClose={() => setNotice('')} />
       )}
+      <section className="panel-surface payment-provider" aria-label="微信支付状态">
+        <span className="provider-icon">
+          <Icon name="credits" size={27} />
+        </span>
+        <div>
+          <div className="provider-title">
+            <h2>微信 Native</h2>
+            <StatusTag tone={settings?.enabled ? 'success' : 'neutral'}>
+              {settings ? (settings.enabled ? '已启用' : '未启用') : '加载中'}
+            </StatusTag>
+          </div>
+          <p className="settings-note">
+            {c
+              ? `商户号 ${c.merchantId} · 配置保存于 ${date(c.createdAt)}`
+              : '配置商户信息后，可启用 Native 扫码收款。'}
+          </p>
+        </div>
+        <Button onClick={() => setActiveTab('configuration')}>管理配置</Button>
+      </section>
       <Tabs
+        className="module-tabs payment-tabs"
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'configuration',
@@ -323,13 +363,13 @@ export default function Payments() {
             key: 'reconciliation',
             label: '支付对账',
             children: (
-              <Space direction="vertical" size="large" className="full-width">
+              <div className="payment-reconciliation">
                 <section className="panel-surface payment-settings">
                   <SectionHeading
                     title="微信交易日账单对账"
-                    description="下载微信 ALL 交易账单、验证签名与 SHA1，按商户单号、交易号和订单金额比对。"
+                    description="核对微信交易账单与本地到账记录，查看并处理差异。"
                   />
-                  <Space wrap align="end">
+                  <div className="reconciliation-toolbar">
                     <label>
                       账单日期（北京时间）
                       <Input
@@ -343,7 +383,6 @@ export default function Payments() {
                       商户配置版本
                       <Select
                         aria-label="商户配置版本"
-                        style={{ minWidth: 230 }}
                         value={configurationId}
                         onChange={setConfigurationId}
                         options={configurations.map((c) => ({
@@ -362,19 +401,45 @@ export default function Payments() {
                       下载账单并对账
                     </Button>
                     <Button onClick={() => void load()}>刷新任务</Button>
-                  </Space>
-                  <p className="muted">
-                    支持过去 90 天；昨日账单通常需等今天 10:00
-                    后。对账只记录差异，使用“查询微信订单”核实到账后才补记开通；不会根据 CSV
-                    直接发积分。
-                  </p>
+                  </div>
+                  <section className="reconciliation-stats" aria-label="选定账单汇总">
+                    <div>
+                      <span>账单金额</span>
+                      <strong>
+                        {selectedRun?.totals
+                          ? `¥${yuan(selectedRun.totals.wechatAmountMinor)}`
+                          : '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>一致订单</span>
+                      <strong>{selectedRun?.totals?.matched ?? '—'}</strong>
+                    </div>
+                    <div>
+                      <span>差异订单</span>
+                      <strong>{selectedRun?.totals?.differenceCount ?? '—'}</strong>
+                    </div>
+                  </section>
+                  <details className="policy-details reconciliation-rules">
+                    <summary>查看对账说明</summary>
+                    <p>选择日期和商户配置后，显示下方记录中最近一次已完成的对账汇总。</p>
+                    <p>
+                      支持过去 90 天；昨日账单通常需等今天 10:00
+                      后。对账只记录差异，使用“查询微信订单”核实到账后才补记开通；不会根据 CSV
+                      直接发积分。
+                    </p>
+                  </details>
                 </section>
                 <section className="panel-surface">
+                  <SectionHeading
+                    title="对账记录"
+                    description="保留每次对账结果，可进入报告查看差异并主动查单。"
+                  />
                   <Table
                     rowKey="id"
                     dataSource={runs.items}
                     columns={columns}
-                    scroll={{ x: 760 }}
+                    scroll={{ x: 1000 }}
                     pagination={{
                       current: page,
                       pageSize: 20,
@@ -401,7 +466,7 @@ export default function Payments() {
                     </Button>
                   </Space.Compact>
                 </section>
-              </Space>
+              </div>
             ),
           },
         ]}
@@ -629,6 +694,6 @@ export default function Payments() {
           />
         )}
       </Modal>
-    </Space>
+    </div>
   );
 }

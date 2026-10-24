@@ -5,7 +5,7 @@ import type {
   AnnouncementPage,
   AnnouncementView,
 } from '../../../packages/contracts/src/announcements';
-import { Icon, PageHeading } from './ui';
+import { Icon, PageHeading, StatusTag } from './ui';
 
 type FormValues = {
   title: string;
@@ -146,111 +146,113 @@ export default function Announcements() {
         {notice && (
           <Alert type="success" showIcon closable onClose={() => setNotice('')} message={notice} />
         )}
-        <div className="module-toolbar">
-          <p>
-            公告列表 <span className="count-label">{data.total}</span>
-          </p>
-          <Space wrap>
-            <Select
-              aria-label="筛选公告状态"
-              value={status}
-              style={{ width: 120 }}
-              onChange={(value) => {
-                setStatus(value);
-                setPage(1);
-              }}
-              options={[
-                { value: 'all', label: '全部状态' },
-                { value: 'draft', label: '草稿' },
-                { value: 'published', label: '已发布' },
-              ]}
-            />
-            <Input.Search
-              aria-label="搜索公告"
-              placeholder="搜索标题或正文"
-              allowClear
-              enterButton="搜索"
-              onSearch={(value) => {
-                setSearch(value);
-                setPage(1);
-              }}
-            />
-            <Button
-              icon={<Icon name="refresh" size={16} />}
-              loading={loading}
-              onClick={() => setRevision((v) => v + 1)}
-            >
-              刷新
-            </Button>
-          </Space>
-        </div>
-        <Table
-          rowKey="id"
-          loading={loading}
-          dataSource={data.items}
-          scroll={{ x: 900 }}
-          pagination={{
-            current: page,
-            total: data.total,
-            pageSize: 20,
-            showSizeChanger: false,
-            onChange: setPage,
-          }}
-          columns={[
-            {
-              title: '标题',
-              dataIndex: 'title',
-              width: 220,
-              render: (value: string, item: AnnouncementView) => (
-                <strong>
-                  {item.pinned && <Tag color="blue">置顶</Tag>}
-                  {value}
-                </strong>
-              ),
-            },
-            { title: '内容摘要', dataIndex: 'content', ellipsis: true },
-            {
-              title: '状态',
-              width: 100,
-              render: (_: unknown, item: AnnouncementView) => (
-                <Tag
-                  color={
-                    publicationStatus(item) === '展示中'
-                      ? 'success'
-                      : publicationStatus(item) === '待展示'
-                        ? 'blue'
-                        : 'default'
-                  }
-                >
-                  {publicationStatus(item)}
-                </Tag>
-              ),
-            },
-            { title: '展示开始', dataIndex: 'startsAt', width: 160, render: displayTime },
-            { title: '展示结束', dataIndex: 'endsAt', width: 160, render: displayTime },
-            {
-              title: '操作',
-              width: 150,
-              render: (_: unknown, item: AnnouncementView) => (
-                <Space>
-                  <Button type="link" onClick={() => open(item)}>
-                    编辑
-                  </Button>
-                  <Button
-                    type="link"
-                    danger
-                    onClick={() => {
-                      setError('');
-                      setRemoving(item);
-                    }}
+        <section className="panel-surface list-panel" aria-label="公告列表">
+          <div className="module-toolbar">
+            <p>
+              公告列表 <span className="count-label">{data.total}</span>
+            </p>
+            <Space wrap>
+              <Select
+                aria-label="筛选公告状态"
+                value={status}
+                style={{ width: 120 }}
+                onChange={(value) => {
+                  setStatus(value);
+                  setPage(1);
+                }}
+                options={[
+                  { value: 'all', label: '全部状态' },
+                  { value: 'draft', label: '草稿' },
+                  { value: 'published', label: '已发布' },
+                ]}
+              />
+              <Input.Search
+                aria-label="搜索公告"
+                placeholder="搜索标题或正文"
+                allowClear
+                enterButton="搜索"
+                onSearch={(value) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+              />
+              <Button
+                icon={<Icon name="refresh" size={16} />}
+                loading={loading}
+                onClick={() => setRevision((v) => v + 1)}
+              >
+                刷新
+              </Button>
+            </Space>
+          </div>
+          <Table
+            rowKey="id"
+            loading={loading}
+            dataSource={data.items}
+            scroll={{ x: 900 }}
+            pagination={{
+              current: page,
+              total: data.total,
+              pageSize: 20,
+              showSizeChanger: false,
+              onChange: setPage,
+            }}
+            columns={[
+              {
+                title: '标题',
+                dataIndex: 'title',
+                width: 220,
+                render: (value: string, item: AnnouncementView) => (
+                  <strong>
+                    {item.pinned && <Tag color="blue">置顶</Tag>}
+                    {value}
+                  </strong>
+                ),
+              },
+              { title: '内容摘要', dataIndex: 'content', ellipsis: true },
+              {
+                title: '状态',
+                width: 100,
+                render: (_: unknown, item: AnnouncementView) => (
+                  <StatusTag
+                    tone={
+                      publicationStatus(item) === '展示中'
+                        ? 'success'
+                        : publicationStatus(item) === '待展示'
+                          ? 'warning'
+                          : 'neutral'
+                    }
                   >
-                    删除
-                  </Button>
-                </Space>
-              ),
-            },
-          ]}
-        />
+                    {publicationStatus(item)}
+                  </StatusTag>
+                ),
+              },
+              { title: '展示开始', dataIndex: 'startsAt', width: 160, render: displayTime },
+              { title: '展示结束', dataIndex: 'endsAt', width: 160, render: displayTime },
+              {
+                title: '操作',
+                width: 150,
+                render: (_: unknown, item: AnnouncementView) => (
+                  <Space>
+                    <Button type="link" onClick={() => open(item)}>
+                      编辑
+                    </Button>
+                    <Button
+                      type="link"
+                      danger
+                      onClick={() => {
+                        setError('');
+                        setRemoving(item);
+                      }}
+                    >
+                      删除
+                    </Button>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </section>
       </Space>
       <Modal
         title={editing ? '编辑公告' : '新建公告'}

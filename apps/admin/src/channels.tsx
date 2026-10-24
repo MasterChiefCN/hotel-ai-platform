@@ -15,11 +15,10 @@ import {
   Switch,
   Table,
   Tabs,
-  Tag,
   Typography,
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
-import { Icon, PageHeading } from './ui';
+import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
 import type {
   ChannelDetail,
   ChannelView,
@@ -93,7 +92,9 @@ export default function Channels() {
     ]);
     setChannels(nextChannels);
     setModels(nextModels);
-    if (id) setDetail(await api<ChannelDetail>(`/admin/channels/${id}`));
+    const channelId = id ?? nextChannels[0]?.id;
+    setSelectedId(channelId);
+    setDetail(channelId ? await api<ChannelDetail>(`/admin/channels/${channelId}`) : undefined);
   }
   useEffect(() => {
     void reload().catch((e) => setError(messageOf(e)));
@@ -230,98 +231,97 @@ export default function Channels() {
       setNotice('新的价格版本已追加，历史版本保持不变。');
     });
   const channelContent = (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Space wrap>
-        <Button
-          type="primary"
-          icon={<Icon name="plus" size={17} />}
-          disabled={busy}
-          onClick={() => editChannel('create')}
-        >
-          新增渠道
-        </Button>
-        <Button
-          icon={<Icon name="refresh" size={17} />}
-          disabled={busy}
-          onClick={() => void run(async () => reload())}
-        >
-          刷新
-        </Button>
-      </Space>
-      <Table
-        rowKey="id"
-        dataSource={channels}
-        pagination={{ pageSize: 10 }}
-        scroll={{ x: 800 }}
-        columns={[
-          { title: '渠道', dataIndex: 'name' },
-          { title: 'API 地址', dataIndex: 'baseUrl' },
-          {
-            title: '状态',
-            render: (_, p: ChannelView) => (
-              <Tag color={p.archivedAt ? 'default' : p.enabled ? 'blue' : 'default'}>
-                {p.archivedAt ? '已归档' : p.enabled ? '已启用' : '已停用'}
-              </Tag>
-            ),
-          },
-          {
-            title: '密钥',
-            render: (_, p: ChannelView) =>
-              p.hasApiKey ? `已加密配置 · v${p.encryptionKeyVersion}` : '未配置',
-          },
-          { title: '模型数', dataIndex: 'modelCount' },
-          {
-            title: '操作',
-            width: 220,
-            render: (_, p: ChannelView) => (
-              <Space wrap>
-                <Button disabled={busy} onClick={() => void selectChannel(p.id)}>
-                  管理 {p.name}
-                </Button>
-                {!p.archivedAt && (
-                  <Button disabled={busy} onClick={() => editChannel(p)}>
-                    编辑
-                  </Button>
-                )}
-              </Space>
-            ),
-          },
-        ]}
-      />
+    <div className="channel-layout">
+      <section className="panel-surface channel-list" aria-label="渠道列表">
+        <SectionHeading
+          title="渠道列表"
+          actions={
+            <Button
+              type="text"
+              aria-label="刷新渠道"
+              icon={<Icon name="refresh" size={17} />}
+              disabled={busy}
+              onClick={() => void run(async () => reload())}
+            />
+          }
+        />
+        <p className="settings-note channel-count">共 {channels.length} 个渠道</p>
+        <div className="channel-options">
+          {channels.map((p) => (
+            <button
+              type="button"
+              className="channel-option"
+              key={p.id}
+              aria-label={`管理 ${p.name}`}
+              aria-pressed={selectedId === p.id}
+              disabled={busy}
+              onClick={() => void selectChannel(p.id)}
+            >
+              <span className="channel-option-title">
+                <strong>{p.name}</strong>
+                <StatusTag tone={!p.archivedAt && p.enabled ? 'success' : 'neutral'}>
+                  {p.archivedAt ? '已归档' : p.enabled ? '已启用' : '已停用'}
+                </StatusTag>
+              </span>
+              <span className="channel-url">{p.baseUrl}</span>
+              <span className="channel-meta">
+                {p.modelCount} 个模型 ·{' '}
+                {p.hasApiKey ? `密钥已加密 v${p.encryptionKeyVersion}` : '密钥未配置'}
+              </span>
+            </button>
+          ))}
+          {channels.length === 0 && <div className="empty-state">暂无渠道，请先新增渠道。</div>}
+        </div>
+      </section>
       {detail && (
         <Card
+          className="channel-detail"
           title={`${detail.name} · 上游模型`}
           extra={
             !detail.archivedAt && (
-              <Popconfirm
-                title="归档后该渠道和路由将停用，历史记录保留"
-                onConfirm={() =>
-                  run(async () => {
-                    await api(`/admin/channels/${detail.id}`, 'DELETE', {
-                      configurationVersion: detail.configurationVersion,
-                    });
-                    await reload();
-                    setNotice('渠道已归档。');
-                  })
-                }
-              >
-                <Button danger disabled={busy}>
-                  归档渠道
+              <Space wrap>
+                <Button type="link" disabled={busy} onClick={() => editChannel(detail)}>
+                  编辑渠道
                 </Button>
-              </Popconfirm>
+                <Popconfirm
+                  title="归档后该渠道和路由将停用，历史记录保留"
+                  onConfirm={() =>
+                    run(async () => {
+                      await api(`/admin/channels/${detail.id}`, 'DELETE', {
+                        configurationVersion: detail.configurationVersion,
+                      });
+                      await reload();
+                      setNotice('渠道已归档。');
+                    })
+                  }
+                >
+                  <Button danger disabled={busy}>
+                    归档渠道
+                  </Button>
+                </Popconfirm>
+              </Space>
             )
           }
         >
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Descriptions
               size="small"
+              column={{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }}
               items={[
                 { key: 'url', label: 'API 地址', children: detail.baseUrl },
+                {
+                  key: 'secret',
+                  label: 'API 密钥',
+                  children: detail.hasApiKey ? '已加密保存' : '未配置',
+                },
                 {
                   key: 'synced',
                   label: '最后确认同步',
                   children: detail.lastSyncedAt
-                    ? new Date(detail.lastSyncedAt).toLocaleString()
+                    ? new Date(detail.lastSyncedAt).toLocaleString('zh-CN', {
+                        timeZone: 'Asia/Shanghai',
+                        hour12: false,
+                      })
                     : '尚未同步',
                 },
               ]}
@@ -402,17 +402,24 @@ export default function Channels() {
                 },
                 {
                   title: '状态',
-                  render: (_, m: UpstreamModelView) =>
-                    !m.available ? '上游已移除' : m.enabled ? '已启用' : '已禁用',
+                  render: (_, m: UpstreamModelView) => (
+                    <StatusTag tone={m.available && m.enabled ? 'success' : 'neutral'}>
+                      {!m.available ? '上游已移除' : m.enabled ? '已启用' : '已禁用'}
+                    </StatusTag>
+                  ),
                 },
                 {
                   title: '操作',
-                  width: 220,
+                  width: 160,
                   render: (_, m: UpstreamModelView) =>
                     !detail.archivedAt && (
                       <Space wrap>
-                        <Button disabled={busy} onClick={() => editModel(m)}>
-                          配置 {m.upstreamId}
+                        <Button
+                          aria-label={`配置 ${m.upstreamId}`}
+                          disabled={busy}
+                          onClick={() => editModel(m)}
+                        >
+                          配置
                         </Button>
                         <Button
                           disabled={busy || !m.available || m.protocol === 'unconfigured'}
@@ -429,17 +436,25 @@ export default function Channels() {
                 },
               ]}
             />
+            <p className="settings-note">
+              连接测试将消耗渠道额度，执行前需确认费用并验证管理员密码。
+            </p>
           </Space>
         </Card>
       )}
-    </Space>
+      {!detail && (
+        <div className="panel-surface channel-detail empty-state">
+          {selectedId ? '正在加载渠道详情…' : '选择或新增渠道，查看上游模型与同步结果。'}
+        </div>
+      )}
+    </div>
   );
   const platformContent = (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <Alert
         type="info"
         message="平台模型名称独立于上游模型"
-        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用。用户生成入口后续接入。"
+        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用，用户即可在生成工作台中选择。"
       />
       <Button
         type="primary"
@@ -499,7 +514,20 @@ export default function Channels() {
   );
   return (
     <>
-      <PageHeading title="渠道与模型" description="连接模型渠道，管理上游目录、路由与积分价格。" />
+      <PageHeading
+        title="渠道与模型"
+        description="连接模型渠道，管理上游目录、路由与积分价格。"
+        actions={
+          <Button
+            type="primary"
+            icon={<Icon name="plus" size={17} />}
+            disabled={busy}
+            onClick={() => editChannel('create')}
+          >
+            新增渠道
+          </Button>
+        }
+      />
       {error && !platform && (
         <Alert
           type="error"

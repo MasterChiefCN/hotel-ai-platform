@@ -33,7 +33,7 @@ const modules = [
     key: 'generation',
     label: '生成工作台',
     group: '平台管理',
-    icon: 'channels',
+    icon: 'home',
     keywords: 'generation text image 文本 图片 测试 核对',
   },
   {
@@ -47,7 +47,7 @@ const modules = [
     key: 'channels',
     label: '渠道与模型',
     group: '平台管理',
-    icon: 'channels',
+    icon: 'cube',
     keywords: 'channel model provider llm 渠道 模型 路由 价格',
   },
   {
@@ -354,18 +354,19 @@ function App() {
               icon={<Icon name="menu" />}
               onClick={() => setMobileOpen(true)}
             />
-            <span className="breadcrumb-group">{current.group}</span>
+            <span className="breadcrumb-group">管理后台</span>
             <span className="breadcrumb-divider">/</span>
             <span className="breadcrumb-current">{current.label}</span>
           </div>
           <Button
             type="text"
-            shape="circle"
             aria-label="控制台帮助"
             title="控制台帮助"
             icon={<Icon name="help" />}
             onClick={() => setHelpOpen(true)}
-          />
+          >
+            使用帮助
+          </Button>
         </header>
         <main id="main-content" tabIndex={-1} className="content">
           {error && <Alert type="error" showIcon message={error} />}

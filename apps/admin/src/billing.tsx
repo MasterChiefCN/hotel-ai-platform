@@ -13,7 +13,6 @@ import {
   Space,
   Table,
   Tabs,
-  Tag,
   type TableProps,
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
@@ -28,7 +27,7 @@ import {
   type PlanView,
 } from '../../../packages/contracts/src/billing';
 import type { UserView } from '../../../packages/contracts/src/identity';
-import { Icon, PageHeading, SectionHeading, integer } from './ui';
+import { Icon, PageHeading, SectionHeading, StatusTag, integer } from './ui';
 import Payments from './payments';
 import {
   paymentStatusLabel,
@@ -243,9 +242,11 @@ export default function Billing() {
     {
       title: '状态',
       render: (_, o) => (
-        <Tag color={o.status === 'PAID' ? 'blue' : o.status === 'PENDING' ? 'gold' : 'default'}>
+        <StatusTag
+          tone={o.status === 'PAID' ? 'success' : o.status === 'PENDING' ? 'warning' : 'neutral'}
+        >
           {orderStatusLabel[o.status]}
-        </Tag>
+        </StatusTag>
       ),
     },
     {
@@ -296,12 +297,18 @@ export default function Billing() {
   return (
     <>
       <PageHeading
-        title="套餐与积分"
-        description="管理月度订阅套餐与用户积分。"
+        title={activeTab === 'payments' ? '微信支付与对账' : '套餐与积分'}
+        description={
+          activeTab === 'payments'
+            ? '配置 Native 扫码收款，核对交易账单与到账状态。'
+            : '管理月度订阅套餐与用户积分。'
+        }
         actions={
-          <Button type="primary" icon={<Icon name="plus" size={18} />} onClick={() => edit(null)}>
-            新建套餐
-          </Button>
+          activeTab !== 'payments' && (
+            <Button type="primary" icon={<Icon name="plus" size={18} />} onClick={() => edit(null)}>
+              新建套餐
+            </Button>
+          )
         }
       />
       {error && <Alert className="page-feedback" type="error" showIcon message={error} />}
@@ -322,7 +329,9 @@ export default function Billing() {
           setActiveTab(key);
           if (key === 'plans') setPage(1);
         }}
-        tabBarExtraContent={<span className="subtle-badge">按月订阅</span>}
+        tabBarExtraContent={
+          activeTab === 'payments' ? undefined : <span className="subtle-badge">按月订阅</span>
+        }
         items={[
           {
             key: 'plans',
@@ -349,19 +358,16 @@ export default function Billing() {
                   </div>
                 ) : (
                   <div className="plan-grid">
-                    {orderedPlans.map((p, index) => (
+                    {orderedPlans.map((p) => (
                       <article className="plan-card" key={p.id} aria-label={p.name}>
                         <div className="plan-card-header">
-                          <span className="plan-icon">
-                            <Icon name={index === 0 ? 'cube' : 'chart'} size={26} />
-                          </span>
                           <div>
                             <h2>{p.name}</h2>
                             <span className="plan-code">{p.code.toUpperCase()}</span>
                           </div>
-                          <Tag color={p.enabled ? 'blue' : 'default'}>
+                          <StatusTag tone={p.enabled ? 'success' : 'neutral'}>
                             {p.enabled ? '已上架' : '已下架'}
-                          </Tag>
+                          </StatusTag>
                         </div>
                         <div className="plan-price">
                           <strong>{price(p.versions[0]!.priceMinor)}</strong>
@@ -371,21 +377,19 @@ export default function Billing() {
                           <span>每月积分</span>
                           <strong>{integer(p.versions[0]!.monthlyCredits)}</strong>
                         </div>
-                        <ul className="plan-features">
-                          <li>
-                            <Icon name="check" size={17} />
-                            自然月重置
-                          </li>
-                          <li>
-                            <Icon name="check" size={17} />
-                            月底未使用积分作废
-                          </li>
-                        </ul>
+                        <div className="plan-detail">
+                          <span>计费周期</span>
+                          <span>北京时间自然月</span>
+                        </div>
+                        <div className="plan-detail">
+                          <span>当前版本</span>
+                          <span>v{p.versions[0]!.version}</span>
+                        </div>
                         <div className="plan-footer">
                           <Button aria-label={`编辑 ${p.name}`} onClick={() => edit(p)}>
                             编辑套餐
                           </Button>
-                          <span>版本 v{p.versions[0]!.version}</span>
+                          <span>未使用积分月底作废</span>
                         </div>
                       </article>
                     ))}

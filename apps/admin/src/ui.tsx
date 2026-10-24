@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react';
+import { Tag } from 'antd';
 
 const paths = {
+  home: <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3V10Z" />,
+  lock: (
+    <>
+      <rect x="5" y="10" width="14" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+    </>
+  ),
   users: (
     <>
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M18 8a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87" />
@@ -89,7 +97,7 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -103,13 +111,37 @@ export function Brand() {
   return (
     <div className="brand">
       <span className="brand-mark">
-        <Icon name="sparkle" size={27} />
+        <svg
+          width="32"
+          height="38"
+          viewBox="0 0 36 42"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <path d="M3 39V13L15 6v33H3Zm12 0V6l12-4v37H15Zm12 0V11l7 4v24h-7Z" />
+        </svg>
       </span>
       <span>
         <strong>Hotel AI</strong>
-        <small>管理控制台</small>
+        <small>管理后台</small>
       </span>
     </div>
+  );
+}
+export function StatusTag({
+  children,
+  tone = 'neutral',
+}: {
+  children: ReactNode;
+  tone?: 'neutral' | 'success' | 'warning' | 'error';
+}) {
+  return (
+    <Tag className={`status-tag status-${tone}`}>
+      <span className="status-dot" aria-hidden="true" />
+      {children}
+    </Tag>
   );
 }
 export function PageHeading({
