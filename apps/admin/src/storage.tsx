@@ -30,9 +30,15 @@ type Fields = {
   securityToken?: string;
 };
 type Action =
-  { kind: 'save'; fields: Fields } | { kind: 'test' } | { kind: 'toggle'; enabled: boolean };
+  | { kind: 'save'; fields: Fields }
+  | { kind: 'test' }
+  | { kind: 'toggle'; enabled: boolean }
+  | { kind: 'references'; referenceRetentionDays: number };
 export default function Storage() {
   const [form] = Form.useForm<Fields>();
+  const [referenceForm] = Form.useForm<{
+    referenceRetentionDays: number;
+  }>();
   const [settings, setSettings] = useState<StorageView>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -43,6 +49,9 @@ export default function Storage() {
   const [dialogError, setDialogError] = useState('');
   function accept(value: StorageView) {
     setSettings(value);
+    referenceForm.setFieldsValue({
+      referenceRetentionDays: value.referenceRetentionDays,
+    });
     form.setFieldsValue({
       bucket: value.bucket,
       region: value.region,
@@ -95,8 +104,17 @@ export default function Storage() {
             : {}),
         };
       } else if (action.kind === 'toggle') body.enabled = action.enabled;
+      else if (action.kind === 'references')
+        body = {
+          ...body,
+          referenceRetentionDays: action.referenceRetentionDays,
+        };
       const result = await api<StorageView>(
-        action.kind === 'test' ? '/admin/storage/test' : '/admin/storage',
+        action.kind === 'references'
+          ? '/admin/storage/references'
+          : action.kind === 'test'
+            ? '/admin/storage/test'
+            : '/admin/storage',
         'POST',
         body,
       );
@@ -104,13 +122,15 @@ export default function Storage() {
       setAction(undefined);
       setPassword('');
       setNotice(
-        action.kind === 'test'
-          ? '连接测试通过，可以开启腾讯云 COS。'
-          : action.kind === 'save'
-            ? 'COS 配置已保存，请测试连接后启用。'
-            : result.enabled
-              ? '已启用腾讯云 COS，后续新文件将使用对象存储。'
-              : '已切换为本地存储，原有文件保留在原位置。',
+        action.kind === 'references'
+          ? '参考图保留策略已保存；新提交使用新策略，已有文件不会因缩短配置立即删除。'
+          : action.kind === 'test'
+            ? '连接测试通过，可以开启腾讯云 COS。'
+            : action.kind === 'save'
+              ? 'COS 配置已保存，请测试连接后启用。'
+              : result.enabled
+                ? '已启用腾讯云 COS，后续新文件将使用对象存储。'
+                : '已切换为本地存储，原有文件保留在原位置。',
       );
     } catch (e) {
       setDialogError(messageOf(e));
@@ -199,6 +219,41 @@ export default function Storage() {
                   切换不会迁移或删除已有文件。请同时备份数据库、本地存储卷及部署密钥；COS
                   原文件仍需保留访问权限。
                 </p>
+              </Card>
+              <Card title="参考图保留与清理">
+                <p className="settings-note">
+                  未提交的参考图保留 24
+                  小时；已使用参考图从最后一次请求结束起计算保留期。排队、执行中的文件暂不删除。生成结果图片不受此策略影响。
+                </p>
+                <p>
+                  待清理 {settings.referenceCleanup?.pending ?? '—'} · 失败待重试{' '}
+                  {settings.referenceCleanup?.failed ?? '—'}
+                </p>
+                <Form
+                  form={referenceForm}
+                  name="reference-policy"
+                  layout="vertical"
+                  disabled={busy}
+                  onFinish={(values) => confirm({ kind: 'references', ...values })}
+                >
+                  <div className="form-grid">
+                    <Form.Item
+                      name="referenceRetentionDays"
+                      label="已使用参考图保留天数"
+                      rules={[{ required: true }]}
+                    >
+                      <InputNumber min={1} max={30} precision={0} />
+                    </Form.Item>
+                  </div>
+                  <p className="settings-note">
+                    公开 CDN 链接不会按文件到期时间自动失效。建议为 /users/*/references/
+                    下的文件单独配置短缓存（如 5 分钟）。源文件删除后，CDN 缓存按云端 TTL
+                    自行过期，浏览器或已下载的副本不受文件删除影响。
+                  </p>
+                  <Button type="primary" htmlType="submit" disabled={busy}>
+                    保存参考图策略
+                  </Button>
+                </Form>
               </Card>
               <Card title="腾讯云 COS 配置">
                 <Alert
@@ -353,13 +408,15 @@ export default function Storage() {
       </Space>
       <Modal
         title={
-          action?.kind === 'test'
-            ? '确认测试 COS 连接'
-            : action?.kind === 'toggle'
-              ? action.enabled
-                ? '确认启用腾讯云 COS'
-                : '确认切换本地存储'
-              : '确认保存 COS 配置'
+          action?.kind === 'references'
+            ? '确认保存参考图策略'
+            : action?.kind === 'test'
+              ? '确认测试 COS 连接'
+              : action?.kind === 'toggle'
+                ? action.enabled
+                  ? '确认启用腾讯云 COS'
+                  : '确认切换本地存储'
+                : '确认保存 COS 配置'
         }
         open={Boolean(action)}
         confirmLoading={busy}
@@ -378,11 +435,13 @@ export default function Storage() {
         }}
       >
         <p>
-          {action?.kind === 'test'
-            ? '将向腾讯云发起小文件读写与清理请求，仅验证已保存的配置。'
-            : action?.kind === 'save'
-              ? '保存后连接测试记录将失效，本地存储继续生效；通过测试后可开启 COS。'
-              : '仅改变后续新文件的存储位置，已有文件不会自动迁移或删除。'}
+          {action?.kind === 'references'
+            ? '新提交的参考图使用此保留期；已有文件不会因缩短策略立即删除。源文件删除后，CDN 缓存按自身 TTL 过期。'
+            : action?.kind === 'test'
+              ? '将向腾讯云发起小文件读写与清理请求，仅验证已保存的配置。'
+              : action?.kind === 'save'
+                ? '保存后连接测试记录将失效，本地存储继续生效；通过测试后可开启 COS。'
+                : '仅改变后续新文件的存储位置，已有文件不会自动迁移或删除。'}
         </p>
         <label>
           当前管理员密码

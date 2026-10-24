@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
+import { randomUUID } from 'node:crypto';
 import { SseParser } from '../../contracts/src/sse';
 
 export class UpstreamError extends Error {
@@ -68,8 +69,43 @@ export interface UpstreamRequest {
   baseUrl: string;
   apiKey: string;
   timeoutMs: number;
-  endpoint: 'models' | 'chat/completions' | 'images/generations';
+  endpoint: 'models' | 'chat/completions' | 'images/generations' | 'images/edits';
   body?: object;
+  files?: { name: string; contentType: string; bytes: Buffer }[];
+}
+export function encodeUpstreamBody(input: UpstreamRequest) {
+  if (!input.files?.length)
+    return {
+      payload: Buffer.from(JSON.stringify(input.body ?? {})),
+      contentType: 'application/json',
+    };
+  const boundary = `zhisu-${randomUUID()}`;
+  const chunks: Buffer[] = [];
+  for (const [key, value] of Object.entries(input.body ?? {})) {
+    if (!/^[a-z_]+$/.test(key) || !['string', 'number', 'boolean'].includes(typeof value))
+      throw new UpstreamError('INVALID_REQUEST');
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${String(value)}\r\n`,
+      ),
+    );
+  }
+  for (const file of input.files) {
+    if (!/^[a-zA-Z0-9_.-]+$/.test(file.name) || !/^image\/(png|jpeg|webp)$/.test(file.contentType))
+      throw new UpstreamError('INVALID_REQUEST');
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="image[]"; filename="${file.name}"\r\nContent-Type: ${file.contentType}\r\n\r\n`,
+      ),
+      file.bytes,
+      Buffer.from('\r\n'),
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return {
+    payload: Buffer.concat(chunks),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  };
 }
 // 可替换的测试边界；生产实现始终校验 DNS 并将连接固定到已校验 IP。
 async function transfer(
@@ -93,7 +129,9 @@ async function transfer(
     if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address)))
       throw new UpstreamError('UNSAFE_URL');
     const address = addresses[0]!;
-    const payload = input?.body ? JSON.stringify(input.body) : undefined;
+    const encoded = input?.body ? encodeUpstreamBody(input) : undefined;
+    const payload = encoded?.payload;
+    if (payload && payload.length > 57 * 1024 * 1024) throw new UpstreamError('REQUEST_TOO_LARGE');
     return await new Promise<Buffer>((resolve, reject) => {
       const req = request(
         {
@@ -112,7 +150,7 @@ async function transfer(
             Accept: onChunk ? 'text/event-stream' : input ? 'application/json' : 'image/*',
             ...(payload
               ? {
-                  'Content-Type': 'application/json',
+                  'Content-Type': encoded!.contentType,
                   'Content-Length': Buffer.byteLength(payload),
                 }
               : {}),
@@ -170,7 +208,7 @@ export class OpenAiTransport {
     const bytes = await transfer(
       new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`),
       input.timeoutMs,
-      input.endpoint === 'images/generations' ? 24 * 1024 * 1024 : 2 * 1024 * 1024,
+      input.endpoint.startsWith('images/') ? 24 * 1024 * 1024 : 2 * 1024 * 1024,
       input,
     );
     try {

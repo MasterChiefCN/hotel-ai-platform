@@ -13,6 +13,7 @@
 - [渠道、模型与连接测试](docs/CHANNELS.md)
 - [文本、图片生成及超时核对](docs/GENERATION.md)
 - [COS 接入](docs/COS.md)
+- [参考图上传、模型输入与保留清理](docs/REFERENCE-IMAGES.md)
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
 - [用户端页面与订阅交互](docs/USER-UI.md)
@@ -103,6 +104,8 @@ pnpm test:integration
 ## 构建后运行
 
 COS 在后台「文件存储」配置：Endpoint 为必填桶源站域名，公开 CDN 加速域名可选；上传和删除始终使用 Endpoint，配置 CDN 后查看/下载使用无签名的 CDN 公开链接，未配置则使用 Endpoint 签名链接。已有桶配置通过新增迁移自动补齐 Endpoint。详见 [COS 接入](docs/COS.md)。
+
+文本/图片生成及管理员工作台支持参考图：JPEG/PNG/WebP、单张 10 MiB、每次最多四张。后台启用模型图片输入并配置预算/编辑价格；支持 CDN URL、Base64 与图片编辑 multipart。未使用保留 24 小时，已使用默认 7 天（可改 1–30 天），Worker 保护活跃请求并异步清理，CDN 缓存按云端 TTL 自行过期。需应用第十份迁移，详见 [参考图说明](docs/REFERENCE-IMAGES.md)。
 
 ```sh
 node --env-file=.env dist/apps/api/src/main.js

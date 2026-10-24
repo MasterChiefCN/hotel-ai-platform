@@ -44,21 +44,22 @@ enum LedgerKind {
 }
 
 model User {
-  id              String         @id @default(uuid()) @db.Uuid
-  username        String         @unique @db.VarChar(32)
-  email           String?        @unique @db.VarChar(254)
+  id              String           @id @default(uuid()) @db.Uuid
+  username        String           @unique @db.VarChar(32)
+  email           String?          @unique @db.VarChar(254)
   passwordHash    String
-  displayName     String?        @db.VarChar(100)
-  status          UserStatus     @default(ACTIVE)
-  platformRole    String         @default("USER") @db.VarChar(30)
-  emailVerifiedAt DateTime?      @db.Timestamptz(3)
-  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  displayName     String?          @db.VarChar(100)
+  status          UserStatus       @default(ACTIVE)
+  platformRole    String           @default("USER") @db.VarChar(30)
+  emailVerifiedAt DateTime?        @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
   sessions        Session[]
   requests        AiRequest[]
   subscriptions   Subscription[]
   account         CreditAccount?
   assets          Asset[]
+  referenceImages ReferenceImage[]
   orders          Order[]
 }
 
@@ -134,19 +135,20 @@ model SmtpSettings {
 
 // 云凭据认证加密；空配置默认本地磁盘，配置变更必须检查 revision。
 model StorageSettings {
-  id                   String    @id @default("default") @db.VarChar(20)
-  enabled              Boolean   @default(false)
-  revision             Int       @default(1)
-  bucket               String    @default("") @db.VarChar(100)
-  region               String    @default("ap-guangzhou") @db.VarChar(60)
-  endpoint             String    @default("") @db.VarChar(270)
-  cdnDomain            String?   @db.VarChar(270)
-  prefix               String    @default("hotel-ai") @db.VarChar(80)
-  signedUrlTtlSeconds  Int       @default(300)
-  encryptedCredentials String?
-  encryptionKeyVersion Int       @default(1)
-  testedAt             DateTime? @db.Timestamptz(3)
-  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+  id                     String    @id @default("default") @db.VarChar(20)
+  enabled                Boolean   @default(false)
+  revision               Int       @default(1)
+  bucket                 String    @default("") @db.VarChar(100)
+  region                 String    @default("ap-guangzhou") @db.VarChar(60)
+  endpoint               String    @default("") @db.VarChar(270)
+  cdnDomain              String?   @db.VarChar(270)
+  prefix                 String    @default("hotel-ai") @db.VarChar(80)
+  signedUrlTtlSeconds    Int       @default(300)
+  referenceRetentionDays Int       @default(7)
+  encryptedCredentials   String?
+  encryptionKeyVersion   Int       @default(1)
+  testedAt               DateTime? @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
 }
 
 // 只存 IP/账号的 HMAC 摘要及窗口计数，不存明文登录标识。
@@ -176,18 +178,21 @@ model Provider {
 }
 
 model ProviderModel {
-  id           String       @id @default(uuid()) @db.Uuid
-  providerId   String       @db.Uuid
-  upstreamId   String       @db.VarChar(200)
-  protocol     String       @default("chat_completions") @db.VarChar(40)
-  capabilities Json         @default("[]")
-  enabled      Boolean      @default(false)
-  lastSeenAt   DateTime?    @db.Timestamptz(3)
-  available    Boolean      @default(true)
-  source       String       @default("manual") @db.VarChar(20)
-  provider     Provider     @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  routes       ModelRoute[]
-  attempts     AiAttempt[]
+  id                 String       @id @default(uuid()) @db.Uuid
+  providerId         String       @db.Uuid
+  upstreamId         String       @db.VarChar(200)
+  protocol           String       @default("chat_completions") @db.VarChar(40)
+  capabilities       Json         @default("[]")
+  imageInput         String       @default("none") @db.VarChar(20)
+  maxReferenceImages Int          @default(4)
+  imageTokenBudget   Int          @default(0)
+  enabled            Boolean      @default(false)
+  lastSeenAt         DateTime?    @db.Timestamptz(3)
+  available          Boolean      @default(true)
+  source             String       @default("manual") @db.VarChar(20)
+  provider           Provider     @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  routes             ModelRoute[]
+  attempts           AiAttempt[]
 
   @@unique([providerId, upstreamId])
 }
@@ -388,6 +393,7 @@ model AiRequest {
   reservation     CreditReservation?
   attempts        AiAttempt[]
   job             GenerationJob?
+  references      RequestReference[]
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
@@ -466,6 +472,49 @@ model Asset {
 
   @@unique([bucket, objectKey])
   @@index([userId, createdAt])
+}
+
+// 用户上传的参考图与生成结果独立，删除文件后保留元数据和请求关联。
+model ReferenceImage {
+  id                String             @id @default(uuid()) @db.Uuid
+  userId            String             @db.Uuid
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  state             String             @default("UPLOADING") @db.VarChar(20)
+  storageDriver     String             @db.VarChar(10)
+  bucket            String
+  region            String
+  objectKey         String
+  contentType       String             @db.VarChar(30)
+  sizeBytes         BigInt
+  width             Int
+  height            Int
+  sha256            String             @db.Char(64)
+  retentionDays     Int                @default(7)
+  expiresAt         DateTime           @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  deletedAt         DateTime?          @db.Timestamptz(3)
+  cleanupLeaseUntil DateTime?          @db.Timestamptz(3)
+  cleanupToken      String?            @db.Uuid
+  cleanupError      String?            @db.VarChar(60)
+  references        RequestReference[]
+
+  @@unique([id, userId])
+  @@unique([bucket, objectKey])
+  @@index([userId, createdAt])
+  @@index([state, expiresAt, cleanupLeaseUntil])
+}
+
+model RequestReference {
+  requestId   String         @db.Uuid
+  referenceId String         @db.Uuid
+  userId      String         @db.Uuid
+  position    Int
+  request     AiRequest      @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
+  reference   ReferenceImage @relation(fields: [referenceId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@id([requestId, referenceId])
+  @@unique([requestId, position])
+  @@index([referenceId])
 }
 
 model Order {

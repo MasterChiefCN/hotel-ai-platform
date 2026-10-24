@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import COS from 'cos-nodejs-sdk-v5';
+import type { Writable } from 'node:stream';
 import { cosFieldsSchema } from '../../packages/storage/src/settings';
 import {
   assetKey,
@@ -18,6 +19,23 @@ const env = {
   signedUrlTtlSeconds: 300,
 };
 describe('COS 存储适配边界', () => {
+  it('读取参考图始终走 Endpoint，并拒绝超过上限的源文件', async () => {
+    const client = new COS({ SecretId: 'fake', SecretKey: 'fake' });
+    const get = vi.spyOn(client, 'getObject').mockImplementation(async (params) => {
+      (params.Output as Writable).end(Buffer.from('source-image'));
+      return {} as never;
+    });
+    const store = new CosObjectStore({ ...env, cdnDomain: 'https://cdn.example.com' }, client);
+    const key = 'hotel-ai/users/user-a/references/image.png';
+    expect(await store.get(key, 100)).toEqual(Buffer.from('source-image'));
+    expect(get).toHaveBeenCalledWith(
+      expect.objectContaining({
+        Key: key,
+        Domain: 'test-1250000000.cos.ap-guangzhou.myqcloud.com',
+      }),
+    );
+    await expect(store.get(key, 5)).rejects.toThrow('素材过大');
+  });
   it('素材键包含用户并拒绝路径穿越', () => {
     expect(assetKey('hotel-ai', 'user-a', 'png')).toMatch(/^hotel-ai\/users\/user-a\/.+\.png$/);
     expect(() => assetKey('hotel-ai', '../other', 'png')).toThrow();

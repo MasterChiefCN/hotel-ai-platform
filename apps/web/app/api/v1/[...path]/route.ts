@@ -1,4 +1,8 @@
 // 运行时代理，浏览器始终调用同源 API，安装后可配置内部 API 地址。
+import {
+  REFERENCE_UPLOAD_PATH,
+  REFERENCE_UPLOAD_BODY_LIMIT,
+} from '../../../../../../packages/contracts/src/references';
 export const dynamic = 'force-dynamic';
 async function proxy(request: Request) {
   const incoming = new URL(request.url);
@@ -25,7 +29,10 @@ async function proxy(request: Request) {
   }
   let body: ArrayBuffer | undefined;
   if (!['GET', 'HEAD'].includes(request.method)) {
-    const maximum = 65536;
+    const maximum =
+      request.method === 'POST' && incoming.pathname === REFERENCE_UPLOAD_PATH
+        ? REFERENCE_UPLOAD_BODY_LIMIT
+        : 65536;
     if (Number(request.headers.get('content-length') ?? 0) > maximum)
       return Response.json({ message: '请求内容过大' }, { status: 413 });
     const reader = request.body?.getReader();

@@ -87,7 +87,11 @@ export class SecurityService {
       throw new ForbiddenException(
         '访问地址未获允许，请在部署配置中设置与浏览器地址栏一致的用户端或后台访问地址（协议、域名/IP、端口）',
       );
-    if (!/^application\/json(?:;|$)/i.test(req.get('content-type') ?? ''))
+    const isReferenceUpload =
+      req.method === 'POST' &&
+      req.path === '/api/v1/generations/references' &&
+      /^multipart\/form-data;\s*boundary=/i.test(req.get('content-type') ?? '');
+    if (!isReferenceUpload && !/^application\/json(?:;|$)/i.test(req.get('content-type') ?? ''))
       throw new ForbiddenException('请求必须使用 JSON');
     if (!token || !safeEqual(token, cookie(req, CSRF_COOKIE)))
       throw new ForbiddenException(

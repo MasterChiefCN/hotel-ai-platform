@@ -5,6 +5,8 @@ export interface GenerationModel {
   kind: ModelKind;
   priceVersionId: string;
   rates: CreditRates;
+  maxReferenceImages: number;
+  imageTokenBudget: number;
 }
 export interface GenerationInput {
   modelId: string;
@@ -12,6 +14,7 @@ export interface GenerationInput {
   maxOutputTokens: number;
   size: string;
   quality: string;
+  referenceIds?: string[];
 }
 export interface AssetDownloadView {
   url: string;
@@ -30,6 +33,7 @@ export interface GenerationView {
   charged: string;
   text: string | null;
   assets: { id: string; contentType: string; sizeBytes: string }[];
+  references: import('./references').ReferenceView[];
   usage: {
     inputTokens: string | null;
     cachedInputTokens: string | null;

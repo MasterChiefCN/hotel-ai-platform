@@ -91,6 +91,23 @@ const dispatchTimer = setInterval(() => {
   void dispatch();
 }, 5000);
 void dispatch();
+let cleaningReferences = false;
+async function cleanReferences() {
+  if (cleaningReferences) return;
+  cleaningReferences = true;
+  try {
+    const result = await engine.references.cleanup();
+    if (result.failed) console.error('参考图清理失败，将重试；请查看文件存储权限');
+  } catch {
+    console.error('参考图清理任务异常，将在下次调度重试');
+  } finally {
+    cleaningReferences = false;
+  }
+}
+const referenceTimer = setInterval(() => {
+  void cleanReferences();
+}, 60000);
+void cleanReferences();
 const queue = new Queue<MaintenanceJob>(QUEUES.maintenance, { connection });
 void queue
   .upsertJobScheduler(
@@ -119,6 +136,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   clearInterval(dispatchTimer);
+  clearInterval(referenceTimer);
   clearInterval(paymentTimer);
   clearInterval(recoveryTimer);
   await generationWorker.close();

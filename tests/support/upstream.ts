@@ -6,6 +6,7 @@ import {
   OpenAiTransport,
   type UpstreamRequest,
   UpstreamError,
+  encodeUpstreamBody,
 } from '../../packages/providers/src/transport';
 
 // 仅测试注入：真实 HTTP 上游，生产无绕过私网/HTTPS 检查的开关。
@@ -19,16 +20,38 @@ export async function testUpstream() {
     excessiveUsage: false,
     truncatedStream: false,
     key: 'fixture-channel-key',
-    calls: [] as { endpoint: string; body?: Record<string, unknown> }[],
+    calls: [] as {
+      endpoint: string;
+      body?: Record<string, unknown>;
+      files?: { bytes: Buffer; contentType: string; name: string }[];
+    }[],
     hold: null as null | Promise<void>,
   };
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
-    const raw = Buffer.concat(chunks).toString('utf8');
-    const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : undefined;
+    const raw = Buffer.concat(chunks);
+    let body: Record<string, unknown> | undefined;
+    let files: { bytes: Buffer; contentType: string; name: string }[] | undefined;
+    if (req.headers['content-type']?.startsWith('multipart/')) {
+      const form = await new Response(raw, {
+        headers: { 'Content-Type': req.headers['content-type'] },
+      }).formData();
+      body = {};
+      files = [];
+      for (const [name, value] of form.entries()) {
+        if (typeof value === 'string') body[name] = value;
+        else
+          files.push({
+            bytes: Buffer.from(await value.arrayBuffer()),
+            contentType: value.type,
+            name: value.name,
+          });
+      }
+    } else
+      body = raw.length ? (JSON.parse(raw.toString('utf8')) as Record<string, unknown>) : undefined;
     const endpoint = req.url!.replace('/v1/', '');
-    state.calls.push({ endpoint, body });
+    state.calls.push({ endpoint, body, ...(files ? { files } : {}) });
     if (state.hold) await state.hold;
     res.setHeader('Content-Type', body?.stream ? 'text/event-stream' : 'application/json');
     res.statusCode = req.headers.authorization === `Bearer ${state.key}` ? state.status : 401;
@@ -57,7 +80,7 @@ export async function testUpstream() {
       res.end(state.truncatedStream ? '' : 'data: [DONE]\n\n');
     } else if (endpoint === 'chat/completions')
       res.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }));
-    else if (endpoint === 'images/generations')
+    else if (endpoint === 'images/generations' || endpoint === 'images/edits')
       res.end(JSON.stringify({ data: [{ b64_json: fixturePng }] }));
     else {
       res.statusCode = 404;
@@ -83,10 +106,14 @@ export async function testUpstream() {
       parser.push(decoder.decode());
     },
     async json(input: UpstreamRequest) {
+      const encoded = input.body ? encodeUpstreamBody(input) : undefined;
       const response = await fetch(`http://127.0.0.1:${address.port}/v1/${input.endpoint}`, {
         method: input.body ? 'POST' : 'GET',
-        headers: { Authorization: `Bearer ${input.apiKey}`, 'Content-Type': 'application/json' },
-        body: input.body ? JSON.stringify(input.body) : undefined,
+        headers: {
+          Authorization: `Bearer ${input.apiKey}`,
+          'Content-Type': encoded?.contentType ?? 'application/json',
+        },
+        body: encoded?.payload,
         signal: AbortSignal.timeout(input.timeoutMs),
       });
       if (!response.ok) throw new UpstreamError(`HTTP_${response.status}`);

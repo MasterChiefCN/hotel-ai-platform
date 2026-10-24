@@ -95,12 +95,51 @@ export class StorageService {
       hasCredentials: Boolean(settings.encryptedCredentials),
       hasSecurityToken,
       testedAt: settings.testedAt,
+      referenceRetentionDays: settings.referenceRetentionDays,
     };
   }
   async view() {
-    return this.result(
+    const value = this.result(
       await this.infra.database.storageSettings.findUniqueOrThrow({ where: { id: 'default' } }),
     );
+    const [pending, failed] = await Promise.all([
+      this.infra.database.referenceImage.count({ where: { state: 'DELETING' } }),
+      this.infra.database.referenceImage.count({
+        where: { state: { not: 'DELETED' }, cleanupError: { not: null } },
+      }),
+    ]);
+    return { ...value, referenceCleanup: { pending, failed } };
+  }
+  async referencePolicy(identity: Identity, input: unknown) {
+    const data = parse(
+      proof.extend({
+        referenceRetentionDays: z.number().int().min(1).max(30),
+      }),
+      input,
+    );
+    await this.password(identity, data.currentPassword);
+    return this.infra.database.$transaction(async (tx) => {
+      await this.lock(tx, identity, data.revision);
+      const next = await tx.storageSettings.update({
+        where: { id: 'default' },
+        data: {
+          referenceRetentionDays: data.referenceRetentionDays,
+          revision: { increment: 1 },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: identity.user.id,
+          action: 'storage.reference-policy',
+          targetType: 'StorageSettings',
+          targetId: 'default',
+          detail: {
+            retentionDays: data.referenceRetentionDays,
+          },
+        },
+      });
+      return this.result(next);
+    });
   }
   async save(identity: Identity, input: unknown) {
     const data = parse(saveSchema, input);

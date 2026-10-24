@@ -23,6 +23,7 @@ export const creditRatesSchema = z.discriminatedUnion('kind', [
               size: z.enum(['auto', '1024x1024', '1024x1536', '1536x1024']),
               quality: z.enum(['auto', 'low', 'medium', 'high']),
               credits,
+              editCredits: credits.optional(),
             })
             .strict(),
         )

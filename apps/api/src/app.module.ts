@@ -37,7 +37,7 @@ import { AnnouncementsService } from './modules/announcements/announcements.serv
 
 import { StorageController, LocalDownloadController } from './modules/storage/storage.controller';
 import { StorageService, CosConnectionProbe } from './modules/storage/storage.service';
-import { GenerationService } from './modules/generation/generation.service';
+import { GenerationService, ReferenceUploadGuard } from './modules/generation/generation.service';
 import {
   AdminGenerationController,
   GenerationController,
@@ -65,6 +65,7 @@ import {
   providers: [
     InfrastructureService,
     GenerationService,
+    ReferenceUploadGuard,
     StorageService,
     CosConnectionProbe,
     IdentityService,

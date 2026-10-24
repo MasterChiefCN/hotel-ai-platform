@@ -1,6 +1,8 @@
 import {
   Body,
   Controller,
+  Delete,
+  BadRequestException,
   Get,
   HttpCode,
   Inject,
@@ -10,7 +12,11 @@ import {
   Req,
   Res,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { REFERENCE_MAX_BYTES } from '../../../../../packages/contracts/src/references';
 import type { Response } from 'express';
 import {
   CsrfGuard,
@@ -19,7 +25,7 @@ import {
   type AuthRequest,
 } from '../identity/security.service';
 import { uuid } from '../validation';
-import { GenerationService } from './generation.service';
+import { GenerationService, ReferenceUploadGuard } from './generation.service';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 
 @Controller('generations')
@@ -29,8 +35,31 @@ export class GenerationController {
   @Get('models') models() {
     return this.service.engine.models();
   }
-  @Post('quote') @HttpCode(200) quote(@Body() body: unknown) {
-    return this.service.engine.quote(body);
+  @Post('quote') @HttpCode(200) quote(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.service.engine.quote(body, req.identity.user.id);
+  }
+  @Post('references')
+  @UseGuards(ReferenceUploadGuard)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: REFERENCE_MAX_BYTES, files: 1, fields: 0, parts: 1 },
+    }),
+  )
+  upload(@Req() req: AuthRequest, @UploadedFile() file?: { buffer: Buffer }) {
+    if (!file?.buffer) throw new BadRequestException('请选择参考图');
+    return this.service.upload(req, file.buffer);
+  }
+  @Get('references') references(@Req() req: AuthRequest) {
+    return this.service.engine.references.list(req.identity.user.id);
+  }
+  @Get('references/:id/download') referenceDownload(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+  ) {
+    return this.service.engine.references.download(req.identity.user.id, uuid(id));
+  }
+  @Delete('references/:id') removeReference(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.service.engine.references.remove(req.identity.user.id, uuid(id));
   }
   @Post() create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.create(req, body);

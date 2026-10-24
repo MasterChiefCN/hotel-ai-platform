@@ -19,6 +19,9 @@ export interface UpstreamModelView {
   upstreamId: string;
   protocol: ModelProtocol;
   capabilities: ModelKind[];
+  imageInput: import('./references').ImageInput;
+  maxReferenceImages: number;
+  imageTokenBudget: number;
   enabled: boolean;
   available: boolean;
   source: 'manual' | 'sync';
@@ -46,7 +49,7 @@ export type CreditRates =
   | {
       schemaVersion: 1;
       kind: 'image-generation';
-      images: { size: string; quality: string; credits: string }[];
+      images: { size: string; quality: string; credits: string; editCredits?: string }[];
     };
 export interface PlatformModelView {
   id: string;

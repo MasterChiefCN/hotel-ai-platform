@@ -24,9 +24,21 @@ import { OpenAiTransport } from '../../packages/providers/src/transport';
 describe('出站 DNS 固定、重定向、大小和超时保护', () => {
   let mode = 'json';
   let calls = 0;
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     calls++;
     if (mode === 'timeout') return;
+    if (mode === 'upload') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      res.end(
+        JSON.stringify({
+          contentType: req.headers['content-type'],
+          raw: Buffer.concat(chunks).toString('base64'),
+          path: req.url,
+        }),
+      );
+      return;
+    }
     if (mode === 'redirect') {
       res.writeHead(302, { Location: 'http://169.254.169.254/latest/meta-data' });
       res.end();
@@ -150,5 +162,33 @@ describe('出站 DNS 固定、重定向、大小和超时保护', () => {
     await expect(transport.download!('https://cdn.example.com/image.png', 1000)).rejects.toThrow(
       'REDIRECT_BLOCKED',
     );
+  });
+  it('生产传输将参考图作为真实 multipart 文件发送到 edits，并保持出站保护', async () => {
+    mode = 'upload';
+    const bytes = Buffer.from([0, 1, 2, 255, 128, 13, 10]);
+    const result = (await new OpenAiTransport().json({
+      ...input,
+      endpoint: 'images/edits',
+      body: { model: 'fixture-image', prompt: '结合参考图生成', n: 1 },
+      files: [{ name: 'reference.png', contentType: 'image/png', bytes }],
+    })) as { contentType: string; raw: string; path: string };
+    expect(result.path).toBe('/v1/images/edits');
+    expect(result.contentType).toMatch(/^multipart\/form-data; boundary=zhisu-/);
+    const form = await new Response(Buffer.from(result.raw, 'base64'), {
+      headers: { 'Content-Type': result.contentType },
+    }).formData();
+    expect(form.get('prompt')).toBe('结合参考图生成');
+    const file = form.get('image[]') as File;
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+    expect(file.type).toBe('image/png');
+    state.addresses.push({ address: '10.0.0.1', family: 4 });
+    await expect(
+      new OpenAiTransport().json({
+        ...input,
+        endpoint: 'images/edits',
+        body: { prompt: 'test' },
+        files: [{ name: 'reference.png', contentType: 'image/png', bytes }],
+      }),
+    ).rejects.toThrow('UNSAFE_URL');
   });
 });

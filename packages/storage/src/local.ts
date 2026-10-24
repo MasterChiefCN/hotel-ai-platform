@@ -108,4 +108,23 @@ export class LocalObjectStore implements ObjectStore {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
+  async get(key: string, maximum: number) {
+    const result = await this.read(key);
+    if (result.sizeBytes > maximum) {
+      result.stream.destroy();
+      throw new Error('素材过大');
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of result.stream) {
+      const bytes = Buffer.from(chunk as Buffer);
+      size += bytes.length;
+      if (size > maximum) {
+        result.stream.destroy();
+        throw new Error('素材过大');
+      }
+      chunks.push(bytes);
+    }
+    return Buffer.concat(chunks);
+  }
 }

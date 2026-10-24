@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
+import sharp from 'sharp';
+import { randomBytes } from 'node:crypto';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -550,6 +552,148 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
       path: testInfo.outputPath('generation-workbench.png'),
       fullPage: true,
     });
+  } finally {
+    await context.close();
+  }
+});
+
+test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑与保留策略', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(90000);
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
+  for (const name of ['auto', 'gpt-image-2']) {
+    await page.getByRole('button', { name: `配置 ${name}`, exact: true }).click();
+    await page.getByLabel('参考图传输方式').press('ArrowDown');
+    await page
+      .getByText(name === 'auto' ? '自动：CDN URL / Base64（JSON）' : '文件表单（仅图片编辑）', {
+        exact: true,
+      })
+      .last()
+      .click();
+    await page.getByLabel('每张参考图输入 Token 预算').fill(name === 'auto' ? '16384' : '0');
+    await page.getByRole('button', { name: '保存模型配置', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '上游模型配置' })).toBeHidden();
+  }
+  await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
+  await page.getByRole('button', { name: '路由与价格 酒店图片', exact: true }).click();
+  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  await page.getByLabel('参考图生成积分（可选）').fill('10');
+  await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
+  await expect(
+    page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
+  ).toBeVisible();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+  }
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('menuitem', { name: '文件存储', exact: true }).click();
+  await page.getByLabel('已使用参考图保留天数').fill('7');
+  await page.getByRole('button', { name: '保存参考图策略', exact: true }).click();
+  await page.getByLabel('存储操作确认密码').fill(fixturePassword);
+  await page.getByRole('button', { name: '确认操作', exact: true }).click();
+  await expect(page.getByText(/参考图保留策略已保存/)).toBeVisible();
+  const context = await browser.newContext();
+  const subscriber = await context.newPage();
+  async function write(path: string, body: object) {
+    const csrf = (await (await page.request.get(`${admin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const response = await page.request.post(`${admin}/api/v1${path}`, {
+      headers: { Origin: admin, 'x-csrf-token': csrf },
+      data: body,
+    });
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+  try {
+    await register(subscriber, 'reference_browser_user');
+    const plans = await (await subscriber.request.get(`${web}/api/v1/billing/plans`)).json();
+    const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
+    const csrf = (await (await subscriber.request.get(`${web}/api/v1/auth/csrf`)).json()).csrfToken;
+    const order = await (
+      await subscriber.request.post(`${web}/api/v1/billing/orders`, {
+        headers: { Origin: web, 'x-csrf-token': csrf },
+        data: {
+          planVersionId: plan.versions[0].id,
+          idempotencyKey: crypto.randomUUID(),
+          acceptCalendarMonth: true,
+        },
+      })
+    ).json();
+    await write(`/admin/billing/orders/${order.id}/confirm`, {
+      currentPassword: fixturePassword,
+      amountMinor: '1500',
+      reason: '参考图浏览器测试收款',
+    });
+    const png = await sharp(randomBytes(256 * 256 * 3), {
+      raw: { width: 256, height: 256, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    expect(png.length).toBeGreaterThan(65536);
+    await subscriber.goto(`${web}/dashboard/operations`);
+    await subscriber
+      .getByLabel('上传参考图', { exact: true })
+      .setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: png });
+    await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+    await expect(subscriber.getByText(/正在上传参考图/)).toBeHidden();
+    await subscriber.getByLabel('创作需求').fill('根据参考图写一份酒店介绍');
+    await subscriber.getByRole('button', { name: '计算预算', exact: true }).click();
+    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成文本' }).check();
+    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    const result = subscriber.getByRole('article', { name: '生成结果' });
+    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible();
+    await expect(result).toContainText('参考图 1');
+    await expect(result).toContainText('已结算 1 积分');
+    const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    const reference = history.items[0].references[0];
+    expect(new Date(reference.expiresAt).getTime() - Date.now()).toBeGreaterThan(6 * 86400000);
+    await subscriber.goto(`${web}/dashboard/visual-factory`);
+    await subscriber.getByText('已上传参考图', { exact: true }).click();
+    await subscriber.getByRole('button', { name: '添加', exact: true }).click();
+    await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+    await subscriber.getByLabel('创作需求').fill('按照参考图风格生成酒店图片');
+    await subscriber.getByRole('button', { name: '计算预算', exact: true }).click();
+    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成一张图片' }).check();
+    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible({ timeout: 15000 });
+    await expect(result).toContainText('已结算 10 积分');
+    await result.getByRole('button', { name: '查看图片与下载', exact: true }).click();
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
+    for (const width of [360, 390, 768, 1440]) {
+      await subscriber.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() =>
+          subscriber.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        )
+        .toBe(true);
+      if (width === 390 || width === 1440)
+        await subscriber.screenshot({
+          path: testInfo.outputPath(`references-${width}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+    }
+    await page.getByRole('menuitem', { name: '生成工作台', exact: true }).click();
+    await page.getByLabel('生成模型').click();
+    await page.getByText('酒店文本 · 文本', { exact: true }).last().click();
+    await page
+      .getByLabel('上传参考图', { exact: true })
+      .setInputFiles({ name: 'admin-reference.png', mimeType: 'image/png', buffer: png });
+    await expect(page.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+    await page.getByLabel('创作需求').fill('管理员看图测试');
+    await page.getByRole('button', { name: '计算预算', exact: true }).click();
+    await page.getByRole('checkbox', { name: '我确认使用本人积分和渠道额度进行测试' }).check();
+    await page.getByLabel('当前管理员密码').fill(fixturePassword);
+    await page.getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect(page.getByText('实际结算 1 积分', { exact: false })).toBeVisible();
   } finally {
     await context.close();
   }

@@ -26,6 +26,8 @@ describe('本地私有持久化存储', () => {
     for await (const chunk of value.stream) chunks.push(Buffer.from(chunk));
     expect(Buffer.concat(chunks).toString()).toBe('after');
     expect(value).toMatchObject({ contentType: 'image/webp', sizeBytes: 5 });
+    expect(await restarted.get(key, 5)).toEqual(Buffer.from('after'));
+    await expect(restarted.get(key, 4)).rejects.toThrow('素材过大');
     await restarted.delete(key);
     await expect(restarted.read(key)).rejects.toThrow();
   });

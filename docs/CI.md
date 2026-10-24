@@ -10,13 +10,13 @@
 2. 检出、安装 Node.js 24 / pnpm 11.25.0，以 frozen lockfile 安装依赖。
 3. 初始化测试配置与随机密钥，生成 Prisma Client；检查格式、Bash 语法和 ShellCheck。
 4. 校验 Prisma 模型、ESLint 和全部应用 TypeScript。
-5. `pnpm test`：56 项配置、存储、密码/加密、健康 API、自然月边界、微信 RSA/AES/账单和整数金额测试。
-6. `pnpm test:integration`：114 项（本机无 TEST_REDIS_URL 时 1 项跳过），执行九份迁移，验证 35 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种认证模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、删除接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。
+5. `pnpm test`：61 项配置、存储、密码/加密、健康 API、自然月边界、微信 RSA/AES/账单和整数金额测试。
+6. `pnpm test:integration`：127 项（本机无 TEST_REDIS_URL 时 1 项跳过），执行十份迁移，验证 37 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种认证模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、删除接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。
 7. `pnpm build`：编译 API/Worker、Next.js 和 Vite 后台。
-8. 通过 Prisma 正式迁移入口应用两份基线与追加计费、存储、公告、生成、微信、密码恢复、COS 域名 SQL 到临时 public schema；连续两次 seed，验证幂等。
-9. 安装 Chromium，`pnpm test:e2e` 执行 12 项浏览器纵向流程：网页初始化与后台隔离、公告发布与控制台展示、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水、文本/图片生成及私有下载、用户端官网/公开价格/手机导航与确认窗口、后台导航/模块地址/响应式与弹窗、本地/COS 配置测试开关、微信配置/手机二维码/代理原文回调开通/查单/异步对账、后台 SMTP 配置及邮件注册登录、两端邮箱找回/密码确认/新密码登录/旧设备失效及手机布局。
+8. 通过 Prisma 正式迁移入口应用两份基线与追加计费、存储、公告、生成、微信、密码恢复、COS 域名、参考图 SQL 到临时 public schema；连续两次 seed，验证幂等。
+9. 安装 Chromium，`pnpm test:e2e` 执行 13 项浏览器纵向流程：网页初始化与后台隔离、公告发布与控制台展示、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水、文本/图片生成及私有下载、用户端官网/公开价格/手机导航与确认窗口、后台导航/模块地址/响应式与弹窗、本地/COS 配置测试开关、微信配置/手机二维码/代理原文回调开通/查单/异步对账、后台 SMTP 配置及邮件注册登录、两端邮箱找回/密码确认/新密码登录/旧设备失效及手机布局，以及参考图模型配置/独立编辑价格/大于 64 KiB 上传/看图问答/图片编辑/保留策略。
 
-CI 共 182 项测试；本机无 Redis 时 1 项跳过。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱、微信传输替身和两个前端，不需要真实外部服务或 Redis；独立 Redis/BullMQ 集成项由 TEST_REDIS_URL 启用。首次安装测试有依赖顺序，不在同一数据库上自动重试。
+CI 共 201 项测试；本机无 Redis 时 1 项跳过。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱、微信传输替身和两个前端，不需要真实外部服务或 Redis；独立 Redis/BullMQ 集成项由 TEST_REDIS_URL 启用。首次安装测试有依赖顺序，不在同一数据库上自动重试。
 
 浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。verify 最长 20 分钟。
 
@@ -57,3 +57,5 @@ COS 使用模拟 SDK，不访问腾讯云；SMTP 使用本机协议，不投递�
 早期运行在容器初始化失败，`unknown shorthand flag: 'U' in -U`。PostgreSQL `options` 健康检查单引号被 GitHub runner 参数解析拆开，测试未运行。已改为折叠 YAML + 双引号参数；不能据该失败判断业务测试有问题。[GitHub PostgreSQL 服务说明](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)。
 
 2026-10-24 的 [公告提交检查](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/40046985290) 在公告浏览器流程超时：点击退出后立即跳转后台，登出未完成，后台仍识别为普通用户，登录表单因此不存在。已统一等待真实登出完成，并补充上述挂起请求的回归场景。
+
+参考图专项覆盖：真实 JPEG/PNG/WebP 解码/去 EXIF/旋转、伪造与超限拒绝、上传前限流与受限 multipart 的 Origin/CSRF、归属与复合外键、Base64/公开 CDN URL/真实 multipart 字节、独立编辑价格与图片 Token 预算、并发请求去重、排队期间能力变化、活跃请求保护、过期/主动删除/失败重试与配额、源站限量读取和参考图清理不触及生成结果。CDN 缓存按云端 TTL 自然过期，清理任务只删除源文件，不调用刷新接口。

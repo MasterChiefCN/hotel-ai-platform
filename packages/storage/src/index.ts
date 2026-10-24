@@ -1,5 +1,6 @@
 import COS from 'cos-nodejs-sdk-v5';
 import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 export { LocalObjectStore } from './local';
 
 export interface CosConfig {
@@ -19,6 +20,7 @@ export interface ObjectStore {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   signedDownloadUrl(key: string, expiresIn?: number): Promise<string>;
   delete(key: string): Promise<void>;
+  get?(key: string, maximum: number): Promise<Buffer>;
 }
 
 export function assertObjectKey(key: string): void {
@@ -54,6 +56,12 @@ export class MemoryObjectStore implements ObjectStore {
   readForTest(key: string): Buffer | undefined {
     const value = this.objects.get(key);
     return value && Buffer.from(value);
+  }
+  async get(key: string, maximum: number) {
+    assertObjectKey(key);
+    const bytes = this.objects.get(key);
+    if (!bytes || bytes.length > maximum) throw new Error('素材无法读取或过大');
+    return Buffer.from(bytes);
   }
 }
 
@@ -113,6 +121,29 @@ export class CosObjectStore implements ObjectStore {
   }
   async delete(key: string): Promise<void> {
     await this.client.deleteObject(this.location(key));
+  }
+  async get(key: string, maximum: number) {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    const output = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        size += chunk.length;
+        if (size > maximum) callback(new Error('素材过大'));
+        else {
+          chunks.push(Buffer.from(chunk));
+          callback();
+        }
+      },
+    });
+    const completed = new Promise<void>((resolve, reject) => {
+      output.once('finish', resolve);
+      output.once('error', reject);
+    });
+    await Promise.all([
+      this.client.getObject({ ...this.location(key), Output: output }),
+      completed,
+    ]);
+    return Buffer.concat(chunks);
   }
   async testConnection(userId: string) {
     const bucket = {

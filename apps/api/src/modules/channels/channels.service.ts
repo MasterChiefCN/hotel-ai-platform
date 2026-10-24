@@ -51,6 +51,9 @@ const modelSchema = z
     upstreamId: modelIdsSchema.element,
     protocol,
     capabilities: z.array(capability).max(1),
+    imageInput: z.enum(['none', 'auto', 'base64', 'multipart']).default('none'),
+    maxReferenceImages: z.number().int().min(1).max(4).default(4),
+    imageTokenBudget: z.number().int().min(0).max(1000000).default(0),
     enabled: z.boolean().default(false),
   })
   .strict()
@@ -64,6 +67,14 @@ const modelSchema = z
         v.capabilities.length === 1 &&
         v.capabilities[0] === 'image-generation'),
     '协议与能力不匹配',
+  )
+  .refine(
+    (v) =>
+      v.imageInput === 'none' ||
+      (v.protocol !== 'unconfigured' &&
+        (v.imageInput !== 'multipart' || v.protocol === 'images_generations') &&
+        (v.protocol !== 'chat_completions' || v.imageTokenBudget > 0)),
+    '图片输入方式或预算与协议不匹配',
   );
 const channelView = (p: Provider & { _count?: { models: number } }) => ({
   id: p.id,

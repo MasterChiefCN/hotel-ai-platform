@@ -10,6 +10,8 @@ import {
 } from '../../../../packages/contracts/src/generation';
 import { ErrorNotice, PageHeading, Skeleton, date } from '../ui';
 import { useDashboard } from './shell';
+import ReferencePicker from './reference-picker';
+import type { SelectedReference } from '../../../../packages/client/src/references';
 type Quote = { priceVersionId: string; maxCredits: string };
 export default function Generation({ image = false }: { image?: boolean }) {
   const { summary, refresh } = useDashboard();
@@ -21,6 +23,8 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const [quote, setQuote] = useState<Quote>();
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [references, setReferences] = useState<SelectedReference[]>([]);
   const [error, setError] = useState('');
   const [current, setCurrent] = useState<GenerationView>();
   const [partial, setPartial] = useState('');
@@ -34,7 +38,10 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const key = useRef('');
   const active = useRef(true);
   const model = models?.find((m) => m.id === modelId);
-  const options = model?.rates.kind === 'image-generation' ? model.rates.images : [];
+  const options =
+    model?.rates.kind === 'image-generation'
+      ? model.rates.images.filter((o) => !references.length || o.editCredits !== undefined)
+      : [];
   const chosen = options.find((o) => `${o.size}:${o.quality}` === option) ?? options[0];
   const input = {
     modelId,
@@ -42,6 +49,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
     maxOutputTokens,
     size: chosen?.size ?? '1024x1024',
     quality: chosen?.quality ?? 'low',
+    referenceIds: references.map((ref) => ref.id),
   };
   function invalidate() {
     setQuote(undefined);
@@ -141,9 +149,11 @@ export default function Generation({ image = false }: { image?: boolean }) {
       setBusy(false);
     }
   }
-  async function getDownload(id: string) {
+  async function getDownload(id: string, reference = false) {
     try {
-      const result = await api<AssetDownloadView>(`/generations/assets/${id}/download`);
+      const result = await api<AssetDownloadView>(
+        `/generations/${reference ? 'references' : 'assets'}/${id}/download`,
+      );
       setDownload(result.url);
       setPublicDownload(result.expiresIn === null);
     } catch (e) {
@@ -177,10 +187,11 @@ export default function Generation({ image = false }: { image?: boolean }) {
             生成模型
             <select
               value={modelId}
-              disabled={busy}
+              disabled={busy || uploading}
               onChange={(e) => {
                 setModelId(e.target.value);
                 setOption('');
+                setReferences([]);
                 invalidate();
               }}
             >
@@ -197,7 +208,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
               rows={6}
               maxLength={8000}
               value={prompt}
-              disabled={busy}
+              disabled={busy || uploading}
               onChange={(e) => {
                 setPrompt(e.target.value);
                 invalidate();
@@ -209,12 +220,34 @@ export default function Generation({ image = false }: { image?: boolean }) {
               }
             />
           </label>
+          {model && model.maxReferenceImages > 0 && (
+            <ReferencePicker
+              value={references}
+              maximum={model.maxReferenceImages}
+              disabled={busy || uploading}
+              onBusyChange={setUploading}
+              onChange={(next) => {
+                setReferences(next);
+                setOption('');
+                invalidate();
+              }}
+            />
+          )}
+          {references.length > 0 && !image && (
+            <p className="muted">
+              图片输入也会计入模型 Token 用量；预算按每张最多 {model?.imageTokenBudget} 输入 Token
+              预留。
+            </p>
+          )}
+          {references.length > 0 && image && !options.length && (
+            <p role="alert">此模型尚未配置参考图生成价格，请选择其他模型或移除参考图。</p>
+          )}
           {image ? (
             <label>
               图片规格
               <select
                 value={chosen ? `${chosen.size}:${chosen.quality}` : ''}
-                disabled={busy}
+                disabled={busy || uploading}
                 onChange={(e) => {
                   setOption(e.target.value);
                   invalidate();
@@ -222,7 +255,8 @@ export default function Generation({ image = false }: { image?: boolean }) {
               >
                 {options.map((o) => (
                   <option key={`${o.size}:${o.quality}`} value={`${o.size}:${o.quality}`}>
-                    {o.size} · {o.quality} · {o.credits} 积分 / 张
+                    {o.size} · {o.quality} · {references.length ? o.editCredits : o.credits} 积分 /
+                    张
                   </option>
                 ))}
               </select>
@@ -235,7 +269,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
                 min={1}
                 max={4096}
                 value={maxOutputTokens}
-                disabled={busy}
+                disabled={busy || uploading}
                 onChange={(e) => {
                   setMaxOutput(Number(e.target.value));
                   invalidate();
@@ -245,7 +279,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
           )}
           <button
             className="outline"
-            disabled={busy || !prompt.trim() || (image && !chosen)}
+            disabled={busy || uploading || !prompt.trim() || (image && !chosen)}
             onClick={() => void estimate()}
           >
             计算预算
@@ -260,13 +294,13 @@ export default function Generation({ image = false }: { image?: boolean }) {
                 <input
                   type="checkbox"
                   checked={accepted}
-                  disabled={busy}
+                  disabled={busy || uploading}
                   onChange={(e) => setAccepted(e.target.checked)}
                 />
                 我确认使用本人积分生成{image ? '一张图片' : '文本'}
               </label>
               <button
-                disabled={busy || !accepted || !summary?.subscription}
+                disabled={busy || uploading || !accepted || !summary?.subscription}
                 onClick={() => void submit()}
               >
                 {busy ? '正在处理…' : '确认生成'}
@@ -288,6 +322,17 @@ export default function Generation({ image = false }: { image?: boolean }) {
             </p>
           )}
           {current.errorCode && <p>状态代码：{current.errorCode}</p>}
+          {(current.references ?? []).map((ref, index) => (
+            <p key={ref.id}>
+              参考图 {index + 1} · {ref.width} × {ref.height} ·{' '}
+              {ref.available ? `保留至 ${date(ref.expiresAt)}` : '参考图已过期或删除'}{' '}
+              {ref.available && (
+                <button className="text-link" onClick={() => void getDownload(ref.id, true)}>
+                  查看参考图
+                </button>
+              )}
+            </p>
+          ))}
           {(current.text || partial) && <pre>{current.text || partial}</pre>}
           {current.usage?.inputTokens && (
             <p>
@@ -308,7 +353,11 @@ export default function Generation({ image = false }: { image?: boolean }) {
               </a>
             </div>
           )}
-          <button className="text-link" disabled={busy} onClick={() => void open(current)}>
+          <button
+            className="text-link"
+            disabled={busy || uploading}
+            onClick={() => void open(current)}
+          >
             查询原请求
           </button>
         </article>
@@ -324,7 +373,11 @@ export default function Generation({ image = false }: { image?: boolean }) {
                 {date(item.createdAt)} · {generationStatus[item.status]} · {item.charged} 积分
               </small>
             </div>
-            <button className="text-link" disabled={busy} onClick={() => void open(item)}>
+            <button
+              className="text-link"
+              disabled={busy || uploading}
+              onClick={() => void open(item)}
+            >
               查看
             </button>
           </div>

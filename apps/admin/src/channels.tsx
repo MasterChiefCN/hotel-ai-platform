@@ -45,18 +45,30 @@ type ChannelForm = {
   timeoutMs: number;
   enabled: boolean;
 };
-type ModelForm = { upstreamId: string; protocol: UpstreamModelView['protocol']; enabled: boolean };
+type ModelForm = {
+  upstreamId: string;
+  protocol: UpstreamModelView['protocol'];
+  enabled: boolean;
+  imageInput: UpstreamModelView['imageInput'];
+  maxReferenceImages: number;
+  imageTokenBudget: number;
+};
 type PriceForm = {
   inputPerMillion: string;
   cachedInputPerMillion: string;
   outputPerMillion: string;
-  images: { size: string; quality: string; credits: string }[];
+  images: { size: string; quality: string; credits: string; editCredits?: string }[];
   effectiveAt?: string;
 };
 const priceSummary = (r: CreditRates) =>
   r.kind === 'text'
     ? `每百万 Token：输入 ${r.inputPerMillion}，缓存输入 ${r.cachedInputPerMillion}，输出 ${r.outputPerMillion} 积分`
-    : r.images.map((x) => `${x.size} / ${x.quality}：${x.credits} 积分/张`).join('；');
+    : r.images
+        .map(
+          (x) =>
+            `${x.size} / ${x.quality}：文生图 ${x.credits}${x.editCredits !== undefined ? `，参考图 ${x.editCredits}` : ''} 积分/张`,
+        )
+        .join('；');
 
 export default function Channels() {
   const [channels, setChannels] = useState<ChannelView[]>([]);
@@ -135,7 +147,15 @@ export default function Channels() {
   function editModel(value: 'create' | UpstreamModelView) {
     modelForm.resetFields();
     modelForm.setFieldsValue(
-      value === 'create' ? { protocol: 'chat_completions', enabled: false } : value,
+      value === 'create'
+        ? {
+            protocol: 'chat_completions',
+            enabled: false,
+            imageInput: 'none',
+            maxReferenceImages: 4,
+            imageTokenBudget: 0,
+          }
+        : value,
     );
     setModelModal(value);
   }
@@ -220,7 +240,14 @@ export default function Channels() {
               cachedInputPerMillion: values.cachedInputPerMillion,
               outputPerMillion: values.outputPerMillion,
             }
-          : { schemaVersion: 1, kind: 'image-generation', images: values.images };
+          : {
+              schemaVersion: 1,
+              kind: 'image-generation',
+              images: values.images.map((item) => ({
+                ...item,
+                editCredits: item.editCredits?.trim() || undefined,
+              })),
+            };
       await api(`/admin/models/${platform.id}/prices`, 'POST', {
         creditRates,
         effectiveAt: values.effectiveAt
@@ -763,6 +790,18 @@ export default function Channels() {
                                   >
                                     <Input inputMode="numeric" />
                                   </Form.Item>
+                                  <Form.Item
+                                    name={[field.name, 'editCredits']}
+                                    label="参考图生成积分（可选）"
+                                    rules={[
+                                      {
+                                        pattern: /^(0|[1-9][0-9]{0,23})$/,
+                                        message: '填写非负整数，留空不支持参考图生成',
+                                      },
+                                    ]}
+                                  >
+                                    <Input inputMode="numeric" placeholder="留空不支持参考图" />
+                                  </Form.Item>
                                   <Button onClick={() => remove(field.name)}>移除此规格</Button>
                                 </div>
                               ))}
@@ -878,6 +917,32 @@ export default function Channels() {
           </Form.Item>
           <Form.Item label="模型协议与能力" name="protocol" rules={[{ required: true }]}>
             <Select options={protocolOptions} />
+          </Form.Item>
+          <Form.Item
+            label="参考图传输方式"
+            name="imageInput"
+            rules={[{ required: true }]}
+            extra="按渠道实际支持情况配置。自动模式优先公开 CDN，否则发送 Base64；图片生成有参考图时调用 /images/edits。"
+          >
+            <Select
+              options={[
+                { value: 'none', label: '不支持图片输入' },
+                { value: 'auto', label: '自动：CDN URL / Base64（JSON）' },
+                { value: 'base64', label: 'Base64（JSON）' },
+                { value: 'multipart', label: '文件表单（仅图片编辑）' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item label="最多参考图数量" name="maxReferenceImages" rules={[{ required: true }]}>
+            <InputNumber min={1} max={4} precision={0} />
+          </Form.Item>
+          <Form.Item
+            label="每张参考图输入 Token 预算"
+            name="imageTokenBudget"
+            rules={[{ required: true }]}
+            extra="支持看图的文本模型必须配置大于 0 的保守预算，按渠道模型与允许的图片尺寸确定；实际按上游 usage 结算。图片生成按参考图价格计费，此项可为 0。"
+          >
+            <InputNumber min={0} max={1000000} precision={0} />
           </Form.Item>
           <Form.Item label="启用上游模型" name="enabled" valuePropName="checked">
             <Switch aria-label="启用上游模型" />

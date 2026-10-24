@@ -11,6 +11,8 @@ import { StorageManager } from '../../storage/src/manager';
 import { creditRatesSchema } from '../../contracts/src/prices';
 import type { GenerationView } from '../../contracts/src/generation';
 import { budget, generationInput, textCharge, type Input, type Usage } from './pricing';
+import { ReferenceImages, referenceView } from './references';
+import type { ImageInput } from '../../contracts/src/references';
 
 type Tx = Prisma.TransactionClient;
 const include = {
@@ -18,6 +20,7 @@ const include = {
   reservation: true,
   job: { include: { assets: true } },
   attempts: { include: { usage: true }, orderBy: { sequence: 'asc' as const } },
+  references: { include: { reference: true }, orderBy: { position: 'asc' as const } },
 } as const;
 const routes = {
   enabled: true,
@@ -53,6 +56,7 @@ function invalid(message: string, status = 400): never {
 
 export class GenerationEngine {
   readonly credits: Credits;
+  readonly references: ReferenceImages;
   constructor(
     readonly db: PrismaClient,
     readonly env: Environment,
@@ -60,12 +64,33 @@ export class GenerationEngine {
     readonly storage: StorageManager,
   ) {
     this.credits = new Credits(db);
+    this.references = new ReferenceImages(db, storage, (tx, userId, sessionId) =>
+      this.authorize(tx, userId, sessionId),
+    );
   }
   private encrypt(id: string, value: string, part: 'input' | 'result') {
     return encryptSecret(value, this.env.CHANNEL_ENCRYPTION_KEY, `generation:${id}:${part}:v1`);
   }
   private decrypt(id: string, value: string, part: 'input' | 'result') {
     return decryptSecret(value, this.env.CHANNEL_ENCRYPTION_KEY, `generation:${id}:${part}:v1`);
+  }
+  private referenceCapability(
+    model: {
+      imageInput: string;
+      maxReferenceImages: number;
+      imageTokenBudget: number;
+      protocol: string;
+    },
+    input: Input,
+  ) {
+    const count = input.referenceIds?.length ?? 0;
+    if (
+      count &&
+      (model.imageInput === 'none' ||
+        count > model.maxReferenceImages ||
+        (model.protocol === 'chat_completions' && model.imageTokenBudget <= 0))
+    )
+      invalid('此模型不支持所选参考图数量或尚未配置图片输入预算');
   }
   async authorize(tx: Tx, userId: string, sessionId: string, admin = false) {
     // 保持与身份/账务变更相同的政策锁 -> 账户锁顺序。
@@ -130,6 +155,11 @@ export class GenerationEngine {
           kind: rates.kind,
           priceVersionId: price.id,
           rates,
+          maxReferenceImages:
+            model.routes[0]!.providerModel.imageInput === 'none'
+              ? 0
+              : model.routes[0]!.providerModel.maxReferenceImages,
+          imageTokenBudget: model.routes[0]!.providerModel.imageTokenBudget,
         });
       } catch (error) {
         if (!(error instanceof BillingError)) throw error;
@@ -137,13 +167,22 @@ export class GenerationEngine {
     }
     return result;
   }
-  async quote(body: unknown) {
+  async quote(body: unknown, userId?: string) {
     const parsed = generationInput.safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
     const selected = await this.model(this.db, parsed.data.modelId);
+    this.referenceCapability(selected.route.providerModel, parsed.data);
+    if (parsed.data.referenceIds.length) {
+      if (!userId) invalid('请先登录', 401);
+      await this.references.check(this.db, userId, parsed.data.referenceIds);
+    }
     return {
       priceVersionId: selected.price.id,
-      maxCredits: budget(selected.rates, parsed.data).toString(),
+      maxCredits: budget(
+        selected.rates,
+        parsed.data,
+        selected.route.providerModel.imageTokenBudget,
+      ).toString(),
     };
   }
   async create(userId: string, sessionId: string, body: unknown, admin = false) {
@@ -183,7 +222,8 @@ export class GenerationEngine {
         if (active >= 3) invalid('最多同时处理三个生成请求', 429);
         const { model, price, rates, route } = await this.model(tx, input.modelId);
         if (price.id !== priceVersionId) invalid('模型价格已变化，请重新确认预算', 409);
-        const amount = budget(rates, input);
+        this.referenceCapability(route.providerModel, input);
+        const amount = budget(rates, input, route.providerModel.imageTokenBudget);
         if (BigInt(maxCredits) !== amount) invalid('预算已变化，请重新确认', 409);
         const requestId = randomUUID();
         await tx.aiRequest.create({
@@ -203,6 +243,7 @@ export class GenerationEngine {
           },
         });
         await this.credits.reserve(userId, requestId, amount, () => now, tx);
+        await this.references.bind(tx, userId, requestId, input.referenceIds);
         await tx.aiAttempt.create({
           data: {
             userId,
@@ -219,6 +260,9 @@ export class GenerationEngine {
               priceVersionId: price.id,
               creditRates: price.creditRates,
               providerCost: null,
+              imageInput: route.providerModel.imageInput,
+              imageTokenBudget: route.providerModel.imageTokenBudget,
+              maxReferenceImages: route.providerModel.maxReferenceImages,
             },
           },
         });
@@ -274,6 +318,7 @@ export class GenerationEngine {
         contentType: a.contentType,
         sizeBytes: a.sizeBytes.toString(),
       })),
+      references: r.references.map((link) => referenceView(link.reference)),
       usage: usage
         ? {
             inputTokens: usage.inputTokens?.toString() ?? null,
@@ -374,6 +419,13 @@ export class GenerationEngine {
         const snapshot = attempt.routeSnapshot as Record<string, Prisma.JsonValue> | null;
         if (snapshot?.configurationVersion !== route.providerModel.provider.configurationVersion)
           invalid('渠道配置已变化，请重新提交', 409);
+        if (
+          snapshot?.imageInput !== undefined &&
+          (snapshot.imageInput !== route.providerModel.imageInput ||
+            snapshot.imageTokenBudget !== route.providerModel.imageTokenBudget ||
+            snapshot.maxReferenceImages !== route.providerModel.maxReferenceImages)
+        )
+          invalid('图片输入配置已变化，请重新提交', 409);
         return route;
       });
       const p = selected.providerModel.provider;
@@ -387,6 +439,12 @@ export class GenerationEngine {
         ),
       };
       const rates = creditRatesSchema.parse(original.priceVersion.creditRates);
+      this.referenceCapability(selected.providerModel, input);
+      const referenceInputs = await this.references.inputs(
+        id,
+        original.userId,
+        selected.providerModel.imageInput as ImageInput,
+      );
       if (rates.kind === 'text') {
         if (!this.transport.stream) throw new UpstreamError('STREAM_UNAVAILABLE');
         let done = false,
@@ -398,7 +456,20 @@ export class GenerationEngine {
             endpoint: 'chat/completions',
             body: {
               model: selected.providerModel.upstreamId,
-              messages: [{ role: 'user', content: input.prompt }],
+              messages: [
+                {
+                  role: 'user',
+                  content: referenceInputs.length
+                    ? [
+                        { type: 'text', text: input.prompt },
+                        ...referenceInputs.map((ref) => ({
+                          type: 'image_url',
+                          image_url: { url: ref.url },
+                        })),
+                      ]
+                    : input.prompt,
+                },
+              ],
               max_tokens: input.maxOutputTokens,
               stream: true,
               stream_options: { include_usage: true },
@@ -462,14 +533,26 @@ export class GenerationEngine {
           .parse(
             await this.transport.json({
               ...config,
-              endpoint: 'images/generations',
+              endpoint: referenceInputs.length ? 'images/edits' : 'images/generations',
               body: {
                 model: selected.providerModel.upstreamId,
                 prompt: input.prompt,
                 n: 1,
                 size: input.size,
                 quality: input.quality,
+                ...(referenceInputs.length && selected.providerModel.imageInput !== 'multipart'
+                  ? { images: referenceInputs.map((ref) => ({ image_url: ref.url })) }
+                  : {}),
               },
+              ...(referenceInputs.length && selected.providerModel.imageInput === 'multipart'
+                ? {
+                    files: referenceInputs.map((ref) => ({
+                      name: ref.name,
+                      contentType: ref.contentType,
+                      bytes: ref.bytes!,
+                    })),
+                  }
+                : {}),
             }),
           );
         const item = response.data[0]!;
@@ -492,8 +575,11 @@ export class GenerationEngine {
           await this.finish(id, {
             status: 'SUCCEEDED',
             actual: BigInt(
-              rates.images.find((r) => r.size === input.size && r.quality === input.quality)!
-                .credits,
+              (input.referenceIds?.length
+                ? rates.images.find((r) => r.size === input.size && r.quality === input.quality)!
+                    .editCredits
+                : rates.images.find((r) => r.size === input.size && r.quality === input.quality)!
+                    .credits)!,
             ),
             imageCount,
             latency: Date.now() - started,
@@ -589,6 +675,7 @@ export class GenerationEngine {
             completedAt: new Date(),
           },
         });
+        await this.references.extend(tx, id);
         await tx.aiAttempt.update({
           where: { id: a.id },
           data: {
@@ -690,6 +777,7 @@ export class GenerationEngine {
           },
         });
         if (!changed.count) return;
+        await this.references.extend(tx, r.id, now);
         if (r.status === 'RUNNING')
           await tx.creditReservation.updateMany({
             where: { requestId: r.id, status: 'HELD' },

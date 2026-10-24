@@ -22,6 +22,8 @@ import {
   type AssetDownloadView,
 } from '../../../packages/contracts/src/generation';
 import { PageHeading } from './ui';
+import ReferencePicker from './reference-picker';
+import type { SelectedReference } from '../../../packages/client/src/references';
 type Pending = {
   id: string;
   username: string;
@@ -55,6 +57,8 @@ export default function Generation() {
   const [url, setUrl] = useState('');
   const [publicDownload, setPublicDownload] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [references, setReferences] = useState<SelectedReference[]>([]);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<{ items: Pending[]; total: number }>({
     items: [],
@@ -92,6 +96,7 @@ export default function Generation() {
       maxOutputTokens: v.maxOutputTokens ?? 1024,
       size,
       quality,
+      referenceIds: references.map((ref) => ref.id),
     };
   }
   async function estimate() {
@@ -176,6 +181,10 @@ export default function Generation() {
                     initialValues={{ maxOutputTokens: 1024, acknowledgeCost: false }}
                     onFinish={generate}
                     onValuesChange={(changed) => {
+                      if ('modelId' in changed) {
+                        setReferences([]);
+                        form.setFieldValue('specification', undefined);
+                      }
                       if (
                         Object.keys(changed).some(
                           (k) => !['currentPassword', 'acknowledgeCost'].includes(k),
@@ -186,7 +195,7 @@ export default function Generation() {
                   >
                     <Form.Item label="生成模型" name="modelId" rules={[{ required: true }]}>
                       <Select
-                        disabled={busy}
+                        disabled={busy || uploading}
                         options={models.map((m) => ({
                           value: m.id,
                           label: `${m.name} · ${m.kind === 'text' ? '文本' : '图片'}`,
@@ -198,18 +207,32 @@ export default function Generation() {
                       name="prompt"
                       rules={[{ required: true, whitespace: true, max: 8000 }]}
                     >
-                      <Input.TextArea rows={5} maxLength={8000} disabled={busy} />
+                      <Input.TextArea rows={5} maxLength={8000} disabled={busy || uploading} />
                     </Form.Item>
+                    {model && model.maxReferenceImages > 0 && (
+                      <ReferencePicker
+                        value={references}
+                        maximum={model.maxReferenceImages}
+                        disabled={busy || uploading}
+                        onBusyChange={setUploading}
+                        onChange={(next) => {
+                          setReferences(next);
+                          setQuote(undefined);
+                        }}
+                      />
+                    )}
                     {model?.kind === 'image-generation' ? (
                       <Form.Item label="图片规格" name="specification" rules={[{ required: true }]}>
                         <Select
-                          disabled={busy}
+                          disabled={busy || uploading}
                           options={
                             model.rates.kind === 'image-generation'
-                              ? model.rates.images.map((o) => ({
-                                  value: `${o.size}:${o.quality}`,
-                                  label: `${o.size} · ${o.quality} · ${o.credits} 积分`,
-                                }))
+                              ? model.rates.images
+                                  .filter((o) => !references.length || o.editCredits !== undefined)
+                                  .map((o) => ({
+                                    value: `${o.size}:${o.quality}`,
+                                    label: `${o.size} · ${o.quality} · ${references.length ? o.editCredits : o.credits} 积分`,
+                                  }))
                               : []
                           }
                         />
@@ -220,10 +243,10 @@ export default function Generation() {
                         name="maxOutputTokens"
                         rules={[{ required: true }]}
                       >
-                        <InputNumber min={1} max={4096} disabled={busy} />
+                        <InputNumber min={1} max={4096} disabled={busy || uploading} />
                       </Form.Item>
                     )}
-                    <Button onClick={() => void estimate()} disabled={busy || !model}>
+                    <Button onClick={() => void estimate()} disabled={busy || uploading || !model}>
                       计算预算
                     </Button>
                     {quote && (
@@ -241,7 +264,9 @@ export default function Generation() {
                             },
                           ]}
                         >
-                          <Checkbox disabled={busy}>我确认使用本人积分和渠道额度进行测试</Checkbox>
+                          <Checkbox disabled={busy || uploading}>
+                            我确认使用本人积分和渠道额度进行测试
+                          </Checkbox>
                         </Form.Item>
                         <Form.Item
                           label="当前管理员密码"
@@ -250,7 +275,12 @@ export default function Generation() {
                         >
                           <Input.Password autoComplete="current-password" />
                         </Form.Item>
-                        <Button type="primary" htmlType="submit" loading={busy}>
+                        <Button
+                          type="primary"
+                          htmlType="submit"
+                          loading={busy}
+                          disabled={uploading}
+                        >
                           确认生成
                         </Button>
                       </>
@@ -264,6 +294,14 @@ export default function Generation() {
                       冻结预算 {result.reserved} · 实际结算 {result.charged} 积分
                     </p>
                     {result.errorCode && <Alert type="warning" message={result.errorCode} />}
+                    {(result.references ?? []).map((ref, index) => (
+                      <p key={ref.id}>
+                        参考图 {index + 1} · {ref.width} × {ref.height} ·{' '}
+                        {ref.available
+                          ? `保留至 ${new Date(ref.expiresAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`
+                          : '参考图已过期或删除'}
+                      </p>
+                    ))}
                     {(result.text || partial) && (
                       <pre className="workbench-result">{result.text || partial}</pre>
                     )}
@@ -291,7 +329,7 @@ export default function Generation() {
                       </div>
                     )}
                     <Button
-                      disabled={busy}
+                      disabled={busy || uploading}
                       onClick={() => {
                         void api<GenerationView>(`/generations/${result.id}`)
                           .then(setResult)

@@ -1,4 +1,10 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { OpenAiTransport } from '../../../../../packages/providers/src/transport';
@@ -6,6 +12,17 @@ import { GenerationEngine } from '../../../../../packages/generation/src/engine'
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { verifyPassword } from '../../../../../packages/security/src';
 import { parse } from '../validation';
+
+@Injectable()
+export class ReferenceUploadGuard implements CanActivate {
+  constructor(@Inject(SecurityService) private readonly security: SecurityService) {}
+  async canActivate(context: ExecutionContext) {
+    const req = context.switchToHttp().getRequest<AuthRequest>();
+    // 在 Multer 读取文件和解码图片前限流，而不是在整张图片进入内存后。
+    await this.security.limit('reference-upload', req.identity.user.id, 60, 3600);
+    return true;
+  }
+}
 
 @Injectable()
 export class GenerationService {
@@ -32,6 +49,9 @@ export class GenerationService {
       input = rest;
     }
     return this.engine.create(req.identity.user.id, req.identity.session.id, input, admin);
+  }
+  async upload(req: AuthRequest, bytes: Buffer) {
+    return this.engine.references.upload(req.identity.user.id, req.identity.session.id, bytes);
   }
   async password(req: AuthRequest, password: string) {
     await this.security.limit('generation-sensitive', req.identity.user.id, 20, 3600);
