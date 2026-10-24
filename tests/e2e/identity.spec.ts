@@ -511,6 +511,8 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     });
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByLabel('创作需求').fill('清晨的酒店庭院');
+    // 此时尚未启用参考图；先等表单就绪，不能把加载期间的空 DOM 当成功能禁用。
+    await expect(subscriber.getByLabel('上传参考图', { exact: true })).toHaveCount(0);
     await subscriber.getByRole('button', { name: '计算预算' }).click();
     await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成一张图片' }).check();
     await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
@@ -770,9 +772,35 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
   await expect(page.getByLabel('创作需求')).toBeVisible();
   await page.getByRole('button', { name: '打开导航' }).click();
-  await drawer.getByRole('link', { name: /视图工厂/ }).click();
-  await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
-  await expect(page.locator('input[type=file]')).toHaveCount(0);
+  // 前一用例已启用参考图。挂起真实模型请求，验证加载态不会被误判为最终界面。
+  let releaseModels!: () => void;
+  const modelsReleased = new Promise<void>((resolve) => {
+    releaseModels = resolve;
+  });
+  await page.route(
+    `${web}/api/v1/generations/models`,
+    async (route) => {
+      await modelsReleased;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const modelsRequest = page.waitForRequest(`${web}/api/v1/generations/models`);
+  try {
+    await drawer.getByRole('link', { name: /视图工厂/ }).click();
+    await modelsRequest;
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+    await expect(page.getByRole('status', { name: '正在加载可用模型' })).toBeVisible();
+    await expect(page.getByLabel('生成模型')).toHaveCount(0);
+  } finally {
+    releaseModels();
+  }
+  await expect(page.getByLabel('生成模型')).toBeVisible();
+  const referenceUpload = page.getByLabel('上传参考图', { exact: true });
+  await expect(referenceUpload).toBeVisible();
+  await expect(referenceUpload).toBeEnabled();
+  await expect(referenceUpload).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
   await page.getByRole('button', { name: '打开导航' }).click();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
