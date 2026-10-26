@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { migrationFolders } from '../support/migrations';
 import { defaultImageSizes } from '../../packages/contracts/src/images';
 
-it('模型追加迁移扩展旧上限、保留较小限制及价格快照，并移除图片 Token 配置列', async () => {
+it('追加迁移扩展旧参考图、默认自动及生成后结算，同时保留旧价格和冻结凭据', async () => {
   let pg: Client | undefined;
   let embedded: PGlite | undefined;
   const schema = `model_migration_${randomUUID().replaceAll('-', '')}`;
@@ -85,6 +85,62 @@ it('模型追加迁移扩展旧上限、保留较小限制及价格快照，并�
         )
       ).rows,
     ).toEqual([]);
+    // 继续验证第十四份升级；旧环境已有明确默认比例和正在等待的冻结请求。
+    await query(`UPDATE "ProviderModel" SET "defaultImageSize"='1824x1024'`);
+    const user = randomUUID(),
+      req = randomUUID(),
+      reservation = randomUUID(),
+      grant = randomUUID();
+    await query(
+      `INSERT INTO "User" (id,username,"passwordHash","updatedAt") VALUES ($1,'migration_user','fixture',now())`,
+      [user],
+    );
+    await query(`INSERT INTO "CreditAccount" ("userId") VALUES ($1)`, [user]);
+    await query(
+      `INSERT INTO "CreditGrant" (id,"userId",source,"sourceKey",amount,remaining,held,"validFrom","expiresAt") VALUES ($1,$2,'TEST','old-grant',10,10,5,now()-interval '1 minute',now()+interval '1 day')`,
+      [grant, user],
+    );
+    await query(
+      `INSERT INTO "AiRequest" (id,"userId","platformModelId","priceVersionId","idempotencyKey","payloadHash") SELECT $1,$2,$3,id,'old-request',repeat('a',64) FROM "ModelPriceVersion"`,
+      [req, user, model],
+    );
+    await query(
+      `INSERT INTO "CreditReservation" (id,"userId","requestId",amount) VALUES ($1,$2,$3,5)`,
+      [reservation, user, req],
+    );
+    await query(
+      `INSERT INTO "ReservationAllocation" ("reservationId","grantId","userId",amount) VALUES ($1,$2,$3,5)`,
+      [reservation, grant, user],
+    );
+    await query(
+      `INSERT INTO "CreditLedger" (id,"userId","grantId","requestId",kind,"deltaRemaining","deltaHeld","operationKey",reason) VALUES ($1,$2,$3,$4,'HOLD',0,5,'old-hold','原冻结')`,
+      [randomUUID(), user, grant, req],
+    );
+    const postpaid = await readFile(
+      'prisma/migrations/202610260002_postpaid_generation/migration.sql',
+      'utf8',
+    );
+    if (pg) await pg.query(postpaid);
+    else await embedded!.exec(postpaid);
+    expect(
+      (
+        await query(
+          `SELECT "billingMode",status,amount::text,settled::text FROM "CreditReservation"`,
+        )
+      ).rows,
+    ).toEqual([{ billingMode: 'RESERVED', status: 'HELD', amount: '5', settled: '0' }]);
+    expect((await query(`SELECT remaining::text,held::text FROM "CreditGrant"`)).rows).toEqual([
+      { remaining: '10', held: '5' },
+    ]);
+    expect((await query(`SELECT kind,"deltaHeld"::text FROM "CreditLedger"`)).rows).toEqual([
+      { kind: 'HOLD', deltaHeld: '5' },
+    ]);
+    expect((await query(`SELECT DISTINCT "defaultImageSize" FROM "ProviderModel"`)).rows).toEqual([
+      { defaultImageSize: 'auto' },
+    ]);
+    expect((await query(`SELECT "creditRates" FROM "ModelPriceVersion"`)).rows).toEqual([
+      { creditRates: rates },
+    ]);
   } finally {
     if (pg) {
       await pg.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

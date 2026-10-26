@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { Environment } from '../../config/src';
-import { Credits, lockAccount } from '../../billing/src/credits';
+import { Credits, expireCredits, lockAccount } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { decryptSecret, encryptSecret } from '../../security/src';
 import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
@@ -10,14 +10,7 @@ import { assetKey } from '../../storage/src';
 import { StorageManager } from '../../storage/src/manager';
 import { creditRatesSchema } from '../../contracts/src/prices';
 import type { GenerationModel, GenerationView } from '../../contracts/src/generation';
-import {
-  budget,
-  generationInput,
-  imageCharge,
-  textCharge,
-  type Input,
-  type Usage,
-} from './pricing';
+import { generationInput, imageCharge, textCharge, type Input, type Usage } from './pricing';
 import { ReferenceImages, referenceView } from './references';
 import type { ImageInput } from '../../contracts/src/references';
 
@@ -53,8 +46,6 @@ const chunkSchema = z.object({
 const createSchema = generationInput
   .extend({
     idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
-    priceVersionId: z.uuid(),
-    maxCredits: z.string().regex(/^[1-9][0-9]{0,18}$/),
   })
   .strict();
 function invalid(message: string, status = 400): never {
@@ -98,16 +89,9 @@ export class GenerationEngine {
     kind: string,
   ) {
     if (kind !== 'image-generation') return input.size;
-    const size =
-      input.size === 'auto'
-        ? model.defaultImageSize === 'auto'
-          ? model.imageSizes.includes('1024x1024')
-            ? '1024x1024'
-            : model.imageSizes[0]!
-          : model.defaultImageSize
-        : input.size;
-    if (!model.imageSizes.includes(size)) invalid('此模型不支持所选的 1K 图片比例');
-    return size;
+    if (input.size !== 'auto' && !model.imageSizes.includes(input.size))
+      invalid('此模型不支持所选的 1K 图片比例');
+    return input.size;
   }
   async authorize(tx: Tx, userId: string, sessionId: string, admin = false) {
     // 保持与身份/账务变更相同的政策锁 -> 账户锁顺序。
@@ -126,6 +110,24 @@ export class GenerationEngine {
       (admin && session.user.platformRole !== 'ADMIN')
     )
       invalid('账号状态或会话已变化，请重新登录', 403);
+  }
+  private async available(tx: Tx, userId: string, at: Date) {
+    await expireCredits(tx, userId, new Date());
+    const grants = await tx.creditGrant.findMany({
+      where: {
+        userId,
+        validFrom: { lte: at },
+        expiresAt: { gt: new Date() },
+        remaining: { gt: 0 },
+      },
+    });
+    if (!grants.some((grant) => grant.remaining > grant.held)) invalid('可用积分不足', 402);
+    if (
+      await tx.aiRequest.findFirst({
+        where: { userId, status: 'UNKNOWN', errorCode: 'INSUFFICIENT_CREDITS' },
+      })
+    )
+      invalid('存在尚未结算的生成请求，请先联系管理员处理', 402);
   }
   private async model(tx: Tx | PrismaClient, id: string) {
     const model = await tx.platformModel.findFirst({
@@ -180,11 +182,7 @@ export class GenerationEngine {
               : model.routes[0]!.providerModel.maxReferenceImages,
           imageSizes:
             model.kind === 'image-generation' ? model.routes[0]!.providerModel.imageSizes : [],
-          defaultImageSize: this.imageSize(
-            model.routes[0]!.providerModel,
-            { size: 'auto' },
-            model.kind,
-          ),
+          defaultImageSize: 'auto',
         });
       } catch (error) {
         if (!(error instanceof BillingError)) throw error;
@@ -192,27 +190,12 @@ export class GenerationEngine {
     }
     return result;
   }
-  async quote(body: unknown, userId?: string) {
-    const parsed = generationInput.safeParse(body);
-    if (!parsed.success) invalid('生成参数无效');
-    const selected = await this.model(this.db, parsed.data.modelId);
-    this.referenceCapability(selected.route.providerModel, parsed.data);
-    if (parsed.data.referenceIds.length && !userId) invalid('请先登录', 401);
-    const refs = userId
-      ? await this.references.check(this.db, userId, parsed.data.referenceIds)
-      : [];
-    this.imageSize(selected.route.providerModel, parsed.data, selected.model.kind);
-    return {
-      priceVersionId: selected.price.id,
-      maxCredits: budget(selected.rates, parsed.data, refs).toString(),
-    };
-  }
   async create(userId: string, sessionId: string, body: unknown, admin = false) {
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
-    const { idempotencyKey, priceVersionId, maxCredits, ...input } = parsed.data;
+    const { idempotencyKey, ...input } = parsed.data;
     const payloadHash = createHash('sha256')
-      .update(JSON.stringify({ ...input, priceVersionId, maxCredits, admin }))
+      .update(JSON.stringify({ ...input, admin }))
       .digest('hex');
     const id = await this.db.$transaction(
       async (tx) => {
@@ -242,13 +225,11 @@ export class GenerationEngine {
           where: { userId, status: { in: ['PENDING', 'RUNNING'] } },
         });
         if (active >= 3) invalid('最多同时处理三个生成请求', 429);
-        const { model, price, rates, route } = await this.model(tx, input.modelId);
-        if (price.id !== priceVersionId) invalid('模型价格已变化，请重新确认预算', 409);
+        await this.available(tx, userId, now);
+        const { model, price, route } = await this.model(tx, input.modelId);
         this.referenceCapability(route.providerModel, input);
-        const refs = await this.references.check(tx, userId, input.referenceIds);
+        await this.references.check(tx, userId, input.referenceIds);
         const size = this.imageSize(route.providerModel, input, model.kind);
-        const amount = budget(rates, input, refs);
-        if (BigInt(maxCredits) !== amount) invalid('预算已变化，请重新确认', 409);
         const requestId = randomUUID();
         await tx.aiRequest.create({
           data: {
@@ -266,7 +247,6 @@ export class GenerationEngine {
             ),
           },
         });
-        await this.credits.reserve(userId, requestId, amount, () => now, tx);
         await this.references.bind(tx, userId, requestId, input.referenceIds);
         await tx.aiAttempt.create({
           data: {
@@ -314,7 +294,11 @@ export class GenerationEngine {
             action: 'generation.created',
             targetType: 'AiRequest',
             targetId: requestId,
-            detail: { purpose: admin ? 'admin-test' : 'user', modelId: model.id, maxCredits },
+            detail: {
+              purpose: admin ? 'admin-test' : 'user',
+              modelId: model.id,
+              billingMode: 'POSTPAID',
+            },
           },
         });
         return requestId;
@@ -335,7 +319,7 @@ export class GenerationEngine {
       errorCode: r.errorCode,
       createdAt: r.createdAt.toISOString(),
       completedAt: r.completedAt?.toISOString() ?? null,
-      reserved: r.reservation?.amount.toString() ?? '0',
+      reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
       charged: r.reservation?.settled.toString() ?? '0',
       text: r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null,
       assets: (r.job?.assets ?? []).map((a) => ({
@@ -421,16 +405,21 @@ export class GenerationEngine {
           input.sessionId,
           original.purpose === 'admin-test',
         );
-        const reservation = await tx.creditReservation.findUniqueOrThrow({
+        await lockAccount(tx, original.userId);
+        const reservation = await tx.creditReservation.findUnique({
           where: { requestId: id },
           include: { allocations: { include: { grant: true } } },
         });
         const now = new Date();
         if (
-          reservation.status !== 'HELD' ||
-          reservation.allocations.some((a) => a.grant.validFrom > now || a.grant.expiresAt <= now)
+          reservation &&
+          (reservation.status !== 'HELD' ||
+            reservation.allocations.some(
+              (a) => a.grant.validFrom > now || a.grant.expiresAt <= now,
+            ))
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);
+        if (!reservation) await this.available(tx, original.userId, original.createdAt);
         const route = await tx.modelRoute.findFirst({
           where: {
             ...routes,
@@ -469,6 +458,7 @@ export class GenerationEngine {
       if (
         rates.kind === 'image-generation' &&
         rates.schemaVersion === 2 &&
+        size !== 'auto' &&
         !selected.providerModel.imageSizes.includes(size)
       )
         invalid('图片比例配置已变化，请重新提交', 409);
@@ -680,17 +670,39 @@ export class GenerationEngine {
         const a = current.attempts[0]!;
         let status = result.status;
         let code = result.code;
-        if (result.actual !== undefined && result.actual > current.reservation!.amount) {
+        if (
+          current.reservation?.billingMode === 'RESERVED' &&
+          result.actual !== undefined &&
+          result.actual > current.reservation.amount
+        ) {
           status = 'UNKNOWN';
           code = 'BUDGET_EXCEEDED';
         }
-        if (status === 'UNKNOWN')
+        if (status !== 'UNKNOWN') {
+          if (current.reservation?.billingMode === 'RESERVED')
+            await this.credits.settle(
+              request.userId,
+              id,
+              result.actual ?? 0n,
+              () => new Date(),
+              tx,
+            );
+          else {
+            try {
+              await this.credits.charge(request.userId, id, result.actual ?? 0n, tx);
+            } catch (error) {
+              if (!(error instanceof BillingError) || ![400, 402].includes(error.status))
+                throw error;
+              status = 'UNKNOWN';
+              code = error.status === 402 ? 'INSUFFICIENT_CREDITS' : 'INVALID_ACTUAL_CREDITS';
+            }
+          }
+        }
+        if (status === 'UNKNOWN' && current.reservation?.billingMode === 'RESERVED')
           await tx.creditReservation.update({
             where: { requestId: id },
             data: { status: 'RECONCILIATION' },
           });
-        else
-          await this.credits.settle(request.userId, id, result.actual ?? 0n, () => new Date(), tx);
         const encryptedResult = result.text ? this.encrypt(id, result.text, 'result') : undefined;
         await tx.aiRequest.update({
           where: { id },
@@ -810,7 +822,12 @@ export class GenerationEngine {
             where: { requestId: r.id, status: 'HELD' },
             data: { status: 'RECONCILIATION' },
           });
-        else await this.credits.settle(r.userId, r.id, 0n, () => now, tx);
+        else {
+          const old = await tx.creditReservation.findUnique({ where: { requestId: r.id } });
+          if (old?.billingMode === 'RESERVED')
+            await this.credits.settle(r.userId, r.id, 0n, () => now, tx);
+          else await this.credits.charge(r.userId, r.id, 0n, tx);
+        }
         const status = r.status === 'RUNNING' ? 'UNKNOWN' : 'FAILED';
         await tx.aiAttempt.updateMany({
           where: { requestId: r.id },
@@ -846,7 +863,9 @@ export class GenerationEngine {
         await lockAccount(tx, request.userId);
         const current = await tx.aiRequest.findUniqueOrThrow({ where: { id } });
         if (current.status !== 'UNKNOWN') invalid('仅等待核对的请求允许登记', 409);
-        await this.credits.settle(request.userId, id, actual, () => new Date(), tx);
+        if (request.reservation?.billingMode === 'RESERVED')
+          await this.credits.settle(request.userId, id, actual, () => new Date(), tx);
+        else await this.credits.charge(request.userId, id, actual, tx);
         if (outcome === 'succeeded' && !request.encryptedResult && !request.job?.assets.length)
           invalid('没有可用结果，不能登记为生成完成');
         const status = outcome === 'succeeded' ? 'SUCCEEDED' : 'FAILED';

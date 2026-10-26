@@ -13,7 +13,6 @@ import { useDashboard } from './shell';
 import ReferencePicker from './reference-picker';
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import { imageSizeLabel } from '../../../../packages/contracts/src/images';
-type Quote = { priceVersionId: string; maxCredits: string };
 export default function Generation({ image = false }: { image?: boolean }) {
   const { summary, refresh } = useDashboard();
   const [models, setModels] = useState<GenerationModel[]>();
@@ -21,8 +20,6 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const [prompt, setPrompt] = useState('');
   const [maxOutputTokens, setMaxOutput] = useState(1024);
   const [option, setOption] = useState('');
-  const [quote, setQuote] = useState<Quote>();
-  const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [references, setReferences] = useState<SelectedReference[]>([]);
@@ -40,7 +37,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const active = useRef(true);
   const model = models?.find((m) => m.id === modelId);
   const options = model?.imageSizes ?? [];
-  const chosen = options.includes(option) ? option : model?.defaultImageSize;
+  const chosen = options.includes(option) ? option : 'auto';
   const input = {
     modelId,
     prompt,
@@ -50,8 +47,6 @@ export default function Generation({ image = false }: { image?: boolean }) {
     referenceIds: references.map((ref) => ref.id),
   };
   function invalidate() {
-    setQuote(undefined);
-    setAccepted(false);
     key.current = '';
   }
   async function loadHistory(p = page) {
@@ -91,21 +86,6 @@ export default function Generation({ image = false }: { image?: boolean }) {
     }, 2500);
     return () => clearInterval(timer);
   }, [current?.id, current?.status]);
-  async function estimate() {
-    setBusy(true);
-    setError('');
-    setQuote(undefined);
-    try {
-      const q = await api<Quote>('/generations/quote', 'POST', input);
-      setQuote(q);
-      key.current = crypto.randomUUID();
-      setAccepted(false);
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function follow(result: GenerationView) {
     setCurrent(result);
     setDownload('');
@@ -120,16 +100,17 @@ export default function Generation({ image = false }: { image?: boolean }) {
     await loadHistory();
   }
   async function submit() {
-    if (!quote || !accepted) return;
+    if (busy || uploading) return;
     setBusy(true);
     setError('');
+    key.current ||= crypto.randomUUID();
     try {
       const result = await api<GenerationView>('/generations', 'POST', {
         ...input,
-        ...quote,
         idempotencyKey: key.current,
       });
       await follow(result);
+      key.current = '';
     } catch (e) {
       setError(`${messageOf(e)} 重试提交会沿用原请求标识；也可在历史记录中查询结果。`);
     } finally {
@@ -179,7 +160,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
         </div>
       ) : (
         <div className="panel generation-form">
-          <p>可用积分 {summary?.available ?? '…'} · 生成前冻结预算，完成后按实际用量结算。</p>
+          <p>可用积分 {summary?.available ?? '…'}</p>
           {!summary?.subscription && <p className="muted">请先在“订阅与积分”开通本月套餐。</p>}
           <label>
             生成模型
@@ -230,14 +211,9 @@ export default function Generation({ image = false }: { image?: boolean }) {
               }}
             />
           )}
-          {references.length > 0 && !image && (
-            <p className="muted">可结合参考图进行看图问答，费用按模型返回的实际 Token 用量结算。</p>
-          )}
+          {references.length > 0 && !image && <p className="muted">可结合参考图进行看图问答。</p>}
           {image ? (
             <>
-              {model?.rates.kind === 'image-generation' && (
-                <p>每张图片 {model.rates.creditsPerImage} 积分 · 每次生成 1 张</p>
-              )}
               <label>
                 图片比例（1K）
                 <select
@@ -248,6 +224,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
                     invalidate();
                   }}
                 >
+                  <option value="auto">自动</option>
                   {options.map((o) => (
                     <option key={o} value={o}>
                       {imageSizeLabel(o)}
@@ -273,47 +250,21 @@ export default function Generation({ image = false }: { image?: boolean }) {
             </label>
           )}
           <button
-            className="outline"
-            disabled={busy || uploading || !prompt.trim() || (image && !chosen)}
-            onClick={() => void estimate()}
+            disabled={busy || uploading || !prompt.trim() || !summary?.subscription}
+            onClick={() => void submit()}
           >
-            计算预算
+            {busy ? '正在处理…' : '开始生成'}
           </button>
-          {quote && (
-            <div className="generation-confirm">
-              <p>
-                本次最多冻结 <strong>{quote.maxCredits}</strong>{' '}
-                积分。超时或用量不明时保留冻结，核对后结算。
-              </p>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={accepted}
-                  disabled={busy || uploading}
-                  onChange={(e) => setAccepted(e.target.checked)}
-                />
-                我确认使用本人积分生成{image ? '一张图片' : '文本'}
-              </label>
-              <button
-                disabled={busy || uploading || !accepted || !summary?.subscription}
-                onClick={() => void submit()}
-              >
-                {busy ? '正在处理…' : '确认生成'}
-              </button>
-            </div>
-          )}
         </div>
       )}
       {current && (
         <article className="panel generation-result" aria-label="生成结果">
           <h2>{generationStatus[current.status]}</h2>
           <small>请求 {current.id}</small>
-          <p>
-            预算 {current.reserved} 积分 · 已结算 {current.charged} 积分
-          </p>
+          <p>已结算 {current.charged} 积分</p>
           {current.status === 'UNKNOWN' && (
             <p role="status">
-              结果或用量需要核对，冻结额度保留。请联系管理员并提供请求编号；查询原请求不会再次扣费。
+              结果或费用需要核对。请联系管理员并提供请求编号；查询原请求不会再次扣费。
             </p>
           )}
           {current.errorCode && <p>状态代码：{current.errorCode}</p>}

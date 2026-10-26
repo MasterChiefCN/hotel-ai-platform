@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { normalizeReferenceImage } from '../../packages/storage/src/reference-image';
-import { budget, generationInput } from '../../packages/generation/src/pricing';
+import { imageCharge, generationInput } from '../../packages/generation/src/pricing';
 import { creditRatesSchema } from '../../packages/contracts/src/prices';
 
-describe('参考图格式和预算边界', () => {
+describe('参考图格式和实际计价', () => {
   it('JPEG/PNG/WebP 均完整解码并去除 EXIF，方向归一化', async () => {
     for (const format of ['jpeg', 'png', 'webp'] as const) {
       const bytes = await sharp({
@@ -43,7 +43,7 @@ describe('参考图格式和预算边界', () => {
     ])
       await expect(normalizeReferenceImage(bytes)).rejects.toThrow('参考图');
   });
-  it('按张计价不区分参考图，文本图片预算由真实尺寸自动估算', () => {
+  it('按实际张数计价，不区分参考图数量', () => {
     const input = generationInput.parse({
       modelId: '12345678-1234-4234-9234-123456789012',
       prompt: '酒店',
@@ -54,16 +54,8 @@ describe('参考图格式和预算边界', () => {
       kind: 'image-generation',
       creditsPerImage: '5',
     });
-    expect(budget(images, input)).toBe(5n);
-    expect(budget(images, { ...input, referenceIds: [] })).toBe(5n);
-    const text = creditRatesSchema.parse({
-      schemaVersion: 1,
-      kind: 'text',
-      inputPerMillion: '1000000',
-      cachedInputPerMillion: '500000',
-      outputPerMillion: '1000000',
-    });
-    expect(budget(text, input, [{ width: 32, height: 24 }]) - budget(text, input)).toBe(1280n);
-    expect(budget(text, input, [{ width: 1024, height: 1024 }]) - budget(text, input)).toBe(2048n);
+    if (images.kind !== 'image-generation') throw new Error('image rates');
+    expect(imageCharge(images, input)).toBe(5n);
+    expect(imageCharge(images, { ...input, referenceIds: [] })).toBe(5n);
   });
 });

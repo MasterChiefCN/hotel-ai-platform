@@ -2782,19 +2782,8 @@ td small {
 .generation-form textarea {
   resize: vertical;
 }
-.generation-form .checkbox-label {
-  display: flex;
-  align-items: flex-start;
-}
-.generation-form > button,
-.generation-confirm button {
+.generation-form > button {
   justify-self: start;
-}
-.generation-confirm {
-  display: grid;
-  gap: 14px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
 }
 .generation-result,
 .generation-history {

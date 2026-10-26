@@ -48,7 +48,6 @@ export default function Generation() {
   const [form] = Form.useForm<Values>();
   const modelId = Form.useWatch('modelId', form);
   const model = models.find((m) => m.id === modelId);
-  const [quote, setQuote] = useState<{ priceVersionId: string; maxCredits: string }>();
   const [result, setResult] = useState<GenerationView>();
   const [partial, setPartial] = useState('');
   const [url, setUrl] = useState('');
@@ -86,7 +85,7 @@ export default function Generation() {
     return () => clearInterval(timer);
   }, [result?.id, result?.status]);
   function input(v: Values) {
-    const size = v.specification ?? model?.defaultImageSize ?? 'auto';
+    const size = v.specification ?? 'auto';
     return {
       modelId: v.modelId,
       prompt: v.prompt,
@@ -96,41 +95,23 @@ export default function Generation() {
       referenceIds: references.map((ref) => ref.id),
     };
   }
-  async function estimate() {
-    setBusy(true);
-    setError('');
-    setQuote(undefined);
-    try {
-      const values = await form.validateFields([
-        'modelId',
-        'prompt',
-        'maxOutputTokens',
-        'specification',
-      ]);
-      setQuote(await api('/generations/quote', 'POST', input(values)));
-      key.current = crypto.randomUUID();
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function generate(v: Values) {
-    if (!quote) return;
+    if (busy || uploading) return;
     setBusy(true);
     setError('');
     setPartial('');
     setUrl('');
+    key.current ||= crypto.randomUUID();
     try {
       const r = await api<GenerationView>('/admin/generations', 'POST', {
         ...input(v),
-        ...quote,
         idempotencyKey: key.current,
       });
       setResult(r);
       if (r.kind === 'text' && r.status === 'PENDING')
         setResult(await streamGeneration(r.id, (text) => setPartial((s) => s + text)));
       await reload();
+      key.current = '';
     } catch (e) {
       setError(`${messageOf(e)} 重试提交沿用原请求，不会重复调用；也可查询原请求。`);
     } finally {
@@ -172,14 +153,14 @@ export default function Generation() {
                   <Form
                     form={form}
                     layout="vertical"
-                    initialValues={{ maxOutputTokens: 1024 }}
+                    initialValues={{ maxOutputTokens: 1024, specification: 'auto' }}
                     onFinish={generate}
                     onValuesChange={(changed) => {
                       if ('modelId' in changed) {
                         setReferences([]);
-                        form.setFieldValue('specification', undefined);
+                        form.setFieldValue('specification', 'auto');
                       }
-                      setQuote(undefined);
+                      key.current = '';
                     }}
                   >
                     <Form.Item label="生成模型" name="modelId" rules={[{ required: true }]}>
@@ -206,20 +187,16 @@ export default function Generation() {
                         onBusyChange={setUploading}
                         onChange={(next) => {
                           setReferences(next);
-                          setQuote(undefined);
+                          key.current = '';
                         }}
                       />
                     )}
                     {model?.kind === 'image-generation' ? (
                       <>
-                        {model.rates.kind === 'image-generation' && (
-                          <p>每张图片 {model.rates.creditsPerImage} 积分 · 每次生成 1 张</p>
-                        )}
                         <Form.Item label="图片比例（1K）" name="specification">
                           <Select
                             disabled={busy || uploading}
-                            placeholder={imageSizeLabel(model.defaultImageSize)}
-                            options={model.imageSizes.map((size) => ({
+                            options={['auto', ...model.imageSizes].map((size) => ({
                               value: size,
                               label: imageSizeLabel(size),
                             }))}
@@ -235,30 +212,20 @@ export default function Generation() {
                         <InputNumber min={1} max={4096} disabled={busy || uploading} />
                       </Form.Item>
                     )}
-                    <Button onClick={() => void estimate()} disabled={busy || uploading || !model}>
-                      计算预算
+                    <Button
+                      type="primary"
+                      htmlType="submit"
+                      loading={busy}
+                      disabled={uploading || !model}
+                    >
+                      开始生成
                     </Button>
-                    {quote && (
-                      <>
-                        <p>本次最多冻结 {quote.maxCredits} 积分；未知用量保留冻结，核对后结算。</p>
-                        <Button
-                          type="primary"
-                          htmlType="submit"
-                          loading={busy}
-                          disabled={uploading}
-                        >
-                          开始生成
-                        </Button>
-                      </>
-                    )}
                   </Form>
                 </Card>
                 {result && (
                   <Card title={generationStatus[result.status]}>
                     <p>请求 {result.id}</p>
-                    <p>
-                      冻结预算 {result.reserved} · 实际结算 {result.charged} 积分
-                    </p>
+                    <p>实际结算 {result.charged} 积分</p>
                     {result.errorCode && <Alert type="warning" message={result.errorCode} />}
                     {(result.references ?? []).map((ref, index) => (
                       <p key={ref.id}>
@@ -316,7 +283,7 @@ export default function Generation() {
               <>
                 <Alert
                   type="warning"
-                  message="先向上游核对实际消费。不得因超时直接释放或再次调用；只登记已核实的积分，不能超过冻结预算。"
+                  message="先向上游核对实际消费，只登记已核实的积分，不重复调用模型。旧请求沿用原冻结结算规则。"
                 />
                 <Button onClick={() => void reload().catch((e) => setError(messageOf(e)))}>
                   刷新待核对请求

@@ -35,9 +35,6 @@ export class GenerationController {
   @Get('models') models() {
     return this.service.engine.models();
   }
-  @Post('quote') @HttpCode(200) quote(@Req() req: AuthRequest, @Body() body: unknown) {
-    return this.service.engine.quote(body, req.identity.user.id);
-  }
   @Post('references')
   @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(

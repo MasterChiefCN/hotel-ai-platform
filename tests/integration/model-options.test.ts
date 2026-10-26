@@ -155,38 +155,39 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
     await save({
       ...config,
       imageSizes: ['1824x1024', '1024x1824'],
-      defaultImageSize: '1024x1824',
     });
     const view = (await admin.get('/api/v1/generations/models')).body.find(
       (m: { id: string }) => m.id === platformId,
     );
     expect(view).toMatchObject({
       imageSizes: ['1824x1024', '1024x1824'],
-      defaultImageSize: '1024x1824',
+      defaultImageSize: 'auto',
       rates: { creditsPerImage: '7' },
     });
     const calls = upstream.state.calls.length;
     await write(
-      '/generations/quote',
-      { modelId: platformId, prompt: '不支持的比例', size: '1024x1024' },
+      '/generations',
+      {
+        idempotencyKey: randomUUID(),
+        modelId: platformId,
+        prompt: '不支持的比例',
+        size: '1024x1024',
+      },
       400,
     );
     await write(
-      '/generations/quote',
-      { modelId: platformId, prompt: '2K', size: '2048x2048' },
+      '/generations',
+      { idempotencyKey: randomUUID(), modelId: platformId, prompt: '2K', size: '2048x2048' },
       400,
     );
     expect(upstream.state.calls).toHaveLength(calls);
   });
-  it('默认比例解析为精确像素，十种 1K 比例统一单价且透传实际尺寸', async () => {
+  it('默认自动透传上游，十种 1K 比例统一按完成张数结算', async () => {
     const input = { modelId: platformId, prompt: '默认图片' };
-    const quote = (await write('/generations/quote', input, 200)).body;
-    const created = (
-      await write('/generations', { ...input, ...quote, idempotencyKey: randomUUID() })
-    ).body;
+    const created = (await write('/generations', { ...input, idempotencyKey: randomUUID() })).body;
     await engine.execute(created.id);
     expect(upstream.state.calls.at(-1)!.body).toMatchObject({
-      size: '1024x1824',
+      size: 'auto',
       n: 1,
       quality: 'auto',
     });
@@ -198,11 +199,8 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
     await save({ ...config });
     for (const size of defaultImageSizes) {
       const parameters = { ...input, size };
-      const quote = (await write('/generations/quote', parameters, 200)).body;
-      expect(quote.maxCredits).toBe('7');
-      const created = (
-        await write('/generations', { ...parameters, ...quote, idempotencyKey: randomUUID() })
-      ).body;
+      const created = (await write('/generations', { ...parameters, idempotencyKey: randomUUID() }))
+        .body;
       await engine.execute(created.id);
       expect(upstream.state.calls.at(-1)!.body).toMatchObject({ size, n: 1 });
       expect((await engine.view(created.id, userId)).charged).toBe('7');
@@ -230,7 +228,11 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       },
       include: { prices: true },
     });
-    await write('/generations/quote', { modelId: legacy.id, prompt: '新请求' }, 409);
+    await write(
+      '/generations',
+      { idempotencyKey: randomUUID(), modelId: legacy.id, prompt: '新请求' },
+      409,
+    );
     expect((await engine.models()).some((m) => m.id === legacy.id)).toBe(false);
     const session = await f.database.session.findFirstOrThrow({
       where: { userId, revokedAt: null },

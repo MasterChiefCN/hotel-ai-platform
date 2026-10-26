@@ -67,7 +67,7 @@ export class GenerationService {
         username: r.user.username,
         modelName: r.platformModel.name,
         createdAt: r.createdAt.toISOString(),
-        reserved: r.reservation?.amount.toString(),
+        reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
         errorCode: r.errorCode,
         upstreamRequestId: r.attempts[0]?.upstreamRequestId ?? null,
       })),

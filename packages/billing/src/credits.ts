@@ -34,6 +34,69 @@ export async function expireCredits(tx: Tx, userId: string, now: Date) {
 // API/Worker 共用；可加入调用状态事务，网络调用必须位于事务之外。
 export class Credits {
   constructor(private readonly db: PrismaClient) {}
+  // 无前置估算或冻结。账户锁内一次性校验并扣除实际费用，失败不产生部分扣款。
+  async charge(userId: string, requestId: string, actual: bigint, transaction: Tx) {
+    if (actual < 0n || actual > 9223372036854775807n)
+      throw new BillingError(400, '实际积分超出支持范围');
+    const tx = transaction;
+    await lockAccount(tx, userId);
+    const request = await tx.aiRequest.findFirst({ where: { id: requestId, userId } });
+    if (!request) throw new BillingError(404, '请求不存在');
+    const existing = await tx.creditReservation.findUnique({ where: { requestId } });
+    if (existing) {
+      if (existing.billingMode !== 'POSTPAID' || existing.settled !== actual)
+        throw new BillingError(409, '重复结算金额不一致');
+      return existing;
+    }
+    const now = new Date();
+    // 不扣下一周期积分，不动旧任务冻结，也不复活已到期的月度余额。
+    const grants = await tx.creditGrant.findMany({
+      where: {
+        userId,
+        validFrom: { lte: request.createdAt },
+        expiresAt: { gt: now },
+        remaining: { gt: 0 },
+      },
+      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+    });
+    if (grants.reduce((sum, grant) => sum + grant.remaining - grant.held, 0n) < actual)
+      throw new BillingError(402, '实际消费积分不足，结果已保留，等待结算');
+    const receipt = await tx.creditReservation.create({
+      data: {
+        userId,
+        requestId,
+        billingMode: 'POSTPAID',
+        status: 'SETTLED',
+        amount: actual,
+        settled: actual,
+        resolvedAt: now,
+      },
+    });
+    let needed = actual;
+    for (const grant of grants) {
+      if (needed === 0n) break;
+      const charged = grant.remaining - grant.held < needed ? grant.remaining - grant.held : needed;
+      if (!charged) continue;
+      await tx.creditGrant.update({
+        where: { id: grant.id },
+        data: { remaining: { decrement: charged } },
+      });
+      await tx.creditLedger.create({
+        data: {
+          userId,
+          grantId: grant.id,
+          requestId,
+          kind: 'SETTLE',
+          deltaRemaining: -charged,
+          deltaHeld: 0n,
+          operationKey: `charge:${receipt.id}:${grant.id}`,
+          reason: '模型生成完成后按实际用量扣费',
+        },
+      });
+      needed -= charged;
+    }
+    return receipt;
+  }
   async reserve(
     userId: string,
     requestId: string,
@@ -99,6 +162,8 @@ export class Credits {
       await lockAccount(tx, userId);
       const reservation = await tx.creditReservation.findFirst({ where: { userId, requestId } });
       if (!reservation) throw new BillingError(404, '冻结不存在');
+      if (reservation.billingMode !== 'RESERVED')
+        throw new BillingError(409, '该请求已按实际用量结算');
       if (reservation.status === 'HELD')
         return tx.creditReservation.update({
           where: { id: reservation.id },
@@ -128,6 +193,8 @@ export class Credits {
         },
       });
       if (!reservation) throw new BillingError(404, '冻结不存在');
+      if (reservation.billingMode !== 'RESERVED')
+        throw new BillingError(409, '该请求已按实际用量结算');
       if (actual < 0n || actual > reservation.amount)
         throw new BillingError(400, '实际用量超出冻结预算');
       if (['SETTLED', 'RELEASED'].includes(reservation.status)) {

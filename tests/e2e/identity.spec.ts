@@ -563,9 +563,15 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     ).toBeVisible();
     await subscriber.goto(`${web}/dashboard/operations`);
     await subscriber.getByLabel('创作需求').fill('写一份酒店营销方案');
-    await subscriber.getByRole('button', { name: '计算预算' }).click();
-    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成文本' }).check();
-    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect(subscriber.getByRole('button', { name: '计算预算' })).toHaveCount(0);
+    await expect(subscriber.getByText(/我确认使用本人积分/)).toHaveCount(0);
+    const submitted: Record<string, unknown>[] = [];
+    subscriber.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/v1/generations' && request.method() === 'POST')
+        submitted.push(request.postDataJSON() as Record<string, unknown>);
+      expect(new URL(request.url()).pathname).not.toBe('/api/v1/generations/quote');
+    });
+    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
     const result = subscriber.getByRole('article', { name: '生成结果' });
     await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible();
     await expect(result).toContainText('酒店营销方案');
@@ -576,13 +582,19 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     });
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByLabel('创作需求').fill('清晨的酒店庭院');
+    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('auto');
+    await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(11);
     // 此时尚未启用参考图；先等表单就绪，不能把加载期间的空 DOM 当成功能禁用。
     await expect(subscriber.getByLabel('上传参考图', { exact: true })).toHaveCount(0);
-    await subscriber.getByRole('button', { name: '计算预算' }).click();
-    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成一张图片' }).check();
-    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible({ timeout: 15000 });
     await expect(result).toContainText('已结算 50 积分');
+    expect(submitted).toHaveLength(2);
+    for (const body of submitted) {
+      expect(body).not.toHaveProperty('maxCredits');
+      expect(body).not.toHaveProperty('priceVersionId');
+    }
+    expect(submitted[1]!.size).toBe('auto');
     await result.getByRole('button', { name: '查看图片与下载' }).click();
     const image = result.getByRole('img', { name: '本次生成的图片' });
     await expect(image).toBeVisible();
@@ -621,7 +633,7 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     await page.getByLabel('生成模型').click();
     await page.getByText('酒店文本 · 文本', { exact: true }).click();
     await page.getByLabel('创作需求').fill('酒店工作台测试');
-    await page.getByRole('button', { name: '计算预算' }).click();
+    await expect(page.getByRole('button', { name: '计算预算' })).toHaveCount(0);
 
     await page.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(page.getByText('酒店营销方案', { exact: true })).toBeVisible();
@@ -664,8 +676,8 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
       await expect(dialog.getByRole('checkbox')).toHaveCount(10);
       await page.getByRole('checkbox', { name: '支持 16:9', exact: true }).uncheck();
       await page.getByRole('checkbox', { name: '支持 16:9', exact: true }).check();
-      await page.getByLabel('默认输出比例').press('ArrowDown');
-      await page.getByText('16:9 · 1824 × 1024 · 1K', { exact: true }).last().click();
+      await expect(page.getByLabel('默认输出比例')).toHaveCount(0);
+      await expect(dialog).toContainText('默认自动');
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 1000 });
         expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(width);
@@ -748,9 +760,7 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
     await expect(subscriber.getByText(/正在上传参考图/)).toBeHidden();
     await expect(subscriber.getByLabel('上传参考图', { exact: true })).toBeDisabled();
     await subscriber.getByLabel('创作需求').fill('根据参考图写一份酒店介绍');
-    await subscriber.getByRole('button', { name: '计算预算', exact: true }).click();
-    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成文本' }).check();
-    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
     const result = subscriber.getByRole('article', { name: '生成结果' });
     await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible();
     await expect(result).toContainText('参考图 1');
@@ -760,8 +770,8 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
     const reference = history.items[0].references[0];
     expect(new Date(reference.expiresAt).getTime() - Date.now()).toBeGreaterThan(6 * 86400000);
     await subscriber.goto(`${web}/dashboard/visual-factory`);
-    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('1824x1024');
-    await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(10);
+    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('auto');
+    await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(11);
     await subscriber.getByLabel('图片比例（1K）').selectOption('2048x878');
     await subscriber.getByText('已上传参考图', { exact: true }).click();
     for (let i = 0; i < 9; i++) {
@@ -772,13 +782,10 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
     }
     // 增减参考图不改变已选比例或图片单价。
     await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('2048x878');
-    await expect(
-      subscriber.getByText('每张图片 10 积分 · 每次生成 1 张', { exact: true }),
-    ).toBeVisible();
+    await expect(subscriber.getByRole('button', { name: '计算预算' })).toHaveCount(0);
+    await expect(subscriber.getByText(/我确认使用本人积分/)).toHaveCount(0);
     await subscriber.getByLabel('创作需求').fill('按照参考图风格生成酒店图片');
-    await subscriber.getByRole('button', { name: '计算预算', exact: true }).click();
-    await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成一张图片' }).check();
-    await subscriber.getByRole('button', { name: '确认生成', exact: true }).click();
+    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible({ timeout: 15000 });
     await expect(result).toContainText('已结算 10 积分');
     await result.getByRole('button', { name: '查看图片与下载', exact: true }).click();
@@ -805,7 +812,6 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
       .setInputFiles({ name: 'admin-reference.png', mimeType: 'image/png', buffer: png });
     await expect(page.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
     await page.getByLabel('创作需求').fill('管理员看图测试');
-    await page.getByRole('button', { name: '计算预算', exact: true }).click();
 
     await page.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(page.getByText('实际结算 1 积分', { exact: false })).toBeVisible();

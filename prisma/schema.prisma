@@ -390,6 +390,7 @@ model CreditReservation {
   userId      String                  @db.Uuid
   requestId   String                  @unique @db.Uuid
   status      ReservationStatus       @default(HELD)
+  billingMode String                  @default("RESERVED") @db.VarChar(20)
   amount      BigInt
   settled     BigInt                  @default(0)
   createdAt   DateTime                @default(now()) @db.Timestamptz(3)

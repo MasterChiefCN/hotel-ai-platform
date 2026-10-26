@@ -35,42 +35,6 @@ export function textCharge(rates: Extract<CreditRates, { kind: 'text' }>, usage:
     usage.output * BigInt(rates.outputPerMillion);
   return (numerator + million - 1n) / million;
 }
-export function budget(
-  rates: CreditRates,
-  input: Input,
-  references: { width: number; height: number }[] = [],
-) {
-  let amount: bigint;
-  if (rates.kind === 'text') {
-    // UTF-8 字节数加消息封装余量，仅作保守预算；实际超预算须人工核对。
-    const inputRate =
-      BigInt(rates.inputPerMillion) > BigInt(rates.cachedInputPerMillion)
-        ? rates.inputPerMillion
-        : rates.cachedInputPerMillion;
-    amount = textCharge(
-      { ...rates, inputPerMillion: inputRate },
-      {
-        input: BigInt(
-          new TextEncoder().encode(input.prompt).length +
-            128 +
-            // 图片元数据来自服务端完整解码；自动预估，不再要求管理员配置图片 Token。
-            // 这是预留估算，实际仍按上游 usage；超出冻结继续进入核对。
-            references.reduce(
-              (total, ref) =>
-                total + 1024 + Math.ceil(ref.width / 512) * Math.ceil(ref.height / 512) * 256,
-              0,
-            ),
-        ),
-        cached: 0n,
-        output: BigInt(input.maxOutputTokens),
-      },
-    );
-  } else {
-    amount = imageCharge(rates, input);
-  }
-  if (amount > 9223372036854775807n) throw new BillingError(400, '模型预算超出支持范围');
-  return amount > 0n ? amount : 1n;
-}
 export function imageCharge(
   rates: Extract<CreditRates, { kind: 'image-generation' }>,
   input: Input,

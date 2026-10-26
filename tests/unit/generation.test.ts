@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  budget,
   imageCharge,
   generationInput,
   textCharge,
@@ -30,17 +29,13 @@ describe('生成计价与 SSE 边界', () => {
       size: '2048x878',
       referenceIds: Array.from({ length: 9 }, () => randomUUID()),
     });
-    expect(budget(rates, input)).toBe(9007199254740993n);
+    expect(imageCharge(rates, input)).toBe(9007199254740993n);
     expect(imageCharge(rates, input, 3)).toBe(27021597764222979n);
     expect(imageCharge(rates, { ...input, size: '1024x1024', referenceIds: [] })).toBe(
       9007199254740993n,
     );
     expect(() => imageCharge(rates, input, 0)).toThrow('图片张数无效');
-    expect(budget({ ...rates, creditsPerImage: '0' }, input)).toBe(1n);
     expect(imageCharge({ ...rates, creditsPerImage: '0' }, input)).toBe(0n);
-    expect(() => budget({ ...rates, creditsPerImage: '9223372036854775808' }, input)).toThrow(
-      '超出支持范围',
-    );
     for (const creditsPerImage of ['1.5', '-1', 5])
       expect(currentCreditRatesSchema.safeParse({ ...rates, creditsPerImage }).success).toBe(false);
   });
@@ -82,7 +77,7 @@ describe('生成计价与 SSE 边界', () => {
       ),
     ).toBe(999999998999999999999999001n);
   });
-  it('按图片规格查价、拒绝未配置组合，零费率仍需最小冻结', () => {
+  it('旧任务继续按原图片规格查价，零费率实际消费为零', () => {
     const input = {
       prompt: '酒店',
       maxOutputTokens: 10,
@@ -90,18 +85,18 @@ describe('生成计价与 SSE 边界', () => {
       quality: 'low',
     } as Input;
     expect(
-      budget(
+      textCharge(
         { ...rates, inputPerMillion: '0', cachedInputPerMillion: '0', outputPerMillion: '0' },
-        input,
+        { input: 10n, cached: 0n, output: 10n },
       ),
-    ).toBe(1n);
+    ).toBe(0n);
     const images = {
       schemaVersion: 1 as const,
       kind: 'image-generation' as const,
       images: [{ size: '1024x1024', quality: 'low', credits: '5' }],
     };
-    expect(budget(images, input)).toBe(5n);
-    expect(() => budget(images, { ...input, quality: 'high' })).toThrow('尚未配置价格');
+    expect(imageCharge(images, input)).toBe(5n);
+    expect(() => imageCharge(images, { ...input, quality: 'high' })).toThrow('尚未配置价格');
   });
   it('SSE 跨块、CRLF、多行及注释不会丢事件', () => {
     const events: string[] = [];

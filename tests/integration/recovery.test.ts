@@ -39,6 +39,15 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     });
     return { client, email, id: result.body.user.id as string };
   }
+  async function tickQueue() {
+    // 模拟已经排队并到达投递时间的事件。DB 默认 now() 会四舍五入到毫秒，
+    // 单连接内存库可能在应用 Date 的下一毫秒；不等待、不改变重试的将来时间。
+    await f.database.outboxEvent.updateMany({
+      where: { topic: 'auth.recovery-mail', publishedAt: null, attempts: 0 },
+      data: { nextAttemptAt: new Date(Date.now() - 1000) },
+    });
+    return f.recoveryMailer.tick();
+  }
   const requestCode = async (email: string) =>
     (await post(agent(), '/auth/password/recovery', { email })).body as {
       verificationToken: string;
@@ -118,7 +127,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
       where: { topic: 'auth.recovery-mail', publishedAt: null },
     });
     expect(JSON.stringify(event.payload)).not.toContain(good.email);
-    expect((await f.recoveryMailer.tick()).sent).toBe(1);
+    expect((await tickQueue()).sent).toBe(1);
     expect(f.messages).toHaveLength(count + 1);
     expect(f.messages.at(-1)?.to).toBe(good.email);
     expect(f.messages.at(-1)?.html).toContain(`>${f.code(good.email)}</td>`);
@@ -133,7 +142,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
       password: fixturePassword,
     });
     const challenge = await requestCode(` ${user.email.toUpperCase()} `);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     const code = f.code(user.email);
     const client = agent();
     await post(
@@ -169,7 +178,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     await post(agent(), '/auth/login', { identifier: user.email, password: fixturePassword }, 401);
     await post(client, '/auth/login', { identifier: user.email, password: newPassword });
     await client.get('/api/v1/auth/me').expect(200);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     const notification = f.messages.filter((m) => m.to === user.email).at(-1)!;
     expect(notification.text).toContain('密码已重置');
     expect(notification.text).not.toContain(newPassword);
@@ -187,7 +196,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
   it('验证码只可重置密码，五次错误后失效且不能锁定正常登录', async () => {
     const user = await account('reset_attempts');
     const challenge = await requestCode(user.email);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     const code = f.code(user.email);
     await post(
       agent(),
@@ -216,7 +225,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
         expiresAt: new Date(Date.now() - 600000),
       },
     });
-    expect((await f.recoveryMailer.tick()).skipped).toBe(1);
+    expect((await tickQueue()).skipped).toBe(1);
     const event = await f.database.outboxEvent.findFirstOrThrow({
       where: { topic: 'auth.recovery-mail', lastError: 'MAIL_PROOF_INVALID' },
     });
@@ -230,14 +239,14 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     const disabled = await account('reset_changed');
     await requestCode(disabled.email);
     await f.database.user.update({ where: { id: disabled.id }, data: { status: 'DISABLED' } });
-    expect((await f.recoveryMailer.tick()).skipped).toBe(1);
+    expect((await tickQueue()).skipped).toBe(1);
     expect(f.messages.some((m) => m.to === disabled.email)).toBe(false);
   });
 
   it('并发消费同一验证码只成功一次，只有一次审计与通知', async () => {
     const user = await account('reset_concurrent');
     const challenge = await requestCode(user.email);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     const body = resetBody(challenge.verificationToken, f.code(user.email));
     const requests = await Promise.all(
       [200, 400].map(async () => {
@@ -256,7 +265,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
         where: { action: 'user.reset-password', targetId: user.id },
       }),
     ).toBe(1);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     expect(
       f.messages.filter((m) => m.to === user.email && m.text.includes('密码已重置')),
     ).toHaveLength(1);
@@ -266,24 +275,24 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     const user = await account('reset_retry');
     await requestCode(user.email);
     f.rejectMail(true);
-    const attempts = await Promise.all([f.recoveryMailer.tick(), f.recoveryMailer.tick()]);
+    const attempts = await Promise.all([tickQueue(), tickQueue()]);
     expect(attempts.reduce((total, r) => total + r.failed, 0)).toBe(1);
     const failed = await f.database.outboxEvent.findFirstOrThrow({
       where: { topic: 'auth.recovery-mail', publishedAt: null },
     });
     expect(failed.attempts).toBe(1);
     expect(failed.lastError).toBe('MAIL_DELIVERY_FAILED');
-    expect((await f.recoveryMailer.tick()).sent).toBe(0);
+    expect((await tickQueue()).sent).toBe(0);
     f.rejectMail(false);
     await f.database.outboxEvent.update({
       where: { id: failed.id },
       data: { nextAttemptAt: new Date(Date.now() - 1000) },
     });
-    expect((await f.recoveryMailer.tick()).sent).toBe(1);
+    expect((await tickQueue()).sent).toBe(1);
     expect(
       (await f.database.outboxEvent.findUniqueOrThrow({ where: { id: failed.id } })).payload,
     ).toEqual({});
-    expect((await f.recoveryMailer.tick()).sent).toBe(0);
+    expect((await tickQueue()).sent).toBe(0);
   });
 
   it('邮件发送持续失败最多三次；过期租约可恢复，最终失败不标记投递成功', async () => {
@@ -302,14 +311,14 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
         where: { id: event.id },
         data: { nextAttemptAt: new Date(Date.now() - 1000) },
       });
-      expect((await f.recoveryMailer.tick()).failed).toBe(1);
+      expect((await tickQueue()).failed).toBe(1);
     }
     const saved = await f.database.outboxEvent.findUniqueOrThrow({ where: { id: event.id } });
     expect(saved.attempts).toBe(3);
     expect(saved.lastError).toBe('MAIL_DELIVERY_FAILED');
     expect(saved.payload).toEqual({});
     expect(f.messages.some((m) => m.to === user.email)).toBe(false);
-    expect((await f.recoveryMailer.tick()).failed).toBe(0);
+    expect((await tickQueue()).failed).toBe(0);
   });
 
   it('升级前已排队的纯文本邮件仍可投递，正文不解释为 HTML，投递后清除密文', async () => {
@@ -324,6 +333,8 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
         id,
         topic: 'auth.recovery-mail',
         dedupeKey: `recovery:${id}`,
+        // 此用例模拟已排队旧邮件，避免数据库 now() 毫秒舍入使其暂时落在未来。
+        nextAttemptAt: new Date(Date.now() - 1000),
         payload: {
           encryptedMessage: encryptSecret(
             JSON.stringify(legacy),
@@ -333,7 +344,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
         },
       },
     });
-    expect((await f.recoveryMailer.tick()).sent).toBe(1);
+    expect((await tickQueue()).sent).toBe(1);
     const sent = f.messages.find((m) => m.to === legacy.to)!;
     expect(sent.text).toBe(legacy.text);
     expect(sent.html).toBe('');
@@ -344,7 +355,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
   it('验证完成后密码或认证策略变化也不能覆盖新密码或恢复旧挑战', async () => {
     const user = await account('reset_password_race');
     const challenge = await requestCode(user.email);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     const verifier = f.app.get(VerificationService);
     const original = verifier.check.bind(verifier);
     const changedHash = await hashPassword('Newer-password-from-another-device!');
@@ -364,7 +375,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     );
     const policyUser = await account('reset_policy_race');
     const other = await requestCode(policyUser.email);
-    await f.recoveryMailer.tick();
+    await tickQueue();
     await f.database.platformSettings.update({
       where: { id: 'default' },
       data: { authPolicyVersion: { increment: 1 } },

@@ -18,6 +18,7 @@ export async function testUpstream() {
     missingUsage: false,
     invalidUsage: false,
     excessiveUsage: false,
+    outputTokens: 4,
     truncatedStream: false,
     key: 'fixture-channel-key',
     calls: [] as {
@@ -75,7 +76,7 @@ export async function testUpstream() {
       );
       if (!state.missingUsage)
         res.write(
-          `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: state.excessiveUsage ? 1000000 : 4, prompt_tokens_details: { cached_tokens: state.invalidUsage ? 11 : 2 } } })}\n\n`,
+          `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: state.excessiveUsage ? 1000000 : state.outputTokens, prompt_tokens_details: { cached_tokens: state.invalidUsage ? 11 : 2 } } })}\n\n`,
         );
       res.end(state.truncatedStream ? '' : 'data: [DONE]\n\n');
     } else if (endpoint === 'chat/completions')

@@ -26,10 +26,7 @@ import { SecurityService } from '../identity/security.service';
 import type { CreditRates } from '../../../../../packages/contracts/src/channels';
 import { currentCreditRatesSchema } from '../../../../../packages/contracts/src/prices';
 import { defaultImageSizes } from '../../../../../packages/contracts/src/images';
-import {
-  imageSizeSchema,
-  imageSizesSchema,
-} from '../../../../../packages/contracts/src/image-schemas';
+import { imageSizesSchema } from '../../../../../packages/contracts/src/image-schemas';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 type Actor = { userId: string; sessionId: string };
@@ -65,7 +62,7 @@ const modelSchema = z
       .max(REFERENCE_MAX_FILES)
       .default(REFERENCE_MAX_FILES),
     imageSizes: imageSizesSchema.default(defaultImageSizes),
-    defaultImageSize: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
+    defaultImageSize: z.literal('auto').default('auto'),
     enabled: z.boolean().default(false),
   })
   .strict()
@@ -86,10 +83,6 @@ const modelSchema = z
       (v.protocol !== 'unconfigured' &&
         (v.imageInput !== 'multipart' || v.protocol === 'images_generations')),
     '图片输入方式与协议不匹配',
-  )
-  .refine(
-    (v) => v.defaultImageSize === 'auto' || v.imageSizes.includes(v.defaultImageSize),
-    '默认图片比例必须包含在支持的比例中',
   );
 const channelView = (p: Provider & { _count?: { models: number } }) => ({
   id: p.id,

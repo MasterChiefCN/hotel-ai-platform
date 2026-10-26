@@ -449,6 +449,124 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     });
     expect((await user.get('/api/v1/billing/summary')).body.monthUsed).toBe('0');
   });
+  it('生成后并发结算不超支，无 HOLD/RELEASE 流水，同一实际消费只扣一次', async () => {
+    const id = await account();
+    const now = new Date();
+    const g = await grant(
+      id,
+      100n,
+      new Date(now.getTime() - 1000),
+      new Date(now.getTime() + 86400000),
+    );
+    const a = await aiRequest(id),
+      b = await aiRequest(id);
+    const credits = new Credits(f.database);
+    const results = await Promise.allSettled([
+      tx((client) => credits.charge(id, a.id, 70n, client)),
+      tx((client) => credits.charge(id, b.id, 70n, client)),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const receipt = await f.database.creditReservation.findFirstOrThrow({ where: { userId: id } });
+    expect(receipt).toMatchObject({
+      billingMode: 'POSTPAID',
+      amount: 70n,
+      settled: 70n,
+      status: 'SETTLED',
+    });
+    await Promise.all([
+      tx((client) => credits.charge(id, receipt.requestId, 70n, client)),
+      tx((client) => credits.charge(id, receipt.requestId, 70n, client)),
+    ]);
+    expect(await f.database.creditGrant.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
+      remaining: 30n,
+      held: 0n,
+    });
+    expect(await f.database.creditLedger.findMany({ where: { userId: id } })).toEqual([
+      expect.objectContaining({ kind: 'SETTLE', deltaRemaining: -70n, deltaHeld: 0n }),
+    ]);
+    expect(await f.app.get(BillingService).summary(id)).toMatchObject({
+      available: '30',
+      held: '0',
+      monthUsed: '70',
+    });
+    await expect(
+      tx((client) => credits.charge(id, receipt.requestId, 71n, client)),
+    ).rejects.toThrow('重复结算金额不一致');
+    await expect(
+      tx((client) => credits.charge(otherId, receipt.requestId, 70n, client)),
+    ).rejects.toThrow('请求不存在');
+  });
+  it('生成后扣费跨批次分配但不动旧冻结，额度不足时没有部分扣款', async () => {
+    const id = await account();
+    const now = new Date();
+    const start = new Date(now.getTime() - 1000);
+    const first = await grant(id, 30n, start, new Date(now.getTime() + 86400000));
+    const second = await grant(id, 70n, start, new Date(now.getTime() + 2 * 86400000));
+    const credits = new Credits(f.database);
+    const old = await aiRequest(id);
+    await credits.reserve(id, old.id, 20n);
+    const actual = await aiRequest(id);
+    await tx((client) => credits.charge(id, actual.id, 60n, client));
+    expect(
+      await f.database.creditGrant.findUniqueOrThrow({ where: { id: first.id } }),
+    ).toMatchObject({ remaining: 20n, held: 20n });
+    expect(
+      await f.database.creditGrant.findUniqueOrThrow({ where: { id: second.id } }),
+    ).toMatchObject({ remaining: 20n, held: 0n });
+    const insufficient = await aiRequest(id);
+    await expect(tx((client) => credits.charge(id, insufficient.id, 21n, client))).rejects.toThrow(
+      '实际消费积分不足',
+    );
+    expect(
+      await f.database.creditReservation.findUnique({ where: { requestId: insufficient.id } }),
+    ).toBeNull();
+    expect(await f.database.creditLedger.count({ where: { requestId: insufficient.id } })).toBe(0);
+    await credits.settle(id, old.id, 10n);
+    expect(await f.app.get(BillingService).summary(id)).toMatchObject({
+      available: '30',
+      held: '0',
+      monthUsed: '70',
+    });
+  });
+  it('零费率直接记零结算，不冻结最小积分；非法实际金额及无效凭据由服务和 SQL 拒绝', async () => {
+    const id = await account();
+    const req = await aiRequest(id);
+    const credits = new Credits(f.database);
+    await tx((client) => credits.charge(id, req.id, 0n, client));
+    expect(
+      await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: req.id } }),
+    ).toMatchObject({ billingMode: 'POSTPAID', amount: 0n, settled: 0n, status: 'SETTLED' });
+    expect(await f.database.creditLedger.count({ where: { requestId: req.id } })).toBe(0);
+    for (const actual of [-1n, 9223372036854775808n])
+      await expect(tx((client) => credits.charge(id, req.id, actual, client))).rejects.toThrow(
+        '实际积分超出支持范围',
+      );
+    for (const data of [
+      { billingMode: 'OTHER' },
+      { status: 'HELD' as const },
+      { amount: 1n },
+      { resolvedAt: null },
+    ])
+      await expect(
+        f.database.creditReservation.update({ where: { requestId: req.id }, data }),
+      ).rejects.toThrow();
+    const next = await aiRequest(id);
+    await expect(
+      f.database.creditReservation.create({ data: { userId: id, requestId: next.id, amount: 0n } }),
+    ).rejects.toThrow();
+  });
+  it('生成后结算不复活过期额度、不提前用未来额度，也不扣请求提交后才生效的新周期', async () => {
+    const id = await account();
+    const now = new Date();
+    await grant(id, 100n, new Date(now.getTime() - 2000), new Date(now.getTime() - 1000));
+    await grant(id, 100n, new Date(now.getTime() + 1000), new Date(now.getTime() + 86400000));
+    const req = await aiRequest(id);
+    const credits = new Credits(f.database);
+    await expect(tx((client) => credits.charge(id, req.id, 1n, client))).rejects.toThrow(
+      '实际消费积分不足',
+    );
+    expect(await f.database.creditLedger.count({ where: { requestId: req.id } })).toBe(0);
+  });
   it('并发冻结不能超支，同请求重试不重复冻结，不同参数冲突且跨用户拒绝', async () => {
     const id = await account();
     const now = new Date('2028-01-15T00:00:00Z');

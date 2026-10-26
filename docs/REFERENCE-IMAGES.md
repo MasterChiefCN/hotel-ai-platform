@@ -1,12 +1,12 @@
 # 参考图上传与模型输入
 
-文本生成支持看图问答，视图工厂支持参考图生成；用户端与管理员本人工作台共用 API、上传校验、预算和存储。完整多轮聊天、遮罩编辑及供应商私有协议不在本次范围内。
+文本生成支持看图问答，视图工厂支持参考图生成；用户端与管理员本人工作台共用 API、上传校验、实际计费和存储。完整多轮聊天、遮罩编辑及供应商私有协议不在本次范围内。
 
 ## 管理员配置
 
 1. 后台「渠道与模型 → 上游模型配置」明确选择参考图传输方式和最多数量（1–9）。既有模型默认不支持图片输入，不从模型名称推断。
-2. 看图文本模型只需开启图片输入，无需配置每图 Token 预算；预留由服务端读取可信的图片尺寸自动估算，实际按上游 usage（含图片输入）结算。无法统一推断各渠道分词，实际超出冻结仍进入核对，不自动超扣，也不将图片视为免费。
-3. 图片模型在「平台模型与价格 → 积分价格」保存每张图片积分，文生图和参考图生成同价；支持比例和默认输出在上游能力配置中选择，仅开放十种 1K 规格。
+2. 看图文本模型只需开启图片输入，无需配置每图 Token 预算；直接提交生成，完成后按上游 usage（含图片输入）结算，不根据图片尺寸或数量提前估算积分。
+3. 图片模型在「平台模型与价格 → 积分价格」保存每张图片积分，文生图和参考图生成同价；支持的固定比例在上游能力配置中选择，生成默认自动，另开放十种 1K 固定规格。
 4. 「文件存储 → 参考图保留与清理」默认 7 天，可改为 1–30 天，使用管理员会话和 revision。新提交使用新策略，缩短配置不会立即删除既有文件，无需停用 COS。
 
 ## 上传、存储与调用
@@ -53,14 +53,14 @@ Worker 每分钟处理最多 20 张，清理与引用绑定共用用户账户锁
 
 追加第十份迁移 `202610240006_reference_images`，新增 ReferenceImage、RequestReference，共 37 张表。位置、所有者、摘要不可变，复合外键保证请求与参考图同属用户，请求关联只追加，删除后保留元数据；不接收任意远程 URL、对象键或客户端指定的 userId。
 
-| API（前缀 /api/v1）                                       | 用途                                      |
-| --------------------------------------------------------- | ----------------------------------------- |
-| POST /generations/references                              | multipart，单个 file；返回 ID、尺寸及期限 |
-| GET /generations/references                               | 本人未完成清理的参考图，最多 100 条       |
-| GET /generations/references/:id/download                  | 本人有效参考图预览链接                    |
-| DELETE /generations/references/:id                        | 停止引用并进入清理队列，JSON body         |
-| POST /generations/quote、/generations、/admin/generations | 新增有序 referenceIds，最多九个，不得重复 |
-| POST /admin/storage/references                            | revision、referenceRetentionDays          |
+| API（前缀 /api/v1）                      | 用途                                      |
+| ---------------------------------------- | ----------------------------------------- |
+| POST /generations/references             | multipart，单个 file；返回 ID、尺寸及期限 |
+| GET /generations/references              | 本人未完成清理的参考图，最多 100 条       |
+| GET /generations/references/:id/download | 本人有效参考图预览链接                    |
+| DELETE /generations/references/:id       | 停止引用并进入清理队列，JSON body         |
+| POST /generations、/admin/generations    | 新增有序 referenceIds，最多九个，不得重复 |
+| POST /admin/storage/references           | revision、referenceRetentionDays          |
 
 第十三份迁移 202610260001_image_model_options 将模型和请求位置上限扩展到九张，移除旧 imageTokenBudget 列，新增支持比例及默认值。旧上限为四张的模型自动扩为九张，管理员此前设置的一到三张保留；原价格和请求快照不改写。
 

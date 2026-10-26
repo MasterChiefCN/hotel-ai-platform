@@ -57,8 +57,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       size: '1024x1024',
       quality: 'low',
     };
-    const quote = (await write(user, '/generations/quote', input, 200)).body;
-    const body = { ...input, ...quote, idempotencyKey: randomUUID() };
+    const body = { ...input, idempotencyKey: randomUUID() };
     return { body, view: (await write(user, '/generations', body)).body as GenerationView };
   }
   beforeAll(async () => {
@@ -216,8 +215,8 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     const ref = (await upload(other)).body as ReferenceView;
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '看图', referenceIds: [ref.id] },
+      '/generations',
+      { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
       400,
     );
     await user.get(`/api/v1/generations/references/${ref.id}/download`).expect(400);
@@ -233,18 +232,13 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       (await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })).userId,
     ).toBe(otherId);
   });
-  it('本地图片以 Base64 发给看图模型，按图片尺寸自动预留并按实际 usage 结算且幂等', async () => {
+  it('本地图片以 Base64 发给看图模型，无预留并按实际 usage 结算且幂等', async () => {
     const ref = (await upload()).body as ReferenceView;
-    const plain = (
-      await write(
-        user,
-        '/generations/quote',
-        { modelId: textId, prompt: '结合参考图介绍酒店', maxOutputTokens: 64 },
-        200,
-      )
-    ).body;
     const { body, view } = await create([ref.id]);
-    expect(BigInt(body.maxCredits) - BigInt(plain.maxCredits)).toBe(1280n);
+    expect(view.reserved).toBe('0');
+    expect(
+      await f.database.creditReservation.findUnique({ where: { requestId: view.id } }),
+    ).toBeNull();
     const before = upstream.state.calls.length;
     await Promise.all([engine.execute(view.id), engine.execute(view.id)]);
     const call = upstream.state.calls.at(-1)!;
@@ -323,8 +317,13 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     const before = upstream.state.calls.length;
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '超限', referenceIds: refs.map((r) => r.id) },
+      '/generations',
+      {
+        idempotencyKey: randomUUID(),
+        modelId: textId,
+        prompt: '超限',
+        referenceIds: refs.map((r) => r.id),
+      },
       400,
     );
     expect(upstream.state.calls).toHaveLength(before);
@@ -379,8 +378,13 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     });
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '看图', referenceIds: [ref.id, second.id] },
+      '/generations',
+      {
+        idempotencyKey: randomUUID(),
+        modelId: textId,
+        prompt: '看图',
+        referenceIds: [ref.id, second.id],
+      },
       400,
     );
     await f.database.providerModel.update({
@@ -389,8 +393,13 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     });
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '看图', referenceIds: [ref.id, ref.id] },
+      '/generations',
+      {
+        idempotencyKey: randomUUID(),
+        modelId: textId,
+        prompt: '看图',
+        referenceIds: [ref.id, ref.id],
+      },
       400,
     );
     await f.database.providerModel.update({
@@ -399,8 +408,8 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     });
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '看图', referenceIds: [ref.id] },
+      '/generations',
+      { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
       400,
     );
     await f.database.providerModel.update({
@@ -457,8 +466,8 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     expect(await engine.asset(completed.assets[0]!.id, userId)).toHaveProperty('url');
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '看图', referenceIds: [ref.id] },
+      '/generations',
+      { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
       400,
     );
     await expect(
@@ -486,8 +495,8 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     ).toMatchObject({ state: 'DELETING', cleanupError: 'CLEANUP_RETRY' });
     await write(
       user,
-      '/generations/quote',
-      { modelId: textId, prompt: '看图', referenceIds: [ref.id] },
+      '/generations',
+      { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
       400,
     );
     await engine.references.cleanup(new Date(now.getTime() + 61000));

@@ -10,7 +10,7 @@ import { Queue, QueueEvents, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { monthEnd } from '../../packages/billing/src/calendar';
 type Agent = ReturnType<typeof request.agent>;
-describe('文本/图片网关、预算、任务及私有素材（真实 API/数据库/上游）', () => {
+describe('文本/图片网关、完成后结算、任务及私有素材（真实 API/数据库/上游）', () => {
   let f: Awaited<ReturnType<typeof testApplication>>;
   let upstream: Awaited<ReturnType<typeof testUpstream>>;
   let admin: Agent, user: Agent, stranger: Agent;
@@ -33,8 +33,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       size: '1024x1024',
       quality: 'low',
     };
-    const quote = (await mutate(agent, '/generations/quote', input, 200)).body;
-    const body = { ...input, ...quote, idempotencyKey: randomUUID(), ...overrides };
+    const body = { ...input, idempotencyKey: randomUUID(), ...overrides };
     return { body, view: (await mutate(agent, '/generations', body)).body as GenerationView };
   }
   beforeAll(async () => {
@@ -144,8 +143,8 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     await request(f.app.getHttpServer()).get('/api/v1/generations/models').expect(401);
     await user.post('/api/v1/generations').send({}).expect(403);
     const input = { modelId: textId, prompt: '测试' };
-    const q = (await mutate(stranger, '/generations/quote', input, 200)).body;
-    await mutate(stranger, '/generations', { ...input, ...q, idempotencyKey: randomUUID() }, 402);
+    await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }, 402);
+    await mutate(user, '/generations/quote', input, 404);
     expect(await f.database.aiRequest.count()).toBe(0);
     expect(await f.database.creditReservation.count()).toBe(0);
     expect(await f.database.outboxEvent.count()).toBe(0);
@@ -154,7 +153,13 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     expect(JSON.stringify(models)).not.toContain(upstream.state.key);
   });
   it('文本 SSE 成功，缓存不重复收费、用量快照不可变、结果加密及跨用户拒绝', async () => {
+    const before = (await user.get('/api/v1/billing/summary')).body;
     const { view } = await create();
+    expect(
+      await f.database.creditReservation.findUnique({ where: { requestId: view.id } }),
+    ).toBeNull();
+    expect(await f.database.creditLedger.count({ where: { requestId: view.id } })).toBe(0);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe(before.available);
     const response = await mutate(user, `/generations/${view.id}/stream`, {}, 200);
     expect(response.text).toContain('"type":"delta","text":"酒店"');
     const final = await engine.view(view.id, userId);
@@ -165,6 +170,12 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       usage: { inputTokens: '10', cachedInputTokens: '2', outputTokens: '4', costAmount: null },
     });
     const stored = await f.database.aiRequest.findUniqueOrThrow({ where: { id: view.id } });
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe(
+      (BigInt(before.available) - 17n).toString(),
+    );
+    expect(await f.database.creditLedger.findMany({ where: { requestId: view.id } })).toEqual([
+      expect.objectContaining({ kind: 'SETTLE', deltaRemaining: -17n, deltaHeld: 0n }),
+    ]);
     expect(stored.encryptedInput).not.toContain('营销');
     expect(stored.encryptedResult).not.toContain('酒店');
     await stranger.get(`/api/v1/generations/${view.id}`).expect(404);
@@ -197,8 +208,26 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       await f.database.creditLedger.count({ where: { requestId: view.id, kind: 'SETTLE' } }),
     ).toBe(1);
   });
+  it('较大的实际用量直接结算，不再依赖文本长度、最大输出和参考图的前置估算', async () => {
+    const { view } = await create(user, textId, { maxOutputTokens: 1 });
+    upstream.state.outputTokens = 1024;
+    try {
+      await engine.execute(view.id);
+    } finally {
+      upstream.state.outputTokens = 4;
+    }
+    expect(await engine.view(view.id, userId)).toMatchObject({
+      status: 'SUCCEEDED',
+      charged: '2057',
+      reserved: '0',
+      errorCode: null,
+    });
+  });
   it('图片 Outbox 重复派发仍只调用一次，真实文件及下载授权有效', async () => {
     const { view } = await create(user, imageId);
+    expect(
+      await f.database.creditReservation.findUnique({ where: { requestId: view.id } }),
+    ).toBeNull();
     expect(
       await f.database.outboxEvent.findFirst({
         where: { dedupeKey: `generation:${view.id}`, publishedAt: null },
@@ -226,7 +255,49 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     expect(downloaded.headers['content-disposition']).toContain('attachment');
     await request(f.app.getHttpServer()).get(`${link}x`).expect(403);
   });
-  it('明确上游拒绝释放全部预算；同 key 重试不再次调用', async () => {
+  it('图片完成后实际余额不足仍保留素材和张数，核对只扣一次且不重新生成', async () => {
+    await f.database.modelPriceVersion.create({
+      data: {
+        platformModelId: imageId,
+        version: 2,
+        effectiveAt: new Date(),
+        creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '2000000' },
+      },
+    });
+    const before = (await user.get('/api/v1/billing/summary')).body.available;
+    const { view } = await create(user, imageId);
+    const calls = upstream.state.calls.length;
+    await engine.execute(view.id);
+    const result = await engine.view(view.id, userId);
+    expect(result).toMatchObject({
+      status: 'UNKNOWN',
+      errorCode: 'INSUFFICIENT_CREDITS',
+      charged: '0',
+      usage: { imageCount: 1 },
+    });
+    expect(result.assets).toHaveLength(1);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe(before);
+    await mutate(admin, `/admin/generations/${view.id}/reconcile`, {
+      actualCredits: '5',
+      reason: '已核对上游实际积分',
+      outcome: 'succeeded',
+    });
+    await engine.execute(view.id);
+    expect(upstream.state.calls.length - calls).toBe(1);
+    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'SUCCEEDED', charged: '5' });
+    expect(
+      await f.database.creditLedger.count({ where: { requestId: view.id, kind: 'SETTLE' } }),
+    ).toBe(1);
+    await f.database.modelPriceVersion.create({
+      data: {
+        platformModelId: imageId,
+        version: 3,
+        effectiveAt: new Date(),
+        creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
+      },
+    });
+  });
+  it('明确上游拒绝不扣费；同 key 重试不再次调用', async () => {
     const { view, body } = await create();
     const count = upstream.state.calls.length;
     upstream.state.status = 401;
@@ -243,12 +314,12 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     expect(
       (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: view.id } }))
         .status,
-    ).toBe('RELEASED');
+    ).toBe('SETTLED');
     await mutate(user, '/generations', body);
     await engine.execute(view.id);
     expect(upstream.state.calls.length - count).toBe(1);
   });
-  it('缺失用量、坏缓存用量和截断 SSE 保留冻结，查询与重试不会重新调用', async () => {
+  it('缺失用量、坏缓存用量和截断 SSE 不猜测费用，查询与重试不会重新调用', async () => {
     for (const flag of ['missingUsage', 'invalidUsage', 'truncatedStream'] as const) {
       const { view } = await create();
       upstream.state[flag] = true;
@@ -259,15 +330,14 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       }
       expect((await engine.view(view.id, userId)).status).toBe('UNKNOWN');
       expect(
-        (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: view.id } }))
-          .status,
-      ).toBe('RECONCILIATION');
+        await f.database.creditReservation.findUnique({ where: { requestId: view.id } }),
+      ).toBeNull();
       const count = upstream.state.calls.length;
       await engine.execute(view.id);
       expect(upstream.state.calls).toHaveLength(count);
     }
   });
-  it('超出预算不超扣；管理员核对需有效会话、依据与权限且只能结算一次', async () => {
+  it('实际费用超过余额时保留结果不部分扣费；管理员核对仍校验权限并只结算一次', async () => {
     const { view } = await create();
     upstream.state.excessiveUsage = true;
     try {
@@ -277,7 +347,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     }
     expect(await engine.view(view.id, userId)).toMatchObject({
       status: 'UNKNOWN',
-      errorCode: 'BUDGET_EXCEEDED',
+      errorCode: 'INSUFFICIENT_CREDITS',
       charged: '0',
     });
     const proof = {
@@ -289,8 +359,8 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     await mutate(
       admin,
       `/admin/generations/${view.id}/reconcile`,
-      { ...proof, actualCredits: (BigInt(view.reserved) + 1n).toString() },
-      400,
+      { ...proof, actualCredits: '2000009' },
+      402,
     );
     await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof);
     await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof, 409);
@@ -301,7 +371,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       }),
     ).toBe(1);
   });
-  it('排队后会话吊销或渠道配置变化阻止调用并释放预算', async () => {
+  it('排队后会话吊销或渠道配置变化阻止调用且不扣费', async () => {
     const { view } = await create();
     const session = await f.database.session.findFirstOrThrow({
       where: { userId, revokedAt: null },
@@ -326,7 +396,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     expect((await engine.view(next.view.id, userId)).status).toBe('FAILED');
     expect(upstream.state.calls).toHaveLength(count);
   });
-  it('进程中断保留冻结，未执行的过期请求释放预算且不调用上游', async () => {
+  it('进程中断等待核对，未执行的过期请求不扣费且不调用上游', async () => {
     const pending = await create();
     const running = await create();
     await f.database.aiRequest.update({
@@ -343,7 +413,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
           where: { requestId: pending.view.id },
         })
       ).status,
-    ).toBe('RELEASED');
+    ).toBe('SETTLED');
     await engine.execute(running.view.id);
     expect(upstream.state.calls).toHaveLength(count);
     await expect(
@@ -384,7 +454,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     const list = (await admin.get('/api/v1/admin/generations/reconciliation').expect(200)).body;
     expect(JSON.stringify(list)).not.toContain('酒店营销方案');
   });
-  it('图片存储故障保留冻结，COS 素材沿原存储位置签名且先检查归属', async () => {
+  it('图片存储故障等待核对，COS 素材沿原存储位置签名且先检查归属', async () => {
     const broken = await create(user, imageId);
     const fail = vi
       .spyOn(f.storage, 'forWrite')
@@ -433,7 +503,7 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       original.mockRestore();
     }
   });
-  it('真实上游超时不释放、不自动重试，核对无费用才释放', async () => {
+  it('真实上游超时不猜测费用、不自动重试，核对无费用才结束', async () => {
     await f.database.provider.update({ where: { id: providerId }, data: { timeoutMs: 1000 } });
     const r = await create();
     let release!: () => void;
@@ -469,9 +539,9 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     expect(
       (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: r.view.id } }))
         .status,
-    ).toBe('RELEASED');
+    ).toBe('SETTLED');
   });
-  it('额度不足和价格变更均在调用前拒绝，不遗留请求和冻结', async () => {
+  it('只有一积分也无需预算即可提交，费用不足不部分扣款；价格由服务端在创建时锁定', async () => {
     const plans = (
       await mutate(admin, '/admin/billing/plans', {
         code: 'tiny',
@@ -494,17 +564,25 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
       reason: '测试小额套餐收款',
     });
     const input = { modelId: textId, prompt: '营销', maxOutputTokens: 64 };
-    const quote = (await mutate(stranger, '/generations/quote', input, 200)).body;
     const count = await f.database.aiRequest.count();
-    await mutate(
-      stranger,
-      '/generations',
-      { ...input, ...quote, idempotencyKey: randomUUID() },
-      402,
-    );
-    expect(await f.database.aiRequest.count()).toBe(count);
+    const low = (await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }))
+      .body;
+    expect(low.reserved).toBe('0');
+    await engine.execute(low.id);
+    expect((await stranger.get('/api/v1/billing/summary')).body).toMatchObject({
+      available: '1',
+      held: '0',
+    });
+    const strangerId = (await f.database.aiRequest.findUniqueOrThrow({ where: { id: low.id } }))
+      .userId;
+    expect(await engine.view(low.id, strangerId)).toMatchObject({
+      status: 'UNKNOWN',
+      errorCode: 'INSUFFICIENT_CREDITS',
+      charged: '0',
+      text: '酒店营销方案',
+    });
+    await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }, 402);
     const locked = await create();
-    const oldQuote = (await mutate(user, '/generations/quote', input, 200)).body;
     await f.database.modelPriceVersion.create({
       data: {
         platformModelId: textId,
@@ -522,12 +600,15 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     await mutate(
       user,
       '/generations',
-      { ...input, ...oldQuote, idempotencyKey: randomUUID() },
-      409,
+      { ...input, maxCredits: '999', idempotencyKey: randomUUID() },
+      400,
     );
-    expect(await f.database.aiRequest.count()).toBe(count + 1);
+    expect(await f.database.aiRequest.count()).toBe(count + 2);
     await engine.execute(locked.view.id);
     expect((await engine.view(locked.view.id, userId)).charged).toBe('17');
+    const next = await create();
+    await engine.execute(next.view.id);
+    expect((await engine.view(next.view.id, userId)).charged).toBe('25');
   });
   it.skipIf(!process.env.TEST_REDIS_URL)(
     '真实 Redis/BullMQ 派发、队列去重与图片 Worker 结算',
@@ -586,6 +667,6 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
     const reservation = await f.database.creditReservation.findUniqueOrThrow({
       where: { requestId: r.view.id },
     });
-    expect(reservation.status).toBe('RELEASED');
+    expect(reservation.status).toBe('SETTLED');
   });
 });

@@ -13,6 +13,7 @@ export const IMAGE_SIZES = [
 ] as const;
 export const defaultImageSizes = IMAGE_SIZES.map((item) => item.size);
 export function imageSizeLabel(size: string) {
+  if (size === 'auto') return '自动';
   const preset = IMAGE_SIZES.find((item) => item.size === size);
   return preset ? `${preset.ratio} · ${size.replace('x', ' × ')} · 1K` : size;
 }
