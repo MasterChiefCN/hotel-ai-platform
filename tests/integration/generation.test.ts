@@ -36,6 +36,38 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const body = { ...input, idempotencyKey: randomUUID(), ...overrides };
     return { body, view: (await mutate(agent, '/generations', body)).body as GenerationView };
   }
+  async function oneCreditAccount() {
+    const client = request.agent(f.app.getHttpServer());
+    const suffix = randomUUID().replaceAll('-', '').slice(0, 20);
+    const id = (
+      await mutate(client, '/auth/register', {
+        username: `cap_${suffix}`,
+        password: fixturePassword,
+      })
+    ).body.user.id as string;
+    const plans = (
+      await mutate(admin, '/admin/billing/plans', {
+        code: `cap_${suffix}`,
+        name: '封顶测试',
+        enabled: true,
+        monthlyCredits: '1',
+        priceMinor: '100',
+      })
+    ).body;
+    const plan = plans.find((p: { code: string }) => p.code === `cap_${suffix}`);
+    const order = (
+      await mutate(client, '/billing/orders', {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, {
+      amountMinor: '100',
+      reason: '封顶结算测试收款',
+    });
+    return { client, id };
+  }
   beforeAll(async () => {
     upstream = await testUpstream();
     f = await testApplication({ transport: upstream.transport });
@@ -255,7 +287,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect(downloaded.headers['content-disposition']).toContain('attachment');
     await request(f.app.getHttpServer()).get(`${link}x`).expect(403);
   });
-  it('图片完成后实际余额不足仍保留素材和张数，核对只扣一次且不重新生成', async () => {
+  it('图片费用超过一分余额时正常完成并扣完一分，素材可下载且不重复扣费', async () => {
     await f.database.modelPriceVersion.create({
       data: {
         platformModelId: imageId,
@@ -264,27 +296,47 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '2000000' },
       },
     });
-    const before = (await user.get('/api/v1/billing/summary')).body.available;
-    const { view } = await create(user, imageId);
+    const capped = await oneCreditAccount();
+    const { view } = await create(capped.client, imageId);
     const calls = upstream.state.calls.length;
     await engine.execute(view.id);
-    const result = await engine.view(view.id, userId);
+    const result = await engine.view(view.id, capped.id);
     expect(result).toMatchObject({
-      status: 'UNKNOWN',
-      errorCode: 'INSUFFICIENT_CREDITS',
-      charged: '0',
+      status: 'SUCCEEDED',
+      errorCode: null,
+      charged: '1',
       usage: { imageCount: 1 },
     });
     expect(result.assets).toHaveLength(1);
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe(before);
-    await mutate(admin, `/admin/generations/${view.id}/reconcile`, {
-      actualCredits: '5',
-      reason: '已核对上游实际积分',
-      outcome: 'succeeded',
+    expect((await capped.client.get('/api/v1/billing/summary')).body).toMatchObject({
+      available: '0',
+      held: '0',
+      monthUsed: '1',
+    });
+    await capped.client
+      .get(`/api/v1/generations/assets/${result.assets[0]!.id}/download`)
+      .expect(200);
+    expect(
+      await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: view.id } }),
+    ).toMatchObject({ amount: 2000000n, settled: 1n, status: 'SETTLED' });
+    expect(
+      (
+        await f.database.auditLog.findFirstOrThrow({
+          where: { action: 'generation.finished', targetId: view.id },
+        })
+      ).detail,
+    ).toMatchObject({
+      actualCredits: '2000000',
+      chargedCredits: '1',
+      waivedCredits: '1999999',
+      status: 'SUCCEEDED',
     });
     await engine.execute(view.id);
     expect(upstream.state.calls.length - calls).toBe(1);
-    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'SUCCEEDED', charged: '5' });
+    expect(await engine.view(view.id, capped.id)).toMatchObject({
+      status: 'SUCCEEDED',
+      charged: '1',
+    });
     expect(
       await f.database.creditLedger.count({ where: { requestId: view.id, kind: 'SETTLE' } }),
     ).toBe(1);
@@ -337,17 +389,17 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       expect(upstream.state.calls).toHaveLength(count);
     }
   });
-  it('实际费用超过余额时保留结果不部分扣费；管理员核对仍校验权限并只结算一次', async () => {
+  it('缺失用量仍需核对，管理员核对校验权限并只结算一次', async () => {
     const { view } = await create();
-    upstream.state.excessiveUsage = true;
+    upstream.state.missingUsage = true;
     try {
       await engine.execute(view.id);
     } finally {
-      upstream.state.excessiveUsage = false;
+      upstream.state.missingUsage = false;
     }
     expect(await engine.view(view.id, userId)).toMatchObject({
       status: 'UNKNOWN',
-      errorCode: 'INSUFFICIENT_CREDITS',
+      errorCode: 'MISSING_USAGE_OR_RESULT',
       charged: '0',
     });
     const proof = {
@@ -359,8 +411,8 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     await mutate(
       admin,
       `/admin/generations/${view.id}/reconcile`,
-      { ...proof, actualCredits: '2000009' },
-      402,
+      { ...proof, actualCredits: '100000000000000000000' },
+      400,
     );
     await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof);
     await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof, 409);
@@ -541,7 +593,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         .status,
     ).toBe('SETTLED');
   });
-  it('只有一积分也无需预算即可提交，费用不足不部分扣款；价格由服务端在创建时锁定', async () => {
+  it('只有一积分仍可完成文本生成并扣完余额；价格由服务端在创建时锁定', async () => {
     const plans = (
       await mutate(admin, '/admin/billing/plans', {
         code: 'tiny',
@@ -570,15 +622,15 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect(low.reserved).toBe('0');
     await engine.execute(low.id);
     expect((await stranger.get('/api/v1/billing/summary')).body).toMatchObject({
-      available: '1',
+      available: '0',
       held: '0',
     });
     const strangerId = (await f.database.aiRequest.findUniqueOrThrow({ where: { id: low.id } }))
       .userId;
     expect(await engine.view(low.id, strangerId)).toMatchObject({
-      status: 'UNKNOWN',
-      errorCode: 'INSUFFICIENT_CREDITS',
-      charged: '0',
+      status: 'SUCCEEDED',
+      errorCode: null,
+      charged: '1',
       text: '酒店营销方案',
     });
     await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }, 402);

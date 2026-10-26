@@ -122,12 +122,6 @@ export class GenerationEngine {
       },
     });
     if (!grants.some((grant) => grant.remaining > grant.held)) invalid('可用积分不足', 402);
-    if (
-      await tx.aiRequest.findFirst({
-        where: { userId, status: 'UNKNOWN', errorCode: 'INSUFFICIENT_CREDITS' },
-      })
-    )
-      invalid('存在尚未结算的生成请求，请先联系管理员处理', 402);
   }
   private async model(tx: Tx | PrismaClient, id: string) {
     const model = await tx.platformModel.findFirst({
@@ -670,6 +664,7 @@ export class GenerationEngine {
         const a = current.attempts[0]!;
         let status = result.status;
         let code = result.code;
+        let charged: bigint | undefined;
         if (
           current.reservation?.billingMode === 'RESERVED' &&
           result.actual !== undefined &&
@@ -680,21 +675,23 @@ export class GenerationEngine {
         }
         if (status !== 'UNKNOWN') {
           if (current.reservation?.billingMode === 'RESERVED')
-            await this.credits.settle(
-              request.userId,
-              id,
-              result.actual ?? 0n,
-              () => new Date(),
-              tx,
-            );
+            charged = (
+              await this.credits.settle(
+                request.userId,
+                id,
+                result.actual ?? 0n,
+                () => new Date(),
+                tx,
+              )
+            ).settled;
           else {
             try {
-              await this.credits.charge(request.userId, id, result.actual ?? 0n, tx);
+              charged = (await this.credits.charge(request.userId, id, result.actual ?? 0n, tx))
+                .settled;
             } catch (error) {
-              if (!(error instanceof BillingError) || ![400, 402].includes(error.status))
-                throw error;
+              if (!(error instanceof BillingError) || error.status !== 400) throw error;
               status = 'UNKNOWN';
-              code = error.status === 402 ? 'INSUFFICIENT_CREDITS' : 'INVALID_ACTUAL_CREDITS';
+              code = 'INVALID_ACTUAL_CREDITS';
             }
           }
         }
@@ -765,6 +762,9 @@ export class GenerationEngine {
               status,
               code: code ?? null,
               actualCredits: status === 'UNKNOWN' ? null : (result.actual ?? 0n).toString(),
+              chargedCredits: charged?.toString() ?? null,
+              waivedCredits:
+                charged === undefined ? null : ((result.actual ?? 0n) - charged).toString(),
               upstreamRequestId: result.upstreamId ?? null,
             },
           },
@@ -863,9 +863,10 @@ export class GenerationEngine {
         await lockAccount(tx, request.userId);
         const current = await tx.aiRequest.findUniqueOrThrow({ where: { id } });
         if (current.status !== 'UNKNOWN') invalid('仅等待核对的请求允许登记', 409);
-        if (request.reservation?.billingMode === 'RESERVED')
-          await this.credits.settle(request.userId, id, actual, () => new Date(), tx);
-        else await this.credits.charge(request.userId, id, actual, tx);
+        const receipt =
+          request.reservation?.billingMode === 'RESERVED'
+            ? await this.credits.settle(request.userId, id, actual, () => new Date(), tx)
+            : await this.credits.charge(request.userId, id, actual, tx);
         if (outcome === 'succeeded' && !request.encryptedResult && !request.job?.assets.length)
           invalid('没有可用结果，不能登记为生成完成');
         const status = outcome === 'succeeded' ? 'SUCCEEDED' : 'FAILED';
@@ -881,7 +882,13 @@ export class GenerationEngine {
             action: 'generation.reconciled',
             targetType: 'AiRequest',
             targetId: id,
-            detail: { actualCredits: actual.toString(), reason, outcome },
+            detail: {
+              actualCredits: actual.toString(),
+              chargedCredits: receipt.settled.toString(),
+              waivedCredits: (actual - receipt.settled).toString(),
+              reason,
+              outcome,
+            },
           },
         });
         return { status, actualCredits: actual.toString() };

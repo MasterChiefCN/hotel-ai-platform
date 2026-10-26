@@ -103,3 +103,5 @@ User 是业务数据和计费归属边界。新增微信登录与账号关联后
 新增第十三份迁移 202610260001_image_model_options：ProviderModel 参考图默认/上限扩为 9、RequestReference 位置扩为 0–8，移除 imageTokenBudget，新增 imageSizes/defaultImageSize 与 1K 白名单/唯一性/默认值 CHECK。旧上限 4 扩为 9，更小配置保留；价格 JSON 和历史快照不改写，模型按张单价由管理员手动追加。仍为 40 张表，不改写已发布 SQL。
 
 新增第十四份迁移 202610260002_postpaid_generation：CreditReservation 新增 billingMode，旧记录默认 RESERVED 并保留；POSTPAID 凭据只能在完成后以实际金额 SETTLED，可为零且必须带 resolvedAt。SETTLE 流水兼容 deltaHeld=0 的直接扣费和旧冻结结算，其他资金/只追加约束不变。已有模型默认比例统一为 auto 并加入 SQL 限制，价格和旧冻结/分配/流水不回写，仍为 40 张表。部署同步更新 API、Worker、用户端和管理后台。
+
+新增第十五份迁移 202610260003_capped_generation_charge：POSTPAID 凭据允许 0 ≤ settled ≤ amount，amount 保存完整计价、settled 保存实际扣除，差额免收不形成欠款；RESERVED 与账本约束不变，不改写旧记录。余额、流水和用量快照继续同事务落库，仍为 40 张表。

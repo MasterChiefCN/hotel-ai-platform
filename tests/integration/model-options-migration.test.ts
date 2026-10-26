@@ -141,6 +141,37 @@ it('追加迁移扩展旧参考图、默认自动及生成后结算，同时保�
     expect((await query(`SELECT "creditRates" FROM "ModelPriceVersion"`)).rows).toEqual([
       { creditRates: rates },
     ]);
+    const capped = await readFile(
+      'prisma/migrations/202610260003_capped_generation_charge/migration.sql',
+      'utf8',
+    );
+    if (pg) await pg.query(capped);
+    else await embedded!.exec(capped);
+    expect(
+      (await query(`SELECT "billingMode",amount::text,settled::text FROM "CreditReservation"`))
+        .rows,
+    ).toEqual([{ billingMode: 'RESERVED', amount: '5', settled: '0' }]);
+    const partial = randomUUID();
+    await query(
+      `INSERT INTO "AiRequest" (id,"userId","platformModelId","priceVersionId","idempotencyKey","payloadHash") SELECT $1,$2,$3,id,'capped-request',repeat('b',64) FROM "ModelPriceVersion"`,
+      [partial, user, model],
+    );
+    await query(
+      `INSERT INTO "CreditReservation" (id,"userId","requestId","billingMode",status,amount,settled,"resolvedAt") VALUES ($1,$2,$3,'POSTPAID','SETTLED',2,1,now())`,
+      [randomUUID(), user, partial],
+    );
+    expect(
+      (
+        await query(
+          `SELECT amount::text,settled::text FROM "CreditReservation" WHERE "requestId"=$1`,
+          [partial],
+        )
+      ).rows,
+    ).toEqual([{ amount: '2', settled: '1' }]);
+    for (const settled of [-1, 3])
+      await expect(
+        query(`UPDATE "CreditReservation" SET settled=$1 WHERE "requestId"=$2`, [settled, partial]),
+      ).rejects.toThrow();
   } finally {
     if (pg) {
       await pg.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

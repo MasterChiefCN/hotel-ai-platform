@@ -34,7 +34,7 @@ export async function expireCredits(tx: Tx, userId: string, now: Date) {
 // API/Worker 共用；可加入调用状态事务，网络调用必须位于事务之外。
 export class Credits {
   constructor(private readonly db: PrismaClient) {}
-  // 无前置估算或冻结。账户锁内一次性校验并扣除实际费用，失败不产生部分扣款。
+  // 无前置估算或冻结。实际扣款封顶于可用余额，差额免收、不形成欠款。
   async charge(userId: string, requestId: string, actual: bigint, transaction: Tx) {
     if (actual < 0n || actual > 9223372036854775807n)
       throw new BillingError(400, '实际积分超出支持范围');
@@ -44,7 +44,7 @@ export class Credits {
     if (!request) throw new BillingError(404, '请求不存在');
     const existing = await tx.creditReservation.findUnique({ where: { requestId } });
     if (existing) {
-      if (existing.billingMode !== 'POSTPAID' || existing.settled !== actual)
+      if (existing.billingMode !== 'POSTPAID' || existing.amount !== actual)
         throw new BillingError(409, '重复结算金额不一致');
       return existing;
     }
@@ -59,8 +59,8 @@ export class Credits {
       },
       orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
     });
-    if (grants.reduce((sum, grant) => sum + grant.remaining - grant.held, 0n) < actual)
-      throw new BillingError(402, '实际消费积分不足，结果已保留，等待结算');
+    const available = grants.reduce((sum, grant) => sum + grant.remaining - grant.held, 0n);
+    const charged = actual < available ? actual : available;
     const receipt = await tx.creditReservation.create({
       data: {
         userId,
@@ -68,11 +68,11 @@ export class Credits {
         billingMode: 'POSTPAID',
         status: 'SETTLED',
         amount: actual,
-        settled: actual,
+        settled: charged,
         resolvedAt: now,
       },
     });
-    let needed = actual;
+    let needed = charged;
     for (const grant of grants) {
       if (needed === 0n) break;
       const charged = grant.remaining - grant.held < needed ? grant.remaining - grant.held : needed;
