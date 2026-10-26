@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import { imageSizeSchema } from '../../contracts/src/image-schemas';
+import type { VisualConfig, VisualForm, VisualScene } from '../../contracts/src/visual-factory';
+
+export const sceneSchema = z.enum(['room', 'food', 'promo', 'free']);
+export const visualConfigSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().max(200),
+    prompt: z.string().trim().min(1).max(3000),
+    styles: z
+      .array(z.string().trim().min(1).max(30))
+      .min(1)
+      .max(8)
+      .refine((a) => new Set(a).size === a.length),
+    defaultStyle: z.string().trim().min(1).max(30),
+    defaultModelId: z.uuid().nullable(),
+  })
+  .strict()
+  .refine((v) => v.styles.includes(v.defaultStyle), '默认风格必须在风格选项内');
+export const visualFormSchema = z
+  .object({
+    templateVersionId: z.uuid(),
+    modelId: z.uuid(),
+    style: z.string().trim().min(1).max(30),
+    description: z.string().trim().max(2500).default(''),
+    headline: z.string().trim().max(100).default(''),
+    copy: z.string().trim().max(800).default(''),
+    size: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
+    materialIds: z
+      .array(z.uuid())
+      .max(9)
+      .refine((a) => new Set(a).size === a.length)
+      .default([]),
+    instruction: z.string().trim().max(1200).default(''),
+  })
+  .strict();
+export const visualSubmitSchema = z
+  .object({
+    form: visualFormSchema,
+    parentId: z.uuid().optional(),
+    idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
+  })
+  .strict();
+export function requiresReference(scene: VisualScene) {
+  return scene === 'room' || scene === 'food';
+}
+export function compileVisualPrompt(
+  scene: VisualScene,
+  config: VisualConfig,
+  form: VisualForm,
+  refinement: boolean,
+) {
+  const protection =
+    scene === 'room'
+      ? '以第一张参考图为主要场景依据。保留原有空间布局、建筑结构、家具、固定设施、招牌文字、品牌标志和真实窗景，不添加不存在的设施，不凭空扩大空间。'
+      : scene === 'food'
+        ? '以第一张参考图为主要依据。保留真实菜品数量、食材、份量与摆盘；环境图片保留空间和固定设施，不虚构菜品或服务。'
+        : scene === 'promo'
+          ? '按用户提供的主题组织宣传画面；指定文字按原文呈现，不自行编造活动价格、日期或优惠。'
+          : '根据用户描述创作，已有参考图按输入顺序理解。';
+  return [
+    config.prompt,
+    protection,
+    refinement
+      ? '本轮以第一张已生成图片为基准，优先执行调整要求。除要求明确涉及的部分外，保留主体、构图、光线、色彩与已有文字。'
+      : '',
+    '画面风格：' + form.style + '。',
+    form.materialIds.length > 1 ? '第二张及后续图片为补充参考，不要拼接成多宫格。' : '',
+    form.description ? '创作主题与补充要求：' + form.description : '',
+    form.headline ? '指定标题：' + form.headline : '',
+    form.copy ? '指定正文：' + form.copy : '',
+    form.instruction ? '本轮调整要求：' + form.instruction : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

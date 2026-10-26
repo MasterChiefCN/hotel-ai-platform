@@ -1,0 +1,171 @@
+'use client';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { api, messageOf } from '../../../../../packages/client/src';
+import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
+import type { VisualRevisionView } from '../../../../../packages/contracts/src/visual-factory';
+import type { MaterialView } from '../../../../../packages/contracts/src/materials';
+import { generationStatus } from '../../../../../packages/contracts/src/generation';
+import { ErrorNotice } from '../../ui';
+
+export default function VisualResult({
+  revision,
+  onRefine,
+  disabled,
+}: {
+  revision?: VisualRevisionView;
+  onRefine(): void;
+  disabled: boolean;
+}) {
+  const [result, setResult] = useState(''),
+    [original, setOriginal] = useState(''),
+    [mode, setMode] = useState('current');
+  const [error, setError] = useState(''),
+    [reload, setReload] = useState(0),
+    [split, setSplit] = useState(50),
+    [aligned, setAligned] = useState(false);
+  const asset = revision?.generation.assets.find((a) => a.available !== false);
+  const reference = revision?.generation.references[0];
+  useEffect(() => {
+    let alive = true;
+    setResult('');
+    setOriginal('');
+    setError('');
+    setAligned(false);
+    setMode('current');
+    async function load(id: string) {
+      const [m, d] = await Promise.all([
+        api<MaterialView>('/materials/' + id),
+        api<AssetDownloadView>('/materials/' + id + '/download'),
+      ]);
+      return { m, url: d.url };
+    }
+    void (async () => {
+      const a = asset ? await load(asset.id) : null;
+      if (alive && a) setResult(a.url);
+      const b = reference?.available ? await load(reference.id) : null;
+      if (alive && b) setOriginal(b.url);
+      if (alive && a?.m.width && a.m.height && b?.m.width && b.m.height)
+        setAligned(Math.abs(a.m.width / a.m.height - b.m.width / b.m.height) < 0.01);
+    })().catch((e) => {
+      if (alive) setError(messageOf(e));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [asset?.id, reference?.id, reference?.available, reload]);
+  const status = revision?.generation.status;
+  return (
+    <section className="panel vf-result" aria-label="生成结果">
+      <div className="vf-section-heading">
+        <h2>生成结果</h2>
+        {status && (
+          <span className={'vf-status vf-status-' + status}>{generationStatus[status]}</span>
+        )}
+      </div>
+      {error && <ErrorNotice message={error} retry={() => setReload((v) => v + 1)} />}
+      {status === 'PENDING' || status === 'RUNNING' ? (
+        <div className="vf-result-empty" role="status">
+          <span className="vf-spinner" />
+          <h3>{generationStatus[status]}</h3>
+          <p>完成后图片将显示在这里，离开页面也可从创作记录找回。</p>
+        </div>
+      ) : status === 'UNKNOWN' ? (
+        <div className="vf-result-empty" role="status">
+          <h3>等待核对</h3>
+          <p>原请求的结果尚未确认，请保留此记录，避免重复提交。</p>
+          <small>请求编号：{revision?.generation.id}</small>
+        </div>
+      ) : status === 'FAILED' ? (
+        <div className="vf-result-empty">
+          <h3>本次生成未完成</h3>
+          <p>请检查模型与创作设置，可使用此设置新建创作。</p>
+          <small>{revision?.generation.errorCode}</small>
+        </div>
+      ) : revision && !asset ? (
+        <div className="vf-result-empty">
+          <h3>素材已删除或不可用</h3>
+          <p>创作记录仍保留，可重新选择参考图开始新的创作。</p>
+        </div>
+      ) : result ? (
+        <>
+          <div className="vf-compare-toolbar">
+            <button
+              className="text-link"
+              aria-pressed={mode === 'current'}
+              onClick={() => setMode('current')}
+            >
+              当前版本
+            </button>
+            {original && (
+              <button
+                className="text-link"
+                aria-pressed={mode === 'original'}
+                onClick={() => setMode('original')}
+              >
+                参考原图
+              </button>
+            )}
+            {original && aligned && (
+              <button
+                className="text-link"
+                aria-pressed={mode === 'split'}
+                onClick={() => setMode('split')}
+              >
+                滑块对比
+              </button>
+            )}
+          </div>
+          <div className="vf-image-stage">
+            <img
+              className="vf-output-image"
+              src={mode === 'original' ? original : result}
+              alt={mode === 'original' ? '参考原图' : '本次生成的图片'}
+              referrerPolicy="no-referrer"
+            />
+            {mode === 'split' && (
+              <div
+                className="vf-split-overlay"
+                style={{ clipPath: 'inset(0 ' + (100 - split) + '% 0 0)' }}
+              >
+                <img src={original} alt="" referrerPolicy="no-referrer" />
+              </div>
+            )}
+          </div>
+          {mode === 'split' && (
+            <label className="vf-range-label">
+              拖动对比原图与当前版本
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={split}
+                aria-label="原图对比位置"
+                onChange={(e) => setSplit(Number(e.target.value))}
+              />
+            </label>
+          )}
+          <div className="vf-result-actions">
+            <button disabled={disabled} onClick={onRefine}>
+              继续调整 <span aria-hidden>→</span>
+            </button>
+            <a className="outline button" href={result} target="_blank" rel="noreferrer">
+              下载原图
+            </a>
+            <Link href="/dashboard/materials" className="text-link">
+              已保存至素材库
+            </Link>
+          </div>
+        </>
+      ) : (
+        <div className="vf-result-empty">
+          <span className="vf-empty-image" aria-hidden>
+            ▧
+          </span>
+          <h3>{revision ? '正在读取图片' : '在这里看到你的创作'}</h3>
+          <p>选择场景、提供素材与要求，开始生成图片。</p>
+        </div>
+      )}
+    </section>
+  );
+}

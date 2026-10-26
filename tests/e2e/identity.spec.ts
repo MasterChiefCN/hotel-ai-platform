@@ -600,6 +600,11 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     subscriber.on('request', (request) => {
       if (new URL(request.url()).pathname === '/api/v1/generations' && request.method() === 'POST')
         submitted.push(request.postDataJSON() as Record<string, unknown>);
+      if (
+        new URL(request.url()).pathname === '/api/v1/visual-factory/creations' &&
+        request.method() === 'POST'
+      )
+        submitted.push(request.postDataJSON().form as Record<string, unknown>);
       expect(new URL(request.url()).pathname).not.toBe('/api/v1/generations/quote');
     });
     await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
@@ -612,23 +617,33 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
       fullPage: true,
     });
     await subscriber.goto(`${web}/dashboard/visual-factory`);
-    await subscriber.getByLabel('创作需求').fill('清晨的酒店庭院');
-    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('auto');
-    await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(11);
+    await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await subscriber.getByLabel('创作描述').fill('清晨的酒店庭院');
+    await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await subscriber.getByRole('button', { name: '更多', exact: true }).click();
+    await expect(subscriber.locator('.vf-size-options button[aria-pressed]')).toHaveCount(11);
     // 此时尚未启用参考图；先等表单就绪，不能把加载期间的空 DOM 当成功能禁用。
     await expect(subscriber.getByLabel('上传参考图', { exact: true })).toHaveCount(0);
-    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
-    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible({ timeout: 15000 });
-    await expect(result).toContainText('已结算 50 积分');
+    await subscriber.getByRole('button', { name: /生成图片/ }).click();
+    const imageResult = subscriber.getByRole('region', { name: '生成结果' });
+    await expect(imageResult.getByText('已完成', { exact: true })).toBeVisible({ timeout: 15000 });
     expect(submitted).toHaveLength(2);
     for (const body of submitted) {
       expect(body).not.toHaveProperty('maxCredits');
       expect(body).not.toHaveProperty('priceVersionId');
     }
     expect(submitted[1]!.size).toBe('auto');
-    await result.getByRole('button', { name: '查看图片与下载' }).click();
-    const image = result.getByRole('img', { name: '本次生成的图片' });
+    const image = imageResult.getByRole('img', { name: '本次生成的图片' });
     await expect(image).toBeVisible();
+    const downloadResponse = await subscriber.request.get(
+      new URL((await image.getAttribute('src'))!, web).href,
+      { timeout: 5000 },
+    );
+    expect(downloadResponse.ok()).toBe(true);
+    expect((await downloadResponse.body()).length).toBeGreaterThan(0);
     await expect
       .poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth))
       .toBeGreaterThan(0);
@@ -638,6 +653,7 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
     });
     const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
     const imageRequest = history.items.find((r: { kind: string }) => r.kind === 'image-generation');
+    expect(imageRequest.charged).toBe('50');
     const anonymous = await browser.newContext();
     try {
       expect(
@@ -812,9 +828,14 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     const reference = history.items[0].references[0];
     expect(reference.expiresAt).toBeNull();
     await subscriber.goto(`${web}/dashboard/visual-factory`);
-    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('auto');
-    await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(11);
-    await subscriber.getByLabel('图片比例（1K）').selectOption('2048x878');
+    await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await subscriber.getByRole('button', { name: '更多', exact: true }).click();
+    await expect(subscriber.locator('.vf-size-options button[aria-pressed]')).toHaveCount(11);
+    await subscriber.getByRole('button', { name: /21:9/ }).click();
     await subscriber.getByRole('button', { name: '从素材库选择', exact: true }).click();
     const materialPicker = subscriber.getByRole('dialog', { name: '从素材库选择', exact: true });
     await expect(materialPicker.getByRole('button', { name: /^选择素材/ })).toHaveCount(9);
@@ -838,16 +859,20 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await materialPicker.getByRole('button', { name: '添加到参考图（9）', exact: true }).click();
     await expect(subscriber.getByRole('img', { name: '参考图 9', exact: true })).toBeVisible();
     // 增减参考图不改变已选比例或图片单价。
-    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('2048x878');
+    await expect(subscriber.getByRole('button', { name: /21:9/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await expect(subscriber.getByRole('button', { name: '计算预算' })).toHaveCount(0);
     await expect(subscriber.getByText(/我确认使用本人积分/)).toHaveCount(0);
-    await subscriber.getByLabel('创作需求').fill('按照参考图风格生成酒店图片');
-    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
-    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible({ timeout: 15000 });
-    await expect(result).toContainText('已结算 10 积分');
-    await result.getByRole('button', { name: '查看图片与下载', exact: true }).click();
-    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
-    await expect(result.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    await subscriber.getByLabel('创作描述').fill('按照参考图风格生成酒店图片');
+    await subscriber.getByRole('button', { name: /生成图片/ }).click();
+    const imageResult = subscriber.getByRole('region', { name: '生成结果' });
+    await expect(imageResult.getByText('已完成', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(imageResult.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
+    await expect(imageResult.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    const imageHistory = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    expect(imageHistory.items[0].charged).toBe('10');
     for (const width of [360, 390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
       await expect
@@ -1002,6 +1027,196 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
   }
 });
 
+test('视图工厂四场景、刷新恢复、版本分支、原图对比与后台模板发布', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(120000);
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible();
+  const context = await browser.newContext(),
+    subscriber = await context.newPage();
+  async function write(p: Page, origin: string, path: string, body: object, method = 'POST') {
+    const csrf = (await (await p.request.get(origin + '/api/v1/auth/csrf')).json()).csrfToken;
+    const response = await p.request.fetch(origin + '/api/v1' + path, {
+      method,
+      headers: { Origin: origin, 'x-csrf-token': csrf },
+      data: body,
+    });
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+  try {
+    await register(subscriber, 'visual_browser_user');
+    const plans = await (await subscriber.request.get(web + '/api/v1/billing/plans')).json();
+    const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
+    const order = await write(subscriber, web, '/billing/orders', {
+      planVersionId: plan.versions[0].id,
+      idempotencyKey: crypto.randomUUID(),
+      acceptCalendarMonth: true,
+    });
+    await write(page, admin, '/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '1500',
+      reason: '视图工厂验收测试收款',
+    });
+    await subscriber.goto(web + '/dashboard/visual-factory');
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
+    await expect
+      .poll(() =>
+        subscriber
+          .locator('.vf-scene-card img')
+          .evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).naturalWidth > 0)),
+      )
+      .toBe(true);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('factory-home-1440.png'),
+      fullPage: true,
+    });
+    await subscriber.getByRole('button', { name: /客房与空间/ }).click();
+    await expect(subscriber.getByRole('button', { name: /生成图片/ })).toBeDisabled();
+    const png = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: '#f4efe5' },
+    })
+      .png()
+      .toBuffer();
+    await uploadWithVisibleProgress(
+      subscriber,
+      () =>
+        subscriber
+          .getByLabel('上传参考图', { exact: true })
+          .setInputFiles({ name: 'hotel.png', mimeType: 'image/png', buffer: png }),
+      async () => {
+        await expect(
+          subscriber.getByRole('status').filter({ hasText: '正在上传图片（1/1）' }),
+        ).toBeVisible();
+      },
+    );
+    await subscriber.getByLabel('补充要求').fill('保留布局，改善自然采光');
+    await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await subscriber.getByRole('button', { name: /生成图片/ }).click();
+    const result = subscriber.getByRole('region', { name: '生成结果' });
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
+      timeout: 15000,
+    });
+    const creationId = new URL(subscriber.url()).searchParams.get('creation')!;
+    expect(creationId).toBeTruthy();
+    await subscriber.reload();
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
+    await expect(subscriber.locator('.vf-version')).toHaveCount(1);
+    await result.getByRole('button', { name: '参考原图', exact: true }).click();
+    await expect(result.getByRole('img', { name: '参考原图' })).toBeVisible();
+    await result.getByRole('button', { name: '滑块对比', exact: true }).click();
+    await expect(result.getByRole('slider', { name: '原图对比位置' })).toBeVisible();
+    await result.getByRole('button', { name: '当前版本', exact: true }).click();
+    await subscriber.getByRole('button', { name: '重命名创作' }).click();
+    await subscriber.getByLabel('创作名称').fill('客房采光优化');
+    await subscriber.getByRole('button', { name: '保存名称' }).click();
+    await expect(subscriber.getByRole('heading', { name: '客房采光优化' })).toBeVisible();
+    await result.getByRole('button', { name: /继续调整/ }).click();
+    await subscriber.getByLabel('调整要求').fill('光线更柔和，其他保持不变');
+    await subscriber.getByRole('button', { name: /生成新版本/ }).click();
+    await expect(subscriber.locator('.vf-version')).toHaveCount(2);
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
+      timeout: 15000,
+    });
+    await subscriber.getByRole('button', { name: /^初版/ }).click();
+    await result.getByRole('button', { name: /继续调整/ }).click();
+    await subscriber.getByLabel('调整要求').fill('保留自然光，提高清晰度');
+    await subscriber.getByRole('button', { name: /生成新版本/ }).click();
+    await expect(subscriber.locator('.vf-version')).toHaveCount(3);
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
+      timeout: 15000,
+    });
+    const work = await (
+      await subscriber.request.get(web + '/api/v1/visual-factory/creations/' + creationId)
+    ).json();
+    expect(work.revisions.map((r: { parentId: string | null }) => r.parentId)).toEqual([
+      null,
+      work.revisions[0].id,
+      work.revisions[0].id,
+    ]);
+    expect(
+      work.revisions.map((r: { generation: { charged: string } }) => r.generation.charged),
+    ).toEqual(['10', '10', '10']);
+    await expect(result.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    for (const width of [390, 768, 1440]) {
+      await subscriber.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await subscriber.screenshot({
+        path: testInfo.outputPath('factory-work-' + width + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    await subscriber.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('menuitem', { name: '创作模板', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
+    await page
+      .getByLabel('场景提示词', { exact: true })
+      .fill('优化客房采光与细节，保持酒店实景摄影质感。');
+    await page.getByRole('button', { name: '预览提示词', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '组装预览' })).toBeVisible();
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(page.getByText('草稿已保存，发布后对新创作生效', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
+    await expect(page.getByText('新版本已发布', { exact: true })).toBeVisible();
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await page.screenshot({
+        path: testInfo.outputPath('factory-admin-' + width + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    for (const scene of ['food', 'promo', 'free']) {
+      await subscriber.goto(web + '/dashboard/visual-factory?scene=' + scene);
+      if (scene === 'food') {
+        await subscriber
+          .getByLabel('上传参考图', { exact: true })
+          .setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: png });
+        await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+      } else if (scene === 'promo') {
+        await subscriber.getByLabel('宣传主题').fill('酒店周末度假活动');
+        await subscriber.getByLabel('指定标题（可选）').fill('周末好时光');
+        await subscriber.getByLabel('指定正文（可选）').fill('双人周末度假套餐');
+      } else await subscriber.getByLabel('创作描述').fill('清晨安静的酒店庭院');
+      await subscriber.getByRole('button', { name: /生成图片/ }).click();
+      await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
+        timeout: 15000,
+      });
+    }
+    const balance = await (await subscriber.request.get(web + '/api/v1/billing/summary')).json();
+    expect(balance.available).toBe('40');
+    await write(
+      subscriber,
+      web,
+      '/materials/' + work.revisions[0].generation.assets[0].id,
+      {},
+      'DELETE',
+    );
+    await subscriber.goto(web + '/dashboard/visual-factory?creation=' + creationId);
+    await subscriber.getByRole('button', { name: /^初版/ }).click();
+    await expect(result.getByRole('heading', { name: '素材已删除或不可用' })).toBeVisible();
+    await expect(result.getByRole('button', { name: /继续调整/ })).toHaveCount(0);
+    await subscriber.goto(web + '/dashboard/visual-factory?history=1');
+    await subscriber.getByRole('combobox', { name: '创作场景', exact: true }).selectOption('room');
+    await expect(subscriber.getByRole('button', { name: /客房采光优化/ })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   const errors: string[] = [];
@@ -1068,27 +1283,28 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     releaseModels = resolve;
   });
   await page.route(
-    `${web}/api/v1/generations/models`,
+    `${web}/api/v1/visual-factory/templates`,
     async (route) => {
       await modelsReleased;
       await route.continue();
     },
     { times: 1 },
   );
-  const modelsRequest = page.waitForRequest(`${web}/api/v1/generations/models`);
+  const modelsRequest = page.waitForRequest(`${web}/api/v1/visual-factory/templates`);
   try {
     await drawer.getByRole('link', { name: /视图工厂/ }).click();
     await modelsRequest;
     await expect(drawer).toBeHidden();
     await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
-    await expect(page.getByRole('status', { name: '正在加载可用模型' })).toBeVisible();
+    await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeVisible();
     await expect(page.getByLabel('生成模型')).toHaveCount(0);
   } finally {
     releaseModels();
   }
+  await page.getByRole('button', { name: /自由创作/ }).click();
   await expect(page.getByLabel('生成模型')).toBeVisible();
   const referenceUpload = page.getByLabel('上传参考图', { exact: true });
-  await expect(referenceUpload).toBeVisible();
+  await expect(page.getByRole('button', { name: '上传图片', exact: true })).toBeVisible();
   await expect(referenceUpload).toBeEnabled();
   await expect(referenceUpload).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
   await page.getByRole('button', { name: '打开导航' }).click();

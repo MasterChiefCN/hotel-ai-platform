@@ -15,6 +15,13 @@ import { Materials, materialReferenceView } from '../../materials/src/service';
 import type { ImageInput } from '../../contracts/src/references';
 
 type Tx = Prisma.TransactionClient;
+// Internal product extension: runs inside the same authorized account transaction.
+// HTTP callers cannot supply hooks or override the locked route/price/settlement.
+export interface GenerationExtension {
+  fingerprint: string;
+  validate(tx: Tx): Promise<void>;
+  attach(tx: Tx, requestId: string): Promise<void>;
+}
 const include = {
   platformModel: true,
   reservation: true,
@@ -165,15 +172,15 @@ export class GenerationEngine {
       invalid('模型能力配置不匹配', 409);
     return { model, rates, price: model.prices[0], route: model.routes[0] };
   }
-  async models(): Promise<GenerationModel[]> {
-    const models = await this.db.platformModel.findMany({
+  async models(db: Tx | PrismaClient = this.db): Promise<GenerationModel[]> {
+    const models = await db.platformModel.findMany({
       where: { enabled: true },
       orderBy: { name: 'asc' },
     });
     const result: GenerationModel[] = [];
     for (const item of models) {
       try {
-        const { model, rates, price } = await this.model(this.db, item.id);
+        const { model, rates, price } = await this.model(db, item.id);
         result.push({
           id: model.id,
           name: model.name,
@@ -194,7 +201,13 @@ export class GenerationEngine {
     }
     return result;
   }
-  async create(userId: string, sessionId: string, body: unknown, admin = false) {
+  async create(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+    admin = false,
+    extension?: GenerationExtension,
+  ) {
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
     const { idempotencyKey, materialIds, ...input } = parsed.data;
@@ -202,7 +215,13 @@ export class GenerationEngine {
       invalid('不能同时提交两种素材标识');
     if (materialIds) input.referenceIds = materialIds;
     const payloadHash = createHash('sha256')
-      .update(JSON.stringify({ ...input, admin }))
+      .update(
+        JSON.stringify({
+          ...input,
+          admin,
+          ...(extension ? { context: extension.fingerprint } : {}),
+        }),
+      )
       .digest('hex');
     const prior = await this.db.aiRequest.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
@@ -219,6 +238,7 @@ export class GenerationEngine {
           if (existing.payloadHash !== payloadHash) invalid('同一幂等标识的参数不同', 409);
           return existing.id;
         }
+        if (extension) await extension.validate(tx);
         const now = new Date();
         if (
           !(await tx.subscriptionPeriod.findFirst({
@@ -238,6 +258,7 @@ export class GenerationEngine {
         if (active >= 3) invalid('最多同时处理三个生成请求', 429);
         await this.available(tx, userId, now);
         const { model, price, route } = await this.model(tx, input.modelId);
+        if (extension && model.kind !== 'image-generation') invalid('视图工厂只支持图片模型');
         this.referenceCapability(route.providerModel, input);
         await this.references.check(tx, userId, input.referenceIds);
         const size = this.imageSize(route.providerModel, input, model.kind);
@@ -313,6 +334,7 @@ export class GenerationEngine {
             },
           },
         });
+        if (extension) await extension.attach(tx, requestId);
         return requestId;
       },
       { timeout: 10000 },

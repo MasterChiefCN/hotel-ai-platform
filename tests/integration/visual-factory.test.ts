@@ -1,0 +1,469 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import { testApplication, fixturePassword } from '../support/application';
+import { testUpstream } from '../support/upstream';
+import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
+import { encryptSecret } from '../../packages/security/src';
+import type {
+  AdminVisualTemplate,
+  VisualCatalog,
+  VisualCreationView,
+  VisualForm,
+} from '../../packages/contracts/src/visual-factory';
+type Agent = ReturnType<typeof request.agent>;
+describe('视图工厂：持久创作、模板版本、原任务幂等与用户隔离', () => {
+  let f: Awaited<ReturnType<typeof testApplication>>,
+    upstream: Awaited<ReturnType<typeof testUpstream>>;
+  let admin: Agent,
+    user: Agent,
+    other: Agent,
+    userId: string,
+    otherId: string,
+    modelId: string,
+    providerModelId: string,
+    materialId: string,
+    engine: GenerationService['engine'];
+  let catalog: VisualCatalog,
+    first: { creationId: string; revisionId: string; generation: { id: string } },
+    second: typeof first;
+  let firstBody: ReturnType<typeof input>;
+  async function write(agent: Agent, path: string, body: object, status = 201, method = 'post') {
+    const csrf = (await agent.get('/api/v1/auth/csrf')).body.csrfToken;
+    return (method === 'patch' ? agent.patch('/api/v1' + path) : agent.post('/api/v1' + path))
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .send(body)
+      .expect(status);
+  }
+  function input(key = 'room-guest', patch: Partial<VisualForm> = {}) {
+    const t = catalog.templates.find((t) => t.key === key)!;
+    return {
+      form: {
+        templateVersionId: t.versionId,
+        modelId,
+        style: t.defaultStyle,
+        description: '保留真实窗景，改善采光',
+        headline: '',
+        copy: '',
+        size: 'auto',
+        materialIds: t.requiresReference ? [materialId] : [],
+        instruction: '',
+        ...patch,
+      },
+      idempotencyKey: randomUUID(),
+    };
+  }
+  async function work(id = first.creationId) {
+    return (await user.get('/api/v1/visual-factory/creations/' + id).expect(200))
+      .body as VisualCreationView;
+  }
+  beforeAll(async () => {
+    upstream = await testUpstream();
+    f = await testApplication({ transport: upstream.transport });
+    engine = f.app.get(GenerationService).engine;
+    admin = request.agent(f.app.getHttpServer());
+    user = request.agent(f.app.getHttpServer());
+    other = request.agent(f.app.getHttpServer());
+    await write(admin, '/auth/setup', { username: 'visual_admin', password: fixturePassword });
+    userId = (
+      await write(user, '/auth/register', { username: 'visual_user', password: fixturePassword })
+    ).body.user.id;
+    otherId = (
+      await write(other, '/auth/register', { username: 'visual_other', password: fixturePassword })
+    ).body.user.id;
+    const plan = (
+      await write(admin, '/admin/billing/plans', {
+        code: 'visual',
+        name: '视觉测试',
+        enabled: true,
+        monthlyCredits: '1000',
+        priceMinor: '100',
+      })
+    ).body[0];
+    const order = (
+      await write(user, '/billing/orders', {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '100',
+      reason: '视觉创作测试收款',
+    });
+    const providerId = randomUUID();
+    await f.database.provider.create({
+      data: {
+        id: providerId,
+        name: '视觉上游',
+        enabled: true,
+        baseUrl: 'https://api.example.com/v1',
+        encryptedApiKey: encryptSecret(
+          upstream.state.key,
+          '1'.repeat(64),
+          'provider:' + providerId + ':api-key:v1',
+        ),
+      },
+    });
+    const pm = await f.database.providerModel.create({
+      data: {
+        providerId,
+        upstreamId: 'visual-image',
+        protocol: 'images_generations',
+        capabilities: ['image-generation'],
+        enabled: true,
+        imageInput: 'auto',
+        maxReferenceImages: 9,
+      },
+    });
+    providerModelId = pm.id;
+    const m = await f.database.platformModel.create({
+      data: {
+        slug: 'visual-image',
+        name: '视觉图片',
+        kind: 'image-generation',
+        enabled: true,
+        routes: { create: { providerModelId: pm.id, enabled: true } },
+        prices: {
+          create: {
+            version: 1,
+            effectiveAt: new Date(Date.now() - 1000),
+            creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
+          },
+        },
+      },
+    });
+    modelId = m.id;
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } })
+      .png()
+      .toBuffer();
+    materialId = (
+      await user
+        .post('/api/v1/materials')
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .attach('file', png, { filename: 'hotel.png', contentType: 'image/png' })
+        .expect(201)
+    ).body.id;
+    catalog = (await user.get('/api/v1/visual-factory/templates').expect(200)).body;
+  });
+  afterAll(async () => {
+    await f?.close();
+    await upstream?.close();
+  });
+  it('四个场景十个预设，用户拿不到系统提示词或草稿；认证、角色及 CSRF 生效', async () => {
+    expect(catalog.templates).toHaveLength(10);
+    expect(new Set(catalog.templates.map((t) => t.scene)).size).toBe(4);
+    expect(JSON.stringify(catalog)).not.toContain('不改写招牌');
+    await request(f.app.getHttpServer()).get('/api/v1/visual-factory/templates').expect(401);
+    await user.get('/api/v1/admin/visual-factory/templates').expect(403);
+    await user
+      .post('/api/v1/visual-factory/creations')
+      .set('Origin', 'http://localhost:3000')
+      .send(input())
+      .expect(403);
+    await write(user, '/visual-factory/creations', input('room-guest', { materialIds: [] }), 400);
+    await write(user, '/visual-factory/creations', input('free-general', { description: '' }), 400);
+    expect(await f.database.visualCreation.count()).toBe(0);
+    expect(upstream.state.calls).toHaveLength(0);
+  });
+  it('首次生成同事务创建版本、Outbox、引用与容量预留；并发同 key 只创建一次', async () => {
+    firstBody = input();
+    first = (await write(user, '/visual-factory/creations', firstBody)).body;
+    const duplicates = await Promise.all([
+      write(user, '/visual-factory/creations', firstBody),
+      write(user, '/visual-factory/creations', firstBody),
+    ]);
+    expect(duplicates.map((r) => r.body.creationId)).toEqual([first.creationId, first.creationId]);
+    expect(await f.database.visualCreation.count()).toBe(1);
+    expect(await f.database.visualRevision.count()).toBe(1);
+    expect(await f.database.outboxEvent.count({ where: { topic: 'generation.image' } })).toBe(1);
+    expect(
+      (
+        await f.database.storageReservation.findUniqueOrThrow({
+          where: { requestId: first.generation.id },
+        })
+      ).state,
+    ).toBe('HELD');
+    await write(
+      user,
+      '/visual-factory/creations',
+      { ...firstBody, form: { ...firstBody.form, description: '改了参数' } },
+      409,
+    );
+    await engine.execute(first.generation.id);
+    await engine.execute(first.generation.id);
+    expect(upstream.state.calls).toHaveLength(1);
+    expect(upstream.state.calls[0]!.body?.prompt).toContain('不添加不存在的设施');
+    const w = await work();
+    expect(w.revisions[0]!.generation.status).toBe('SUCCEEDED');
+    expect(w.revisions[0]!.generation.charged).toBe('5');
+    expect(w.revisions[0]!.form).toEqual(firstBody.form);
+    expect(w.revisions[0]!.thumbnailUrl).toBeTruthy();
+    const stored = await f.database.visualRevision.findUniqueOrThrow({
+      where: { id: first.revisionId },
+    });
+    expect(stored.encryptedForm).not.toContain('真实窗景');
+    expect(
+      (await f.database.visualCreation.findUniqueOrThrow({ where: { id: first.creationId } }))
+        .title,
+    ).not.toContain('真实窗景');
+  });
+  it('从结果生成新版本并分支，旧结果不覆盖，计费与素材不重复', async () => {
+    const r = (await work()).revisions[0]!,
+      base = r.generation.assets[0]!.id;
+    const body = {
+      ...input('room-guest', { materialIds: [base], instruction: '只让光线更柔和' }),
+      parentId: r.id,
+    };
+    second = (
+      await write(user, '/visual-factory/creations/' + first.creationId + '/revisions', body)
+    ).body;
+    await engine.execute(second.generation.id);
+    const third = (
+      await write(user, '/visual-factory/creations/' + first.creationId + '/revisions', {
+        ...body,
+        idempotencyKey: randomUUID(),
+        form: { ...body.form, instruction: '保留原色，提高细节' },
+      })
+    ).body;
+    await engine.execute(third.generation.id);
+    const w = await work();
+    expect(w.revisions.map((r) => r.parentId)).toEqual([null, first.revisionId, first.revisionId]);
+    expect(w.revisions.map((r) => r.sequence)).toEqual([1, 2, 3]);
+    expect(w.revisions.map((r) => r.generation.charged)).toEqual(['5', '5', '5']);
+    expect(upstream.state.calls).toHaveLength(3);
+    expect(await f.database.material.count({ where: { userId, source: 'AIGC' } })).toBe(3);
+    expect(upstream.state.calls[1]!.body?.prompt).toContain('本轮调整要求：只让光线更柔和');
+    expect(
+      (await user.get('/api/v1/visual-factory/creations?scene=room&status=SUCCEEDED').expect(200))
+        .body.total,
+    ).toBe(1);
+  });
+  it('所有权、同作品父子、结果基准和模型数量上限由服务器验证', async () => {
+    await other.get('/api/v1/visual-factory/creations/' + first.creationId).expect(404);
+    await write(other, '/visual-factory/import', { requestId: first.generation.id }, 404);
+    const current = (await work()).revisions[0]!;
+    const otherWork = (await write(user, '/visual-factory/creations', input('free-general'))).body;
+    await engine.execute(otherWork.generation.id);
+    await write(
+      user,
+      '/visual-factory/creations/' + otherWork.creationId + '/revisions',
+      {
+        ...input('free-general', {
+          instruction: '改变光线',
+          materialIds: [current.generation.assets[0]!.id],
+        }),
+        parentId: current.id,
+      },
+      404,
+    );
+    await write(
+      user,
+      '/visual-factory/creations/' + first.creationId + '/revisions',
+      {
+        ...input('room-guest', { instruction: '改变光线', materialIds: [materialId] }),
+        parentId: current.id,
+      },
+      409,
+    );
+    await f.database.providerModel.update({
+      where: { id: providerModelId },
+      data: { maxReferenceImages: 1 },
+    });
+    await write(
+      user,
+      '/visual-factory/creations',
+      input('room-guest', { materialIds: [materialId, current.generation.assets[0]!.id] }),
+      400,
+    );
+    await f.database.providerModel.update({
+      where: { id: providerModelId },
+      data: { maxReferenceImages: 9 },
+    });
+    expect((await other.get('/api/v1/visual-factory/creations').expect(200)).body.total).toBe(0);
+  });
+  it('数据库拒绝改写版本、变更归属、跨用户请求和跨作品父子', async () => {
+    await expect(
+      f.database.visualRevision.update({
+        where: { id: first.revisionId },
+        data: { encryptedForm: 'tamper' },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualCreation.update({
+        where: { id: first.creationId },
+        data: { userId: otherId },
+      }),
+    ).rejects.toThrow();
+    const old = await f.database.visualRevision.findUniqueOrThrow({
+      where: { id: first.revisionId },
+    });
+    const otherWork = await f.database.visualCreation.findFirstOrThrow({
+      where: { id: { not: first.creationId } },
+    });
+    await expect(
+      f.database.visualRevision.create({
+        data: {
+          ...old,
+          id: randomUUID(),
+          requestId: second.generation.id,
+          creationId: otherWork.id,
+          sequence: 10,
+          parentId: old.id,
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualTemplateVersion.update({
+        where: { id: catalog.templates[0]!.versionId },
+        data: { version: 99 },
+      }),
+    ).rejects.toThrow();
+  });
+  it('草稿预览不调用模型，发布固定新版本；旧请求重试和历史快照仍可恢复', async () => {
+    let t = (
+      (await admin.get('/api/v1/admin/visual-factory/templates').expect(200))
+        .body as AdminVisualTemplate[]
+    ).find((t) => t.key === 'room-guest')!;
+    const count = upstream.state.calls.length,
+      config = { ...t.versions[0]!.config, prompt: '新的客房模板', defaultModelId: modelId };
+    const preview = await write(admin, '/admin/visual-factory/templates/preview', {
+      scene: t.scene,
+      config,
+    });
+    expect(preview.body.prompt).toContain('新的客房模板');
+    expect(upstream.state.calls).toHaveLength(count);
+    const initialRevision = t.revision;
+    t = (
+      (
+        await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
+          revision: t.revision,
+          config,
+        })
+      ).body as AdminVisualTemplate[]
+    ).find((v) => v.id === t.id)!;
+    await write(
+      admin,
+      '/admin/visual-factory/templates/' + t.id + '/publish',
+      { revision: initialRevision },
+      409,
+    );
+    const updated = (
+      (
+        await write(admin, '/admin/visual-factory/templates/' + t.id + '/publish', {
+          revision: t.revision,
+        })
+      ).body as AdminVisualTemplate[]
+    ).find((v) => v.id === t.id)!;
+    expect(updated.versions.map((v) => v.version)).toEqual([2, 1]);
+    await write(user, '/visual-factory/creations', input(), 409);
+    expect((await write(user, '/visual-factory/creations', firstBody)).body.creationId).toBe(
+      first.creationId,
+    );
+    expect((await work()).revisions[0]!.template.version).toBe(1);
+    await write(
+      admin,
+      '/admin/visual-factory/templates/' + t.id,
+      { revision: updated.revision, enabled: false, sort: 0 },
+      200,
+      'patch',
+    );
+    expect((await write(user, '/visual-factory/creations', firstBody)).body.creationId).toBe(
+      first.creationId,
+    );
+    expect(
+      (await user.get('/api/v1/visual-factory/templates')).body.templates.some(
+        (v: { key: string }) => v.key === 'room-guest',
+      ),
+    ).toBe(false);
+  });
+  it('新版本输入被活跃任务保护，删除基准后保留记录并阻止继续使用', async () => {
+    const w = await work(),
+      base = w.revisions[0]!.generation.assets[0]!.id;
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    const pending = (
+      await write(user, '/visual-factory/creations', input('free-general', { materialIds: [base] }))
+    ).body;
+    await user
+      .delete('/api/v1/materials/' + base)
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .send({})
+      .expect(409);
+    await engine.execute(pending.generation.id);
+    await user
+      .delete('/api/v1/materials/' + base)
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .send({})
+      .expect(200);
+    expect((await work()).revisions[0]!.generation.assets[0]!.available).toBe(false);
+    // Other available room template cannot bypass base/template association.
+    await write(
+      user,
+      '/visual-factory/creations/' + first.creationId + '/revisions',
+      {
+        ...input('room-lobby', { instruction: '继续调整', materialIds: [base] }),
+        parentId: first.revisionId,
+      },
+      400,
+    );
+    expect(await f.database.visualRevision.count({ where: { creationId: first.creationId } })).toBe(
+      3,
+    );
+  });
+  it('缺少容量拒绝前不留下作品；UNKNOWN 保持原请求、不自动再次调用', async () => {
+    await f.database.storageAccount.update({ where: { userId }, data: { quotaOverride: 1n } });
+    const before = await f.database.visualCreation.count();
+    await write(user, '/visual-factory/creations', input('free-general'), 413);
+    expect(await f.database.visualCreation.count()).toBe(before);
+    await f.database.storageAccount.update({
+      where: { userId },
+      data: { quotaOverride: null },
+    });
+    const b = input('free-general'),
+      r = (await write(user, '/visual-factory/creations', b)).body;
+    upstream.state.invalid = true;
+    await engine.execute(r.generation.id);
+    upstream.state.invalid = false;
+    expect((await work(r.creationId)).revisions[0]!.generation.status).toBe('UNKNOWN');
+    const calls = upstream.state.calls.length;
+    await write(user, '/visual-factory/creations', b);
+    await engine.execute(r.generation.id);
+    expect(upstream.state.calls).toHaveLength(calls);
+  });
+  it('旧图片记录按需纳入，无模型调用、无重复素材或扣费；新创作可重命名', async () => {
+    const old = await engine.create(
+      userId,
+      (await f.database.session.findFirstOrThrow({ where: { userId, revokedAt: null } })).id,
+      {
+        modelId,
+        prompt: '旧图片需求',
+        size: 'auto',
+        quality: 'auto',
+        idempotencyKey: randomUUID(),
+      },
+    );
+    await engine.execute(old.id);
+    const calls = upstream.state.calls.length;
+    const a = (await write(user, '/visual-factory/import', { requestId: old.id })).body;
+    expect((await write(user, '/visual-factory/import', { requestId: old.id })).body).toEqual(a);
+    expect(upstream.state.calls).toHaveLength(calls);
+    await write(
+      user,
+      '/visual-factory/creations/' + a.creationId,
+      { title: '我命名的庭院作品' },
+      200,
+      'patch',
+    );
+    expect((await work(a.creationId)).title).toBe('我命名的庭院作品');
+    expect((await work(a.creationId)).revisions[0]!.form.description).toBe('旧图片需求');
+    expect((await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items).toHaveLength(
+      0,
+    );
+  });
+});

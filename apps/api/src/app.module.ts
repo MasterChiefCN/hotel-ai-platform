@@ -1,4 +1,9 @@
 import { Module } from '@nestjs/common';
+import {
+  VisualFactoryController,
+  AdminVisualFactoryController,
+} from './modules/visual-factory/visual-factory.controller';
+import { VisualFactoryService } from './modules/visual-factory/visual-factory.service';
 import { HealthController } from './health.controller';
 import { InfrastructureService } from './infrastructure.service';
 import { IdentityController } from './modules/identity/identity.controller';
@@ -56,6 +61,8 @@ import {
 
 @Module({
   controllers: [
+    VisualFactoryController,
+    AdminVisualFactoryController,
     MaterialsController,
     AdminMaterialsController,
     HealthController,
@@ -78,6 +85,7 @@ import {
     AdminAnnouncementsController,
   ],
   providers: [
+    VisualFactoryService,
     MaterialsService,
     InfrastructureService,
     GenerationService,

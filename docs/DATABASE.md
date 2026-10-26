@@ -1,5 +1,7 @@
 # 数据库设计
 
+视图工厂新增第十七份迁移 202610260005_visual_factory，总计 50 张业务表。VisualTemplate/VisualTemplateVersion 管理草稿与不可变发布版本；VisualCreation/VisualRevision 保存用户作品、同作品父子关系、唯一请求和加密表单。SQL 约束发布指针不串模板、请求/作品同用户、场景匹配、父版本先于子版本及历史不可改写。十个初始用途随迁移创建，不修改旧生成/价格/素材/账本，见 VISUAL-FACTORY.md。
+
 模型源为 prisma/schema.prisma。使用 PostgreSQL；本地 Compose 为 PostgreSQL 17。UUID 作为实体 ID，时间使用 timestamptz(3)，保存 UTC。Prisma UUID 由客户端生成，原生 SQL 插入时需要显式提供 ID。
 
 ## 实体
@@ -46,7 +48,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。新增素材库后共 46 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
+User 是业务数据和计费归属边界。新增视图工厂后共 50 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 

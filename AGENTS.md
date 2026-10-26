@@ -17,6 +17,7 @@
 
 - apps/web：用户界面；apps/admin：平台后台。两者不能直接连接数据库、Redis、COS 或模型供应商。
 - apps/api：唯一业务 API 入口，认证和授权以服务端为准。模块放在 src/modules/<name>。
+- 视图工厂场景、作品与版本由 packages/visual-factory 管理，实际调用/计费/素材走通用生成链；模板发布/提交共用模板锁，发布版本及父子关系不可改。规则见 docs/VISUAL-FACTORY.md。
 - apps/worker：异步任务执行器，复用业务服务，不复制扣费规则。
 - packages：共享配置、数据库工厂、存储适配器、协议类型。禁止前端导入包含秘密值的服务端包。
 - 管理后台与用户端统一为暖白、炭黑、细边框和少量蓝色强调：建筑线条标志、实色浅灰侧栏、黑色主按钮、下划线页签、白色面板与圆点状态标签。新增页面复用 apps/admin/src/theme.ts、ui.tsx，保持窄屏导航和可见键盘焦点，详见 docs/ADMIN-UI.md。

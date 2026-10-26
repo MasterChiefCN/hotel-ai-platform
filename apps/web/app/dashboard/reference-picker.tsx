@@ -23,12 +23,14 @@ export default function ReferencePicker({
   maximum,
   disabled,
   onBusyChange,
+  compact = false,
 }: {
   value: SelectedReference[];
   onChange(value: SelectedReference[]): void;
   maximum: number;
   disabled: boolean;
   onBusyChange(busy: boolean): void;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SelectedReference[]>([]);
@@ -45,6 +47,7 @@ export default function ReferencePicker({
   const alive = useRef(true);
   const serial = useRef(0);
   const dragged = useRef(0);
+  const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -137,6 +140,8 @@ export default function ReferencePicker({
   }
   const fileInput = (
     <input
+      ref={fileRef}
+      hidden={compact && !open}
       type="file"
       aria-label="上传参考图"
       accept="image/jpeg,image/png,image/webp"
@@ -151,7 +156,7 @@ export default function ReferencePicker({
   return (
     <>
       <fieldset
-        className="reference-picker"
+        className={'reference-picker' + (compact ? ' reference-picker-compact' : '')}
         disabled={disabled || uploading}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -159,10 +164,30 @@ export default function ReferencePicker({
           if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
         }}
       >
-        <legend>参考图（可选）</legend>
-        <p>JPEG、PNG、WebP，单张最多 10 MiB，最多 {maximum} 张。上传后保存到素材库，可重复使用。</p>
+        <legend>{compact ? '参考图片 ' + value.length + ' / ' + maximum : '参考图（可选）'}</legend>
+        <p>
+          {compact
+            ? '最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'
+            : 'JPEG、PNG、WebP，单张最多 10 MiB，最多 ' +
+              maximum +
+              ' 张。上传后保存到素材库，可重复使用。'}
+        </p>
         <div className="material-actions">
-          <label className="reference-drop">上传参考图{!open && fileInput}</label>
+          {compact ? (
+            <>
+              <button
+                type="button"
+                className="outline"
+                disabled={value.length >= maximum}
+                onClick={() => fileRef.current?.click()}
+              >
+                上传图片
+              </button>
+              {!open && fileInput}
+            </>
+          ) : (
+            <label className="reference-drop">上传参考图{!open && fileInput}</label>
+          )}
           <button
             type="button"
             className="outline"

@@ -1,4 +1,5 @@
-import Generation from '../generation';
+import FactoryPage from './factory-page';
+import './styles.css';
 export default function VisualFactory() {
-  return <Generation image />;
+  return <FactoryPage />;
 }

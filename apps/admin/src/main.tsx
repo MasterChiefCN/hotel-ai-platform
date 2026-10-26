@@ -31,7 +31,15 @@ const Announcements = lazy(() => import('./announcements'));
 const Generation = lazy(() => import('./generation'));
 const SocialLogin = lazy(() => import('./social-login'));
 const Materials = lazy(() => import('./materials'));
+const VisualFactory = lazy(() => import('./visual-factory'));
 const modules = [
+  {
+    key: 'visual-factory',
+    label: '创作模板',
+    group: '平台管理',
+    icon: 'image',
+    keywords: 'visual factory template image 视图 工厂 创作 模板 风格',
+  },
   {
     key: 'generation',
     label: '生成工作台',
@@ -364,6 +372,8 @@ function App() {
               <Storage />
             ) : selected === 'materials' ? (
               <Materials />
+            ) : selected === 'visual-factory' ? (
+              <VisualFactory />
             ) : selected === 'social-login' ? (
               <SocialLogin />
             ) : selected === 'channels' ? (

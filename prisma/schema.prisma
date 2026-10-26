@@ -56,6 +56,7 @@ model User {
   updatedAt          DateTime           @updatedAt @db.Timestamptz(3)
   sessions           Session[]
   requests           AiRequest[]
+  visualCreations    VisualCreation[]
   subscriptions      Subscription[]
   account            CreditAccount?
   assets             Asset[]
@@ -457,11 +458,76 @@ model AiRequest {
   job             GenerationJob?
   references      RequestReference[]
   materials       RequestMaterial[]
+  visualRevision  VisualRevision?
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
   @@index([status, leaseExpiresAt])
   @@index([userId, createdAt])
+}
+
+model VisualTemplate {
+  id               String                  @id @default(uuid()) @db.Uuid
+  key              String                  @unique @db.VarChar(40)
+  scene            String                  @db.VarChar(10)
+  enabled          Boolean                 @default(true)
+  sort             Int                     @default(0)
+  revision         Int                     @default(1)
+  draft            Json?
+  currentVersionId String?                 @unique @db.Uuid
+  currentVersion   VisualTemplateVersion?  @relation("PublishedTemplate", fields: [currentVersionId, id], references: [id, templateId], onDelete: Restrict)
+  versions         VisualTemplateVersion[] @relation("TemplateVersions")
+
+  @@unique([currentVersionId, id])
+}
+
+model VisualTemplateVersion {
+  id         String           @id @default(uuid()) @db.Uuid
+  templateId String           @db.Uuid
+  version    Int
+  config     Json
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  template   VisualTemplate   @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Restrict)
+  published  VisualTemplate?  @relation("PublishedTemplate")
+  revisions  VisualRevision[]
+
+  @@unique([templateId, version])
+  @@unique([id, templateId])
+}
+
+model VisualCreation {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  title     String           @db.VarChar(120)
+  scene     String           @db.VarChar(10)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  revisions VisualRevision[]
+
+  @@unique([id, userId])
+  @@index([userId, updatedAt])
+}
+
+model VisualRevision {
+  id                String                @id @default(uuid()) @db.Uuid
+  userId            String                @db.Uuid
+  creationId        String                @db.Uuid
+  parentId          String?               @db.Uuid
+  requestId         String                @unique @db.Uuid
+  templateVersionId String                @db.Uuid
+  sequence          Int
+  encryptedForm     String
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+  creation          VisualCreation        @relation(fields: [creationId, userId], references: [id, userId], onDelete: Restrict)
+  request           AiRequest             @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
+  templateVersion   VisualTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  parent            VisualRevision?       @relation("VisualParents", fields: [parentId, creationId, userId], references: [id, creationId, userId], onDelete: Restrict)
+  children          VisualRevision[]      @relation("VisualParents")
+
+  @@unique([creationId, sequence])
+  @@unique([requestId, userId])
+  @@unique([id, creationId, userId])
 }
 
 model AiAttempt {
