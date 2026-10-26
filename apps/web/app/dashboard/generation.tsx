@@ -29,7 +29,6 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const [current, setCurrent] = useState<GenerationView>();
   const [partial, setPartial] = useState('');
   const [download, setDownload] = useState('');
-  const [publicDownload, setPublicDownload] = useState(false);
   const [history, setHistory] = useState<{ items: GenerationView[]; total: number }>({
     items: [],
     total: 0,
@@ -162,7 +161,6 @@ export default function Generation({ image = false }: { image?: boolean }) {
         `/generations/${reference ? 'references' : 'assets'}/${id}/download`,
       );
       setDownload(result.url);
-      setPublicDownload(result.expiresIn === null);
     } catch (e) {
       setError(messageOf(e));
     }
@@ -328,7 +326,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
             <div className="generated-image">
               <img src={download} alt="本次生成的图片" referrerPolicy="no-referrer" />
               <a href={download} target="_blank" rel="noreferrer">
-                {publicDownload ? '下载原图（CDN 加速）' : '下载原图（链接五分钟内有效）'}
+                下载原图
               </a>
             </div>
           )}

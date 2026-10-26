@@ -51,7 +51,6 @@ export default function Generation() {
   const [result, setResult] = useState<GenerationView>();
   const [partial, setPartial] = useState('');
   const [url, setUrl] = useState('');
-  const [publicDownload, setPublicDownload] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [references, setReferences] = useState<SelectedReference[]>([]);
@@ -244,7 +243,6 @@ export default function Generation() {
                           void api<AssetDownloadView>(`/generations/assets/${a.id}/download`)
                             .then((r) => {
                               setUrl(r.url);
-                              setPublicDownload(r.expiresIn === null);
                             })
                             .catch((e) => setError(messageOf(e)));
                         }}
@@ -256,7 +254,7 @@ export default function Generation() {
                       <div className="workbench-image">
                         <img src={url} alt="生成图片" referrerPolicy="no-referrer" />
                         <a href={url} target="_blank" rel="noreferrer">
-                          {publicDownload ? '下载原图（CDN 加速）' : '下载原图（五分钟内有效）'}
+                          下载原图
                         </a>
                       </div>
                     )}

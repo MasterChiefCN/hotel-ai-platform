@@ -1,6 +1,12 @@
 import { ApiError, getCsrfToken } from './index';
 import { MATERIAL_UPLOAD_PATH, type MaterialView } from '../../contracts/src/materials';
 import { REFERENCE_MAX_BYTES, type ReferenceView } from '../../contracts/src/references';
+export interface MaterialUploadProgress {
+  fileName: string;
+  current: number;
+  total: number;
+  percent: number;
+}
 export function asReference(m: MaterialView): ReferenceView {
   return {
     id: m.id,
@@ -25,8 +31,11 @@ export async function uploadMaterial(
     xhr.timeout = 60000;
     xhr.setRequestHeader('x-csrf-token', csrf);
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) progress(Math.round((e.loaded / e.total) * 100));
+      if (e.lengthComputable && e.total > 0)
+        progress(Math.min(100, Math.floor((e.loaded / e.total) * 100)));
     };
+    // Sending the body is distinct from the server validating and saving the image.
+    xhr.upload.onload = () => progress(100);
     xhr.onerror = xhr.ontimeout = () =>
       reject(new ApiError('图片上传中断，请查询素材库后重试', 502));
     xhr.onload = () => {

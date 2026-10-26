@@ -2,7 +2,10 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
-import { uploadMaterial } from '../../../../../packages/client/src/materials';
+import {
+  uploadMaterial,
+  type MaterialUploadProgress,
+} from '../../../../../packages/client/src/materials';
 import {
   storageSize,
   type MaterialPage,
@@ -13,6 +16,7 @@ import type { AssetDownloadView } from '../../../../../packages/contracts/src/ge
 import { ErrorNotice, PageHeading, date } from '../../ui';
 import Modal from '../../modal';
 import MaterialGallery from './gallery';
+import UploadProgress from '../../upload-progress';
 
 export default function MaterialsPage() {
   const [data, setData] = useState<MaterialPage>();
@@ -25,10 +29,10 @@ export default function MaterialsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [percent, setPercent] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState<MaterialUploadProgress>();
   const [selected, setSelected] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
-  const [preview, setPreview] = useState<{ m: MaterialView; url: string; public: boolean }>();
+  const [preview, setPreview] = useState<{ m: MaterialView; url: string }>();
   const [renaming, setRenaming] = useState<MaterialView>();
   const [name, setName] = useState('');
   const sequence = useRef(0);
@@ -61,15 +65,23 @@ export default function MaterialsPage() {
     };
   }, [page, query, order, source]);
   async function upload(files: FileList) {
-    if (uploadLock.current) return;
+    if (busy || uploadLock.current || !files.length) return;
+    const queue = Array.from(files);
     uploadLock.current = true;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      for (const file of Array.from(files)) {
-        setPercent(0);
-        await uploadMaterial(file, setPercent);
+      for (const [index, file] of queue.entries()) {
+        setUploadProgress({
+          fileName: file.name,
+          current: index + 1,
+          total: queue.length,
+          percent: 0,
+        });
+        await uploadMaterial(file, (percent) =>
+          setUploadProgress((value) => value && { ...value, percent }),
+        );
       }
       setNotice('图片已保存到素材库');
       await reload();
@@ -78,13 +90,14 @@ export default function MaterialsPage() {
       await reload();
     } finally {
       setBusy(false);
+      setUploadProgress(undefined);
       uploadLock.current = false;
     }
   }
   async function open(m: MaterialView) {
     try {
       const result = await api<AssetDownloadView>(`/materials/${m.id}/download`);
-      setPreview({ m, url: result.url, public: result.expiresIn === null });
+      setPreview({ m, url: result.url });
     } catch (e) {
       setError(messageOf(e));
     }
@@ -144,7 +157,7 @@ export default function MaterialsPage() {
       </div>
       {error && <ErrorNotice message={error} />}
       {notice && <p role="status">{notice}</p>}
-      {busy && <p role="status">正在处理 {percent}%</p>}
+      {uploadProgress && <UploadProgress progress={uploadProgress} />}
       {summary && (
         <section className="panel material-capacity" aria-label="素材库容量">
           <div>
@@ -336,7 +349,7 @@ export default function MaterialsPage() {
           </p>
           <div className="material-actions">
             <a className="primary" href={preview.url} target="_blank" rel="noreferrer">
-              {preview.public ? '下载原图（CDN）' : '下载原图（五分钟内有效）'}
+              下载原图
             </a>
             <Link className="outline" href={`/dashboard/visual-factory?material=${preview.m.id}`}>
               用作参考图

@@ -1492,6 +1492,57 @@ select {
   }
 }
 
+.image-upload-progress {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid #e7e7e4;
+  border-radius: 10px;
+  background: #f7f7f4;
+}
+.image-upload-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.image-upload-heading span {
+  flex-shrink: 0;
+  color: #2563eb;
+  font-variant-numeric: tabular-nums;
+}
+.image-upload-progress progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: none;
+  border-radius: 8px;
+  background: #e7e7e4;
+  appearance: none;
+}
+.image-upload-progress progress::-webkit-progress-bar {
+  background: #e7e7e4;
+}
+.image-upload-progress progress::-webkit-progress-value {
+  border-radius: 8px;
+  background: #2563eb;
+}
+.image-upload-progress progress::-moz-progress-bar {
+  border-radius: 8px;
+  background: #2563eb;
+}
+.image-upload-progress small {
+  display: block;
+  overflow: hidden;
+  margin-top: 8px;
+  color: #73736e;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .reference-picker {
   min-width: 0;
   border: 1px solid #e7e7e4;

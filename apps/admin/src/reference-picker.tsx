@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Pagination, Space, Tabs } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
-import { asReference, uploadMaterial } from '../../../packages/client/src/materials';
+import {
+  asReference,
+  uploadMaterial,
+  type MaterialUploadProgress,
+} from '../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../packages/client/src/references';
 import {
   storageSize,
@@ -9,6 +13,7 @@ import {
   type MaterialSummary,
   type MaterialView,
 } from '../../../packages/contracts/src/materials';
+import UploadProgress from './upload-progress';
 
 export default function ReferencePicker({
   value,
@@ -32,7 +37,7 @@ export default function ReferencePicker({
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [percent, setPercent] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState<MaterialUploadProgress>();
   const [error, setError] = useState('');
   const lock = useRef(false);
   const alive = useRef(true);
@@ -66,7 +71,8 @@ export default function ReferencePicker({
     if (open) void reload();
   }, [open, page, source, query]);
   async function upload(files: FileList) {
-    if (disabled || lock.current) return;
+    if (disabled || lock.current || !files.length) return;
+    const queue = Array.from(files);
     const next = [...(open ? draft : value)];
     if (next.length + files.length > maximum) {
       setError(`此模型最多支持 ${maximum} 张参考图`);
@@ -77,9 +83,16 @@ export default function ReferencePicker({
     onBusyChange(true);
     setError('');
     try {
-      for (const file of Array.from(files)) {
-        setPercent(0);
-        const m = await uploadMaterial(file, setPercent);
+      for (const [index, file] of queue.entries()) {
+        setUploadProgress({
+          fileName: file.name,
+          current: index + 1,
+          total: queue.length,
+          percent: 0,
+        });
+        const m = await uploadMaterial(file, (percent) => {
+          if (alive.current) setUploadProgress((value) => value && { ...value, percent });
+        });
         if (!alive.current) return;
         next.push({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' });
         if (open) setDraft([...next]);
@@ -92,6 +105,7 @@ export default function ReferencePicker({
       lock.current = false;
       if (alive.current) {
         setBusy(false);
+        setUploadProgress(undefined);
         onBusyChange(false);
       }
     }
@@ -148,7 +162,7 @@ export default function ReferencePicker({
           </Button>
         </Space>
         {!open && error && <p role="alert">{error}</p>}
-        {busy && <p role="status">正在上传参考图 {percent}%</p>}
+        {!open && uploadProgress && <UploadProgress progress={uploadProgress} />}
         <div className="reference-thumbnails">
           {value.map((r, i) => (
             <figure key={r.id}>
@@ -228,7 +242,7 @@ export default function ReferencePicker({
           <label className="reference-drop">＋ 上传图片{uploadInput}</label>
         </div>
         {error && <Alert type="error" showIcon message={error} />}
-        {busy && <p role="status">正在上传参考图 {percent}%</p>}
+        {uploadProgress && <UploadProgress progress={uploadProgress} />}
         {!data ? (
           <p>正在加载素材…</p>
         ) : !data.items.length ? (

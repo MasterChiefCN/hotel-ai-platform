@@ -6,6 +6,37 @@ import { randomBytes } from 'node:crypto';
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
+async function uploadWithVisibleProgress(
+  page: Page,
+  start: () => Promise<void>,
+  inspect: () => Promise<void>,
+) {
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Hold the real CSRF request to verify feedback begins before the upload connection is ready.
+  await page.route(
+    '**/api/v1/auth/csrf',
+    async (route) => {
+      await ready;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await start();
+    await expect(page.getByRole('progressbar', { name: '图片上传进度' })).toBeVisible();
+    await expect(page.getByRole('progressbar', { name: '图片上传进度' })).toHaveAttribute(
+      'value',
+      '0',
+    );
+    await inspect();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('progressbar', { name: '图片上传进度' })).toBeHidden();
+}
 async function register(page: Page, username: string) {
   await page.goto(`${web}/register`);
   await page.getByLabel('用户名', { exact: true }).fill(username);
@@ -750,15 +781,25 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       .toBuffer();
     expect(png.length).toBeGreaterThan(65536);
     await subscriber.goto(`${web}/dashboard/operations`);
-    await subscriber.getByLabel('上传参考图', { exact: true }).setInputFiles(
-      Array.from({ length: 9 }, (_, i) => ({
-        name: `reference-${i}.png`,
-        mimeType: 'image/png',
-        buffer: png,
-      })),
+    await uploadWithVisibleProgress(
+      subscriber,
+      () =>
+        subscriber.getByLabel('上传参考图', { exact: true }).setInputFiles(
+          Array.from({ length: 9 }, (_, i) => ({
+            name: `reference-${i}.png`,
+            mimeType: 'image/png',
+            buffer: png,
+          })),
+        ),
+      async () => {
+        await expect(
+          subscriber.getByRole('status').filter({ hasText: '正在上传图片（1/9）' }),
+        ).toBeVisible();
+        await expect(subscriber.getByLabel('上传参考图', { exact: true })).toBeDisabled();
+      },
     );
     await expect(subscriber.getByRole('img', { name: '参考图 9', exact: true })).toBeVisible();
-    await expect(subscriber.getByText(/正在上传参考图/)).toBeHidden();
+    await expect(subscriber.getByRole('progressbar', { name: '图片上传进度' })).toBeHidden();
     await expect(subscriber.getByLabel('上传参考图', { exact: true })).toBeDisabled();
     await subscriber.getByLabel('创作需求').fill('根据参考图写一份酒店介绍');
     await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
@@ -806,6 +847,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(result).toContainText('已结算 10 积分');
     await result.getByRole('button', { name: '查看图片与下载', exact: true }).click();
     await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
+    await expect(result.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
     for (const width of [360, 390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
       await expect
@@ -823,9 +865,22 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await page.getByRole('menuitem', { name: '生成工作台', exact: true }).click();
     await page.getByLabel('生成模型').click();
     await page.getByText('酒店文本 · 文本', { exact: true }).last().click();
-    await page
-      .getByLabel('上传参考图', { exact: true })
-      .setInputFiles({ name: 'admin-reference.png', mimeType: 'image/png', buffer: png });
+    await page.getByRole('button', { name: '从素材库选择', exact: true }).click();
+    await uploadWithVisibleProgress(
+      page,
+      () =>
+        page
+          .getByLabel('上传参考图', { exact: true })
+          .setInputFiles({ name: 'admin-reference.png', mimeType: 'image/png', buffer: png }),
+      async () => {
+        const picker = page.getByRole('dialog', { name: '从素材库选择', exact: true });
+        await expect(picker.getByRole('progressbar', { name: '图片上传进度' })).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 1000 });
+        await page.screenshot({ path: testInfo.outputPath('admin-upload-progress-390.png') });
+        await page.setViewportSize({ width: 1440, height: 1000 });
+      },
+    );
+    await page.getByRole('button', { name: '添加到参考图（1）', exact: true }).click();
     await expect(page.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
     await page.getByLabel('创作需求').fill('管理员看图测试');
 
@@ -839,6 +894,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await subscriber.getByRole('button', { name: '预览与下载', exact: true }).click();
     const preview = subscriber.getByRole('dialog', { name: '素材预览', exact: true });
     await expect(preview.locator('img')).toBeVisible();
+    await expect(preview.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
     await preview.getByRole('button', { name: '关闭窗口', exact: true }).click();
     await subscriber.getByRole('button', { name: '重命名', exact: true }).click();
     await subscriber.getByLabel('素材名称', { exact: true }).fill('酒店素材库成品');
@@ -847,9 +903,46 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await subscriber.getByRole('link', { name: '用作参考', exact: true }).click();
     await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
     await subscriber.goto(`${web}/dashboard/materials`);
-    await subscriber
-      .getByLabel('上传素材图片', { exact: true })
-      .setInputFiles({ name: 'library.png', mimeType: 'image/png', buffer: png });
+    // A rejected upload must clear the bar and allow another selection.
+    await uploadWithVisibleProgress(
+      subscriber,
+      () =>
+        subscriber.getByLabel('上传素材图片', { exact: true }).setInputFiles({
+          name: 'invalid.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from('invalid'),
+        }),
+      async () => {
+        await expect(subscriber.getByLabel('上传素材图片')).toBeDisabled();
+      },
+    );
+    await expect(
+      subscriber.getByRole('alert').filter({ hasText: '参考图须为有效的静态 JPEG、PNG 或 WebP' }),
+    ).toBeVisible();
+    await expect(subscriber.getByLabel('上传素材图片')).toBeEnabled();
+    await uploadWithVisibleProgress(
+      subscriber,
+      () =>
+        subscriber.getByLabel('上传素材图片', { exact: true }).setInputFiles({
+          name: '素材库上传进度与手机长文件名显示测试-library.png',
+          mimeType: 'image/png',
+          buffer: png,
+        }),
+      async () => {
+        await expect(subscriber.getByText('正在上传图片（1/1）', { exact: true })).toBeVisible();
+        for (const width of [390, 1440]) {
+          await subscriber.setViewportSize({ width, height: 1000 });
+          await expect
+            .poll(() =>
+              subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            )
+            .toBe(true);
+          await subscriber.screenshot({
+            path: testInfo.outputPath(`library-upload-progress-${width}.png`),
+          });
+        }
+      },
+    );
     await expect(subscriber.locator('.material-card')).toHaveCount(11);
     for (const width of [390, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });

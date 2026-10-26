@@ -1,7 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
-import { uploadMaterial, asReference } from '../../../../packages/client/src/materials';
+import {
+  uploadMaterial,
+  asReference,
+  type MaterialUploadProgress,
+} from '../../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import {
   storageSize,
@@ -11,6 +15,7 @@ import {
 } from '../../../../packages/contracts/src/materials';
 import Modal from '../modal';
 import MaterialGallery from './materials/gallery';
+import UploadProgress from '../upload-progress';
 
 export default function ReferencePicker({
   value,
@@ -34,7 +39,7 @@ export default function ReferencePicker({
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [uploading, setUploading] = useState(false);
-  const [percent, setPercent] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState<MaterialUploadProgress>();
   const [error, setError] = useState('');
   const lock = useRef(false);
   const alive = useRef(true);
@@ -71,7 +76,8 @@ export default function ReferencePicker({
     if (open) void reload();
   }, [open, page, source, query]);
   async function upload(files: FileList) {
-    if (disabled || lock.current) return;
+    if (disabled || lock.current || !files.length) return;
+    const queue = Array.from(files);
     const selected = open ? draft : value;
     if (selected.length + files.length > maximum) {
       setError(`此模型最多支持 ${maximum} 张参考图`);
@@ -83,9 +89,16 @@ export default function ReferencePicker({
     setError('');
     const next = [...selected];
     try {
-      for (const file of Array.from(files)) {
-        setPercent(0);
-        const m = await uploadMaterial(file, setPercent);
+      for (const [index, file] of queue.entries()) {
+        setUploadProgress({
+          fileName: file.name,
+          current: index + 1,
+          total: queue.length,
+          percent: 0,
+        });
+        const m = await uploadMaterial(file, (percent) => {
+          if (alive.current) setUploadProgress((value) => value && { ...value, percent });
+        });
         if (!alive.current) return;
         next.push({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' });
         if (open) setDraft([...next]);
@@ -98,6 +111,7 @@ export default function ReferencePicker({
       lock.current = false;
       if (alive.current) {
         setUploading(false);
+        setUploadProgress(undefined);
         onBusyChange(false);
       }
     }
@@ -161,7 +175,7 @@ export default function ReferencePicker({
             从素材库选择
           </button>
         </div>
-        {uploading && <p role="status">正在上传参考图 {percent}%</p>}
+        {!open && uploadProgress && <UploadProgress progress={uploadProgress} />}
         {!open && error && <p role="alert">{error}</p>}
         <div className="reference-thumbnails">
           {value.map((r, i) => (
@@ -236,7 +250,7 @@ export default function ReferencePicker({
             <label className="material-upload outline">＋ 上传图片{fileInput}</label>
           </div>
           {error && <p role="alert">{error}</p>}
-          {uploading && <p role="status">正在上传参考图 {percent}%</p>}
+          {uploadProgress && <UploadProgress progress={uploadProgress} />}
           {!library ? (
             <p role="status">正在加载素材…</p>
           ) : !library.items.length ? (
