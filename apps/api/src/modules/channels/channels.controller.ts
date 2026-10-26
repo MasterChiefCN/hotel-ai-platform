@@ -63,6 +63,13 @@ export class ChannelsController {
   ) {
     return this.channels.applySync(actor(req), uuid(id), body);
   }
+  @Post('channels/:id/sync/availability') availability(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.channels.applyAvailability(actor(req), uuid(id), body);
+  }
   @Post('channels/:id/models') addModel(
     @Req() req: AuthRequest,
     @Param('id') id: string,

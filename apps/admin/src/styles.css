@@ -850,6 +850,36 @@ select {
   margin-top: 3px;
   color: var(--ink);
 }
+.model-import-modal .ant-modal-body {
+  max-height: 65dvh;
+  overflow-y: auto;
+}
+.model-import-toolbar,
+.model-import-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.model-import-toolbar {
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+.model-import-toolbar > .ant-input-affix-wrapper {
+  flex: 1;
+  min-width: min(240px, 100%);
+}
+.model-import-modal .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.model-import-note,
+.model-import-footer {
+  font-size: 13px;
+  color: var(--muted);
+}
+.model-import-footer {
+  flex-wrap: wrap;
+}
 .channel-layout {
   display: grid;
   grid-template-columns: minmax(220px, 0.3fr) minmax(0, 0.7fr);

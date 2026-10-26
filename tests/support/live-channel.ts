@@ -43,9 +43,17 @@ async function main() {
     const synced = (await mutate(`/admin/channels/${channel.id}/sync`, {
       configurationVersion: channel.configurationVersion,
     })) as ChannelDetail;
-    let detail = (await mutate(`/admin/channels/${channel.id}/sync/apply`, {
-      configurationVersion: synced.configurationVersion,
-    })) as ChannelDetail;
+    // 显式开发测试也只添加本次要验证的两个模型，不自动导入整个渠道。
+    const selectedIndexes = (synced.syncPreview?.models ?? [])
+      .map((id, index) => ({ id, index }))
+      .filter(({ id }) => id === textModel || id === imageModel)
+      .map(({ index }) => index);
+    let detail = selectedIndexes.length
+      ? ((await mutate(`/admin/channels/${channel.id}/sync/apply`, {
+          configurationVersion: synced.configurationVersion,
+          selectedIndexes,
+        })) as ChannelDetail)
+      : synced;
     console.log(JSON.stringify({ step: 'models', count: detail.models.length }));
     for (const [upstreamId, protocol, capability] of [
       [textModel, 'chat_completions', 'text'],

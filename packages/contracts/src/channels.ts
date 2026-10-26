@@ -32,6 +32,7 @@ export interface ChannelDetail extends ChannelView {
   syncPreview: null | {
     configurationVersion: number;
     fetchedAt: string;
+    models: string[];
     added: string[];
     missing: string[];
     restored: string[];

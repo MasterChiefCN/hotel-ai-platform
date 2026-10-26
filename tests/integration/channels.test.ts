@@ -91,7 +91,7 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       400,
     );
   });
-  it('拉取仅产生差异预览，确认后新模型禁用且不猜测能力', async () => {
+  it('拉取不添加模型，必须显式选择；只导入所选项，新增禁用且不猜测能力', async () => {
     const p = await detail();
     const preview = (
       await change(admin, `/admin/channels/${channelId}/sync`, {
@@ -100,19 +100,46 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
     ).body as ChannelDetail;
     expect(preview.models).toHaveLength(0);
     expect(preview.syncPreview?.added).toEqual(['auto', 'gpt-image-2']);
+    expect(preview.syncPreview?.models).toEqual(['auto', 'gpt-image-2']);
+    for (const selectedIndexes of [undefined, [], [0, 0], [-1], [0.5], [2], [5000]]) {
+      await change(
+        admin,
+        `/admin/channels/${channelId}/sync/apply`,
+        { configurationVersion: preview.configurationVersion, selectedIndexes },
+        'post',
+        400,
+      );
+    }
+    expect((await detail()).models).toHaveLength(0);
     await change(
       admin,
       `/admin/channels/${channelId}/sync/apply`,
-      { configurationVersion: p.configurationVersion },
+      { configurationVersion: p.configurationVersion, selectedIndexes: [0] },
+      'post',
+      409,
+    );
+    const partial = (
+      await change(admin, `/admin/channels/${channelId}/sync/apply`, {
+        configurationVersion: preview.configurationVersion,
+        selectedIndexes: [0],
+      })
+    ).body as ChannelDetail;
+    expect(partial.models.map((m) => m.upstreamId)).toEqual(['auto']);
+    expect(partial.syncPreview?.added).toEqual(['gpt-image-2']);
+    await change(
+      admin,
+      `/admin/channels/${channelId}/sync/apply`,
+      { configurationVersion: partial.configurationVersion, selectedIndexes: [0] },
       'post',
       409,
     );
     const applied = (
       await change(admin, `/admin/channels/${channelId}/sync/apply`, {
-        configurationVersion: preview.configurationVersion,
+        configurationVersion: partial.configurationVersion,
+        selectedIndexes: [1],
       })
     ).body as ChannelDetail;
-    expect(applied.syncPreview).toBeNull();
+    expect(applied.syncPreview?.added).toEqual([]);
     expect(applied.models).toHaveLength(2);
     for (const model of applied.models)
       expect(model).toMatchObject({
@@ -353,6 +380,148 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       fixture.database.modelPriceVersion.delete({ where: { id: price } }),
     ).rejects.toThrow();
   });
+  it('选择性导入不改动已有同步模型和路由，并发确认只创建一次', async () => {
+    const originalModels = upstream.state.models;
+    try {
+      const channel = (
+        await change(admin, '/admin/channels', {
+          name: '选择性导入',
+          baseUrl: 'https://api.example.com',
+          apiKey: upstream.state.key,
+          enabled: true,
+        })
+      ).body as ChannelDetail;
+      const path = `/admin/channels/${channel.id}`;
+      let p = (
+        await change(admin, `${path}/sync`, {
+          configurationVersion: channel.configurationVersion,
+        })
+      ).body as ChannelDetail;
+      p = (
+        await change(admin, `${path}/sync/apply`, {
+          configurationVersion: p.configurationVersion,
+          selectedIndexes: [0],
+        })
+      ).body as ChannelDetail;
+      const existing = p.models[0]!;
+      await change(
+        admin,
+        `${path}/models/${existing.id}`,
+        {
+          configurationVersion: p.configurationVersion,
+          model: {
+            upstreamId: existing.upstreamId,
+            protocol: 'chat_completions',
+            capabilities: ['text'],
+            enabled: true,
+          },
+        },
+        'patch',
+        200,
+      );
+      const platform = (
+        await change(admin, '/admin/models', {
+          slug: 'selective-import',
+          name: '选择性导入',
+          kind: 'text',
+        })
+      ).body;
+      await change(admin, `/admin/models/${platform.id}/routes`, {
+        providerModelId: existing.id,
+        enabled: true,
+        priority: 10,
+      });
+      const before = (await admin.get(`/api/v1${path}`).expect(200)).body as ChannelDetail;
+      upstream.state.models = ['gpt-image-2', 'new-unselected'];
+      p = (
+        await change(admin, `${path}/sync`, {
+          configurationVersion: before.configurationVersion,
+        })
+      ).body as ChannelDetail;
+      expect(p.syncPreview?.missing).toEqual(['auto']);
+      const imported = (
+        await change(admin, `${path}/sync/apply`, {
+          configurationVersion: p.configurationVersion,
+          selectedIndexes: [0],
+        })
+      ).body as ChannelDetail;
+      expect(imported.models.find((m) => m.id === existing.id)).toEqual(before.models[0]);
+      expect(imported.models.map((m) => m.upstreamId)).toEqual(['auto', 'gpt-image-2']);
+      expect(
+        (
+          await fixture.database.modelRoute.findFirstOrThrow({
+            where: { platformModelId: platform.id },
+          })
+        ).enabled,
+      ).toBe(true);
+      const attempts = await Promise.all(
+        [0, 1].map(() =>
+          change(
+            admin,
+            `${path}/sync/apply`,
+            {
+              configurationVersion: imported.configurationVersion,
+              selectedIndexes: [1],
+            },
+            'post',
+            [201, 409],
+          ),
+        ),
+      );
+      expect(attempts.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect(
+        await fixture.database.providerModel.count({
+          where: { providerId: channel.id, upstreamId: 'new-unselected' },
+        }),
+      ).toBe(1);
+      const after = (await admin.get(`/api/v1${path}`).expect(200)).body as ChannelDetail;
+      expect(after.models.find((m) => m.id === existing.id)).toEqual(before.models[0]);
+    } finally {
+      upstream.state.models = originalModels;
+    }
+  });
+  for (const count of [50, 5000]) {
+    // PGlite Socket 直接将 TCP 分片交给 WASM，不能处理超过一帧的大型 Bind 消息。
+    // 最大批量由 CI 的真实 PostgreSQL 验证，本机仍验证长标识的批量选择。
+    it.skipIf(count === 5000 && !process.env.TEST_DATABASE_URL)(
+      `${count} 个长模型标识可通过紧凑选择在 JSON 限制内全部导入`,
+      async () => {
+        const originalModels = upstream.state.models;
+        try {
+          upstream.state.models = Array.from(
+            { length: count },
+            (_, index) => `model-${String(index).padStart(4, '0')}-${'x'.repeat(180)}`,
+          );
+          const channel = (
+            await change(admin, '/admin/channels', {
+              name: '批量导入',
+              baseUrl: 'https://api.example.com',
+              apiKey: upstream.state.key,
+            })
+          ).body as ChannelDetail;
+          const p = (
+            await change(admin, `/admin/channels/${channel.id}/sync`, {
+              configurationVersion: channel.configurationVersion,
+            })
+          ).body as ChannelDetail;
+          expect(p.syncPreview?.models).toHaveLength(count);
+          const imported = (
+            await change(admin, `/admin/channels/${channel.id}/sync/apply`, {
+              configurationVersion: p.configurationVersion,
+              selectedIndexes: Array.from({ length: count }, (_, index) => index),
+            })
+          ).body as ChannelDetail;
+          expect(imported.models).toHaveLength(count);
+          expect(imported.syncPreview?.added).toEqual([]);
+          expect(imported.models.every((m) => !m.enabled && m.protocol === 'unconfigured')).toBe(
+            true,
+          );
+        } finally {
+          upstream.state.models = originalModels;
+        }
+      },
+    );
+  }
   it('上游移除只停用同步模型和路由，手动别名与历史价格保留；恢复不会自动启用', async () => {
     upstream.state.models = [];
     let p = await detail();
@@ -362,7 +531,7 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       })
     ).body;
     expect(p.syncPreview?.missing).toEqual(['auto', 'gpt-image-2']);
-    await change(admin, `/admin/channels/${channelId}/sync/apply`, {
+    await change(admin, `/admin/channels/${channelId}/sync/availability`, {
       configurationVersion: p.configurationVersion,
     });
     p = await detail();
@@ -381,14 +550,14 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
         })
       ).enabled,
     ).toBe(false);
-    upstream.state.models = ['auto', 'gpt-image-2'];
+    upstream.state.models = ['auto', 'gpt-image-2', 'unselected-model'];
     p = (
       await change(admin, `/admin/channels/${channelId}/sync`, {
         configurationVersion: p.configurationVersion,
       })
     ).body;
     expect(p.syncPreview?.restored).toEqual(['auto', 'gpt-image-2']);
-    await change(admin, `/admin/channels/${channelId}/sync/apply`, {
+    await change(admin, `/admin/channels/${channelId}/sync/availability`, {
       configurationVersion: p.configurationVersion,
     });
     expect((await detail()).models.find((m) => m.id === modelId)).toMatchObject({
@@ -396,6 +565,8 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       available: true,
       protocol: 'chat_completions',
     });
+    expect((await detail()).models.some((m) => m.upstreamId === 'unselected-model')).toBe(false);
+    upstream.state.models = ['auto', 'gpt-image-2'];
   });
   it('轮换密钥发生于拉取途中时，旧结果不能覆盖当前配置', async () => {
     let release!: () => void;

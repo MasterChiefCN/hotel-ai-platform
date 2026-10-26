@@ -17,6 +17,7 @@ import {
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
 import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
+import { ModelImportDialog } from './model-import';
 import type {
   ChannelDetail,
   ChannelView,
@@ -81,6 +82,7 @@ export default function Channels() {
   const [busy, setBusy] = useState(false);
   const [channelModal, setChannelModal] = useState<'create' | ChannelView>();
   const [modelModal, setModelModal] = useState<'create' | UpstreamModelView>();
+  const [importChannel, setImportChannel] = useState<ChannelDetail>();
   const [platformModal, setPlatformModal] = useState(false);
   const [testTarget, setTestTarget] = useState<UpstreamModelView>();
   const [testResult, setTestResult] = useState<ConnectionTestResult>();
@@ -184,17 +186,7 @@ export default function Channels() {
       channelForm.resetFields();
       setSelectedId(result.id);
       await reload(result.id);
-      if (!editing || values.apiKey || values.baseUrl !== editing.baseUrl) {
-        try {
-          const synced = await api<ChannelDetail>(`/admin/channels/${result.id}/sync`, 'POST', {
-            configurationVersion: result.configurationVersion,
-          });
-          setDetail(synced);
-          setNotice('渠道已保存，模型已拉取，请确认同步差异。');
-        } catch (e) {
-          setError(`渠道已保存；${messageOf(e)}`);
-        }
-      } else setNotice('渠道配置已保存。');
+      setNotice('渠道配置已保存，可点击拉取模型后选择添加。');
     });
   const saveModel = (values: ModelForm) =>
     run(async () => {
@@ -351,7 +343,7 @@ export default function Channels() {
                 },
                 {
                   key: 'synced',
-                  label: '最后确认同步',
+                  label: '上次添加或状态更新',
                   children: detail.lastSyncedAt
                     ? new Date(detail.lastSyncedAt).toLocaleString('zh-CN', {
                         timeZone: 'Asia/Shanghai',
@@ -367,58 +359,63 @@ export default function Channels() {
                   loading={busy}
                   onClick={() =>
                     void run(async () => {
-                      setDetail(
-                        await api<ChannelDetail>(`/admin/channels/${detail.id}/sync`, 'POST', {
-                          configurationVersion: detail.configurationVersion,
-                        }),
+                      const next = await api<ChannelDetail>(
+                        `/admin/channels/${detail.id}/sync`,
+                        'POST',
+                        { configurationVersion: detail.configurationVersion },
                       );
-                      setNotice('已拉取，请检查并确认同步差异。');
+                      setDetail(next);
+                      setImportChannel(next);
                     })
                   }
                 >
                   拉取模型
                 </Button>
+                {detail.syncPreview && (
+                  <Button disabled={busy} onClick={() => setImportChannel(detail)}>
+                    查看已拉取列表
+                  </Button>
+                )}
                 <Button disabled={busy} onClick={() => editModel('create')}>
                   手动添加模型
                 </Button>
               </Space>
             )}
-            {detail.syncPreview && (
-              <Card size="small" title="待确认的同步差异">
-                <Typography.Paragraph>
-                  新增 {detail.syncPreview.added.length}，移除 {detail.syncPreview.missing.length}
-                  ，重新出现 {detail.syncPreview.restored.length}，已有{' '}
-                  {detail.syncPreview.unchanged}
-                  。新增模型默认禁用，能力需人工配置；移除模型及其路由停用，历史保留。手动添加的别名不会因未列出而停用。
-                </Typography.Paragraph>
-                <Typography.Paragraph style={{ maxHeight: 160, overflow: 'auto' }}>
-                  新增：{detail.syncPreview.added.join('、') || '无'}
-                  <br />
-                  移除：{detail.syncPreview.missing.join('、') || '无'}
-                  <br />
-                  重新出现：{detail.syncPreview.restored.join('、') || '无'}
-                </Typography.Paragraph>
-                <Button
-                  type="primary"
-                  loading={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      setDetail(
-                        await api<ChannelDetail>(
-                          `/admin/channels/${detail.id}/sync/apply`,
-                          'POST',
-                          { configurationVersion: detail.configurationVersion },
-                        ),
-                      );
-                      await reload();
-                      setNotice('同步已确认。');
-                    })
-                  }
-                >
-                  确认同步差异
-                </Button>
-              </Card>
-            )}
+            {detail.syncPreview &&
+              (detail.syncPreview.missing.length > 0 || detail.syncPreview.restored.length > 0) && (
+                <Card size="small" title="已有模型的可用性变化">
+                  <Typography.Paragraph>
+                    上游未返回 {detail.syncPreview.missing.length} 个，重新出现{' '}
+                    {detail.syncPreview.restored.length}{' '}
+                    个。更新可用状态将停用上游未返回的同步模型及其路由；
+                    重新出现的模型仅恢复可用性，不自动启用。此操作不添加新模型，手动别名及历史保留。
+                  </Typography.Paragraph>
+                  <Typography.Paragraph style={{ maxHeight: 160, overflow: 'auto' }}>
+                    上游未返回：{detail.syncPreview.missing.join('、') || '无'}
+                    <br />
+                    重新出现：{detail.syncPreview.restored.join('、') || '无'}
+                  </Typography.Paragraph>
+                  <Button
+                    type="primary"
+                    loading={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        setDetail(
+                          await api<ChannelDetail>(
+                            `/admin/channels/${detail.id}/sync/availability`,
+                            'POST',
+                            { configurationVersion: detail.configurationVersion },
+                          ),
+                        );
+                        await reload();
+                        setNotice('已有模型的可用状态已更新。');
+                      })
+                    }
+                  >
+                    更新已有模型可用状态
+                  </Button>
+                </Card>
+              )}
             <Table
               rowKey="id"
               dataSource={detail.models}
@@ -543,6 +540,21 @@ export default function Channels() {
   );
   return (
     <>
+      {importChannel && (
+        <ModelImportDialog
+          key={`${importChannel.id}:${importChannel.configurationVersion}`}
+          channel={importChannel}
+          onCancel={() => setImportChannel(undefined)}
+          onAdded={(next, count) => {
+            setImportChannel(undefined);
+            setDetail(next);
+            void run(async () => {
+              await reload(next.id);
+              setNotice(`已添加 ${count} 个模型，请配置能力后启用。`);
+            });
+          }}
+        />
+      )}
       <PageHeading
         title="渠道与模型"
         description="连接模型渠道，管理上游目录、路由与积分价格。"

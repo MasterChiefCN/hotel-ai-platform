@@ -34,6 +34,8 @@ export const adminTheme: ThemeConfig = {
       headerColor: '#727272',
       headerSplitColor: 'transparent',
       rowHoverBg: '#fafaf8',
+      rowSelectedBg: '#eef3ff',
+      rowSelectedHoverBg: '#e4ecff',
       cellPaddingBlock: 18,
       cellPaddingInline: 18,
     },

@@ -6,8 +6,8 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 
 1. 新增渠道，填写名称、API 地址和密钥。仅支持 OpenAI 兼容协议；默认渠道关闭，请按需启用。
 2. 根地址如 `https://api.example.com` 自动变为 `/v1`；也可填写 `https://api.example.com/gateway/v1` 等完整 API 前缀。不填 `/models` 或 `/chat/completions`。所有上游请求仅由服务端发送。
-3. 后台保存新渠道或轮换密钥/地址后自动调用拉取接口。拉取失败时保留已保存渠道、原目录和当前待审核内容，可手动重试；修改渠道配置会主动使旧预览失效。拉取与确认是分开的 API，其他 API 调用方需要自行依次执行。
-4. 检查新增、移除和重新出现的模型，点击“确认同步差异”。不自动从模型名称猜测能力，新增模型默认为“待配置”且禁用。
+3. 保存渠道或轮换密钥/地址仅保存配置，不自动拉取。选择渠道后点击“拉取模型”，弹出约 1080px、自适应窄屏的选择窗口，展示完整上游目录。拉取失败保留原目录与待审核内容；修改配置使旧预览失效。
+4. 每次打开默认全部不勾选，支持搜索、每页十项、全选及取消全选。全选覆盖当前搜索结果的全部可添加模型（包含其他页），取消全选清空所有选择，搜索及翻页保留选择；底部显示总选择数。已添加项不可勾选，零选择时禁止提交。点击“确定添加”只创建所选项，取消/关闭不添加；新增默认为“待配置”且禁用，不从名称猜测能力。“查看已拉取列表”可重新打开尚有效的列表并继续添加，无需重复请求上游。
 5. 为上游模型选择 Chat Completions 文本或 Images 图片生成协议，按需启用。目录未列出的别名可手动添加，例如 `auto`；它不会因上游列表未包含而自动停用。
 6. 新建平台模型，如 `hotel-text`，选择文本或图片能力。配置相同能力的上游路由及优先级，追加价格版本后才可启用平台模型。
 
@@ -17,9 +17,11 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 
 `GET /models` 必须返回完整的 `data: [{id: string}]`，最多 5000 个不同标识，重复 ID 去重；声明 `has_more: true`、无效 ID、HTML 或无效响应会失败，不将错误响应当作空目录。合法空目录会明确预览所有同步模型的移除，必须人工确认。
 
-确认同步保留原模型 ID、能力、路由关联和历史调用。上游消失的同步模型标记不可用并停用，其路由一并停用；重新出现只恢复可用性，不自动恢复启用。手动添加的模型不因缺失而停用。归档渠道会停用该渠道、全部上游模型和路由，保留历史，不能继续调用或修改。
+选择性添加不改变已有模型的 ID、能力、启用、可用性、路由或历史，也不将未勾选项视为移除。完整预览中已有模型的缺失/恢复另显示为“已有模型的可用性变化”，管理员点击“更新已有模型可用状态”才应用：上游消失的同步模型标记不可用并停用，其路由一并停用；重新出现只恢复可用性，不自动恢复启用。此操作不创建新模型，手动别名不因缺失而停用。归档渠道仍停用该渠道、全部上游模型及路由并保留历史。
 
-渠道配置、模型编辑和同步使用 configurationVersion 校验。拉取在数据库事务外执行，返回后重新检查管理员会话、权限与版本；期间轮换密钥、编辑目录、归档或停用管理员，旧结果不能覆盖新配置。同步审核后原预览作废，不允许重复确认或确认过期版本。
+渠道配置、模型编辑和拉取/导入均使用 configurationVersion 校验。拉取在事务外执行，返回后重新检查管理员会话、权限与版本；期间轮换密钥、编辑目录、归档或停用管理员，旧结果不能覆盖新配置。每次导入增加版本并保留完整预览，便于继续选择；版本过期或所选模型已经存在返回 409，不重复创建。应用已有模型可用状态后清除预览，继续添加须重新拉取。选择项非法、重复、为空或省略时均拒绝，不兼容旧客户端省略选择后全量导入的行为。
+
+导入请求为 `{ configurationVersion, selectedIndexes }`。索引为 `syncPreview.models` 完整数组中的零起始位置，不能使用搜索/分页后的行号；服务端在渠道锁内复核版本、索引范围及模型未添加。最多 5000 个选择用数字索引发送，即使模型标识很长也不突破 JSON 64 KiB 请求体上限。更新时须同步更新 API 和管理后台，无数据库迁移。
 
 ## 密钥和出站保护
 
@@ -45,23 +47,25 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 
 统一前缀 `/api/v1/admin`，全部使用 Session + 平台 ADMIN 守卫，写操作还需 Origin、JSON 和 CSRF。
 
-| 路径                                                           | 行为                                            |
-| -------------------------------------------------------------- | ----------------------------------------------- |
-| GET /channels、GET /channels/:id                               | 渠道及脱敏详情、模型、待确认差异                |
-| POST /channels、PATCH /channels/:id                            | 创建、更新/轮换密钥                             |
-| DELETE /channels/:id                                           | 归档；body 传 configurationVersion              |
-| POST /channels/:id/sync、/sync/apply                           | 拉取预览、确认差异；传 configurationVersion     |
-| POST /channels/:id/models、PATCH /channels/:id/models/:modelId | 手动添加/编辑；传 configurationVersion 和 model |
-| POST /channels/:id/test                                        | providerModelId；使用管理员会话                 |
-| GET /models、POST /models、PATCH /models/:id                   | 平台模型目录、创建、名称/启用状态               |
-| POST /models/:id/routes、DELETE /models/:id/routes/:routeId    | 保存/移除路由                                   |
-| POST /models/:id/prices                                        | 追加类型化 creditRates 和 effectiveAt           |
+| 路径                                                           | 行为                                                     |
+| -------------------------------------------------------------- | -------------------------------------------------------- |
+| GET /channels、GET /channels/:id                               | 渠道及脱敏详情、模型、待确认差异                         |
+| POST /channels、PATCH /channels/:id                            | 创建、更新/轮换密钥                                      |
+| DELETE /channels/:id                                           | 归档；body 传 configurationVersion                       |
+| POST /channels/:id/sync                                        | 拉取完整预览；传 configurationVersion                    |
+| POST /channels/:id/sync/apply                                  | 只添加所选模型；传 configurationVersion、selectedIndexes |
+| POST /channels/:id/sync/availability                           | 仅更新已有模型可用状态，不新增；传 configurationVersion  |
+| POST /channels/:id/models、PATCH /channels/:id/models/:modelId | 手动添加/编辑；传 configurationVersion 和 model          |
+| POST /channels/:id/test                                        | providerModelId；使用管理员会话                          |
+| GET /models、POST /models、PATCH /models/:id                   | 平台模型目录、创建、名称/启用状态                        |
+| POST /models/:id/routes、DELETE /models/:id/routes/:routeId    | 保存/移除路由                                            |
+| POST /models/:id/prices                                        | 追加类型化 creditRates 和 effectiveAt                    |
 
 所有管理变更追加 AuditLog。返回只包含安全投影；模型 ID 和平台 slug 固定，变更上游标识须新建。已绑定路由的模型能力不能直接修改，请先移除路由。
 
 ## 测试
 
-普通 CI 使用本机 HTTP 测试上游，通过 Nest 测试依赖注入替换传输边界；没有生产私网开关，不依赖真实渠道。覆盖密钥认证加密、拒绝越权、预览确认、消失/恢复、失败不覆盖、配置与会话竞态、能力匹配、文本/图片端点、会话授权、版本并发和不可变价格。出站传输另测混合 DNS、IP 固定、重定向、HTML、超大响应、超时。浏览器验证保存后自动同步到启用平台模型的完整流程。
+普通 CI 使用本机 HTTP 测试上游，通过 Nest 测试依赖注入替换传输边界；没有生产私网开关，不依赖真实渠道。覆盖加密与越权、显式选择/仅添加所选、非法与重复索引、并发不重复、已有模型/路由不变、独立缺失/恢复、失败不覆盖、配置与会话竞态、能力匹配、文本/图片端点和不可变价格。批量验证包含 50 个长标识；5000 个长标识的最大批量项仅在 TEST_DATABASE_URL 指向真实 PostgreSQL 时运行（PGlite Socket 无完整 TCP 大帧重组）。出站另测混合 DNS、IP 固定、重定向、HTML、超大响应、超时。浏览器验证不自动拉取、默认零选择、搜索/跨页全选/清空、取消无写入、重新打开重置、已有项置灰、选择性添加、桌面/手机弹窗及后续启用平台模型流程。图片计费维持原规格价格，未实施固定按次单价。
 
 显式真实测试：在安全环境注入 LIVE_CHANNEL_BASE_URL、LIVE_CHANNEL_API_KEY、LIVE_CHANNEL_ACK_COST=yes，运行 `pnpm test:live:channel`。可通过 LIVE_CHANNEL_TEXT_MODEL、LIVE_CHANNEL_IMAGE_MODEL 选择测试模型，默认 auto 和 gpt-image-2。脚本创建独立临时数据库/管理员/加密渠道，执行模型同步和各一次连接测试，最后清理；不写入实际部署，不打印凭据或图片。不得把真实密钥写进仓库、普通 CI 或命令历史。
 

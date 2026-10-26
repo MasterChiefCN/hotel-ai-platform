@@ -9,6 +9,12 @@ import { testWechatLogin } from './wechat-login';
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
   const upstream = await testUpstream();
+  upstream.state.models.push(
+    ...Array.from(
+      { length: 12 },
+      (_, index) => `catalogue-demo-${String(index + 1).padStart(2, '0')}`,
+    ),
+  );
   const wechat = testWechat();
   const wechatLogin = testWechatLogin();
   wechat.state.bill = tradeBill([]);

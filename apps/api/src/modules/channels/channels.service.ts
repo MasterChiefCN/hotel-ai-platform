@@ -186,6 +186,7 @@ export class ChannelsService {
           ? {
               configurationVersion: p.configurationVersion,
               fetchedAt: p.pendingSyncedAt,
+              models: ids,
               added: ids.filter((id) => !known.has(id)),
               missing: p.models
                 .filter((m) => m.source === 'sync' && m.available && !incoming.has(m.upstreamId))
@@ -322,6 +323,62 @@ export class ChannelsService {
     return this.detail(id);
   }
   async applySync(actor: Actor, id: string, input: unknown) {
+    const { configurationVersion, selectedIndexes } = parse(
+      z
+        .object({
+          configurationVersion: version,
+          // 与预览版本绑定的索引使 5000 个长标识的选择也保持在 64 KiB 内。
+          selectedIndexes: z
+            .array(z.number().int().min(0).max(4999))
+            .min(1)
+            .max(5000)
+            .refine((items) => new Set(items).size === items.length, '不能重复选择模型'),
+        })
+        .strict(),
+      input,
+    );
+    await this.infra.database.$transaction(
+      async (tx) => {
+        const p = await this.lock(tx, actor, id, configurationVersion);
+        if (p.pendingModels === null || !p.pendingSyncedAt)
+          throw new BadRequestException('没有可用的模型列表，请先拉取模型');
+        const ids = modelIdsSchema.parse(p.pendingModels);
+        const selected = selectedIndexes.map((index) => {
+          const upstreamId = ids[index];
+          if (upstreamId === undefined) throw new BadRequestException('所选模型不在本次拉取列表中');
+          return upstreamId;
+        });
+        if (
+          await tx.providerModel.count({ where: { providerId: id, upstreamId: { in: selected } } })
+        )
+          throw new ConflictException('所选模型已添加，请刷新列表后重试');
+        await tx.providerModel.createMany({
+          data: selected.map((upstreamId) => ({
+            providerId: id,
+            upstreamId,
+            protocol: 'unconfigured',
+            capabilities: [],
+            source: 'sync',
+            lastSeenAt: p.pendingSyncedAt,
+          })),
+        });
+        await tx.provider.update({
+          where: { id },
+          data: {
+            lastSyncedAt: p.pendingSyncedAt,
+            configurationVersion: { increment: 1 },
+          },
+        });
+        // 保留完整预览供继续选择和独立处理可用性差异，不用选择集判断上游缺失。
+        await this.audit(tx, actor, 'channel.models-import', 'Provider', id, {
+          count: selected.length,
+        });
+      },
+      { timeout: 30000 },
+    );
+    return this.detail(id);
+  }
+  async applyAvailability(actor: Actor, id: string, input: unknown) {
     const { configurationVersion } = parse(
       z.object({ configurationVersion: version }).strict(),
       input,
@@ -333,17 +390,6 @@ export class ChannelsService {
           throw new BadRequestException('没有待确认的同步结果，请先拉取模型');
         const ids = modelIdsSchema.parse(p.pendingModels);
         if (ids.length) {
-          await tx.providerModel.createMany({
-            data: ids.map((upstreamId) => ({
-              providerId: id,
-              upstreamId,
-              protocol: 'unconfigured',
-              capabilities: [],
-              source: 'sync',
-              lastSeenAt: p.pendingSyncedAt,
-            })),
-            skipDuplicates: true,
-          });
           await tx.providerModel.updateMany({
             where: { providerId: id, upstreamId: { in: ids } },
             data: { available: true, lastSeenAt: p.pendingSyncedAt },
@@ -367,7 +413,9 @@ export class ChannelsService {
             configurationVersion: { increment: 1 },
           },
         });
-        await this.audit(tx, actor, 'channel.sync-apply', 'Provider', id, { count: ids.length });
+        await this.audit(tx, actor, 'channel.availability-apply', 'Provider', id, {
+          listedCount: ids.length,
+        });
       },
       { timeout: 30000 },
     );

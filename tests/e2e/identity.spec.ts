@@ -172,9 +172,7 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
   await expect(page.getByText('公告已删除')).toBeVisible();
 });
 
-test('后台保存渠道后自动拉取、确认模型、测试连接并配置平台路由和价格', async ({
-  page,
-}, testInfo) => {
+test('后台手动拉取并选择模型、测试连接及配置平台路由和价格', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(admin);
@@ -207,9 +205,76 @@ test('后台保存渠道后自动拉取、确认模型、测试连接并配置�
   await page.getByLabel('渠道 API 地址', { exact: true }).fill(channelFixture.baseUrl);
   await page.getByLabel('API 密钥', { exact: true }).fill(channelFixture.apiKey);
   await page.getByRole('switch', { name: '启用渠道', exact: true }).click();
+  const discoveryRequests: string[] = [];
+  const importRequests: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'POST') return;
+    if (/\/admin\/channels\/[^/]+\/sync$/.test(req.url())) discoveryRequests.push(req.url());
+    if (/\/admin\/channels\/[^/]+\/sync\/apply$/.test(req.url())) importRequests.push(req.url());
+  });
   await page.getByRole('button', { name: '保存渠道', exact: true }).click();
-  await expect(page.getByText('待确认的同步差异', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '确认同步差异', exact: true }).click();
+  await expect(page.getByText('渠道配置已保存，可点击拉取模型后选择添加。')).toBeVisible();
+  expect(discoveryRequests).toHaveLength(0);
+  await page.getByRole('button', { name: '拉取模型', exact: true }).click();
+  const importDialog = page.getByRole('dialog', { name: '选择要添加的模型', exact: true });
+  await expect(importDialog).toBeVisible();
+  await expect(importDialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await expect(importDialog.getByRole('button', { name: '确定添加（0）' })).toBeDisabled();
+  await page.screenshot({
+    path: testInfo.outputPath('model-import-desktop.png'),
+    animations: 'disabled',
+  });
+  await importDialog.getByRole('button', { name: '全选', exact: true }).click();
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 14 个模型');
+  await importDialog.locator('.ant-pagination-item-2').click();
+  await expect(
+    importDialog.getByRole('checkbox', { name: '选择 gpt-image-2', exact: true }),
+  ).toBeChecked();
+  await importDialog.getByRole('textbox', { name: '搜索模型名称' }).fill('gpt');
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 14 个模型');
+  await importDialog.getByRole('button', { name: '取消全选', exact: true }).click();
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 0 个模型');
+  await importDialog.getByRole('checkbox', { name: '选择 gpt-image-2', exact: true }).check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await importDialog.boundingBox())!.width).toBeLessThanOrEqual(390);
+  expect(await importDialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath('model-import-mobile.png'),
+    animations: 'disabled',
+  });
+  await importDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(importDialog).toBeHidden();
+  expect(importRequests).toHaveLength(0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.getByRole('button', { name: '配置 auto', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '查看已拉取列表', exact: true }).click();
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 0 个模型');
+  await importDialog.getByRole('textbox', { name: '搜索模型名称' }).fill('catalogue-demo');
+  await importDialog.getByRole('button', { name: '全选', exact: true }).click();
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 12 个模型');
+  await importDialog.getByRole('textbox', { name: '搜索模型名称' }).fill('auto');
+  await importDialog.getByRole('button', { name: '全选', exact: true }).click();
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 13 个模型');
+  await importDialog.getByRole('button', { name: '取消全选', exact: true }).click();
+  await importDialog.getByRole('checkbox', { name: '选择 auto', exact: true }).check();
+  await importDialog.getByRole('button', { name: '确定添加（1）' }).click();
+  await expect(importDialog).toBeHidden();
+  await expect(page.getByText('已添加 1 个模型，请配置能力后启用。')).toBeVisible();
+  await expect(page.getByRole('button', { name: '配置 gpt-image-2', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '查看已拉取列表', exact: true }).click();
+  await expect(
+    importDialog.getByRole('checkbox', { name: '选择 auto', exact: true }),
+  ).toBeDisabled();
+  await expect(importDialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await importDialog.getByRole('textbox', { name: '搜索模型名称' }).fill('gpt-image');
+  await importDialog.getByRole('button', { name: '全选', exact: true }).click();
+  await expect(importDialog.getByRole('status')).toHaveText('已选择 1 个模型');
+  await importDialog.getByRole('button', { name: '确定添加（1）' }).click();
+  await expect(importDialog).toBeHidden();
+  await expect(page.getByRole('button', { name: '配置 gpt-image-2', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^配置 catalogue-demo/ })).toHaveCount(0);
+  expect(discoveryRequests).toHaveLength(1);
+  expect(importRequests).toHaveLength(2);
   await page.getByRole('button', { name: '配置 auto', exact: true }).click();
   await page.getByLabel('模型协议与能力').focus();
   await page.keyboard.press('ArrowDown');
