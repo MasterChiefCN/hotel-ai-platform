@@ -1,0 +1,154 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { z } from 'zod';
+import {
+  CsrfGuard,
+  PlatformGuard,
+  SessionGuard,
+  type AuthRequest,
+} from '../identity/security.service';
+import { GenerationService, ReferenceUploadGuard } from '../generation/generation.service';
+import { REFERENCE_MAX_BYTES } from '../../../../../packages/contracts/src/references';
+import { parse, uuid } from '../validation';
+import { MaterialsService } from './materials.service';
+
+@Controller('materials')
+@UseGuards(CsrfGuard, SessionGuard)
+export class MaterialsController {
+  constructor(@Inject(GenerationService) private readonly generation: GenerationService) {}
+  @Get('summary') summary(@Req() req: AuthRequest) {
+    return this.generation.engine.materials.summary(req.identity.user.id);
+  }
+  @Get() list(@Req() req: AuthRequest, @Query() query: unknown) {
+    const q = parse(
+      z
+        .object({
+          page: z.coerce.number().int().min(1).max(10000).default(1),
+          source: z.enum(['UPLOAD', 'AIGC']).optional(),
+          search: z.string().trim().max(120).default(''),
+          order: z.enum(['asc', 'desc']).default('desc'),
+        })
+        .strict(),
+      query,
+    );
+    return this.generation.engine.materials.list(
+      req.identity.user.id,
+      q.page,
+      q.source,
+      q.search,
+      q.order,
+    );
+  }
+  @Post()
+  @UseGuards(ReferenceUploadGuard)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: REFERENCE_MAX_BYTES, files: 1, fields: 0, parts: 1 },
+    }),
+  )
+  upload(@Req() req: AuthRequest, @UploadedFile() file?: { buffer: Buffer }) {
+    if (!file?.buffer) throw new BadRequestException('请选择图片');
+    return this.generation.engine.materials.upload(
+      req.identity.user.id,
+      req.identity.session.id,
+      file.buffer,
+    );
+  }
+  @Post('batch-delete') async batchDelete(@Req() req: AuthRequest, @Body() body: unknown) {
+    const { ids } = parse(
+      z
+        .object({
+          ids: z
+            .array(z.uuid())
+            .min(1)
+            .max(100)
+            .refine((a) => new Set(a).size === a.length),
+        })
+        .strict(),
+      body,
+    );
+    const items: { id: string; success: boolean; message: string }[] = [];
+    for (const id of ids) {
+      try {
+        const result = await this.generation.engine.materials.remove(
+          req.identity.user.id,
+          id,
+          req.identity.session.id,
+        );
+        items.push({ id, success: true, message: result.message });
+      } catch (e) {
+        if (!(e instanceof Error && 'status' in e)) throw e;
+        items.push({ id, success: false, message: e.message });
+      }
+    }
+    return { items };
+  }
+  @Get(':id/download') download(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ) {
+    const q = parse(z.object({ thumbnail: z.enum(['1']).optional() }).strict(), query);
+    return this.generation.engine.materials.download(
+      req.identity.user.id,
+      uuid(id),
+      q.thumbnail === '1',
+    );
+  }
+  @Get(':id') detail(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.generation.engine.materials.detail(req.identity.user.id, uuid(id));
+  }
+  @Patch(':id') rename(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const q = parse(z.object({ name: z.string().trim().min(1).max(120) }).strict(), body);
+    return this.generation.engine.materials.rename(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      q.name,
+    );
+  }
+  @Delete(':id') remove(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.generation.engine.materials.remove(
+      req.identity.user.id,
+      uuid(id),
+      req.identity.session.id,
+    );
+  }
+}
+
+@Controller('admin/materials')
+@UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
+export class AdminMaterialsController {
+  constructor(@Inject(MaterialsService) private readonly service: MaterialsService) {}
+  @Get('settings') settings() {
+    return this.service.settings();
+  }
+  @Post('settings') save(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.service.save(req, body);
+  }
+  @Get('usage') usage(@Query() query: unknown) {
+    return this.service.usage(query);
+  }
+  @Post('users/:id/quota') quota(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.quota(req, uuid(id), body);
+  }
+}

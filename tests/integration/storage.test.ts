@@ -247,6 +247,35 @@ describe('存储配置、动态切换与私有文件（真实数据库/API，模
         sizeBytes: 12,
       },
     });
+    // 模拟追加迁移后的历史文件索引，不再绕过统一素材授权直接使用 Asset。
+    await fixture.database.material.create({
+      data: {
+        id: asset.id,
+        userId: owner.id,
+        source: 'AIGC',
+        name: '历史文件',
+        state: 'READY',
+        legacyAssetId: asset.id,
+        files: {
+          create: {
+            role: 'ORIGINAL',
+            storageDriver: asset.storageDriver,
+            bucket: asset.bucket,
+            region: asset.region,
+            objectKey: asset.objectKey,
+            contentType: asset.contentType,
+            sizeBytes: asset.sizeBytes,
+            state: 'READY',
+            accounted: true,
+          },
+        },
+      },
+    });
+    await fixture.database.storageAccount.upsert({
+      where: { userId: owner.id },
+      create: { userId: owner.id, usedBytes: asset.sizeBytes },
+      update: { usedBytes: { increment: asset.sizeBytes } },
+    });
     const path = `/api/v1/generations/assets/${asset.id}/download`;
     expect((await user.get(path).expect(200)).body).toEqual({
       url: `https://cdn.example.com/${key}`,

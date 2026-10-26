@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { SseParser } from '../../packages/contracts/src/sse';
 export const fixturePng =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6WQAAAAASUVORK5CYII=';
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC';
 import {
   OpenAiTransport,
   type UpstreamRequest,

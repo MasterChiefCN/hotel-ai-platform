@@ -11,6 +11,4 @@ export interface StorageView {
   hasCredentials: boolean;
   hasSecurityToken: boolean;
   testedAt: string | null;
-  referenceRetentionDays: number;
-  referenceCleanup?: { pending: number; failed: number };
 }

@@ -92,7 +92,7 @@ export default function Generation() {
       maxOutputTokens: v.maxOutputTokens ?? 1024,
       size,
       quality: 'auto',
-      referenceIds: references.map((ref) => ref.id),
+      materialIds: references.map((ref) => ref.id),
     };
   }
   async function generate(v: Values) {
@@ -230,9 +230,7 @@ export default function Generation() {
                     {(result.references ?? []).map((ref, index) => (
                       <p key={ref.id}>
                         参考图 {index + 1} · {ref.width} × {ref.height} ·{' '}
-                        {ref.available
-                          ? `保留至 ${new Date(ref.expiresAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`
-                          : '参考图已过期或删除'}
+                        {ref.available ? '已存入素材库' : '素材已删除或不可用'}
                       </p>
                     ))}
                     {(result.text || partial) && (
@@ -241,6 +239,7 @@ export default function Generation() {
                     {result.assets.map((a) => (
                       <Button
                         key={a.id}
+                        disabled={a.available === false}
                         onClick={() => {
                           void api<AssetDownloadView>(`/generations/assets/${a.id}/download`)
                             .then((r) => {
@@ -250,7 +249,7 @@ export default function Generation() {
                             .catch((e) => setError(messageOf(e)));
                         }}
                       >
-                        查看图片与下载
+                        {a.available === false ? '素材已删除或暂不可用' : '查看图片与下载'}
                       </Button>
                     ))}
                     {url && (

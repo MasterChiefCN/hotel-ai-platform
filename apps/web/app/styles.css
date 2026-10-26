@@ -2973,3 +2973,333 @@ select:focus-visible {
   cursor: pointer;
   font-size: 13px;
 }
+
+.material-page-actions,
+.material-actions,
+.material-toolbar,
+.material-search,
+.material-pagination,
+.material-selection,
+.material-picker-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.material-page-actions {
+  justify-content: flex-end;
+  margin: -12px 0 24px;
+}
+.material-upload {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 12px 20px;
+  border: 1px solid #171717;
+  border-radius: 8px;
+  background: #171717;
+  color: white;
+  min-height: 46px;
+}
+.material-upload.outline {
+  color: #171717;
+  border-color: #b9b9b4;
+  background: transparent;
+}
+.material-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.material-upload:focus-within {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+.material-upload:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.material-capacity {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  flex-wrap: wrap;
+}
+.material-capacity p {
+  margin: 8px 0;
+}
+.material-capacity b {
+  font-size: 24px;
+}
+.material-capacity small {
+  display: block;
+  color: #73736e;
+}
+.material-meter {
+  flex: 1;
+  min-width: 180px;
+}
+.material-meter progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #2563eb;
+}
+.material-toolbar {
+  margin: 24px 0 20px;
+}
+.material-toolbar .tabs {
+  flex: 1;
+  min-width: 240px;
+  margin-bottom: 0;
+}
+.material-search {
+  flex: 1;
+  min-width: 180px;
+}
+.material-search input {
+  flex: 1;
+  width: 120px;
+  min-width: 0;
+}
+.material-toolbar select {
+  width: auto;
+}
+.material-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+.material-card {
+  min-width: 0;
+  border: 1px solid #e7e7e4;
+  border-radius: 12px;
+  overflow: hidden;
+  background: white;
+}
+.material-card.selected {
+  border-color: #2563eb;
+  box-shadow: inset 0 0 0 1px #2563eb;
+}
+.material-cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4/3;
+  padding: 0;
+  background: #f3f3f0;
+  color: #73736e;
+  border: 0;
+  border-radius: 0;
+}
+.material-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.material-cover:not(:disabled):hover {
+  background: #ededeb;
+  border: 0;
+}
+.material-check {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  width: 27px;
+  height: 27px;
+  color: white;
+  background: #17171750;
+}
+.material-check.checked {
+  background: #2563eb;
+}
+.material-meta {
+  padding: 14px;
+}
+.material-meta strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.material-source {
+  display: inline-block;
+  border: 1px solid #e7e7e4;
+  border-radius: 5px;
+  font-size: 12px;
+  color: #73736e;
+  padding: 1px 6px;
+  margin: 6px 0;
+}
+.material-meta small {
+  display: block;
+  color: #73736e;
+  font-size: 12px;
+}
+.material-actions {
+  margin-top: 12px;
+  gap: 8px 12px;
+}
+.material-actions .text-link {
+  padding: 0;
+  min-height: 28px;
+  font-size: 13px;
+}
+.material-actions button.text-link {
+  background: transparent;
+  border: 0;
+  color: #2563eb;
+  border-radius: 0;
+  font-weight: 400;
+}
+.material-actions button.text-link:not(:disabled):hover {
+  background: transparent;
+  border: 0;
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+.material-toolbar select {
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid #e7e7e4;
+  border-radius: 8px;
+  background: white;
+  color: #171717;
+  font: inherit;
+  max-width: 100%;
+}
+.material-actions a.primary,
+.material-actions a.outline {
+  display: inline-flex;
+  padding: 12px 20px;
+  border: 1px solid #171717;
+  border-radius: 8px;
+  text-decoration: none;
+}
+.material-actions a.primary {
+  background: #171717;
+  color: white;
+}
+.material-selection {
+  margin-bottom: 16px;
+}
+.material-pagination {
+  justify-content: flex-end;
+  margin: 24px 0;
+  font-size: 14px;
+}
+.material-pagination > span:first-child {
+  margin-right: auto;
+}
+.material-picker-modal {
+  width: min(1120px, calc(100vw - 32px));
+  max-width: none;
+}
+.material-picker-modal .material-grid {
+  max-height: 42vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.material-picker-modal .material-selected-strip {
+  max-height: 140px;
+  overflow-y: auto;
+}
+.material-picker-modal .material-pagination {
+  margin: 12px 0;
+}
+.material-preview-modal {
+  width: min(920px, calc(100vw - 32px));
+  max-width: none;
+}
+.material-preview-image {
+  display: block;
+  max-height: 65vh;
+  max-width: 100%;
+  object-fit: contain;
+  margin: auto;
+}
+.material-selected-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: #f3f3f0;
+  padding: 16px;
+  border-radius: 8px;
+}
+.material-selected-strip > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.material-selected-strip img {
+  width: 48px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.material-selected-strip button {
+  background: transparent;
+  color: #171717;
+  border: 0;
+  min-height: 30px;
+  padding: 4px;
+}
+.material-picker-footer {
+  border-top: 1px solid #e7e7e4;
+  padding-top: 18px;
+  margin-top: 18px;
+}
+.material-picker-footer small {
+  flex: 1;
+  color: #73736e;
+  min-width: 150px;
+}
+@media (max-width: 1200px) {
+  .material-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .material-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .material-meta {
+    padding: 10px;
+  }
+  .material-toolbar {
+    align-items: stretch;
+  }
+  .material-search {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .material-capacity {
+    gap: 16px;
+  }
+  .material-picker-modal {
+    width: calc(100vw - 16px);
+    padding: 20px 14px;
+  }
+  .material-picker-modal .material-grid {
+    max-height: 30vh;
+  }
+  .material-picker-modal .material-selected-strip {
+    max-height: 100px;
+  }
+  .material-picker-footer small {
+    flex-basis: 100%;
+  }
+  .material-actions .text-link {
+    font-size: 12px;
+  }
+}

@@ -1,12 +1,16 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
+import { uploadMaterial, asReference } from '../../../../packages/client/src/materials';
+import type { SelectedReference } from '../../../../packages/client/src/references';
 import {
-  uploadReference,
-  type SelectedReference,
-} from '../../../../packages/client/src/references';
-import type { ReferenceView } from '../../../../packages/contracts/src/references';
-import type { AssetDownloadView } from '../../../../packages/contracts/src/generation';
+  storageSize,
+  type MaterialPage,
+  type MaterialSummary,
+  type MaterialView,
+} from '../../../../packages/contracts/src/materials';
+import Modal from '../modal';
+import MaterialGallery from './materials/gallery';
 
 export default function ReferencePicker({
   value,
@@ -16,171 +20,324 @@ export default function ReferencePicker({
   onBusyChange,
 }: {
   value: SelectedReference[];
-  onChange: (value: SelectedReference[]) => void;
+  onChange(value: SelectedReference[]): void;
   maximum: number;
   disabled: boolean;
-  onBusyChange: (busy: boolean) => void;
+  onBusyChange(busy: boolean): void;
 }) {
-  const [library, setLibrary] = useState<ReferenceView[]>([]);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<SelectedReference[]>([]);
+  const [library, setLibrary] = useState<MaterialPage>();
+  const [summary, setSummary] = useState<MaterialSummary>();
+  const [source, setSource] = useState('');
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [uploading, setUploading] = useState(false);
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState('');
-  const blobs = useRef<string[]>([]);
-  const mounted = useRef(true);
-  const locked = useRef(false);
-  const frozen = disabled || uploading;
-  async function reload() {
-    setLibrary(await api<ReferenceView[]>('/generations/references'));
-  }
+  const lock = useRef(false);
+  const alive = useRef(true);
+  const serial = useRef(0);
+  const dragged = useRef(0);
   useEffect(() => {
-    mounted.current = true;
-    void reload().catch((e) => setError(messageOf(e)));
+    alive.current = true;
     return () => {
-      mounted.current = false;
-      for (const url of blobs.current) URL.revokeObjectURL(url);
+      alive.current = false;
+      serial.current++;
     };
   }, []);
-  async function upload(files: FileList | File[]) {
-    if (frozen || locked.current) return;
-    if (value.length + files.length > maximum) {
+  async function reload() {
+    const version = ++serial.current;
+    const params = new URLSearchParams({
+      page: String(page),
+      search: query,
+      ...(source ? { source } : {}),
+    });
+    try {
+      const [data, usage] = await Promise.all([
+        api<MaterialPage>(`/materials?${params}`),
+        api<MaterialSummary>('/materials/summary'),
+      ]);
+      if (alive.current && version === serial.current) {
+        setLibrary(data);
+        setSummary(usage);
+      }
+    } catch (e) {
+      if (alive.current) setError(messageOf(e));
+    }
+  }
+  useEffect(() => {
+    if (open) void reload();
+  }, [open, page, source, query]);
+  async function upload(files: FileList) {
+    if (disabled || lock.current) return;
+    const selected = open ? draft : value;
+    if (selected.length + files.length > maximum) {
       setError(`此模型最多支持 ${maximum} 张参考图`);
       return;
     }
-    locked.current = true;
+    lock.current = true;
     setUploading(true);
     onBusyChange(true);
     setError('');
-    const next = [...value];
+    const next = [...selected];
     try {
       for (const file of Array.from(files)) {
         setPercent(0);
-        const ref = await uploadReference(file, setPercent);
-        if (!mounted.current) return;
-        const previewUrl = URL.createObjectURL(file);
-        blobs.current.push(previewUrl);
-        next.push({ ...ref, previewUrl });
-        onChange([...next]);
+        const m = await uploadMaterial(file, setPercent);
+        if (!alive.current) return;
+        next.push({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' });
+        if (open) setDraft([...next]);
+        else onChange([...next]);
       }
-      await reload();
+      if (open) await reload();
     } catch (e) {
-      if (mounted.current) setError(messageOf(e));
+      if (alive.current) setError(messageOf(e));
     } finally {
-      locked.current = false;
-      if (mounted.current) setUploading(false);
-      onBusyChange(false);
+      lock.current = false;
+      if (alive.current) {
+        setUploading(false);
+        onBusyChange(false);
+      }
     }
   }
-  async function add(ref: ReferenceView) {
-    if (frozen || value.length >= maximum || value.some((r) => r.id === ref.id)) return;
+  function select(m: MaterialView) {
+    if (draft.some((r) => r.id === m.id)) {
+      setDraft(draft.filter((r) => r.id !== m.id));
+      return;
+    }
+    if (draft.length >= maximum) {
+      setError(`此模型最多支持 ${maximum} 张参考图`);
+      return;
+    }
     setError('');
-    try {
-      const download = await api<AssetDownloadView>(`/generations/references/${ref.id}/download`);
-      if (mounted.current) onChange([...value, { ...ref, previewUrl: download.url }]);
-    } catch (e) {
-      setError(messageOf(e));
-    }
+    setDraft([...draft, { ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
   }
+  function move(from: number, to: number) {
+    if (to < 0 || to >= draft.length) return;
+    const copy = [...draft];
+    const [item] = copy.splice(from, 1);
+    copy.splice(to, 0, item!);
+    setDraft(copy);
+  }
+  const fileInput = (
+    <input
+      type="file"
+      aria-label="上传参考图"
+      accept="image/jpeg,image/png,image/webp"
+      multiple
+      disabled={disabled || uploading || (open ? draft.length : value.length) >= maximum}
+      onChange={(e) => {
+        if (e.target.files?.length) void upload(e.target.files);
+        e.target.value = '';
+      }}
+    />
+  );
   return (
-    <fieldset className="reference-picker" disabled={frozen}>
-      <legend>参考图（可选）</legend>
-      <p className="settings-note">
-        JPEG、PNG、WebP，单张最多 10 MiB，最多 {maximum} 张。未提交保留 24
-        小时，使用后按平台保留期保存。
-      </p>
-      <div
-        className="reference-drop"
+    <>
+      <fieldset
+        className="reference-picker"
+        disabled={disabled || uploading}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
           if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
         }}
       >
-        <label>
-          选择或拖入参考图
-          <input
-            type="file"
-            aria-label="上传参考图"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            disabled={frozen || value.length >= maximum}
-            onChange={(e) => {
-              if (e.target.files?.length) void upload(e.target.files);
-              e.target.value = '';
+        <legend>参考图（可选）</legend>
+        <p>JPEG、PNG、WebP，单张最多 10 MiB，最多 {maximum} 张。上传后保存到素材库，可重复使用。</p>
+        <div className="material-actions">
+          <label className="reference-drop">上传参考图{!open && fileInput}</label>
+          <button
+            type="button"
+            className="outline"
+            onClick={() => {
+              setDraft([...value]);
+              setError('');
+              setOpen(true);
             }}
-          />
-        </label>
-      </div>
-      {uploading && <p role="status">正在上传参考图 {percent}%</p>}
-      {error && <p role="alert">{error}</p>}
-      <div className="reference-thumbnails">
-        {value.map((ref, index) => (
-          <figure key={ref.id}>
-            <img src={ref.previewUrl} alt={`参考图 ${index + 1}`} referrerPolicy="no-referrer" />
-            <figcaption>
-              {ref.width} × {ref.height}
-            </figcaption>
-            <button
-              type="button"
-              className="text-link"
-              disabled={frozen}
-              aria-label={`移除参考图 ${index + 1}`}
-              onClick={() => onChange(value.filter((r) => r.id !== ref.id))}
-            >
-              移除
-            </button>
-          </figure>
-        ))}
-      </div>
-      <details>
-        <summary>已上传参考图</summary>
-        {!library.length && <p>暂无参考图</p>}
-        {library.map((ref) => (
-          <div className="reference-library-row" key={ref.id}>
-            <span>
-              {ref.width} × {ref.height} ·{' '}
-              {ref.available
-                ? `保留至 ${new Date(ref.expiresAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`
-                : '已过期或正在清理'}
-              {ref.cleanupError && ' · 清理待重试'}
-            </span>
-            <button
-              type="button"
-              className="text-link"
-              disabled={
-                frozen ||
-                !ref.available ||
-                value.length >= maximum ||
-                value.some((r) => r.id === ref.id)
-              }
-              onClick={() => void add(ref)}
-            >
-              添加
-            </button>
-            <button
-              type="button"
-              className="text-link"
-              disabled={frozen}
-              aria-label={`删除参考图 ${ref.id}`}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    '删除此参考图？历史请求会保留，图片将不可再次使用。公开 CDN 缓存可能延迟失效。',
-                  )
-                )
-                  return;
-                void api(`/generations/references/${ref.id}`, 'DELETE')
-                  .then(async () => {
-                    onChange(value.filter((r) => r.id !== ref.id));
-                    await reload();
-                  })
-                  .catch((e) => setError(messageOf(e)));
+          >
+            从素材库选择
+          </button>
+        </div>
+        {uploading && <p role="status">正在上传参考图 {percent}%</p>}
+        {!open && error && <p role="alert">{error}</p>}
+        <div className="reference-thumbnails">
+          {value.map((r, i) => (
+            <figure key={r.id}>
+              {r.previewUrl && (
+                <img src={r.previewUrl} alt={`参考图 ${i + 1}`} referrerPolicy="no-referrer" />
+              )}
+              <figcaption>
+                {r.width} × {r.height}
+              </figcaption>
+              <button
+                type="button"
+                className="text-link"
+                aria-label={`移除参考图 ${i + 1}`}
+                onClick={() => onChange(value.filter((m) => m.id !== r.id))}
+              >
+                移除
+              </button>
+            </figure>
+          ))}
+        </div>
+      </fieldset>
+      {open && (
+        <Modal
+          title="从素材库选择"
+          className="material-picker-modal"
+          busy={uploading}
+          onClose={() => setOpen(false)}
+        >
+          <h2>从素材库选择</h2>
+          <p className="muted">
+            选择图片作为本次生成的参考图。
+            {summary && ` ${storageSize(summary.usedBytes)} / ${storageSize(summary.quotaBytes)}`}
+          </p>
+          <div className="material-toolbar">
+            <div className="tabs" role="tablist" aria-label="选图来源">
+              {[
+                ['', '全部'],
+                ['UPLOAD', '上传图片'],
+                ['AIGC', 'AI 生成'],
+              ].map(([v, label]) => (
+                <button
+                  type="button"
+                  key={v}
+                  role="tab"
+                  aria-selected={source === v}
+                  onClick={() => {
+                    setSource(v!);
+                    setPage(1);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <form
+              className="material-search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setQuery(search);
+                setPage(1);
               }}
             >
-              删除
+              <input
+                aria-label="搜索参考素材"
+                placeholder="搜索素材名称"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <button className="outline">搜索</button>
+            </form>
+            <label className="material-upload outline">＋ 上传图片{fileInput}</label>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {uploading && <p role="status">正在上传参考图 {percent}%</p>}
+          {!library ? (
+            <p role="status">正在加载素材…</p>
+          ) : !library.items.length ? (
+            <p className="empty">暂无可选素材</p>
+          ) : (
+            <MaterialGallery
+              items={library.items}
+              selected={draft.map((r) => r.id)}
+              onSelect={uploading ? undefined : select}
+            />
+          )}
+          <div className="material-pagination">
+            <button
+              type="button"
+              className="outline"
+              disabled={page <= 1 || uploading}
+              onClick={() => setPage(page - 1)}
+            >
+              上一页
+            </button>
+            <span>{page}</span>
+            <button
+              type="button"
+              className="outline"
+              disabled={!library || page * 20 >= library.total || uploading}
+              onClick={() => setPage(page + 1)}
+            >
+              下一页
             </button>
           </div>
-        ))}
-      </details>
-    </fieldset>
+          <div className="material-selected-strip">
+            <strong>
+              已选 {draft.length} / {maximum} 张
+            </strong>
+            {draft.map((r, i) => (
+              <div
+                key={r.id}
+                draggable={!uploading}
+                onDragStart={() => {
+                  dragged.current = i;
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  move(dragged.current, i);
+                }}
+              >
+                <span>{i + 1}</span>
+                {r.previewUrl && (
+                  <img src={r.previewUrl} alt={`已选素材 ${i + 1}`} referrerPolicy="no-referrer" />
+                )}
+                <button
+                  type="button"
+                  aria-label={`参考图 ${i + 1} 前移`}
+                  disabled={i === 0 || uploading}
+                  onClick={() => move(i, i - 1)}
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  aria-label={`参考图 ${i + 1} 后移`}
+                  disabled={i === draft.length - 1 || uploading}
+                  onClick={() => move(i, i + 1)}
+                >
+                  →
+                </button>
+                <button
+                  type="button"
+                  aria-label={`取消选择参考图 ${i + 1}`}
+                  disabled={uploading}
+                  onClick={() => setDraft(draft.filter((m) => m.id !== r.id))}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+          <footer className="material-picker-footer">
+            <small>选择已有素材不会重复占用空间，可拖动调整顺序。</small>
+            <button
+              type="button"
+              className="outline"
+              disabled={uploading}
+              onClick={() => setOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => {
+                onChange(draft);
+                setOpen(false);
+              }}
+            >
+              添加到参考图（{draft.length}）
+            </button>
+          </footer>
+        </Modal>
+      )}
+    </>
   );
 }

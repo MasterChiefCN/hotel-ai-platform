@@ -36,9 +36,6 @@ export class StorageController {
   @Post('test') test(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.test(req.identity, body);
   }
-  @Post('references') referencePolicy(@Req() req: AuthRequest, @Body() body: unknown) {
-    return this.service.referencePolicy(req.identity, body);
-  }
 }
 
 @Controller('storage')

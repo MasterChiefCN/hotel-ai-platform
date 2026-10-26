@@ -39,9 +39,9 @@ Worker 每五秒派发未确认的图片 Outbox 到 BullMQ，入队成功后才�
 
 下载上游 URL 重新校验所有 DNS 结果并固定连接 IP，拒绝私网、非 HTTPS、凭据和重定向，不携带渠道 Authorization。图片限制 16 MiB，只接收 PNG/JPEG/WebP 并检查文件特征；不把上游 URL 直接当作永久素材链接。
 
-成功写存储后，Asset 保存本人 userId、任务和实际 driver/bucket/region/key。通过 `/generations/assets/:id/download` 先验证归属，再取得下载链接；本地和 COS Endpoint 使用五分钟私有签名（expiresIn=300），配置公开 CDN 后使用无签名的 CDN 链接（expiresIn=NULL），两端图片预览/下载显示对应类型。私有签名链接在有效期内属于持有者凭证，不能公开发布或写入访问日志；公开 CDN 链接持有者可直接访问。上传和删除始终走 Endpoint，域名与历史桶规则见 COS.md。本地下载强制 attachment、nosniff、no-store。存储失败时保留请求待核对，不猜测上游免费。
+生成前内部预留约 16.25 MiB 结果空间，容量不足则不调用模型。成功保存原图和缩略图后，统一素材库自动入库，并按实际字节结算存储预留；兼容 Asset 保留本人任务与位置关系。通过 `/materials/:id/download` 或兼容 `/generations/assets/:id/download` 先验证素材归属与未删除状态，再取得下载链接；本地和 COS Endpoint 使用五分钟私有签名（expiresIn=300），配置公开 CDN 后使用无签名的 CDN 链接（expiresIn=NULL），两端图片预览/下载显示对应类型。私有签名链接在有效期内属于持有者凭证，不能公开发布或写入访问日志；公开 CDN 链接持有者可直接访问。上传和删除始终走 Endpoint，域名与历史桶规则见 COS.md。本地下载强制 attachment、nosniff、no-store。存储失败时保留请求待核对，不猜测上游免费。
 
-若文件已写入但数据库提交结果不明，保留私有文件，避免误删已经提交的付费素材；自动孤立文件回收尚未接入。
+对象写入前已登记位置及摘要；提交结果不明保留对象和预留，Worker 可验证原图并补齐缩略图，原请求保持 UNKNOWN 等待费用核对，不重调模型。用户主动删除或明确失败残片才异步移除源文件并释放对应空间；无正常素材按天清理。任意桶内未登记孤立文件扫描不在本轮范围。
 
 ## 失败、恢复与人工核对
 
@@ -55,17 +55,17 @@ Worker 每五秒派发未确认的图片 Outbox 到 BullMQ，入队成功后才�
 
 前缀 `/api/v1`，均需会话；POST 还需 Origin/JSON/CSRF。管理路径额外要求 ADMIN。
 
-| 路径                                         | 用途                                                                                                |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| GET /generations/models                      | 可用模型及用户积分价格，不返回渠道密钥                                                              |
-| POST /generations                            | 创建；传 modelId、prompt、maxOutputTokens、size（默认 auto）、quality、referenceIds、idempotencyKey |
-| GET /generations?page=1                      | 本人生成记录，每页十条                                                                              |
-| GET /generations/:id                         | 本人请求、结果、实际用量及积分                                                                      |
-| POST /generations/:id/stream                 | 执行或查询本人文本请求                                                                              |
-| GET /generations/assets/:id/download         | 本人私有素材短期链接                                                                                |
-| POST /admin/generations                      | 本人测试；使用有效管理员会话；参数同用户生成                                                        |
-| GET /admin/generations/reconciliation?page=1 | 全平台 UNKNOWN 请求，每页二十条                                                                     |
-| POST /admin/generations/:id/reconcile        | actualCredits、reason、outcome=succeeded/failed                                                     |
+| 路径                                         | 用途                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| GET /generations/models                      | 可用模型及用户积分价格，不返回渠道密钥                                                             |
+| POST /generations                            | 创建；传 modelId、prompt、maxOutputTokens、size（默认 auto）、quality、materialIds、idempotencyKey |
+| GET /generations?page=1                      | 本人生成记录，每页十条                                                                             |
+| GET /generations/:id                         | 本人请求、结果、实际用量及积分                                                                     |
+| POST /generations/:id/stream                 | 执行或查询本人文本请求                                                                             |
+| GET /generations/assets/:id/download         | 本人私有素材短期链接                                                                               |
+| POST /admin/generations                      | 本人测试；使用有效管理员会话；参数同用户生成                                                       |
+| GET /admin/generations/reconciliation?page=1 | 全平台 UNKNOWN 请求，每页二十条                                                                    |
+| POST /admin/generations/:id/reconcile        | actualCredits、reason、outcome=succeeded/failed                                                    |
 
 ## 验证范围
 
@@ -73,6 +73,6 @@ Worker 每五秒派发未确认的图片 Outbox 到 BullMQ，入队成功后才�
 
 浏览器验证文本和图片各一次生成、图片预览下载、余额实际变化、管理员本人测试及窄屏页面。设置 `TEST_REDIS_URL` 时另运行真实 Redis/BullMQ 队列测试；CI 已配置，当前 Windows 未运行该条件项和 Docker。没有执行真实渠道或 COS 付费测试。
 
-参考图上传、看图问答和图片编辑已接入。请求新增 `referenceIds`，按归属/期限/模型能力校验；文本图片输入按实际 usage 结算，无前置估算或每图 Token 预算；生成图片无论是否带参考图都按同一每张单价计费。自动模式优先公开 CDN，否则 Base64；渠道也可选择 multipart 编辑。参考图生命周期与生成结果独立，详见 [参考图说明](REFERENCE-IMAGES.md)。
+素材库上传、看图问答和图片编辑已接入。请求使用有序 `materialIds`，旧 `referenceIds` 为互斥兼容入口，按归属/状态/模型能力校验；文本图片输入按实际 usage 结算，无前置估算或每图 Token 预算；生成图片无论是否带参考图都按同一每张单价计费。自动模式优先公开 CDN，否则 Base64；渠道也可选择 multipart 编辑。上传和生成结果统一长期保存，无保留期限；默认 1 GiB、管理员配额、删除及恢复见 [素材库说明](MATERIALS.md)。
 
 当前不含完整多轮会话、遮罩编辑、Responses、自动故障切换和自动供应商账单拉取；分别按后续业务及运营阶段接入。

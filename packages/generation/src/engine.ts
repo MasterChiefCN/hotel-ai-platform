@@ -6,12 +6,12 @@ import { Credits, expireCredits, lockAccount } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { decryptSecret, encryptSecret } from '../../security/src';
 import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
-import { assetKey } from '../../storage/src';
 import { StorageManager } from '../../storage/src/manager';
 import { creditRatesSchema } from '../../contracts/src/prices';
 import type { GenerationModel, GenerationView } from '../../contracts/src/generation';
 import { generationInput, imageCharge, textCharge, type Input, type Usage } from './pricing';
-import { ReferenceImages, referenceView } from './references';
+import { ReferenceImages } from './references';
+import { Materials, materialReferenceView } from '../../materials/src/service';
 import type { ImageInput } from '../../contracts/src/references';
 
 type Tx = Prisma.TransactionClient;
@@ -20,7 +20,10 @@ const include = {
   reservation: true,
   job: { include: { assets: true } },
   attempts: { include: { usage: true }, orderBy: { sequence: 'asc' as const } },
-  references: { include: { reference: true }, orderBy: { position: 'asc' as const } },
+  materials: {
+    include: { material: { include: { files: true } } },
+    orderBy: { position: 'asc' as const },
+  },
 } as const;
 const routes = {
   enabled: true,
@@ -46,6 +49,11 @@ const chunkSchema = z.object({
 const createSchema = generationInput
   .extend({
     idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
+    materialIds: z
+      .array(z.uuid())
+      .max(9)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
   })
   .strict();
 function invalid(message: string, status = 400): never {
@@ -55,6 +63,7 @@ function invalid(message: string, status = 400): never {
 export class GenerationEngine {
   readonly credits: Credits;
   readonly references: ReferenceImages;
+  readonly materials: Materials;
   constructor(
     readonly db: PrismaClient,
     readonly env: Environment,
@@ -62,9 +71,10 @@ export class GenerationEngine {
     readonly storage: StorageManager,
   ) {
     this.credits = new Credits(db);
-    this.references = new ReferenceImages(db, storage, (tx, userId, sessionId) =>
-      this.authorize(tx, userId, sessionId),
+    this.materials = new Materials(db, storage, (tx, userId, sessionId, admin) =>
+      this.authorize(tx, userId, sessionId, admin),
     );
+    this.references = new ReferenceImages(this.materials);
   }
   private encrypt(id: string, value: string, part: 'input' | 'result') {
     return encryptSecret(value, this.env.CHANNEL_ENCRYPTION_KEY, `generation:${id}:${part}:v1`);
@@ -187,10 +197,17 @@ export class GenerationEngine {
   async create(userId: string, sessionId: string, body: unknown, admin = false) {
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
-    const { idempotencyKey, ...input } = parsed.data;
+    const { idempotencyKey, materialIds, ...input } = parsed.data;
+    if (materialIds && body && typeof body === 'object' && 'referenceIds' in body)
+      invalid('不能同时提交两种素材标识');
+    if (materialIds) input.referenceIds = materialIds;
     const payloadHash = createHash('sha256')
       .update(JSON.stringify({ ...input, admin }))
       .digest('hex');
+    const prior = await this.db.aiRequest.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey } },
+    });
+    if (!prior) await this.materials.prepareReferences(userId, sessionId, input.referenceIds);
     const id = await this.db.$transaction(
       async (tx) => {
         await this.authorize(tx, userId, sessionId, admin);
@@ -266,6 +283,7 @@ export class GenerationEngine {
           },
         });
         if (model.kind === 'image-generation') {
+          await this.materials.reserveGeneration(tx, userId, requestId);
           await tx.generationJob.create({
             data: {
               userId,
@@ -305,6 +323,10 @@ export class GenerationEngine {
     const r = await this.db.aiRequest.findFirst({ where: { id, userId }, include });
     if (!r) invalid('请求不存在', 404);
     const usage = r.attempts[0]?.usage;
+    const outputs = await this.db.material.findMany({
+      where: { requestId: id, userId, source: 'AIGC' },
+      include: { files: true },
+    });
     return {
       id: r.id,
       modelName: r.platformModel.name,
@@ -316,12 +338,16 @@ export class GenerationEngine {
       reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
       charged: r.reservation?.settled.toString() ?? '0',
       text: r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null,
-      assets: (r.job?.assets ?? []).map((a) => ({
-        id: a.id,
-        contentType: a.contentType,
-        sizeBytes: a.sizeBytes.toString(),
-      })),
-      references: r.references.map((link) => referenceView(link.reference)),
+      assets: outputs.map((m) => {
+        const f = m.files.find((f) => f.role === 'ORIGINAL')!;
+        return {
+          id: m.id,
+          contentType: f.contentType,
+          sizeBytes: f.sizeBytes.toString(),
+          available: m.state === 'READY',
+        };
+      }),
+      references: r.materials.map((link) => materialReferenceView(link.material)),
       usage: usage
         ? {
             inputTokens: usage.inputTokens?.toString() ?? null,
@@ -349,13 +375,7 @@ export class GenerationEngine {
     return { items: await Promise.all(items.map((r) => this.view(r.id, userId))), page, total };
   }
   async asset(id: string, userId: string) {
-    const asset = await this.db.asset.findFirst({ where: { id, userId } });
-    if (!asset) invalid('素材不存在', 404);
-    const store = await this.storage.forAsset(asset);
-    return {
-      url: await store.signedDownloadUrl(asset.objectKey, 300),
-      expiresIn: store.publicDownloads ? null : 300,
-    };
+    return this.materials.download(userId, id);
   }
   async execute(id: string, delta: (text: string) => void = () => {}) {
     const original = await this.db.aiRequest.findUnique({
@@ -414,6 +434,14 @@ export class GenerationEngine {
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);
         if (!reservation) await this.available(tx, original.userId, original.createdAt);
+        if (
+          original.priceVersion.creditRates &&
+          (original.priceVersion.creditRates as { kind?: string }).kind === 'image-generation'
+        ) {
+          const hold = await tx.storageReservation.findUnique({ where: { requestId: id } });
+          if (!hold) await this.materials.reserveGeneration(tx, original.userId, id);
+          else if (hold.state !== 'HELD') invalid('结果存储预留已失效', 409);
+        }
         const route = await tx.modelRoute.findFirst({
           where: {
             ...routes,
@@ -584,31 +612,16 @@ export class GenerationEngine {
           bytes = await this.transport.download(item.url, p.timeoutMs);
         else throw new UpstreamError('INVALID_IMAGE');
         imageCount = 1;
-        const type = imageType(bytes);
-        const location = await this.storage.forWrite();
-        const objectKey = assetKey(location.prefix, original.userId, type.extension);
-        await location.store.put(objectKey, bytes, type.contentType);
-        try {
-          await this.finish(id, {
-            status: 'SUCCEEDED',
-            actual: imageCharge(rates, input, imageCount),
-            imageCount,
-            latency: Date.now() - started,
-            asset: {
-              storageDriver: location.driver,
-              bucket: location.bucket,
-              region: location.region,
-              objectKey,
-              contentType: type.contentType,
-              sizeBytes: BigInt(bytes.length),
-            },
-          });
-        } catch (error) {
-          // 只有明确回滚才能清理；数据库提交结果不明时保留私有文件，
-          // 避免元数据已经提交却删除了用户已付费的图片。
-          if (error instanceof BillingError) await location.store.delete(objectKey).catch(() => {});
-          throw error;
-        }
+        imageType(bytes);
+        const output = await this.materials.stageGeneration(original.userId, id, bytes);
+        await this.finish(id, {
+          status: 'SUCCEEDED',
+          actual: imageCharge(rates, input, imageCount),
+          imageCount,
+          latency: Date.now() - started,
+          materialId: output.id,
+          asset: output.asset,
+        });
       }
     } catch (error) {
       if (!claimed) throw error;
@@ -642,6 +655,7 @@ export class GenerationEngine {
       upstreamId?: string;
       latency: number;
       code?: string;
+      materialId?: string;
       asset?: {
         storageDriver: string;
         bucket: string;
@@ -711,7 +725,10 @@ export class GenerationEngine {
             completedAt: new Date(),
           },
         });
-        await this.references.extend(tx, id);
+        if (result.materialId) await this.materials.finishGeneration(tx, id, result.materialId);
+        else if (status === 'FAILED') await this.materials.finishGeneration(tx, id);
+        else if (status === 'UNKNOWN')
+          await this.materials.finishGeneration(tx, id, undefined, true);
         await tx.aiAttempt.update({
           where: { id: a.id },
           data: {
@@ -749,7 +766,12 @@ export class GenerationEngine {
           await tx.generationJob.update({ where: { id: current.job.id }, data: { status } });
           if (result.asset)
             await tx.asset.create({
-              data: { ...result.asset, userId: request.userId, jobId: current.job.id },
+              data: {
+                id: result.materialId,
+                ...result.asset,
+                userId: request.userId,
+                jobId: current.job.id,
+              },
             });
         }
         await tx.auditLog.create({
@@ -816,7 +838,7 @@ export class GenerationEngine {
           },
         });
         if (!changed.count) return;
-        await this.references.extend(tx, r.id, now);
+        await this.materials.finishGeneration(tx, r.id, undefined, r.status === 'RUNNING');
         if (r.status === 'RUNNING')
           await tx.creditReservation.updateMany({
             where: { requestId: r.id, status: 'HELD' },
@@ -867,7 +889,12 @@ export class GenerationEngine {
           request.reservation?.billingMode === 'RESERVED'
             ? await this.credits.settle(request.userId, id, actual, () => new Date(), tx)
             : await this.credits.charge(request.userId, id, actual, tx);
-        if (outcome === 'succeeded' && !request.encryptedResult && !request.job?.assets.length)
+        if (
+          outcome === 'succeeded' &&
+          !request.encryptedResult &&
+          !request.job?.assets.length &&
+          !(await tx.material.count({ where: { requestId: id, state: 'READY' } }))
+        )
           invalid('没有可用结果，不能登记为生成完成');
         const status = outcome === 'succeeded' ? 'SUCCEEDED' : 'FAILED';
         await tx.aiRequest.update({
@@ -876,6 +903,7 @@ export class GenerationEngine {
         });
         await tx.aiAttempt.updateMany({ where: { requestId: id }, data: { status } });
         await tx.generationJob.updateMany({ where: { requestId: id }, data: { status } });
+        if (outcome === 'failed') await this.materials.finishGeneration(tx, id);
         await tx.auditLog.create({
           data: {
             actorId: userId,

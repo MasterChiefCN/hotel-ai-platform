@@ -650,11 +650,11 @@ test('文本和图片生成、私有下载及管理员工作台费用归属', as
   }
 });
 
-test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑与保留策略', async ({
+test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问答与图片复用删除', async ({
   page,
   browser,
 }, testInfo) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
@@ -708,10 +708,11 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
   }
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await page.getByRole('menuitem', { name: '文件存储', exact: true }).click();
-  await page.getByLabel('已使用参考图保留天数').fill('7');
-  await page.getByRole('button', { name: '保存参考图策略', exact: true }).click();
-
-  await expect(page.getByText(/参考图保留策略已保存/)).toBeVisible();
+  await expect(page.getByText('参考图保留与清理', { exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: '素材库管理', exact: true }).click();
+  await page.getByLabel('默认用户容量（GB）', { exact: true }).fill('1');
+  await page.getByRole('button', { name: '保存规则', exact: true }).click();
+  await expect(page.getByText('容量配置已保存，已有素材不会被删除', { exact: true })).toBeVisible();
   const context = await browser.newContext();
   const subscriber = await context.newPage();
   async function write(path: string, body: object) {
@@ -768,18 +769,33 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
     const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
     expect(history.items[0].references).toHaveLength(9);
     const reference = history.items[0].references[0];
-    expect(new Date(reference.expiresAt).getTime() - Date.now()).toBeGreaterThan(6 * 86400000);
+    expect(reference.expiresAt).toBeNull();
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('auto');
     await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(11);
     await subscriber.getByLabel('图片比例（1K）').selectOption('2048x878');
-    await subscriber.getByText('已上传参考图', { exact: true }).click();
-    for (let i = 0; i < 9; i++) {
-      await subscriber.getByRole('button', { name: '添加', exact: true }).nth(i).click();
-      await expect(
-        subscriber.getByRole('img', { name: `参考图 ${i + 1}`, exact: true }),
-      ).toBeVisible();
+    await subscriber.getByRole('button', { name: '从素材库选择', exact: true }).click();
+    const materialPicker = subscriber.getByRole('dialog', { name: '从素材库选择', exact: true });
+    await expect(materialPicker.getByRole('button', { name: /^选择素材/ })).toHaveCount(9);
+    for (let i = 0; i < 9; i++)
+      await materialPicker
+        .getByRole('button', { name: /^选择素材/ })
+        .nth(i)
+        .click();
+    await expect(materialPicker).toContainText('已选 9 / 9 张');
+    for (const width of [1440, 390]) {
+      await subscriber.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await subscriber.screenshot({
+        path: testInfo.outputPath(`material-picker-${width}.png`),
+        animations: 'disabled',
+      });
     }
+    await subscriber.setViewportSize({ width: 1440, height: 1000 });
+    await materialPicker.getByRole('button', { name: '添加到参考图（9）', exact: true }).click();
+    await expect(subscriber.getByRole('img', { name: '参考图 9', exact: true })).toBeVisible();
     // 增减参考图不改变已选比例或图片单价。
     await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('2048x878');
     await expect(subscriber.getByRole('button', { name: '计算预算' })).toHaveCount(0);
@@ -815,6 +831,79 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
 
     await page.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(page.getByText('实际结算 1 积分', { exact: false })).toBeVisible();
+    await subscriber.goto(`${web}/dashboard/materials`);
+    await expect(subscriber.getByRole('heading', { name: '素材库', exact: true })).toBeVisible();
+    await expect(subscriber.locator('.material-card')).toHaveCount(10);
+    await subscriber.getByRole('tab', { name: 'AI 生成', exact: true }).click();
+    await expect(subscriber.locator('.material-card')).toHaveCount(1);
+    await subscriber.getByRole('button', { name: '预览与下载', exact: true }).click();
+    const preview = subscriber.getByRole('dialog', { name: '素材预览', exact: true });
+    await expect(preview.locator('img')).toBeVisible();
+    await preview.getByRole('button', { name: '关闭窗口', exact: true }).click();
+    await subscriber.getByRole('button', { name: '重命名', exact: true }).click();
+    await subscriber.getByLabel('素材名称', { exact: true }).fill('酒店素材库成品');
+    await subscriber.getByRole('button', { name: '保存名称', exact: true }).click();
+    await expect(subscriber.getByText('酒店素材库成品', { exact: true })).toBeVisible();
+    await subscriber.getByRole('link', { name: '用作参考', exact: true }).click();
+    await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+    await subscriber.goto(`${web}/dashboard/materials`);
+    await subscriber
+      .getByLabel('上传素材图片', { exact: true })
+      .setInputFiles({ name: 'library.png', mimeType: 'image/png', buffer: png });
+    await expect(subscriber.locator('.material-card')).toHaveCount(11);
+    for (const width of [390, 1440]) {
+      await subscriber.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await subscriber.screenshot({
+        path: testInfo.outputPath(`material-library-${width}.png`),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    await subscriber.getByRole('tab', { name: 'AI 生成', exact: true }).click();
+    await subscriber.getByRole('button', { name: '批量选择', exact: true }).click();
+    await subscriber.getByRole('button', { name: '选择素材 酒店素材库成品', exact: true }).click();
+    await subscriber.getByRole('button', { name: '删除所选', exact: true }).click();
+    await expect(subscriber.getByText(/已提交删除 1 张/)).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await (await subscriber.request.get(`${web}/api/v1/materials?source=AIGC`)).json())
+            .total,
+      )
+      .toBe(0);
+    await subscriber.getByRole('button', { name: '刷新素材', exact: true }).click();
+    await expect(subscriber.getByRole('heading', { name: '素材库还没有图片' })).toBeVisible();
+    await page.getByRole('menuitem', { name: '素材库管理', exact: true }).click();
+    await page
+      .getByRole('searchbox', { name: '搜索用户素材容量', exact: true })
+      .fill('reference_browser_user');
+    await page.getByRole('searchbox', { name: '搜索用户素材容量', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: '调整配额', exact: true })).toHaveCount(1);
+    await page.getByRole('button', { name: '调整配额', exact: true }).click();
+    const quotaDialog = page.getByRole('dialog', {
+      name: '调整配额 · reference_browser_user',
+      exact: true,
+    });
+    await quotaDialog.getByRole('combobox').first().press('ArrowDown');
+    await page.getByText('设置独立容量', { exact: true }).last().click();
+    await quotaDialog.getByLabel('用户容量（GB）', { exact: true }).fill('2');
+    await quotaDialog.getByRole('button', { name: '保存配额', exact: true }).click();
+    await expect(page.locator('tbody')).toContainText('2.00 GB');
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: testInfo.outputPath(`material-admin-${width}.png`),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
   } finally {
     await context.close();
   }

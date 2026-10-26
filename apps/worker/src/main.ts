@@ -96,10 +96,10 @@ async function cleanReferences() {
   if (cleaningReferences) return;
   cleaningReferences = true;
   try {
-    const result = await engine.references.cleanup();
-    if (result.failed) console.error('参考图清理失败，将重试；请查看文件存储权限');
+    const result = await engine.materials.maintain();
+    if (result.failed) console.error('素材删除失败，将重试；请查看文件存储权限');
   } catch {
-    console.error('参考图清理任务异常，将在下次调度重试');
+    console.error('素材维护任务异常，将在下次调度重试');
   } finally {
     cleaningReferences = false;
   }

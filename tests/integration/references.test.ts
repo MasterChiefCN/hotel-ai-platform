@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
 import { testUpstream } from '../support/upstream';
 import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
@@ -13,7 +13,7 @@ import { SecurityService } from '../../apps/api/src/modules/identity/security.se
 import { HttpException } from '@nestjs/common';
 
 type Agent = ReturnType<typeof request.agent>;
-describe('参考图：真实上传、图片输入、积分、隔离及过期清理', () => {
+describe('参考图：真实上传、图片输入、积分、隔离及素材配额', () => {
   let f: Awaited<ReturnType<typeof testApplication>>,
     upstream: Awaited<ReturnType<typeof testUpstream>>;
   let admin: Agent, user: Agent, other: Agent;
@@ -170,22 +170,22 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     await upstream?.close();
   });
 
-  it('上传完整解码、去除元数据，记录实际位置与 24 小时过期；拒绝伪造和超大文件', async () => {
-    const before = Date.now();
+  it('上传完整解码、去除元数据，统一入库不过期；拒绝伪造和超大文件', async () => {
     const ref = (await upload()).body as ReferenceView;
     expect(ref).toMatchObject({ width: 32, height: 24, contentType: 'image/png', available: true });
-    expect(new Date(ref.expiresAt).getTime() - before).toBeGreaterThanOrEqual(86400000);
-    const record = await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } });
+    expect(ref.expiresAt).toBeNull();
+    const record = await f.database.material.findUniqueOrThrow({ where: { id: ref.id } });
     expect(record).toMatchObject({
       userId,
-      storageDriver: 'local',
-      retentionDays: 7,
       state: 'READY',
     });
-    const bytes = await f.storage.local.get(record.objectKey, 10485760);
+    const stored = await f.database.materialFile.findUniqueOrThrow({
+      where: { materialId_role: { materialId: ref.id, role: 'ORIGINAL' } },
+    });
+    const bytes = await f.storage.local.get(stored.objectKey, 10485760);
     expect((await sharp(bytes).metadata()).exif).toBeUndefined();
-    expect(record.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
-    expect(JSON.stringify(ref)).not.toContain(record.objectKey);
+    expect(stored.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+    expect(JSON.stringify(ref)).not.toContain(stored.objectKey);
     await upload(user, Buffer.from('<svg><script>alert(1)</script></svg>'), 400);
     await upload(user, Buffer.alloc(10485761), 413);
     await upload(user, Buffer.from([255, 216, 255, 0, 0, 255, 217]), 400);
@@ -219,18 +219,18 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
       400,
     );
-    await user.get(`/api/v1/generations/references/${ref.id}/download`).expect(400);
+    await user.get(`/api/v1/generations/references/${ref.id}/download`).expect(404);
     await write(user, `/generations/references/${ref.id}`, {}, 404, 'delete');
     const { view } = await create([]);
     await expect(
-      f.database.requestReference.create({
-        data: { requestId: view.id, referenceId: ref.id, userId, position: 0 },
+      f.database.requestMaterial.create({
+        data: { requestId: view.id, materialId: ref.id, userId, position: 0 },
       }),
     ).rejects.toThrow();
     await engine.execute(view.id);
-    expect(
-      (await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })).userId,
-    ).toBe(otherId);
+    expect((await f.database.material.findUniqueOrThrow({ where: { id: ref.id } })).userId).toBe(
+      otherId,
+    );
   });
   it('本地图片以 Base64 发给看图模型，无预留并按实际 usage 结算且幂等', async () => {
     const ref = (await upload()).body as ReferenceView;
@@ -254,8 +254,8 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       references: [{ id: ref.id, available: true }],
     });
     expect((await write(user, '/generations', body)).body.id).toBe(view.id);
-    const record = await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } });
-    expect(record.expiresAt.getTime() - Date.now()).toBeGreaterThan(7 * 86400000 - 3000);
+    const record = await f.database.material.findUniqueOrThrow({ where: { id: ref.id } });
+    expect(record.state).toBe('READY');
   });
   it('公开 CDN 模式只发送公开 URL，未读取原图或追加签名', async () => {
     const ref = (await upload()).body as ReferenceView;
@@ -273,7 +273,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       content: { image_url?: { url: string } }[];
     }[];
     const url = messages[0]!.content[1]!.image_url!.url;
-    expect(url).toMatch(/^https:\/\/cdn.example.com\/.+\/references\/.+\.png$/);
+    expect(url).toMatch(/^https:\/\/cdn.example.com\/.+\/materials\/.+\/original\.png$/);
     expect(url).not.toContain('?');
     expect(get).not.toHaveBeenCalled();
     expect((await user.get(`/api/v1/generations/references/${ref.id}/download`)).body).toEqual({
@@ -337,15 +337,15 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       status: 'SUCCEEDED',
       charged: '17',
     });
-    const links = await f.database.requestReference.findMany({
+    const links = await f.database.requestMaterial.findMany({
       where: { requestId: text.view.id },
       orderBy: { position: 'asc' },
     });
-    expect(links.map((r) => r.referenceId)).toEqual(ids);
+    expect(links.map((r) => r.materialId)).toEqual(ids);
     expect(links.at(-1)!.position).toBe(8);
     await expect(
-      f.database.requestReference.create({
-        data: { userId, requestId: text.view.id, referenceId: refs[9]!.id, position: 9 },
+      f.database.requestMaterial.create({
+        data: { userId, requestId: text.view.id, materialId: refs[9]!.id, position: 9 },
       }),
     ).rejects.toThrow();
     for (const mode of ['auto', 'multipart']) {
@@ -430,148 +430,140 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       data: { imageInput: 'auto' },
     });
   });
-  it('过期清理保护排队/执行请求，完成后延长保留期；清理不删除生成结果', async () => {
+  it('正常素材不按时间清理；在用时拒绝删除，完成后主动删除保留历史与账本', async () => {
     const ref = (await upload()).body as ReferenceView;
     const { view } = await create([ref.id], imageId);
-    await f.database.referenceImage.update({
-      where: { id: ref.id },
-      data: { expiresAt: new Date(Date.now() - 1000) },
-    });
-    await engine.references.cleanup();
-    expect(
-      (await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })).state,
-    ).toBe('READY');
-    await write(user, `/generations/references/${ref.id}`, {}, 409, 'delete');
+    await engine.materials.maintain(new Date(Date.now() + 40 * 86400000));
+    await write(user, `/materials/${ref.id}`, {}, 409, 'delete');
+    expect((await engine.materials.detail(userId, ref.id)).state).toBe('READY');
     await engine.execute(view.id);
     const completed = await engine.view(view.id, userId);
     expect(completed.status).toBe('SUCCEEDED');
+    const links = await f.database.requestMaterial.findMany({ where: { requestId: view.id } });
     await expect(
-      f.database.requestReference.delete({
-        where: { requestId_referenceId: { requestId: view.id, referenceId: ref.id } },
+      f.database.requestMaterial.delete({
+        where: { requestId_materialId: { requestId: view.id, materialId: ref.id } },
       }),
     ).rejects.toThrow();
-    await expect(
-      f.database.referenceImage.update({ where: { id: ref.id }, data: { sha256: 'b'.repeat(64) } }),
-    ).rejects.toThrow();
-    expect(completed.references[0]!.available).toBe(true);
-    await f.database.referenceImage.update({
-      where: { id: ref.id },
-      data: { expiresAt: new Date(Date.now() - 1000) },
+    const original = await f.database.materialFile.findUniqueOrThrow({
+      where: { materialId_role: { materialId: ref.id, role: 'ORIGINAL' } },
     });
-    await Promise.all([engine.references.cleanup(), engine.references.cleanup()]);
-    const record = await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } });
-    expect(record.state).toBe('DELETED');
-    await expect(f.storage.local.get(record.objectKey, 10485760)).rejects.toThrow();
-    expect((await engine.view(view.id, userId)).references[0]!.available).toBe(false);
-    expect(await engine.asset(completed.assets[0]!.id, userId)).toHaveProperty('url');
-    await write(
-      user,
-      '/generations',
-      { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
-      400,
-    );
     await expect(
-      f.database.referenceImage.update({
+      f.database.materialFile.update({
+        where: { id: original.id },
+        data: { sha256: 'b'.repeat(64) },
+      }),
+    ).rejects.toThrow();
+    await write(user, `/materials/${ref.id}`, {}, 200, 'delete');
+    await user.get(`/api/v1/materials/${ref.id}/download`).expect(410);
+    await Promise.all([engine.materials.cleanup(), engine.materials.cleanup()]);
+    await expect(f.storage.local.get(original.objectKey, 10485760)).rejects.toThrow();
+    expect((await engine.view(view.id, userId)).references[0]!.available).toBe(false);
+    expect((await engine.view(view.id, userId)).charged).toBe('5');
+    expect(await engine.asset(completed.assets[0]!.id, userId)).toHaveProperty('url');
+    expect(links[0]!.materialId).toBe(ref.id);
+    await expect(
+      f.database.material.update({
         where: { id: ref.id },
         data: { state: 'READY', deletedAt: null },
       }),
     ).rejects.toThrow();
   });
-  it('清理已经认领后不能重新绑定，删除失败会重试，保留元数据', async () => {
+  it('删除失败不提前释放容量，重试会删除原图和缩略图且只释放一次', async () => {
     const ref = (await upload()).body as ReferenceView;
-    await write(user, `/generations/references/${ref.id}`, {}, 200, 'delete');
-    const store = await f.storage.forAsset(
-      await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } }),
-    );
+    const files = await f.database.materialFile.findMany({ where: { materialId: ref.id } });
+    const usedBefore = BigInt((await engine.materials.summary(userId)).usedBytes);
+    await write(user, `/materials/${ref.id}`, {}, 200, 'delete');
+    const location = await f.storage.forAsset(files[0]!);
     const remove = vi
       .fn()
       .mockRejectedValueOnce(new Error('fixture-secret'))
-      .mockResolvedValue(undefined);
-    vi.spyOn(f.storage, 'forAsset').mockResolvedValue({ ...store, delete: remove } as ObjectStore);
+      .mockImplementation((key: string) => location.delete(key));
+    vi.spyOn(f.storage, 'forAsset').mockResolvedValue({ delete: remove } as unknown as ObjectStore);
     const now = new Date();
-    await engine.references.cleanup(now);
-    expect(
-      await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } }),
-    ).toMatchObject({ state: 'DELETING', cleanupError: 'CLEANUP_RETRY' });
-    await write(
-      user,
-      '/generations',
-      { idempotencyKey: randomUUID(), modelId: textId, prompt: '看图', referenceIds: [ref.id] },
-      400,
-    );
-    await engine.references.cleanup(new Date(now.getTime() + 61000));
-    expect(
-      (await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })).state,
-    ).toBe('DELETED');
-    expect(remove).toHaveBeenCalledTimes(2);
-  });
-  it('公开 CDN 参考图到期仅删除源文件，不读取或刷新 CDN，删除后保留元数据', async () => {
-    const ref = (await upload()).body as ReferenceView;
-    const original = await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } });
-    await f.database.referenceImage.update({
-      where: { id: ref.id },
-      data: { expiresAt: new Date(Date.now() - 1000) },
+    await engine.materials.cleanup(now);
+    expect((await engine.materials.summary(userId)).usedBytes).toBe(usedBefore.toString());
+    expect(await f.database.material.findUnique({ where: { id: ref.id } })).toMatchObject({
+      state: 'DELETING',
+      cleanupError: 'DELETE_RETRY',
     });
-    const remove = vi.fn().mockResolvedValue(undefined);
-    const sign = vi.fn(),
-      get = vi.fn();
+    await engine.materials.cleanup(new Date(now.getTime() + 61000));
+    expect(remove).toHaveBeenCalledTimes(3);
+    const size = files.reduce((n, f) => n + f.sizeBytes, 0n);
+    expect((await engine.materials.summary(userId)).usedBytes).toBe((usedBefore - size).toString());
+    await engine.materials.cleanup(new Date(now.getTime() + 120000));
+    expect((await engine.materials.summary(userId)).usedBytes).toBe((usedBefore - size).toString());
+  });
+  it('公开 CDN 素材删除只删除源站文件，不读取、签名或刷新 CDN', async () => {
+    const ref = (await upload()).body as ReferenceView;
+    const files = await f.database.materialFile.findMany({ where: { materialId: ref.id } });
+    await write(user, `/materials/${ref.id}`, {}, 200, 'delete');
+    const remove = vi.fn().mockResolvedValue(undefined),
+      get = vi.fn(),
+      sign = vi.fn();
     vi.spyOn(f.storage, 'forAsset').mockResolvedValue({
       publicDownloads: true,
       delete: remove,
-      put: vi.fn(),
       get,
       signedDownloadUrl: sign,
+      put: vi.fn(),
     });
-    await engine.references.cleanup();
-    expect(remove).toHaveBeenCalledWith(original.objectKey);
+    await engine.materials.cleanup();
+    for (const file of files) expect(remove).toHaveBeenCalledWith(file.objectKey);
     expect(get).not.toHaveBeenCalled();
     expect(sign).not.toHaveBeenCalled();
-    expect(
-      await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } }),
-    ).toMatchObject({ state: 'DELETED', sha256: original.sha256, userId });
+    expect((await f.database.material.findUniqueOrThrow({ where: { id: ref.id } })).state).toBe(
+      'DELETED',
+    );
   });
-  it('保留策略使用管理员会话与版本校验，无需密码确认，不改变既有文件期限', async () => {
-    const ref = (await upload()).body as ReferenceView;
-    const settings = (await admin.get('/api/v1/admin/storage')).body;
-    const body = {
-      revision: settings.revision,
-
-      referenceRetentionDays: 1,
-    };
-    await write(user, '/admin/storage/references', body, 403);
-    await write(admin, '/admin/storage/references', { ...body, referenceRetentionDays: 31 }, 400);
-    await write(admin, '/admin/storage/references', body);
-    await write(admin, '/admin/storage/references', body, 409);
-    expect(
-      (
-        await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })
-      ).expiresAt.toISOString(),
-    ).toBe(ref.expiresAt);
-    const { view } = await create([ref.id]);
-    await engine.execute(view.id);
-    expect(
-      (await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })).retentionDays,
-    ).toBe(1);
-    const next = (await admin.get('/api/v1/admin/storage')).body;
-    await write(admin, '/admin/storage/references', {
-      ...body,
-      revision: next.revision,
-      referenceRetentionDays: 7,
+  it('后台配置默认容量、用户覆盖与恢复默认，有会话、角色和 revision 校验；旧保留策略已移除', async () => {
+    const settings = (await admin.get('/api/v1/admin/materials/settings')).body;
+    const body = { revision: settings.revision, defaultQuotaBytes: '1073741824' };
+    await write(user, '/admin/materials/settings', body, 403);
+    await write(admin, '/admin/materials/settings', { ...body, defaultQuotaBytes: '0' }, 400);
+    await write(admin, '/admin/materials/settings', body);
+    await write(admin, '/admin/materials/settings', body, 409);
+    const account = await engine.materials.summary(otherId);
+    await write(admin, `/admin/materials/users/${otherId}/quota`, {
+      quotaBytes: '2147483648',
+      revision: account.revision,
     });
+    await write(
+      admin,
+      `/admin/materials/users/${otherId}/quota`,
+      { quotaBytes: '2147483648', revision: account.revision },
+      409,
+    );
+    const override = await engine.materials.summary(otherId);
+    expect(override.quotaBytes).toBe('2147483648');
+    await write(admin, `/admin/materials/users/${otherId}/quota`, {
+      quotaBytes: null,
+      revision: override.revision,
+    });
+    expect((await engine.materials.summary(otherId)).quotaBytes).toBe('1073741824');
+    await write(
+      admin,
+      '/admin/storage/references',
+      { revision: 1, referenceRetentionDays: 7 },
+      404,
+    );
+    const list = (
+      await admin.get('/api/v1/admin/materials/usage?search=reference_other&filter=all')
+    ).body;
+    expect(list.total).toBe(1);
+    expect(list.items[0].username).toBe('reference_other');
+    expect(JSON.stringify(list)).not.toContain('objectKey');
     await expect(
-      f.database.storageSettings.update({
-        where: { id: 'default' },
-        data: { referenceRetentionDays: 0 },
-      }),
+      f.database.storageAccount.update({ where: { userId: otherId }, data: { usedBytes: -1n } }),
     ).rejects.toThrow();
     await expect(
-      f.database.providerModel.update({
-        where: { id: textUpstream },
-        data: { imageInput: 'multipart' },
+      f.database.materialSettings.update({
+        where: { id: 'default' },
+        data: { defaultQuotaBytes: 0n },
       }),
     ).rejects.toThrow();
   });
-  it('上传写入失败仍保留位置供清理，用户配额在并发上传前预留', async () => {
+  it('上传写入失败保留位置及预留，物理清理完成后才释放，不清理已提交素材', async () => {
     const put = vi.fn().mockRejectedValue(new Error('network-secret'));
     vi.spyOn(f.storage, 'forWrite').mockResolvedValue({
       driver: 'local',
@@ -580,40 +572,329 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       prefix: 'hotel-ai',
       store: { put, delete: vi.fn(), signedDownloadUrl: vi.fn() },
     });
+    const before = await engine.materials.summary(userId);
     await upload(user, png, 502);
-    const failed = await f.database.referenceImage.findFirstOrThrow({
-      where: { userId, state: 'UPLOADING' },
+    const failed = await f.database.material.findFirstOrThrow({
+      where: { userId, state: 'DELETING', cleanupError: 'UPLOAD_FAILED' },
     });
-    expect(failed.cleanupError).toBe('UPLOAD_FAILED');
-    expect(failed.expiresAt <= new Date()).toBe(true);
+    expect(BigInt((await engine.materials.summary(userId)).reservedBytes)).toBeGreaterThan(
+      BigInt(before.reservedBytes),
+    );
     vi.restoreAllMocks();
-    await engine.references.cleanup();
+    await engine.materials.cleanup(new Date(Date.now() + 61000));
+    expect((await f.database.material.findUniqueOrThrow({ where: { id: failed.id } })).state).toBe(
+      'DELETED',
+    );
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe(before.reservedBytes);
+    expect((await engine.materials.summary(userId)).usedBytes).toBe(before.usedBytes);
+  });
+  it('仅剩 1 MiB 拒绝 2 MiB 上传；并发上传在账户锁内预留，不能超出空间', async () => {
+    const large = await sharp(randomBytes(1024 * 700 * 3), {
+      raw: { width: 1024, height: 700, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    expect(large.length).toBeGreaterThan(2 * 1024 * 1024);
+    const before = await engine.materials.summary(otherId);
+    await f.database.storageAccount.update({
+      where: { userId: otherId },
+      data: { quotaOverride: BigInt(before.usedBytes) + 1048576n },
+    });
+    const put = vi.spyOn(f.storage.local, 'put');
+    await upload(other, large, 413);
+    expect(put).not.toHaveBeenCalled();
+    const existing = (await upload()).body as ReferenceView;
+    const files = await f.database.materialFile.findMany({ where: { materialId: existing.id } });
+    const needed = files.reduce((n, f) => n + f.sizeBytes, 0n);
+    await f.database.storageAccount.update({
+      where: { userId: otherId },
+      data: { quotaOverride: BigInt(before.usedBytes) + needed },
+    });
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId: otherId, revokedAt: null },
+    });
+    const results = await Promise.allSettled([
+      engine.materials.upload(otherId, session.id, png),
+      engine.materials.upload(otherId, session.id, png),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect((await engine.materials.summary(otherId)).availableBytes).toBe('0');
+    await f.database.storageAccount.update({
+      where: { userId: otherId },
+      data: { quotaOverride: null },
+    });
+    const newcomer = request.agent(f.app.getHttpServer());
+    const freshId = (
+      await write(newcomer, '/auth/register', {
+        username: 'material_first_use',
+        password: fixturePassword,
+      })
+    ).body.user.id as string;
+    expect(await f.database.storageAccount.findUnique({ where: { userId: freshId } })).toBeNull();
+    const freshSession = await f.database.session.findFirstOrThrow({
+      where: { userId: freshId, revokedAt: null },
+    });
+    const firstUploads = await Promise.all([
+      engine.materials.upload(freshId, freshSession.id, png),
+      engine.materials.upload(freshId, freshSession.id, png),
+    ]);
+    expect(firstUploads).toHaveLength(2);
+    expect((await engine.materials.summary(freshId)).usedBytes).toBe((needed * 2n).toString());
+  });
+  it('图片空间预留不足时不调用模型、不建订单或扣积分；文本仍可用，已有预留不受降额影响', async () => {
+    const before = await engine.materials.summary(userId);
+    await f.database.storageAccount.update({
+      where: { userId },
+      data: { quotaOverride: BigInt(before.usedBytes) + 1048576n },
+    });
+    const calls = upstream.state.calls.length,
+      requests = await f.database.aiRequest.count({ where: { userId } });
+    await write(
+      user,
+      '/generations',
+      { modelId: imageId, prompt: '不能发起收费调用', idempotencyKey: randomUUID() },
+      413,
+    );
+    expect(upstream.state.calls).toHaveLength(calls);
+    expect(await f.database.aiRequest.count({ where: { userId } })).toBe(requests);
+    const text = await create([]);
+    await engine.execute(text.view.id);
+    expect((await engine.view(text.view.id, userId)).status).toBe('SUCCEEDED');
+    await f.database.storageAccount.update({ where: { userId }, data: { quotaOverride: null } });
+    const image = await create([], imageId);
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('17039360');
+    await f.database.storageAccount.update({ where: { userId }, data: { quotaOverride: 1n } });
+    await engine.execute(image.view.id);
+    const done = await engine.view(image.view.id, userId);
+    expect(done.status).toBe('SUCCEEDED');
+    expect(done.assets[0]!.available).toBe(true);
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
+    await f.database.storageAccount.update({ where: { userId }, data: { quotaOverride: null } });
+  });
+  it('2 MiB 生成结果自动入库并按实际字节结算，复用、查询和重试不重复占用', async () => {
+    const bytes = await sharp(randomBytes(1024 * 700 * 3), {
+      raw: { width: 1024, height: 700, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+    });
+    const spy = vi
+      .spyOn(engine.transport, 'json')
+      .mockResolvedValueOnce({ data: [{ b64_json: bytes.toString('base64') }] });
+    const before = await engine.materials.summary(userId);
+    const { body, view } = await create([], imageId);
+    await engine.execute(view.id);
+    spy.mockRestore();
+    const result = await engine.view(view.id, userId);
+    const id = result.assets[0]!.id;
+    const files = await f.database.materialFile.findMany({ where: { materialId: id } });
+    const total = files.reduce((n, f) => n + f.sizeBytes, 0n);
     expect(
-      (await f.database.referenceImage.findUniqueOrThrow({ where: { id: failed.id } })).state,
-    ).toBe('DELETED');
-    const ids = Array.from({ length: 50 }, () => randomUUID());
-    await f.database.referenceImage.createMany({
-      data: ids.map((id) => ({
-        id,
-        userId: otherId,
-        state: 'READY',
-        storageDriver: 'local',
-        bucket: 'local',
-        region: 'local',
-        objectKey: `hotel-ai/users/${otherId}/references/${id}.png`,
-        contentType: 'image/png',
-        sizeBytes: 10485760n,
-        width: 32,
-        height: 24,
-        sha256: 'a'.repeat(64),
-        expiresAt: new Date(Date.now() + 86400000),
-      })),
+      BigInt((await engine.materials.summary(userId)).usedBytes) - BigInt(before.usedBytes),
+    ).toBe(total);
+    expect(files).toHaveLength(2);
+    expect((await engine.materials.detail(userId, id)).source).toBe('AIGC');
+    expect((await write(user, '/generations', body)).body.id).toBe(view.id);
+    await engine.execute(view.id);
+    const look = await engine.create(userId, session.id, {
+      modelId: textId,
+      prompt: '分析生成的图',
+      materialIds: [id],
+      idempotencyKey: randomUUID(),
     });
-    await upload(other, png, 429);
-    await f.database.referenceImage.updateMany({
-      where: { id: { in: ids } },
-      data: { state: 'DELETED', deletedAt: new Date() },
+    await engine.execute(look.id);
+    expect((await engine.view(look.id, userId)).status).toBe('SUCCEEDED');
+    expect((await engine.materials.summary(userId)).usedBytes).toBe(
+      (BigInt(before.usedBytes) + total).toString(),
+    );
+    await write(user, `/materials/${id}`, { name: '酒店图片最终版' }, 200, 'patch');
+    const search = (await user.get('/api/v1/materials?source=AIGC&search=最终版')).body;
+    expect(search.total).toBe(1);
+    expect(search.items[0].id).toBe(id);
+    expect(JSON.stringify(search)).not.toContain('objectKey');
+    await write(
+      user,
+      '/generations',
+      {
+        modelId: textId,
+        prompt: '拒绝混传',
+        referenceIds: [],
+        materialIds: [id],
+        idempotencyKey: randomUUID(),
+      },
+      400,
+    );
+    await write(user, `/materials/${id}`, {}, 200, 'delete');
+    await engine.materials.cleanup();
+    await user.get(`/api/v1/generations/assets/${id}/download`).expect(410);
+    expect((await engine.view(view.id, userId)).assets[0]!.available).toBe(false);
+    expect((await engine.view(view.id, userId)).charged).toBe('5');
+  });
+  it('超过 10 MiB 的生成图只保存一份参考派生文件，失败可恢复且复用不重复计容', async () => {
+    const bytes = await sharp(randomBytes(2304 * 1600 * 3), {
+      raw: { width: 2304, height: 1600, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    expect(bytes.length).toBeGreaterThan(10485760);
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId, revokedAt: null },
     });
+    const json = vi
+      .spyOn(engine.transport, 'json')
+      .mockResolvedValueOnce({ data: [{ b64_json: bytes.toString('base64') }] });
+    const image = await create([], imageId);
+    await engine.execute(image.view.id);
+    json.mockRestore();
+    const id = (await engine.view(image.view.id, userId)).assets[0]!.id;
+    const before = await engine.materials.summary(userId);
+    const original = f.storage.local.put.bind(f.storage.local);
+    const put = vi.spyOn(f.storage.local, 'put').mockImplementation(async (key, ...args) => {
+      if (key.endsWith('/reference.webp')) throw new Error('transient');
+      return original(key, ...args);
+    });
+    await expect(
+      engine.create(userId, session.id, {
+        modelId: textId,
+        prompt: '大图参考',
+        materialIds: [id],
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toThrow('参考图片处理未完成');
+    put.mockRestore();
+    expect(BigInt((await engine.materials.summary(userId)).reservedBytes)).toBeGreaterThan(0n);
+    await engine.materials.maintain(new Date(Date.now() + 61000));
+    const file = await f.database.materialFile.findUniqueOrThrow({
+      where: { materialId_role: { materialId: id, role: 'REFERENCE' } },
+    });
+    expect(file.state).toBe('READY');
+    expect(file.sizeBytes).toBeLessThanOrEqual(10485760n);
+    expect((await engine.materials.summary(userId)).usedBytes).toBe(
+      (BigInt(before.usedBytes) + file.sizeBytes).toString(),
+    );
+    for (let i = 0; i < 2; i++) {
+      const text = await engine.create(userId, session.id, {
+        modelId: textId,
+        prompt: '复用大图参考',
+        materialIds: [id],
+        idempotencyKey: randomUUID(),
+      });
+      await engine.execute(text.id);
+      expect((await engine.view(text.id, userId)).status).toBe('SUCCEEDED');
+    }
+    expect((await engine.materials.summary(userId)).usedBytes).toBe(
+      (BigInt(before.usedBytes) + file.sizeBytes).toString(),
+    );
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
+  });
+  it('存储写入中断保留原图并补齐缩略图，不重调模型；未知结果经核对结算，容量可校准', async () => {
+    const image = await create([], imageId);
+    const original = f.storage.local.put.bind(f.storage.local);
+    const put = vi.spyOn(f.storage.local, 'put').mockImplementation(async (key, ...args) => {
+      if (key.endsWith('/thumbnail.webp')) throw new Error('transient');
+      return original(key, ...args);
+    });
+    const calls = upstream.state.calls.length;
+    await engine.execute(image.view.id);
+    put.mockRestore();
+    expect((await engine.view(image.view.id, userId)).status).toBe('UNKNOWN');
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('17039360');
+    await engine.materials.maintain(new Date(Date.now() + 301000));
+    expect(upstream.state.calls.length - calls).toBe(1);
+    const output = (await engine.view(image.view.id, userId)).assets[0]!;
+    expect(output.available).toBe(true);
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
+    await write(admin, `/admin/generations/${image.view.id}/reconcile`, {
+      actualCredits: '5',
+      outcome: 'succeeded',
+      reason: '核对原上游请求与恢复的图片文件',
+    });
+    expect((await engine.view(image.view.id, userId)).charged).toBe('5');
+    const correct = await engine.materials.summary(userId);
+    await f.database.storageAccount.update({
+      where: { userId },
+      data: { usedBytes: { increment: 100n } },
+    });
+    await engine.materials.maintain();
+    expect((await engine.materials.summary(userId)).usedBytes).toBe(correct.usedBytes);
+    expect(
+      await f.database.auditLog.count({
+        where: { action: 'materials.capacity-reconciled', targetId: userId },
+      }),
+    ).toBeGreaterThan(0);
+  });
+  it('中断图片恢复持有文件租约，管理员同时结束未知请求也不会在删除后重写孤立文件', async () => {
+    const image = await create([], imageId);
+    const writeFile = f.storage.local.put.bind(f.storage.local);
+    const put = vi.spyOn(f.storage.local, 'put').mockImplementation(async (key, ...args) => {
+      if (key.endsWith('/thumbnail.webp')) throw new Error('transient');
+      return writeFile(key, ...args);
+    });
+    await engine.execute(image.view.id);
+    put.mockRestore();
+    const output = (await engine.view(image.view.id, userId)).assets[0]!;
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>((r) => {
+      entered = r;
+    });
+    const released = new Promise<void>((r) => {
+      release = r;
+    });
+    const readFile = f.storage.local.get.bind(f.storage.local);
+    const get = vi.spyOn(f.storage.local, 'get').mockImplementation(async (...args) => {
+      entered();
+      await released;
+      return readFile(...args);
+    });
+    const now = new Date(Date.now() + 301000);
+    const maintenance = engine.materials.maintain(now);
+    try {
+      await reading;
+      await write(user, `/materials/${output.id}`, {}, 409, 'delete');
+      await write(admin, `/admin/generations/${image.view.id}/reconcile`, {
+        actualCredits: '5',
+        outcome: 'failed',
+        reason: '核对失败结果并结束原上游请求',
+      });
+      expect((await engine.materials.detail(userId, output.id)).state).toBe('DELETING');
+    } finally {
+      release();
+      await maintenance;
+      get.mockRestore();
+    }
+    await f.database.$transaction((tx) =>
+      engine.materials.finishGeneration(tx, image.view.id, undefined, true),
+    );
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('17039360');
+    await engine.materials.cleanup(new Date(now.getTime() + 301000));
+    const files = await f.database.materialFile.findMany({ where: { materialId: output.id } });
+    for (const file of files)
+      await expect(f.storage.local.get(file.objectKey, 16777216)).rejects.toThrow();
+    expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
+    expect((await engine.materials.detail(userId, output.id)).state).toBe('DELETED');
+  });
+  it('上游结果未知时继续保护输入素材，完成核对后才允许删除', async () => {
+    const ref = (await upload()).body as ReferenceView;
+    const { view } = await create([ref.id]);
+    upstream.state.missingUsage = true;
+    try {
+      await engine.execute(view.id);
+    } finally {
+      upstream.state.missingUsage = false;
+    }
+    expect((await engine.view(view.id, userId)).status).toBe('UNKNOWN');
+    await write(user, `/materials/${ref.id}`, {}, 409, 'delete');
+    await write(admin, `/admin/generations/${view.id}/reconcile`, {
+      actualCredits: '17',
+      outcome: 'succeeded',
+      reason: '核对上游请求已结束并确认实际用量',
+    });
+    await write(user, `/materials/${ref.id}`, {}, 200, 'delete');
+    await engine.materials.cleanup();
+    expect((await engine.materials.detail(userId, ref.id)).state).toBe('DELETED');
   });
   it('超过上传频率时在解析 multipart 前拒绝，不调用图片解码或存储', async () => {
     const security = f.app.get(SecurityService);

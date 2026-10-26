@@ -56,7 +56,11 @@ export class GenerationController {
     return this.service.engine.references.download(req.identity.user.id, uuid(id));
   }
   @Delete('references/:id') removeReference(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.service.engine.references.remove(req.identity.user.id, uuid(id));
+    return this.service.engine.materials.remove(
+      req.identity.user.id,
+      uuid(id),
+      req.identity.session.id,
+    );
   }
   @Post() create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.create(req, body);

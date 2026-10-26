@@ -16,6 +16,7 @@ export interface GenerationInput {
   size: string;
   quality: string;
   referenceIds?: string[];
+  materialIds?: string[];
 }
 export interface AssetDownloadView {
   url: string;
@@ -33,7 +34,7 @@ export interface GenerationView {
   reserved: string;
   charged: string;
   text: string | null;
-  assets: { id: string; contentType: string; sizeBytes: string }[];
+  assets: { id: string; contentType: string; sizeBytes: string; available?: boolean }[];
   references: import('./references').ReferenceView[];
   usage: {
     inputTokens: string | null;

@@ -13,6 +13,8 @@ import { useDashboard } from './shell';
 import ReferencePicker from './reference-picker';
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import { imageSizeLabel } from '../../../../packages/contracts/src/images';
+import { asReference } from '../../../../packages/client/src/materials';
+import type { MaterialView } from '../../../../packages/contracts/src/materials';
 export default function Generation({ image = false }: { image?: boolean }) {
   const { summary, refresh } = useDashboard();
   const [models, setModels] = useState<GenerationModel[]>();
@@ -35,6 +37,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const [page, setPage] = useState(1);
   const key = useRef('');
   const active = useRef(true);
+  const prefilled = useRef(false);
   const model = models?.find((m) => m.id === modelId);
   const options = model?.imageSizes ?? [];
   const chosen = options.includes(option) ? option : 'auto';
@@ -44,7 +47,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
     maxOutputTokens,
     size: chosen ?? 'auto',
     quality: 'auto',
-    referenceIds: references.map((ref) => ref.id),
+    materialIds: references.map((ref) => ref.id),
   };
   function invalidate() {
     key.current = '';
@@ -70,6 +73,31 @@ export default function Generation({ image = false }: { image?: boolean }) {
   useEffect(() => {
     void loadHistory(page).catch((e) => setError(messageOf(e)));
   }, [page]); // 查询本人历史，翻页不会重新生成。
+  useEffect(() => {
+    if (!models || prefilled.current) return;
+    prefilled.current = true;
+    const query = new URLSearchParams(window.location.search);
+    const material = query.get('material');
+    const request = query.get('request');
+    if (material) {
+      const compatible = models.find((m) => m.maxReferenceImages > 0);
+      if (!compatible) {
+        setError('当前没有支持图片输入的模型');
+        return;
+      }
+      setModelId(compatible.id);
+      void api<MaterialView>(`/materials/${encodeURIComponent(material)}`)
+        .then((m) => {
+          if (m.state !== 'READY') throw new Error('素材不可用');
+          if (active.current)
+            setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
+        })
+        .catch((e) => setError(messageOf(e)));
+    } else if (request)
+      void api<GenerationView>(`/generations/${encodeURIComponent(request)}`)
+        .then(setCurrent)
+        .catch((e) => setError(messageOf(e)));
+  }, [models]);
   useEffect(() => {
     if (!current || !['PENDING', 'RUNNING'].includes(current.status)) return;
     const timer = setInterval(() => {
@@ -271,7 +299,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
           {(current.references ?? []).map((ref, index) => (
             <p key={ref.id}>
               参考图 {index + 1} · {ref.width} × {ref.height} ·{' '}
-              {ref.available ? `保留至 ${date(ref.expiresAt)}` : '参考图已过期或删除'}{' '}
+              {ref.available ? '已存入素材库' : '素材已删除或不可用'}{' '}
               {ref.available && (
                 <button className="text-link" onClick={() => void getDownload(ref.id, true)}>
                   查看参考图
@@ -287,8 +315,13 @@ export default function Generation({ image = false }: { image?: boolean }) {
             </p>
           )}
           {current.assets.map((a) => (
-            <button key={a.id} className="outline" onClick={() => void getDownload(a.id)}>
-              查看图片与下载
+            <button
+              key={a.id}
+              disabled={a.available === false}
+              className="outline"
+              onClick={() => void getDownload(a.id)}
+            >
+              {a.available === false ? '素材已删除或暂不可用' : '查看图片与下载'}
             </button>
           ))}
           {download && (

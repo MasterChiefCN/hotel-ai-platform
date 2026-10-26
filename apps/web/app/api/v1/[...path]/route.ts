@@ -3,6 +3,7 @@ import {
   REFERENCE_UPLOAD_PATH,
   REFERENCE_UPLOAD_BODY_LIMIT,
 } from '../../../../../../packages/contracts/src/references';
+import { MATERIAL_UPLOAD_PATH } from '../../../../../../packages/contracts/src/materials';
 export const dynamic = 'force-dynamic';
 async function proxy(request: Request) {
   const incoming = new URL(request.url);
@@ -30,7 +31,8 @@ async function proxy(request: Request) {
   let body: ArrayBuffer | undefined;
   if (!['GET', 'HEAD'].includes(request.method)) {
     const maximum =
-      request.method === 'POST' && incoming.pathname === REFERENCE_UPLOAD_PATH
+      request.method === 'POST' &&
+      [REFERENCE_UPLOAD_PATH, MATERIAL_UPLOAD_PATH].includes(incoming.pathname)
         ? REFERENCE_UPLOAD_BODY_LIMIT
         : 65536;
     if (Number(request.headers.get('content-length') ?? 0) > maximum)

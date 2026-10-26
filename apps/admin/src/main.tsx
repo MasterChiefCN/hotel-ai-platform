@@ -30,6 +30,7 @@ const Storage = lazy(() => import('./storage'));
 const Announcements = lazy(() => import('./announcements'));
 const Generation = lazy(() => import('./generation'));
 const SocialLogin = lazy(() => import('./social-login'));
+const Materials = lazy(() => import('./materials'));
 const modules = [
   {
     key: 'generation',
@@ -72,6 +73,13 @@ const modules = [
     group: '系统设置',
     icon: 'cube',
     keywords: 'storage cos local 腾讯云 对象存储 文件 本地 设置',
+  },
+  {
+    key: 'materials',
+    label: '素材库管理',
+    group: '平台管理',
+    icon: 'image',
+    keywords: 'material asset media quota 素材 图片 容量 配额',
   },
   {
     key: 'smtp',
@@ -354,6 +362,8 @@ function App() {
               <Smtp user={user} onRefresh={reload} />
             ) : selected === 'storage' ? (
               <Storage />
+            ) : selected === 'materials' ? (
+              <Materials />
             ) : selected === 'social-login' ? (
               <SocialLogin />
             ) : selected === 'channels' ? (

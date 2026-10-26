@@ -46,7 +46,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。新增微信登录与账号关联后共 40 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
+User 是业务数据和计费归属边界。新增素材库后共 46 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 
@@ -105,3 +105,5 @@ User 是业务数据和计费归属边界。新增微信登录与账号关联后
 新增第十四份迁移 202610260002_postpaid_generation：CreditReservation 新增 billingMode，旧记录默认 RESERVED 并保留；POSTPAID 凭据只能在完成后以实际金额 SETTLED，可为零且必须带 resolvedAt。SETTLE 流水兼容 deltaHeld=0 的直接扣费和旧冻结结算，其他资金/只追加约束不变。已有模型默认比例统一为 auto 并加入 SQL 限制，价格和旧冻结/分配/流水不回写，仍为 40 张表。部署同步更新 API、Worker、用户端和管理后台。
 
 新增第十五份迁移 202610260003_capped_generation_charge：POSTPAID 凭据允许 0 ≤ settled ≤ amount，amount 保存完整计价、settled 保存实际扣除，差额免收不形成欠款；RESERVED 与账本约束不变，不改写旧记录。余额、流水和用量快照继续同事务落库，仍为 40 张表。
+
+新增第十六份迁移 202610260004_material_library：MaterialSettings、StorageAccount、Material、MaterialFile、StorageReservation、RequestMaterial，合计 46 张表。原图/缩略图/参考派生保存实际位置与计容状态，配额默认 1 GiB、可单用户覆盖；内部容量预留与积分独立。旧 ReferenceImage/Asset/RequestReference 保留 ID 和原位置并映射，不再使用旧期限；请求、账本、墓碑只追加或保留。SQL 校验同用户复合外键、文件/容量范围、不可变位置/摘要与不可逆删除。升级先停止旧 API/Worker 和前端，迁移后统一更新，见 MATERIALS.md。

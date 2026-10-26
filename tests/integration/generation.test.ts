@@ -537,7 +537,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       const r = await create(user, imageId);
       await engine.execute(r.view.id);
       const asset = (await engine.view(r.view.id, userId)).assets[0]!;
-      expect(bytes.size).toBe(1);
+      expect(bytes.size).toBe(2);
       await stranger.get(`/api/v1/generations/assets/${asset.id}/download`).expect(404);
       expect(original).not.toHaveBeenCalled();
       expect(

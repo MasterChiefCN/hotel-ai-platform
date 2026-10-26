@@ -87,3 +87,7 @@ CI 的 verify 作业先执行全部测试及构建，数量与覆盖见 CI.md。
 所有分支和 PR 都做构建/验证；仅 main 的 push 或 main 上手动触发成功后发布 GHCR。使用 GITHUB_TOKEN 和 packages:write，不额外要求保存 PAT。推送的正是已验证镜像。latest 会随 main 前进，SHA 标签用于定位版本；不会自动更新任何线上服务器。
 
 参考：[Docker 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)、[GitHub GHCR 发布](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)。
+
+## 素材库版本升级
+
+第十六份迁移将历史参考图与生成图片统一纳入素材库。升级前先停止旧 API、Worker、用户端和后台，等待旧到期清理/写入退出，再备份、应用迁移并同步更新全部组件。deploy.sh update 已先停止应用；手动/1Panel 更新也须遵循该顺序，不能让旧 Worker 与迁移并行。素材默认 1 GiB，超额不删旧图；检查并取消云端对正常素材前缀的按天强制删除生命周期。公开 CDN 仍不自动刷新。详见 [素材库](MATERIALS.md)。

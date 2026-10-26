@@ -59,6 +59,8 @@ model User {
   subscriptions      Subscription[]
   account            CreditAccount?
   assets             Asset[]
+  materials          Material[]
+  storageAccount     StorageAccount?
   referenceImages    ReferenceImage[]
   orders             Order[]
   externalIdentities ExternalIdentity[]
@@ -454,6 +456,7 @@ model AiRequest {
   attempts        AiAttempt[]
   job             GenerationJob?
   references      RequestReference[]
+  materials       RequestMaterial[]
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
@@ -531,6 +534,7 @@ model Asset {
   job           GenerationJob? @relation(fields: [jobId, userId], references: [id, userId], onDelete: Restrict)
 
   @@unique([bucket, objectKey])
+  @@unique([id, userId])
   @@index([userId, createdAt])
 }
 
@@ -713,4 +717,95 @@ model OutboxEvent {
   lastError      String?   @db.VarChar(60)
 
   @@index([publishedAt, createdAt])
+}
+
+model MaterialSettings {
+  id                String @id @default("default")
+  defaultQuotaBytes BigInt @default(1073741824)
+  revision          Int    @default(1)
+}
+
+model StorageAccount {
+  userId        String   @id @db.Uuid
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  usedBytes     BigInt   @default(0)
+  reservedBytes BigInt   @default(0)
+  quotaOverride BigInt?
+  revision      Int      @default(1)
+  checkedAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([checkedAt])
+}
+
+model Material {
+  id                String            @id @default(uuid()) @db.Uuid
+  userId            String            @db.Uuid
+  user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  source            String            @db.VarChar(10)
+  name              String            @db.VarChar(120)
+  state             String            @default("UPLOADING") @db.VarChar(20)
+  width             Int?
+  height            Int?
+  requestId         String?           @db.Uuid
+  legacyReferenceId String?           @unique @db.Uuid
+  legacyAssetId     String?           @unique @db.Uuid
+  indexed           Boolean           @default(true)
+  cleanupToken      String?           @db.Uuid
+  leaseUntil        DateTime?         @db.Timestamptz(3)
+  cleanupError      String?           @db.VarChar(60)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  deletedAt         DateTime?         @db.Timestamptz(3)
+  files             MaterialFile[]
+  references        RequestMaterial[]
+
+  @@unique([id, userId])
+  @@index([userId, createdAt, id])
+  @@index([state, leaseUntil])
+}
+
+model MaterialFile {
+  id            String   @id @default(uuid()) @db.Uuid
+  materialId    String   @db.Uuid
+  userId        String   @db.Uuid
+  material      Material @relation(fields: [materialId, userId], references: [id, userId], onDelete: Restrict)
+  role          String   @db.VarChar(20)
+  storageDriver String   @db.VarChar(10)
+  bucket        String
+  region        String
+  objectKey     String
+  contentType   String   @db.VarChar(30)
+  sizeBytes     BigInt
+  sha256        String?  @db.Char(64)
+  state         String   @default("PENDING") @db.VarChar(20)
+  accounted     Boolean  @default(false)
+
+  @@unique([materialId, role])
+  @@unique([storageDriver, bucket, objectKey])
+  @@index([userId, state])
+}
+
+model StorageReservation {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  operation  String   @unique @db.VarChar(160)
+  requestId  String?  @unique @db.Uuid
+  materialId String?  @db.Uuid
+  amount     BigInt
+  state      String   @default("HELD") @db.VarChar(20)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, state])
+}
+
+model RequestMaterial {
+  requestId  String    @db.Uuid
+  materialId String    @db.Uuid
+  userId     String    @db.Uuid
+  position   Int
+  request    AiRequest @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
+  material   Material  @relation(fields: [materialId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@id([requestId, materialId])
+  @@unique([requestId, position])
+  @@index([materialId])
 }

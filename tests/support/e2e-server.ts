@@ -55,6 +55,19 @@ async function main() {
       });
   }, 100);
   const localKey = 'hotel-ai/users/browser-fixture/test.txt';
+  let maintainingMaterials = false;
+  const materialPump = setInterval(() => {
+    if (maintainingMaterials) return;
+    maintainingMaterials = true;
+    const task = engine.materials.maintain().then(() => undefined);
+    running.add(task);
+    void task
+      .catch(() => console.error('测试素材维护失败'))
+      .finally(() => {
+        running.delete(task);
+        maintainingMaterials = false;
+      });
+  }, 1000);
   await fixture.storage.local.put(localKey, Buffer.from('browser-local-storage'), 'text/plain');
   const localDownload = await fixture.storage.local.signedDownloadUrl(localKey, 3600);
   const mailbox = createServer((req, res) => {
@@ -118,6 +131,7 @@ async function main() {
   await new Promise<void>((resolve) => mailbox.listen(43401, '127.0.0.1', resolve));
   const close = async () => {
     clearInterval(pump);
+    clearInterval(materialPump);
     await Promise.allSettled(running);
     mailbox.close();
     await fixture.close();

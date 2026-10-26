@@ -1,6 +1,6 @@
 # 文件存储与腾讯云 COS
 
-参考图上传和清理已接入，默认未使用 24 小时、已使用 7 天（可配置）；生成结果不随参考图过期删除。CDN 缓存按云端 TTL 自行过期，保留、缓存与生命周期边界见 [参考图说明](REFERENCE-IMAGES.md)。
+上传和生成图片统一为长期素材库，不按天清理；默认每人 1 GiB，个人配额和主动删除见 MATERIALS.md。CDN 缓存按云端 TTL 自行过期，保留、缓存与生命周期边界见 [参考图说明](REFERENCE-IMAGES.md)。
 
 默认使用本地磁盘，无需任何云账号；腾讯云 COS 只在后台配置并主动启用后用于新文件。生产环境也支持本地存储。内存适配器只保留给测试，不作为部署选项。
 
@@ -41,10 +41,10 @@ CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临�
 - 开发默认目录 .dev-data/storage，可通过服务端 STORAGE_LOCAL_DIR 指定目录。Docker 固定 /app/data/storage，由 API、Worker 共用 storage_data 命名卷；非 root 写入，容器停止、重建和镜像升级不丢文件。
 - 本地对象以单文件封装元数据和内容，同目录临时写入后原子替换。对象键拒绝路径穿越、反斜杠和空路径段；不跟随目录/文件符号链接访问其他路径。
 - 本地文件不挂公开静态目录。仅内部签发短期 HMAC 下载链接，经 /api/v1/storage/local-download 验签后流式读取；默认 300 秒，最多 3600 秒。响应强制 attachment、nosniff 和 no-store，两个前端代理保留这些约束。链接持有者可在有效期内下载。内置后台 Nginx 不记录该下载路径；外层 1Panel/Nginx/网关也应关闭此路径的访问日志或去掉查询参数，避免记录完整签名链接。
-- StorageManager.forWrite 每次读取数据库开关，返回 store、driver、bucket、region、prefix 的快照。调用方一次请求使用同一快照，Asset 保存实际 storageDriver/bucket/region/objectKey。forAsset 按素材原位置选存储，不能用当前默认驱动猜测旧文件位置。
+- StorageManager.forWrite 每次读取数据库开关，返回 store、driver、bucket、region、prefix 的快照。调用方一次请求使用同一快照，MaterialFile 保存实际 storageDriver/bucket/region/objectKey，历史 Asset 映射保留。forAsset 按素材原位置选存储，不能用当前默认驱动猜测旧文件位置。
 - 关闭 COS 不会删除或迁移云文件，本地旧文件也不随开启 COS 而迁移。旧 COS 文件仍用后台保存的凭据访问原桶；换桶/换凭据后须保留这些凭据对历史位置的权限。当前不提供自动迁移、历史凭据管理或自动轮换。
 
-对象键：hotel-ai/users/<userId>/<随机 UUID>.<扩展名>。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；生成模块的 `/generations/assets/:id/download` 先检查 Asset.userId，再通过 forAsset 取得链接。API 返回 `{url, expiresIn}`：本地或 COS 源站签名为 300 秒，公开 CDN 为 NULL；两端图片预览与下载共用此 URL，并准确显示链接类型。当前没有任意 key 的公开签名、上传或删除入口，图片生成与素材权限见 GENERATION.md。
+新素材对象键：hotel-ai/users/<userId>/materials/<素材 UUID>/<original|thumbnail|reference>.<扩展名>，旧位置保留。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；素材服务的 `/materials/:id/download` 与兼容生成下载先检查 Material.userId 及 READY 状态，再通过 forAsset 取得链接。API 返回 `{url, expiresIn}`：本地或 COS 源站签名为 300 秒，公开 CDN 为 NULL；两端图片预览与下载共用此 URL，并准确显示链接类型。当前没有任意 key 的公开签名、上传或删除入口，图片生成与素材权限见 GENERATION.md。
 
 ## 部署与备份
 

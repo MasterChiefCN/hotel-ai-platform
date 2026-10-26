@@ -1,0 +1,52 @@
+export const MATERIAL_UPLOAD_PATH = '/api/v1/materials';
+export const MATERIAL_IMAGE_MAX_BYTES = 16 * 1024 * 1024;
+export const MATERIAL_THUMB_MAX_BYTES = 256 * 1024;
+export const MATERIAL_GENERATION_RESERVE = MATERIAL_IMAGE_MAX_BYTES + MATERIAL_THUMB_MAX_BYTES;
+export interface MaterialView {
+  id: string;
+  name: string;
+  source: 'UPLOAD' | 'AIGC';
+  state: string;
+  width: number | null;
+  height: number | null;
+  contentType: string;
+  sizeBytes: string;
+  totalBytes: string;
+  createdAt: string;
+  requestId: string | null;
+  thumbnailUrl: string | null;
+  cleanupError: string | null;
+}
+export interface MaterialSummary {
+  quotaBytes: string;
+  usedBytes: string;
+  reservedBytes: string;
+  availableBytes: string;
+  uploadBytes: string;
+  generatedBytes: string;
+  count: number;
+  revision: number;
+  quotaOverride: string | null;
+}
+export interface MaterialPage {
+  items: MaterialView[];
+  page: number;
+  total: number;
+}
+export interface MaterialSettingsView {
+  defaultQuotaBytes: string;
+  revision: number;
+}
+export interface MaterialUsagePage {
+  items: (MaterialSummary & { userId: string; username: string; email: string | null })[];
+  total: number;
+  page: number;
+  totals: { usedBytes: string; count: number; fullUsers: number; pending: number; failed: number };
+}
+export function storageSize(value: string | number | bigint) {
+  const bytes = Number(value);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}

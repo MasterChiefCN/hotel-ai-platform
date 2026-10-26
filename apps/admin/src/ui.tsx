@@ -2,6 +2,12 @@ import type { ReactNode } from 'react';
 import { Tag } from 'antd';
 
 const paths = {
+  image: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="m3 17 6-7 12 11M17 7h.01" />
+    </>
+  ),
   home: <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3V10Z" />,
   lock: (
     <>

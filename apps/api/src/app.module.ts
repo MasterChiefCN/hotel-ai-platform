@@ -45,12 +45,19 @@ import { StorageController, LocalDownloadController } from './modules/storage/st
 import { StorageService, CosConnectionProbe } from './modules/storage/storage.service';
 import { GenerationService, ReferenceUploadGuard } from './modules/generation/generation.service';
 import {
+  MaterialsController,
+  AdminMaterialsController,
+} from './modules/materials/materials.controller';
+import { MaterialsService } from './modules/materials/materials.service';
+import {
   AdminGenerationController,
   GenerationController,
 } from './modules/generation/generation.controller';
 
 @Module({
   controllers: [
+    MaterialsController,
+    AdminMaterialsController,
     HealthController,
     GenerationController,
     AdminGenerationController,
@@ -71,6 +78,7 @@ import {
     AdminAnnouncementsController,
   ],
   providers: [
+    MaterialsService,
     InfrastructureService,
     GenerationService,
     ReferenceUploadGuard,

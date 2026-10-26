@@ -9,7 +9,7 @@ export interface ReferenceView {
   sizeBytes: string;
   width: number;
   height: number;
-  expiresAt: string;
+  expiresAt: string | null;
   available: boolean;
   cleanupError: string | null;
 }
