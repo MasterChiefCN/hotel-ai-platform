@@ -64,6 +64,8 @@ SMTP 开启后，注册邮箱验证、主动绑定邮箱和找回密码需要邮
 
 写请求须 JSON + 精确 Origin 白名单 + 签名且绑定会话的 CSRF Cookie/请求头；登录和注册同样受保护。用户端 Next.js 运行时代理、后台 Vite/Nginx 代理统一使用同源 `/api/v1`，不把 Cookie 存到 localStorage。响应禁止缓存，错误不透出 ORM 查询参数或 SMTP 上游信息。
 
+`GET /auth/csrf` 复用当前 Cookie 中签名、会话绑定及一小时有效期均通过的凭证，不重复设置 Cookie，不延长原凭证寿命；缺失、过期、未来时间、篡改或其他会话的凭证重新签发。前端 JSON、文本流及参考图上传合并同一轮正在进行的凭证获取请求，完成或失败后释放，不永久缓存凭证；登录/登出后下一轮仍从当前 Cookie 获取。避免并发获取各自轮换 Cookie，导致写请求头与 Cookie 不一致。写入失败不自动重发业务请求，来源、签名、有效期和会话授权检查保持必需。
+
 WEB_ORIGIN/ADMIN_ORIGIN 是浏览器实际入口（协议、域名/IP、端口），不限制客户端来源 IP 为 127.0.0.1。部署向导和 configure 命令均可设置，见 docs/DEPLOY.md。Cookie 根据对应的已配置外部入口协议设置 Secure；HTTPS 反代即使到容器的跳转是 HTTP 仍使用 Secure，内网 HTTP 入口不强制 Secure。前端代理覆盖固定 X-Hotel-Client 标记，仅用于 GET 时选择用户端/后台的 Cookie 协议，不参与授权；来源校验不从 X-Forwarded-Host/Proto 或 Host 推测任意合法域名。拒绝入口配置与 CSRF Cookie 错误时返回可区分的诊断。
 
 当前服务端模块位于 `apps/api/src/modules/{identity,mail,platform,channels}`。接口前缀 `/api/v1`：认证 `/auth/*`，用户管理 `/admin/users`，邮件配置 `/admin/smtp`，渠道 `/admin/channels`，平台模型 `/admin/models`。所有工作空间、酒店、成员和邀请接口均已删除，返回 404。API 直接访问亦须 Cookie 和写操作 CSRF。

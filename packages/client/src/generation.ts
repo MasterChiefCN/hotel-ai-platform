@@ -1,15 +1,15 @@
-import { api, ApiError } from './index';
+import { ApiError, getCsrfToken } from './index';
 import { SseParser } from '../../contracts/src/sse';
 import type { GenerationView } from '../../contracts/src/generation';
 export async function streamGeneration(
   id: string,
   delta: (text: string) => void,
 ): Promise<GenerationView> {
-  const csrf = await api<{ csrfToken: string }>('/auth/csrf');
+  const csrf = await getCsrfToken();
   const response = await fetch(`/api/v1/generations/${encodeURIComponent(id)}/stream`, {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrf.csrfToken },
+    headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrf },
     body: '{}',
   });
   if (!response.ok || !response.body)

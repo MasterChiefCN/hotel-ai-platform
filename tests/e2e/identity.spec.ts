@@ -1082,6 +1082,14 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
   });
   const context = await browser.newContext();
   const subscriber = await context.newPage();
+  const nativeResponses: number[] = [];
+  subscriber.on('response', (response) => {
+    if (
+      response.request().method() === 'POST' &&
+      /\/api\/v1\/billing\/orders\/[^/]+\/wechat$/.test(new URL(response.url()).pathname)
+    )
+      nativeResponses.push(response.status());
+  });
   try {
     await register(subscriber, 'wechat_browser_user');
     await subscriber.goto(`${web}/pricing`);
@@ -1170,6 +1178,9 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     await expect(pay.getByRole('img', { name: '微信支付二维码' })).toBeVisible();
     await pay.getByRole('button', { name: '稍后在订阅订单中继续', exact: true }).click();
     await expect(pay).toBeHidden();
+    // 同时覆盖开发模式的重复 effect：被清理的请求也不能因 Cookie 竞争而返回 403。
+    expect(nativeResponses.length).toBeGreaterThanOrEqual(3);
+    expect(nativeResponses.every((status) => status === 201)).toBe(true);
   } finally {
     await context.close();
   }

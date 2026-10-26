@@ -68,6 +68,10 @@ export class SecurityService {
     res.clearCookie(CSRF_COOKIE, this.cookieOptions(req));
   }
   csrf(req: Request, res: Response) {
+    const current = cookie(req, CSRF_COOKIE);
+    res.setHeader('Cache-Control', 'no-store');
+    // 同一会话的有效凭证保持稳定，避免其他页面的 GET 覆盖正在提交的 Cookie。
+    if (this.validCsrf(req, current)) return { csrfToken: current };
     const payload = `${randomToken()}.${Date.now()}`;
     const signature = keyedHash(
       this.infra.env.CHANNEL_ENCRYPTION_KEY,
@@ -76,8 +80,27 @@ export class SecurityService {
     );
     const token = `${payload}.${signature}`;
     res.cookie(CSRF_COOKIE, token, { ...this.cookieOptions(req), maxAge: 3600000 });
-    res.setHeader('Cache-Control', 'no-store');
     return { csrfToken: token };
+  }
+  private validCsrf(req: Request, token: string) {
+    const parts = token.split('.');
+    const [nonce, timestamp, signature] = parts;
+    const age = Date.now() - Number(timestamp);
+    if (
+      parts.length !== 3 ||
+      !nonce ||
+      !signature ||
+      !Number.isFinite(age) ||
+      age < 0 ||
+      age > 3600000
+    )
+      return false;
+    const expected = keyedHash(
+      this.infra.env.CHANNEL_ENCRYPTION_KEY,
+      'csrf',
+      `${tokenHash(cookie(req, SESSION_COOKIE))}.${nonce}.${timestamp}`,
+    );
+    return safeEqual(signature, expected);
   }
   checkCsrf(req: Request) {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
@@ -97,22 +120,7 @@ export class SecurityService {
       throw new ForbiddenException(
         'CSRF Cookie 缺失或不匹配，请刷新页面；若仍失败，请检查部署访问地址的 HTTP/HTTPS 设置',
       );
-    const [nonce, timestamp, signature] = token.split('.');
-    const age = Date.now() - Number(timestamp);
-    const expected = keyedHash(
-      this.infra.env.CHANNEL_ENCRYPTION_KEY,
-      'csrf',
-      `${tokenHash(cookie(req, SESSION_COOKIE))}.${nonce}.${timestamp}`,
-    );
-    if (
-      !nonce ||
-      !signature ||
-      !Number.isFinite(age) ||
-      age < 0 ||
-      age > 3600000 ||
-      !safeEqual(signature, expected)
-    )
-      throw new ForbiddenException('CSRF 凭证无效，请刷新后重试');
+    if (!this.validCsrf(req, token)) throw new ForbiddenException('CSRF 凭证无效，请刷新后重试');
   }
   async authenticate(req: AuthRequest) {
     const token = cookie(req, SESSION_COOKIE);

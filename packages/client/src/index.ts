@@ -7,16 +7,34 @@ export class ApiError extends Error {
     super(message);
   }
 }
+let pendingCsrf: Promise<string> | undefined;
+
+// 只合并正在获取的凭证，不跨请求轮次缓存；登录/登出后仍从当前 Cookie 获取。
+export async function getCsrfToken(): Promise<string> {
+  if (!pendingCsrf)
+    pendingCsrf = (async () => {
+      const response = await fetch('/api/v1/auth/csrf', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new ApiError('暂时无法连接账号服务', response.status);
+      const csrf = (await response.json()) as { csrfToken?: unknown };
+      if (typeof csrf.csrfToken !== 'string' || !csrf.csrfToken)
+        throw new ApiError('暂时无法连接账号服务', 503);
+      return csrf.csrfToken;
+    })();
+  const request = pendingCsrf;
+  try {
+    return await request;
+  } finally {
+    if (pendingCsrf === request) pendingCsrf = undefined;
+  }
+}
+
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== 'GET') {
-    const response = await fetch('/api/v1/auth/csrf', {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!response.ok) throw new ApiError('暂时无法连接账号服务', response.status);
-    const csrf = (await response.json()) as { csrfToken: string };
-    headers['x-csrf-token'] = csrf.csrfToken;
+    headers['x-csrf-token'] = await getCsrfToken();
     headers['Content-Type'] = 'application/json';
   }
   const response = await fetch(`/api/v1${path}`, {

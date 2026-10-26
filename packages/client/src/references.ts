@@ -1,4 +1,4 @@
-import { ApiError } from './index';
+import { ApiError, getCsrfToken } from './index';
 import {
   REFERENCE_MAX_BYTES,
   REFERENCE_UPLOAD_PATH,
@@ -11,17 +11,12 @@ export async function uploadReference(
 ): Promise<ReferenceView> {
   if (!file.size || file.size > REFERENCE_MAX_BYTES)
     throw new ApiError('参考图不能超过 10 MiB', 400);
-  const response = await fetch('/api/v1/auth/csrf', {
-    credentials: 'same-origin',
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new ApiError('暂时无法连接账号服务', response.status);
-  const csrf = (await response.json()) as { csrfToken: string };
+  const csrf = await getCsrfToken();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', REFERENCE_UPLOAD_PATH);
     xhr.timeout = 60000;
-    xhr.setRequestHeader('x-csrf-token', csrf.csrfToken);
+    xhr.setRequestHeader('x-csrf-token', csrf);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) progress(Math.round((event.loaded / event.total) * 100));
     };
