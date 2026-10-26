@@ -8,6 +8,7 @@
 - [架构与模块边界](docs/ARCHITECTURE.md)
 - [数据库与 ER 图](docs/DATABASE.md)
 - [账号、权限分级与可选邮件验证](docs/IDENTITY.md)
+- [品牌邮件、模板预览与投递兼容](docs/MAIL.md)
 - [微信登录与账号关联](docs/WECHAT-LOGIN.md)
 - [积分与订阅规则](docs/BILLING.md)
 - [微信 Native 支付与对账](docs/WECHAT-PAY.md)

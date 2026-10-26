@@ -13,6 +13,7 @@ import {
 } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
 import { PageHeading } from './ui';
+import MailPreviewDialog from './mail-preview';
 import type {
   SmtpView,
   UserView,
@@ -24,6 +25,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
   useEffect(() => {
     api<SmtpView>('/admin/smtp')
@@ -161,7 +163,14 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
           </Form>
         </Card>
         <div className="settings-grid">
-          <Card title="测试发信">
+          <Card
+            title="测试发信"
+            extra={
+              <Button type="link" onClick={() => setPreviewOpen(true)}>
+                邮件模板预览
+              </Button>
+            }
+          >
             <Form
               name="smtp-test"
               layout="inline"
@@ -245,6 +254,7 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
           </Card>
         </div>
       </Space>
+      {previewOpen && <MailPreviewDialog onClose={() => setPreviewOpen(false)} />}
     </>
   );
 }

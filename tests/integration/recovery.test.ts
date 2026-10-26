@@ -3,6 +3,8 @@ import request from 'supertest';
 import { fixturePassword, testApplication } from '../support/application';
 import { hashPassword, tokenHash, verifyPassword } from '../../packages/security/src';
 import { VerificationService } from '../../apps/api/src/modules/identity/verification.service';
+import { encryptSecret } from '../../packages/security/src';
+import { randomUUID } from 'node:crypto';
 
 type Agent = ReturnType<typeof request.agent>;
 const newPassword = 'Recovered-password-2026!';
@@ -119,6 +121,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     expect((await f.recoveryMailer.tick()).sent).toBe(1);
     expect(f.messages).toHaveLength(count + 1);
     expect(f.messages.at(-1)?.to).toBe(good.email);
+    expect(f.messages.at(-1)?.html).toContain(`>${f.code(good.email)}</td>`);
     expect(JSON.stringify(event.payload)).not.toContain(f.code(good.email));
   });
 
@@ -170,6 +173,10 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     const notification = f.messages.filter((m) => m.to === user.email).at(-1)!;
     expect(notification.text).toContain('密码已重置');
     expect(notification.text).not.toContain(newPassword);
+    expect(notification.html).toContain('所有设备已退出登录');
+    expect(notification.html).toContain('href="http://localhost:3000/login"');
+    expect(notification.html).not.toContain(newPassword);
+    expect(notification.html).not.toContain(`>${code}</td>`);
     expect(
       await f.database.auditLog.count({
         where: { action: 'user.reset-password', targetId: user.id },
@@ -303,6 +310,35 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     expect(saved.payload).toEqual({});
     expect(f.messages.some((m) => m.to === user.email)).toBe(false);
     expect((await f.recoveryMailer.tick()).failed).toBe(0);
+  });
+
+  it('升级前已排队的纯文本邮件仍可投递，正文不解释为 HTML，投递后清除密文', async () => {
+    const id = randomUUID();
+    const legacy = {
+      to: 'legacy@example.test',
+      subject: '旧版通知',
+      text: '旧版通知 <script>不是 HTML</script>',
+    };
+    await f.database.outboxEvent.create({
+      data: {
+        id,
+        topic: 'auth.recovery-mail',
+        dedupeKey: `recovery:${id}`,
+        payload: {
+          encryptedMessage: encryptSecret(
+            JSON.stringify(legacy),
+            '1'.repeat(64),
+            `recovery-mail:${id}`,
+          ),
+        },
+      },
+    });
+    expect((await f.recoveryMailer.tick()).sent).toBe(1);
+    const sent = f.messages.find((m) => m.to === legacy.to)!;
+    expect(sent.text).toBe(legacy.text);
+    expect(sent.html).toBe('');
+    expect(sent.images).toHaveLength(0);
+    expect((await f.database.outboxEvent.findUniqueOrThrow({ where: { id } })).payload).toEqual({});
   });
 
   it('验证完成后密码或认证策略变化也不能覆盖新密码或恢复旧挑战', async () => {

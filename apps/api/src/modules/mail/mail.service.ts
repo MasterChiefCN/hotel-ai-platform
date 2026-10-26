@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { encryptSecret } from '../../../../../packages/security/src';
 import { sendPlatformMail } from '../../../../../packages/mail/src';
+import type { PlatformMail } from '../../../../../packages/mail/src/templates';
 import { emailSchema, parse } from '../validation';
 
 const smtpSchema = z
@@ -119,9 +120,9 @@ export class MailService {
     });
     return this.getSettings();
   }
-  async send(to: string, subject: string, text: string, allowDisabled = false) {
+  async send(to: string, message: PlatformMail, allowDisabled = false) {
     try {
-      await sendPlatformMail(this.infra.database, this.infra.env, to, subject, text, allowDisabled);
+      await sendPlatformMail(this.infra.database, this.infra.env, to, message, allowDisabled);
     } catch {
       // 不透出上游响应：其中可能包含账号、凭据或邮件正文。
       throw new ServiceUnavailableException('邮件投递失败，请联系管理员检查 SMTP 配置');

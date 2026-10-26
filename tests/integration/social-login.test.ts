@@ -632,6 +632,10 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     expect(
       f.messages.some((message) => message.to === email && message.text.includes('账号已关联微信')),
     ).toBe(true);
+    expect(
+      f.messages.find((message) => message.to === email && message.text.includes('账号已关联微信'))!
+        .html,
+    ).toContain('微信关联成功');
   });
   it('重新扫码取消仍在换码的旧流程，迟到结果不能建立登录会话', async () => {
     await enable();

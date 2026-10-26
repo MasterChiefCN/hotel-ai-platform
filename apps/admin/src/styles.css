@@ -996,6 +996,52 @@ select {
 .settings-grid .ant-form-inline .ant-btn {
   align-self: start;
 }
+.mail-preview-toolbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 22px 0;
+}
+.mail-preview-modal .ant-modal-body {
+  max-height: 75dvh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.mail-template-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 260px;
+  max-width: 100%;
+}
+.mail-preview-subject {
+  overflow-wrap: anywhere;
+}
+.mail-preview-stage {
+  background: #f3f3f0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  overflow: hidden;
+}
+.mail-preview-frame {
+  display: block;
+  width: 100%;
+  height: 870px;
+  border: 0;
+  margin: 0 auto;
+  background: #fafaf8;
+}
+.mail-preview-mobile {
+  max-width: 390px;
+}
+.mail-preview-loading {
+  display: grid;
+  min-height: 300px;
+  place-items: center;
+}
 .console-footer {
   display: flex;
   justify-content: space-between;

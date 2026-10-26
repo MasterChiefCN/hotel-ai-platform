@@ -1337,6 +1337,73 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '工作空间概览' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'SMTP 与邮件验证' }).click();
+  await page.getByRole('button', { name: '邮件模板预览' }).click();
+  const dialog = page.getByRole('dialog', { name: '邮件模板预览' });
+  await expect(dialog.getByText('以下内容为示例', { exact: false })).toBeVisible();
+  const frame = page.frameLocator('iframe[title="邮件正文预览"]');
+  await expect(frame.getByRole('heading', { name: '验证你的注册邮箱' })).toBeVisible();
+  await expect(frame.getByText('123456', { exact: true })).toBeVisible();
+  await dialog.getByRole('combobox', { name: '邮件类型' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('密码重置成功', { exact: true }).click();
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(frame.getByRole('heading', { name: '你的密码已重置' })).toBeVisible();
+  await expect(frame.getByRole('link', { name: '重新登录' })).toHaveAttribute(
+    'href',
+    `${web}/login`,
+  );
+  await dialog.getByText('手机', { exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: '手机', exact: true })).toBeChecked();
+  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390);
+  await page.screenshot({
+    path: testInfo.outputPath('mail-preview-mobile.png'),
+    animations: 'disabled',
+  });
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.setViewportSize(viewport);
+  // 直接渲染同一个服务端模板，覆盖最窄 320px 的实际邮件排版，而不只检查后台面板。
+  const sample = await page.context().newPage();
+  try {
+    for (const template of [
+      'REGISTER_CODE',
+      'BIND_CODE',
+      'WECHAT_REGISTER_CODE',
+      'RESET_PASSWORD_CODE',
+      'PASSWORD_RESET',
+      'WECHAT_LINKED',
+      'SMTP_TEST',
+    ]) {
+      const preview = await page.request.get(
+        `${admin}/api/v1/admin/smtp/preview?template=${template}`,
+      );
+      expect(preview.status()).toBe(200);
+      const { html } = (await preview.json()) as { html: string };
+      for (const width of [320, 390, 640]) {
+        await sample.setViewportSize({ width, height: 1000 });
+        await sample.setContent(html);
+        expect(
+          await sample.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `${template} at ${width}px`,
+        ).toBe(true);
+        await expect(sample.getByRole('heading')).toBeVisible();
+        if (
+          (template === 'BIND_CODE' && width !== 320) ||
+          (template === 'PASSWORD_RESET' && width === 390)
+        )
+          await sample.screenshot({
+            path: testInfo.outputPath(`email-${template}-${width}.png`),
+            fullPage: true,
+          });
+      }
+    }
+  } finally {
+    await sample.close();
+  }
   const { smtpConfig } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
     smtpConfig: { port: number };
   };

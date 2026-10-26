@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 type TestAgent = ReturnType<typeof request.agent>;
 import { fixturePassword, testApplication } from '../support/application';
+import { mailTemplateOptions } from '../../packages/contracts/src/mail';
 
 describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + SMTP）', () => {
   let fixture: Awaited<ReturnType<typeof testApplication>>;
@@ -237,6 +238,33 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await post(owner, '/admin/smtp', { ...fixture.smtpConfig, enabled: true }, 'post', 400);
     await post(owner, '/admin/smtp/test', { email: 'test-delivery@example.test' });
     expect(fixture.messages.some((m) => m.to === 'test-delivery@example.test')).toBe(true);
+    const sent = fixture.messages.find((m) => m.to === 'test-delivery@example.test')!;
+    expect(sent.raw).toContain('multipart/alternative');
+    expect(sent.raw).toContain('multipart/related');
+    expect(sent.html).toContain('SMTP 服务器已接受投递');
+    expect(sent.text).toContain('SMTP 服务器已接受投递');
+    expect(sent.html).toContain('src="cid:zhisu-brand"');
+    expect(sent.images).toMatchObject([{ cid: 'zhisu-brand', type: 'image/png' }]);
+    expect(Buffer.from(sent.images[0]!.base64, 'base64').subarray(0, 8).toString('hex')).toBe(
+      '89504e470d0a1a0a',
+    );
+  });
+  it('仅管理员可预览七种邮件，示例不会发信、创建验证码或泄露 SMTP 配置', async () => {
+    const path = '/api/v1/admin/smtp/preview?template=';
+    await agent().get(`${path}REGISTER_CODE`).expect(401);
+    await member.get(`${path}REGISTER_CODE`).expect(403);
+    await owner.get(`${path}LOGIN_CODE`).expect(400);
+    await owner.get(`${path}REGISTER_CODE&code=999999`).expect(400);
+    const count = fixture.messages.length;
+    const proofs = await fixture.database.emailVerification.count();
+    for (const { value } of mailTemplateOptions) {
+      const preview = (await owner.get(`${path}${value}`).expect(200)).body;
+      expect(preview.html).toContain('data:image/png;base64,');
+      expect(preview.text).toContain('智宿AI');
+      expect(preview.html).not.toContain(fixture.smtpConfig.password);
+    }
+    expect(fixture.messages).toHaveLength(count);
+    expect(await fixture.database.emailVerification.count()).toBe(proofs);
   });
   it('后台绑定邮箱无需重复密码，仍校验管理员会话、CSRF 和一次性邮件凭证', async () => {
     await post(member, '/admin/email/code', { email: 'blocked@example.test' }, 'post', 403);
@@ -259,6 +287,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       await post(owner, '/admin/email/code', { email: 'admin@example.test' }, 'post', 200)
     ).body;
     const code = fixture.code('admin@example.test');
+    expect(fixture.messages.at(-1)!.html).toContain(`>${code}</td>`);
     await post(
       owner,
       '/auth/email/verify',

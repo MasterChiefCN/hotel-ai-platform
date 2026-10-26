@@ -24,6 +24,8 @@ import {
 } from '../identity/security.service';
 import { emailSchema, parse, userSelect, uuid } from '../validation';
 import { MailService } from '../mail/mail.service';
+import { previewMail } from '../../../../../packages/mail/src/templates';
+import { mailTemplateOptions } from '../../../../../packages/contracts/src/mail';
 
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -116,18 +118,24 @@ export class PlatformController {
   @Get('smtp') smtp() {
     return this.mail.getSettings();
   }
+  @Get('smtp/preview') previewSmtp(@Query() query: unknown) {
+    const { template } = parse(
+      z
+        .object({
+          template: z.enum(mailTemplateOptions.map((option) => option.value)),
+        })
+        .strict(),
+      query,
+    );
+    return previewMail(template, this.infra.env.WEB_ORIGIN);
+  }
   @Post('smtp') saveSmtp(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.mail.saveSettings(req.identity.user.id, req.identity.session.id, body);
   }
   @Post('smtp/test') async testSmtp(@Req() req: AuthRequest, @Body() body: unknown) {
     const { email } = parse(z.object({ email: emailSchema }).strict(), body);
     await this.security.limit('smtp-test', req.identity.user.id, 10, 3600);
-    await this.mail.send(
-      email,
-      '智宿AI SMTP 测试',
-      '这是一封智宿AI SMTP 配置测试邮件。收到此邮件表示 SMTP 服务器已接受投递。',
-      true,
-    );
+    await this.mail.send(email, { template: 'SMTP_TEST' }, true);
     await this.infra.database.auditLog.create({
       data: {
         actorId: req.identity.user.id,

@@ -57,9 +57,8 @@ export class RecoveryService {
         });
         await queueRecoveryMail(tx, this.infra.env.CHANNEL_ENCRYPTION_KEY, {
           to: email,
-          subject: '智宿AI 找回密码验证码',
           verificationId: id,
-          text: `你的智宿AI找回密码验证码：${code}\n验证码 10 分钟内有效，最多尝试 5 次，仅用于重置密码。若非本人操作，请忽略此邮件。`,
+          message: { template: 'RESET_PASSWORD_CODE', code },
         });
       }
     });
@@ -130,8 +129,7 @@ export class RecoveryService {
       });
       await queueRecoveryMail(tx, this.infra.env.CHANNEL_ENCRYPTION_KEY, {
         to: proof.email,
-        subject: '智宿AI 密码重置成功',
-        text: '你的智宿AI账号密码已重置，所有设备已退出登录。请使用新密码重新登录。若非本人操作，请立即联系平台管理员。',
+        message: { template: 'PASSWORD_RESET', occurredAt: new Date().toISOString() },
       });
     });
     return { message: '密码已重置，所有设备已退出，请使用新密码重新登录。' };

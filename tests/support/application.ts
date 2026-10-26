@@ -15,6 +15,7 @@ import { OpenAiTransport } from '../../packages/providers/src/transport';
 import { WechatTransport } from '../../packages/payments/src/wechat';
 import { RecoveryMailer } from '../../packages/mail/src/recovery';
 import { WechatLoginTransport } from '../../apps/api/src/modules/identity/wechat.transport';
+import { readTestMail } from './mailbox';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
@@ -30,7 +31,7 @@ export async function testApplication(
 ) {
   const db = await testDatabase();
   const storageDirectory = await mkdtemp(join(tmpdir(), 'hotel-ai-test-storage-'));
-  const messages: { to: string; text: string }[] = [];
+  const messages: ({ to: string; raw: string } & ReturnType<typeof readTestMail>)[] = [];
   const mailPort = await freePort();
   let rejectMail = false;
   const smtp = new SMTPServer({
@@ -51,19 +52,9 @@ export async function testApplication(
           callback(new Error('Test rejection'));
           return;
         }
-        const split = raw.indexOf('\r\n\r\n');
-        const headers = raw.slice(0, split);
-        let text = raw.slice(split + 4);
-        if (/Content-Transfer-Encoding: base64/i.test(headers))
-          text = Buffer.from(text.replace(/\s/g, ''), 'base64').toString('utf8');
-        else
-          text = text
-            .replace(/=\r?\n/g, '')
-            .replace(/=([a-f0-9]{2})/gi, (_match, hex: string) =>
-              String.fromCharCode(parseInt(hex, 16)),
-            );
+        const content = readTestMail(raw);
         for (const recipient of session.envelope.rcptTo)
-          messages.push({ to: recipient.address, text });
+          messages.push({ to: recipient.address, raw, ...content });
         callback();
       });
     },

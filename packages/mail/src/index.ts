@@ -2,15 +2,17 @@ import type { PrismaClient } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import type { Environment } from '../../config/src';
 import { decryptSecret } from '../../security/src';
+import { renderPlatformMail, type PlatformMail } from './templates';
+import { mailLogoBase64, mailLogoCid } from './brand';
 
 export async function sendPlatformMail(
   db: PrismaClient,
   env: Environment,
   to: string,
-  subject: string,
-  text: string,
+  message: PlatformMail | { subject: string; text: string },
   allowDisabled = false,
 ) {
+  const content = 'template' in message ? renderPlatformMail(message, env.WEB_ORIGIN) : message;
   const config = await db.smtpSettings.findUnique({ where: { id: 'default' } });
   if (!config || (!config.enabled && !allowDisabled)) throw new Error('MAIL_UNAVAILABLE');
   const password = config.encryptedPassword
@@ -36,8 +38,20 @@ export async function sendPlatformMail(
     const result = await transport.sendMail({
       from: { name: config.fromName, address: config.fromEmail },
       to,
-      subject,
-      text,
+      ...content,
+      ...('html' in content
+        ? {
+            attachments: [
+              {
+                filename: 'zhisu-logo.png',
+                content: Buffer.from(mailLogoBase64, 'base64'),
+                contentType: 'image/png',
+                cid: mailLogoCid,
+                contentDisposition: 'inline',
+              },
+            ],
+          }
+        : {}),
     });
     if (!result.accepted?.length || result.rejected?.length) throw new Error('MAIL_REJECTED');
   } finally {

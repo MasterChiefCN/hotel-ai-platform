@@ -15,7 +15,7 @@ export class VerificationService {
   ) {}
   async issue(
     email: string,
-    purpose: 'REGISTER' | 'LOGIN' | 'BIND' | 'WECHAT',
+    purpose: 'REGISTER' | 'BIND' | 'WECHAT',
     policyVersion: number,
     userId?: string,
     credentialHash?: string,
@@ -45,8 +45,15 @@ export class VerificationService {
     try {
       await this.mail.send(
         email,
-        '智宿AI 邮箱验证码',
-        `你的智宿AI${purpose === 'WECHAT' ? '微信账号验证' : purpose === 'LOGIN' ? '登录' : purpose === 'BIND' ? '绑定邮箱' : '注册'}验证码：${code}\n验证码 10 分钟内有效，最多尝试 5 次。若非本人操作，请忽略此邮件。`,
+        {
+          template:
+            purpose === 'WECHAT'
+              ? 'WECHAT_REGISTER_CODE'
+              : purpose === 'BIND'
+                ? 'BIND_CODE'
+                : 'REGISTER_CODE',
+          code,
+        },
         purpose === 'BIND',
       );
     } catch (error) {

@@ -4,21 +4,43 @@ import { z } from 'zod';
 import type { Environment } from '../../config/src';
 import { decryptSecret, encryptSecret, tokenHash } from '../../security/src';
 import { sendPlatformMail } from './index';
+import { platformMailSchema } from './templates';
 
 const topic = 'auth.recovery-mail';
-const messageSchema = z.object({
+const addressFields = {
   to: z.email(),
-  subject: z.string().max(150),
-  text: z.string().max(2000),
   verificationId: z.string().length(64).optional(),
-});
-type RecoveryMessage = z.infer<typeof messageSchema>;
+};
+const queuedMailSchema = z
+  .object({
+    version: z.literal(2),
+    ...addressFields,
+    message: platformMailSchema,
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if ((value.message.template === 'RESET_PASSWORD_CODE') !== Boolean(value.verificationId))
+      ctx.addIssue({ code: 'custom', message: 'MAIL_PROOF_REQUIRED' });
+  });
+// 兼容升级前队列中的加密纯文本事件，不从正文猜测邮件类型。
+const messageSchema = z.union([
+  queuedMailSchema,
+  z
+    .object({
+      ...addressFields,
+      subject: z.string().max(150),
+      text: z.string().max(2000),
+    })
+    .strict(),
+]);
+type RecoveryMessage = Omit<z.infer<typeof queuedMailSchema>, 'version'>;
 
 export async function queueRecoveryMail(
   tx: Prisma.TransactionClient,
   key: string,
   message: RecoveryMessage,
 ) {
+  const queued = queuedMailSchema.parse({ version: 2, ...message });
   const id = randomUUID();
   await tx.outboxEvent.create({
     data: {
@@ -26,7 +48,7 @@ export async function queueRecoveryMail(
       topic,
       dedupeKey: `recovery:${id}`,
       payload: {
-        encryptedMessage: encryptSecret(JSON.stringify(message), key, `recovery-mail:${id}`),
+        encryptedMessage: encryptSecret(JSON.stringify(queued), key, `recovery-mail:${id}`),
       },
     },
   });
@@ -110,7 +132,13 @@ export class RecoveryMailer {
             continue;
           }
         }
-        await sendPlatformMail(this.db, this.env, message.to, message.subject, message.text, true);
+        await sendPlatformMail(
+          this.db,
+          this.env,
+          message.to,
+          'message' in message ? message.message : { subject: message.subject, text: message.text },
+          true,
+        );
         await finish();
         result.sent++;
       } catch {

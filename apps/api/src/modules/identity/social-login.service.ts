@@ -437,8 +437,7 @@ export class SocialLoginService {
     if (smtp && user.email && user.emailVerifiedAt)
       await queueRecoveryMail(tx, this.key, {
         to: user.email,
-        subject: '智宿AI 微信关联成功',
-        text: '你的智宿AI账号已关联微信，可使用微信登录。若非本人操作，请立即修改平台密码并联系管理员。',
+        message: { template: 'WECHAT_LINKED', occurredAt: new Date().toISOString() },
       });
     return id;
   }
