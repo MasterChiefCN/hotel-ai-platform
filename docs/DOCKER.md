@@ -82,7 +82,7 @@ docker compose down
 
 ## 发布流程
 
-CI 的 verify 作业先执行现有 115 项测试及构建。containers 作业随后构建并加载三个镜像，在临时 PostgreSQL/Redis 上启动完整 Compose，执行编译后的 seed 两次，验证页面/JS/CSS、本地文件签名下载、API 就绪、Nginx 代理、宿主机端口以及 Redis→BullMQ→Worker 心跳往返。
+CI 的 verify 作业先执行全部测试及构建，数量与覆盖见 CI.md。containers 作业随后构建并加载三个镜像，单独拉取缺失的 PostgreSQL/Redis 镜像（最多四次，失败间隔 5/10/15 秒），成功后通过 `--pull never` 启动完整 Compose。持续拉取失败仍中止，启动/迁移不会自动重试。执行编译后的 seed 两次，验证页面/JS/CSS、本地文件签名下载、API 就绪、Nginx 代理、宿主机端口以及 Redis→BullMQ→Worker 心跳往返。
 
 所有分支和 PR 都做构建/验证；仅 main 的 push 或 main 上手动触发成功后发布 GHCR。使用 GITHUB_TOKEN 和 packages:write，不额外要求保存 PAT。推送的正是已验证镜像。latest 会随 main 前进，SHA 标签用于定位版本；不会自动更新任何线上服务器。
 

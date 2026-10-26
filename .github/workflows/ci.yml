@@ -159,8 +159,24 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=admin
           cache-to: type=gha,mode=max,scope=admin
+      - name: Pull infrastructure images with retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if docker compose pull --policy missing postgres redis; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo 'Infrastructure image pull failed after 4 attempts.' >&2
+              exit 1
+            fi
+            delay=$((attempt * 5))
+            echo "Infrastructure image pull failed; retrying in ${delay}s (${attempt}/4)."
+            sleep "$delay"
+          done
       - name: Start complete Compose stack
-        run: docker compose up -d --wait --wait-timeout 120 --no-build
+        run: docker compose up -d --wait --wait-timeout 120 --no-build --pull never
       - name: Verify compiled seed is repeatable
         run: |
           docker compose run --rm --no-deps migrate node dist/prisma/seed.js
