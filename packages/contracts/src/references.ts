@@ -1,5 +1,5 @@
 export const REFERENCE_MAX_BYTES = 10 * 1024 * 1024;
-export const REFERENCE_MAX_FILES = 4;
+export const REFERENCE_MAX_FILES = 9;
 export const REFERENCE_UPLOAD_PATH = '/api/v1/generations/references';
 export const REFERENCE_UPLOAD_BODY_LIMIT = REFERENCE_MAX_BYTES + 65536;
 export type ImageInput = 'none' | 'auto' | 'base64' | 'multipart';

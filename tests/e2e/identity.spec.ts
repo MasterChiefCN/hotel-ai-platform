@@ -657,14 +657,33 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
       })
       .last()
       .click();
-    await page.getByLabel('每张参考图输入 Token 预算').fill(name === 'auto' ? '16384' : '0');
+    await expect(page.getByLabel('每张参考图输入 Token 预算')).toHaveCount(0);
+    await page.getByLabel('最多参考图数量').fill('9');
+    if (name === 'gpt-image-2') {
+      const dialog = page.getByRole('dialog', { name: '上游模型配置' });
+      await expect(dialog.getByRole('checkbox')).toHaveCount(10);
+      await page.getByRole('checkbox', { name: '支持 16:9', exact: true }).uncheck();
+      await page.getByRole('checkbox', { name: '支持 16:9', exact: true }).check();
+      await page.getByLabel('默认输出比例').press('ArrowDown');
+      await page.getByText('16:9 · 1824 × 1024 · 1K', { exact: true }).last().click();
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 1000 });
+        expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(width);
+        await page.screenshot({
+          path: testInfo.outputPath(`image-size-config-${width}.png`),
+          animations: 'disabled',
+        });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
     await page.getByRole('button', { name: '保存模型配置', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '上游模型配置' })).toBeHidden();
   }
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   await page.getByRole('button', { name: '路由与价格 酒店图片', exact: true }).click();
   await page.getByRole('tab', { name: '积分价格', exact: true }).click();
-  await page.getByLabel('参考图生成积分（可选）').fill('10');
+  await expect(page.getByLabel('参考图生成积分（可选）')).toHaveCount(0);
+  await page.getByLabel('每张图片积分').fill('10');
   await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
   await expect(
     page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
@@ -718,11 +737,16 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
       .toBuffer();
     expect(png.length).toBeGreaterThan(65536);
     await subscriber.goto(`${web}/dashboard/operations`);
-    await subscriber
-      .getByLabel('上传参考图', { exact: true })
-      .setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: png });
-    await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+    await subscriber.getByLabel('上传参考图', { exact: true }).setInputFiles(
+      Array.from({ length: 9 }, (_, i) => ({
+        name: `reference-${i}.png`,
+        mimeType: 'image/png',
+        buffer: png,
+      })),
+    );
+    await expect(subscriber.getByRole('img', { name: '参考图 9', exact: true })).toBeVisible();
     await expect(subscriber.getByText(/正在上传参考图/)).toBeHidden();
+    await expect(subscriber.getByLabel('上传参考图', { exact: true })).toBeDisabled();
     await subscriber.getByLabel('创作需求').fill('根据参考图写一份酒店介绍');
     await subscriber.getByRole('button', { name: '计算预算', exact: true }).click();
     await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成文本' }).check();
@@ -732,12 +756,25 @@ test('参考图后台配置、超过 64 KiB 上传、看图问答、图片编辑
     await expect(result).toContainText('参考图 1');
     await expect(result).toContainText('已结算 1 积分');
     const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    expect(history.items[0].references).toHaveLength(9);
     const reference = history.items[0].references[0];
     expect(new Date(reference.expiresAt).getTime() - Date.now()).toBeGreaterThan(6 * 86400000);
     await subscriber.goto(`${web}/dashboard/visual-factory`);
+    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('1824x1024');
+    await expect(subscriber.getByLabel('图片比例（1K）').getByRole('option')).toHaveCount(10);
+    await subscriber.getByLabel('图片比例（1K）').selectOption('2048x878');
     await subscriber.getByText('已上传参考图', { exact: true }).click();
-    await subscriber.getByRole('button', { name: '添加', exact: true }).click();
-    await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
+    for (let i = 0; i < 9; i++) {
+      await subscriber.getByRole('button', { name: '添加', exact: true }).nth(i).click();
+      await expect(
+        subscriber.getByRole('img', { name: `参考图 ${i + 1}`, exact: true }),
+      ).toBeVisible();
+    }
+    // 增减参考图不改变已选比例或图片单价。
+    await expect(subscriber.getByLabel('图片比例（1K）')).toHaveValue('2048x878');
+    await expect(
+      subscriber.getByText('每张图片 10 积分 · 每次生成 1 张', { exact: true }),
+    ).toBeVisible();
     await subscriber.getByLabel('创作需求').fill('按照参考图风格生成酒店图片');
     await subscriber.getByRole('button', { name: '计算预算', exact: true }).click();
     await subscriber.getByRole('checkbox', { name: '我确认使用本人积分生成一张图片' }).check();

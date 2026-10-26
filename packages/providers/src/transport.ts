@@ -4,6 +4,7 @@ import { request } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
 import { SseParser } from '../../contracts/src/sse';
+import { REFERENCE_MAX_BYTES, REFERENCE_MAX_FILES } from '../../contracts/src/references';
 
 export class UpstreamError extends Error {
   constructor(public readonly code: string) {
@@ -131,7 +132,9 @@ async function transfer(
     const address = addresses[0]!;
     const encoded = input?.body ? encodeUpstreamBody(input) : undefined;
     const payload = encoded?.payload;
-    if (payload && payload.length > 57 * 1024 * 1024) throw new UpstreamError('REQUEST_TOO_LARGE');
+    const maxPayload = Math.ceil(REFERENCE_MAX_BYTES / 3) * 4 * REFERENCE_MAX_FILES + 65536;
+    if (payload && Buffer.byteLength(payload) > maxPayload)
+      throw new UpstreamError('REQUEST_TOO_LARGE');
     return await new Promise<Buffer>((resolve, reject) => {
       const req = request(
         {

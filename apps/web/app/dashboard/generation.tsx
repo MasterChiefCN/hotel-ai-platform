@@ -12,6 +12,7 @@ import { ErrorNotice, PageHeading, Skeleton, date } from '../ui';
 import { useDashboard } from './shell';
 import ReferencePicker from './reference-picker';
 import type { SelectedReference } from '../../../../packages/client/src/references';
+import { imageSizeLabel } from '../../../../packages/contracts/src/images';
 type Quote = { priceVersionId: string; maxCredits: string };
 export default function Generation({ image = false }: { image?: boolean }) {
   const { summary, refresh } = useDashboard();
@@ -38,17 +39,14 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const key = useRef('');
   const active = useRef(true);
   const model = models?.find((m) => m.id === modelId);
-  const options =
-    model?.rates.kind === 'image-generation'
-      ? model.rates.images.filter((o) => !references.length || o.editCredits !== undefined)
-      : [];
-  const chosen = options.find((o) => `${o.size}:${o.quality}` === option) ?? options[0];
+  const options = model?.imageSizes ?? [];
+  const chosen = options.includes(option) ? option : model?.defaultImageSize;
   const input = {
     modelId,
     prompt,
     maxOutputTokens,
-    size: chosen?.size ?? '1024x1024',
-    quality: chosen?.quality ?? 'low',
+    size: chosen ?? 'auto',
+    quality: 'auto',
     referenceIds: references.map((ref) => ref.id),
   };
   function invalidate() {
@@ -228,39 +226,36 @@ export default function Generation({ image = false }: { image?: boolean }) {
               onBusyChange={setUploading}
               onChange={(next) => {
                 setReferences(next);
-                setOption('');
                 invalidate();
               }}
             />
           )}
           {references.length > 0 && !image && (
-            <p className="muted">
-              图片输入也会计入模型 Token 用量；预算按每张最多 {model?.imageTokenBudget} 输入 Token
-              预留。
-            </p>
-          )}
-          {references.length > 0 && image && !options.length && (
-            <p role="alert">此模型尚未配置参考图生成价格，请选择其他模型或移除参考图。</p>
+            <p className="muted">可结合参考图进行看图问答，费用按模型返回的实际 Token 用量结算。</p>
           )}
           {image ? (
-            <label>
-              图片规格
-              <select
-                value={chosen ? `${chosen.size}:${chosen.quality}` : ''}
-                disabled={busy || uploading}
-                onChange={(e) => {
-                  setOption(e.target.value);
-                  invalidate();
-                }}
-              >
-                {options.map((o) => (
-                  <option key={`${o.size}:${o.quality}`} value={`${o.size}:${o.quality}`}>
-                    {o.size} · {o.quality} · {references.length ? o.editCredits : o.credits} 积分 /
-                    张
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              {model?.rates.kind === 'image-generation' && (
+                <p>每张图片 {model.rates.creditsPerImage} 积分 · 每次生成 1 张</p>
+              )}
+              <label>
+                图片比例（1K）
+                <select
+                  value={chosen ?? ''}
+                  disabled={busy || uploading}
+                  onChange={(e) => {
+                    setOption(e.target.value);
+                    invalidate();
+                  }}
+                >
+                  {options.map((o) => (
+                    <option key={o} value={o}>
+                      {imageSizeLabel(o)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
           ) : (
             <label>
               最多输出 Token

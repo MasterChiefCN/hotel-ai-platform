@@ -43,29 +43,19 @@ describe('参考图格式和预算边界', () => {
     ])
       await expect(normalizeReferenceImage(bytes)).rejects.toThrow('参考图');
   });
-  it('参考图生成使用独立价格；未配置时拒绝；图片预算按张数加入文本输入', () => {
+  it('按张计价不区分参考图，文本图片预算由真实尺寸自动估算', () => {
     const input = generationInput.parse({
       modelId: '12345678-1234-4234-9234-123456789012',
       prompt: '酒店',
       referenceIds: ['12345678-1234-4234-9234-123456789013'],
     });
     const images = creditRatesSchema.parse({
-      schemaVersion: 1,
+      schemaVersion: 2,
       kind: 'image-generation',
-      images: [{ size: '1024x1024', quality: 'low', credits: '5', editCredits: '9' }],
+      creditsPerImage: '5',
     });
-    expect(budget(images, input)).toBe(9n);
+    expect(budget(images, input)).toBe(5n);
     expect(budget(images, { ...input, referenceIds: [] })).toBe(5n);
-    expect(() =>
-      budget(
-        {
-          schemaVersion: 1,
-          kind: 'image-generation',
-          images: [{ size: '1024x1024', quality: 'low', credits: '5' }],
-        },
-        input,
-      ),
-    ).toThrow('参考图生成价格');
     const text = creditRatesSchema.parse({
       schemaVersion: 1,
       kind: 'text',
@@ -73,8 +63,7 @@ describe('参考图格式和预算边界', () => {
       cachedInputPerMillion: '500000',
       outputPerMillion: '1000000',
     });
-    expect(budget(text, input, 16384) - budget(text, { ...input, referenceIds: [] }, 16384)).toBe(
-      16384n,
-    );
+    expect(budget(text, input, [{ width: 32, height: 24 }]) - budget(text, input)).toBe(1280n);
+    expect(budget(text, input, [{ width: 1024, height: 1024 }]) - budget(text, input)).toBe(2048n);
   });
 });

@@ -1,12 +1,13 @@
-import type { CreditRates, ModelKind } from './channels';
+import type { CurrentCreditRates, ModelKind } from './channels';
 export interface GenerationModel {
   id: string;
   name: string;
   kind: ModelKind;
   priceVersionId: string;
-  rates: CreditRates;
+  rates: CurrentCreditRates;
   maxReferenceImages: number;
-  imageTokenBudget: number;
+  imageSizes: string[];
+  defaultImageSize: string;
 }
 export interface GenerationInput {
   modelId: string;

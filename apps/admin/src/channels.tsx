@@ -18,6 +18,8 @@ import {
 import { api, messageOf } from '../../../packages/client/src';
 import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
 import { ModelImportDialog } from './model-import';
+import { ImageSizeFields } from './image-size-fields';
+import { defaultImageSizes } from '../../../packages/contracts/src/images';
 import type {
   ChannelDetail,
   ChannelView,
@@ -50,24 +52,28 @@ type ModelForm = {
   enabled: boolean;
   imageInput: UpstreamModelView['imageInput'];
   maxReferenceImages: number;
-  imageTokenBudget: number;
+  imageSizes: string[];
+  defaultImageSize: string;
 };
 type PriceForm = {
   inputPerMillion: string;
   cachedInputPerMillion: string;
   outputPerMillion: string;
-  images: { size: string; quality: string; credits: string; editCredits?: string }[];
+  creditsPerImage: string;
   effectiveAt?: string;
 };
 const priceSummary = (r: CreditRates) =>
   r.kind === 'text'
     ? `每百万 Token：输入 ${r.inputPerMillion}，缓存输入 ${r.cachedInputPerMillion}，输出 ${r.outputPerMillion} 积分`
-    : r.images
-        .map(
-          (x) =>
-            `${x.size} / ${x.quality}：文生图 ${x.credits}${x.editCredits !== undefined ? `，参考图 ${x.editCredits}` : ''} 积分/张`,
-        )
-        .join('；');
+    : r.schemaVersion === 2
+      ? `${r.creditsPerImage} 积分/张`
+      : '旧规格价格 · ' +
+        r.images
+          .map(
+            (x) =>
+              `${x.size} / ${x.quality}：文生图 ${x.credits}${x.editCredits !== undefined ? `，参考图 ${x.editCredits}` : ''} 积分/张`,
+          )
+          .join('；');
 
 export default function Channels() {
   const [channels, setChannels] = useState<ChannelView[]>([]);
@@ -88,6 +94,7 @@ export default function Channels() {
   const [testResult, setTestResult] = useState<ConnectionTestResult>();
   const [channelForm] = Form.useForm<ChannelForm>();
   const [modelForm] = Form.useForm<ModelForm>();
+  const modelProtocol = Form.useWatch('protocol', modelForm);
   const [platformForm] = Form.useForm<{ slug: string; name: string; kind: ModelKind }>();
   const [routeForm] = Form.useForm<{
     providerModelId: string;
@@ -163,8 +170,9 @@ export default function Channels() {
             protocol: 'chat_completions',
             enabled: false,
             imageInput: 'none',
-            maxReferenceImages: 4,
-            imageTokenBudget: 0,
+            maxReferenceImages: 9,
+            imageSizes: defaultImageSizes,
+            defaultImageSize: 'auto',
           }
         : value,
     );
@@ -222,10 +230,10 @@ export default function Channels() {
       latest?.kind === 'text'
         ? latest
         : {
-            images:
-              latest?.kind === 'image-generation'
-                ? latest.images
-                : [{ size: '1024x1024', quality: 'low', credits: '0' }],
+            creditsPerImage:
+              latest?.kind === 'image-generation' && latest.schemaVersion === 2
+                ? latest.creditsPerImage
+                : undefined,
           },
     );
   }
@@ -242,12 +250,9 @@ export default function Channels() {
               outputPerMillion: values.outputPerMillion,
             }
           : {
-              schemaVersion: 1,
+              schemaVersion: 2,
               kind: 'image-generation',
-              images: values.images.map((item) => ({
-                ...item,
-                editCredits: item.editCredits?.trim() || undefined,
-              })),
+              creditsPerImage: values.creditsPerImage,
             };
       await api(`/admin/models/${platform.id}/prices`, 'POST', {
         creditRates,
@@ -767,68 +772,23 @@ export default function Channels() {
                           ))}
                         </div>
                       ) : (
-                        <Form.List name="images">
-                          {(fields, { add, remove }) => (
-                            <>
-                              {fields.map((field) => (
-                                <div key={field.key} className="image-price-row">
-                                  <Form.Item
-                                    name={[field.name, 'size']}
-                                    label="图片尺寸"
-                                    rules={[{ required: true }]}
-                                  >
-                                    <Select
-                                      style={{ width: '100%' }}
-                                      options={['auto', '1024x1024', '1024x1536', '1536x1024'].map(
-                                        (value) => ({ value }),
-                                      )}
-                                    />
-                                  </Form.Item>
-                                  <Form.Item
-                                    name={[field.name, 'quality']}
-                                    label="图片质量"
-                                    rules={[{ required: true }]}
-                                  >
-                                    <Select
-                                      style={{ width: '100%' }}
-                                      options={['auto', 'low', 'medium', 'high'].map((value) => ({
-                                        value,
-                                      }))}
-                                    />
-                                  </Form.Item>
-                                  <Form.Item
-                                    name={[field.name, 'credits']}
-                                    label="每张图片积分"
-                                    rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
-                                  >
-                                    <Input inputMode="numeric" />
-                                  </Form.Item>
-                                  <Form.Item
-                                    name={[field.name, 'editCredits']}
-                                    label="参考图生成积分（可选）"
-                                    rules={[
-                                      {
-                                        pattern: /^(0|[1-9][0-9]{0,23})$/,
-                                        message: '填写非负整数，留空不支持参考图生成',
-                                      },
-                                    ]}
-                                  >
-                                    <Input inputMode="numeric" placeholder="留空不支持参考图" />
-                                  </Form.Item>
-                                  <Button onClick={() => remove(field.name)}>移除此规格</Button>
-                                </div>
-                              ))}
-                              <Button
-                                className="image-spec-add"
-                                onClick={() =>
-                                  add({ size: '1024x1024', quality: 'low', credits: '0' })
-                                }
-                              >
-                                添加图片规格
-                              </Button>
-                            </>
-                          )}
-                        </Form.List>
+                        <>
+                          {platform.prices[0]?.creditRates.kind === 'image-generation' &&
+                            platform.prices[0].creditRates.schemaVersion === 1 && (
+                              <Alert
+                                type="info"
+                                message="请设置新的每张图片积分。保存后使用按张计费，历史规格价格仍可查看。"
+                              />
+                            )}
+                          <Form.Item
+                            name="creditsPerImage"
+                            label="每张图片积分"
+                            rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
+                            extra="每次生成 1 张，按成功生成的图片张数计费；文生图和参考图生成使用同一单价。"
+                          >
+                            <Input inputMode="numeric" suffix="积分 / 张" />
+                          </Form.Item>
+                        </>
                       )}
                       <Form.Item
                         name="effectiveAt"
@@ -912,6 +872,8 @@ export default function Channels() {
       </Modal>
       <Modal
         title="上游模型配置"
+        width={modelProtocol === 'images_generations' ? 1000 : 640}
+        className="upstream-settings-modal"
         open={Boolean(modelModal)}
         footer={null}
         forceRender
@@ -947,16 +909,14 @@ export default function Channels() {
             />
           </Form.Item>
           <Form.Item label="最多参考图数量" name="maxReferenceImages" rules={[{ required: true }]}>
-            <InputNumber min={1} max={4} precision={0} />
+            <InputNumber min={1} max={9} precision={0} />
           </Form.Item>
-          <Form.Item
-            label="每张参考图输入 Token 预算"
-            name="imageTokenBudget"
-            rules={[{ required: true }]}
-            extra="支持看图的文本模型必须配置大于 0 的保守预算，按渠道模型与允许的图片尺寸确定；实际按上游 usage 结算。图片生成按参考图价格计费，此项可为 0。"
-          >
-            <InputNumber min={0} max={1000000} precision={0} />
-          </Form.Item>
+          {modelProtocol === 'images_generations' && <ImageSizeFields />}
+          {modelProtocol === 'chat_completions' && (
+            <p className="settings-note">
+              支持图片输入的文本模型可进行看图问答，费用按上游实际 Token 用量结算。
+            </p>
+          )}
           <Form.Item label="启用上游模型" name="enabled" valuePropName="checked">
             <Switch aria-label="启用上游模型" />
           </Form.Item>

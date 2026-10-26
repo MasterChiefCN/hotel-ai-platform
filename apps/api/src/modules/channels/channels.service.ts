@@ -24,7 +24,13 @@ import {
 import { parse, uuidSchema } from '../validation';
 import { SecurityService } from '../identity/security.service';
 import type { CreditRates } from '../../../../../packages/contracts/src/channels';
-import { creditRatesSchema } from '../../../../../packages/contracts/src/prices';
+import { currentCreditRatesSchema } from '../../../../../packages/contracts/src/prices';
+import { defaultImageSizes } from '../../../../../packages/contracts/src/images';
+import {
+  imageSizeSchema,
+  imageSizesSchema,
+} from '../../../../../packages/contracts/src/image-schemas';
+import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 type Actor = { userId: string; sessionId: string };
 type Tx = Prisma.TransactionClient;
@@ -52,8 +58,14 @@ const modelSchema = z
     protocol,
     capabilities: z.array(capability).max(1),
     imageInput: z.enum(['none', 'auto', 'base64', 'multipart']).default('none'),
-    maxReferenceImages: z.number().int().min(1).max(4).default(4),
-    imageTokenBudget: z.number().int().min(0).max(1000000).default(0),
+    maxReferenceImages: z
+      .number()
+      .int()
+      .min(1)
+      .max(REFERENCE_MAX_FILES)
+      .default(REFERENCE_MAX_FILES),
+    imageSizes: imageSizesSchema.default(defaultImageSizes),
+    defaultImageSize: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
     enabled: z.boolean().default(false),
   })
   .strict()
@@ -72,9 +84,12 @@ const modelSchema = z
     (v) =>
       v.imageInput === 'none' ||
       (v.protocol !== 'unconfigured' &&
-        (v.imageInput !== 'multipart' || v.protocol === 'images_generations') &&
-        (v.protocol !== 'chat_completions' || v.imageTokenBudget > 0)),
-    '图片输入方式或预算与协议不匹配',
+        (v.imageInput !== 'multipart' || v.protocol === 'images_generations')),
+    '图片输入方式与协议不匹配',
+  )
+  .refine(
+    (v) => v.defaultImageSize === 'auto' || v.imageSizes.includes(v.defaultImageSize),
+    '默认图片比例必须包含在支持的比例中',
   );
 const channelView = (p: Provider & { _count?: { models: number } }) => ({
   id: p.id,
@@ -600,9 +615,12 @@ export class ChannelsService {
         });
         const price = await tx.modelPriceVersion.findFirst({
           where: { platformModelId: id, effectiveAt: { lte: new Date() } },
+          orderBy: [{ effectiveAt: 'desc' }, { version: 'desc' }],
         });
         if (!route || !price)
           throw new BadRequestException('启用前请配置可用渠道路由和已生效价格版本');
+        if (!currentCreditRatesSchema.safeParse(price.creditRates).success)
+          throw new BadRequestException('请先保存按张计费的图片单价');
       }
       await tx.platformModel.update({ where: { id }, data });
       await this.audit(tx, actor, 'model.update', 'PlatformModel', m.id, {
@@ -660,7 +678,10 @@ export class ChannelsService {
   async addPrice(actor: Actor, id: string, input: unknown) {
     const data = parse(
       z
-        .object({ creditRates: creditRatesSchema, effectiveAt: z.iso.datetime({ offset: true }) })
+        .object({
+          creditRates: currentCreditRatesSchema,
+          effectiveAt: z.iso.datetime({ offset: true }),
+        })
         .strict(),
       input,
     );

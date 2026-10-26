@@ -99,3 +99,5 @@ User 是业务数据和计费归属边界。新增微信登录与账号关联后
 新增 202610240008_cos_custom_endpoint：放宽 StorageSettings 的 Endpoint 官方域名匹配限制，支持已绑定的自定义 HTTPS 源站，保留必填与根域名格式约束。配置、凭据、启用和测试状态不变。合计十二份迁移，仍为 40 张表。
 
 登录邮箱验证码已按用户要求移除；密码及微信登录不新增证明字段。已发布 Session.emailMfaVerified 与验证码历史用途字段保留用于兼容，不再作为登录会话有效性的前提。
+
+新增第十三份迁移 202610260001_image_model_options：ProviderModel 参考图默认/上限扩为 9、RequestReference 位置扩为 0–8，移除 imageTokenBudget，新增 imageSizes/defaultImageSize 与 1K 白名单/唯一性/默认值 CHECK。旧上限 4 扩为 9，更小配置保留；价格 JSON 和历史快照不改写，模型按张单价由管理员手动追加。仍为 40 张表，不改写已发布 SQL。

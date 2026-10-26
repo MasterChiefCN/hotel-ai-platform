@@ -124,9 +124,9 @@ describe('文本/图片网关、预算、任务及私有素材（真实 API/数�
                       outputPerMillion: '2000000',
                     }
                   : {
-                      schemaVersion: 1,
+                      schemaVersion: 2,
                       kind,
-                      images: [{ size: '1024x1024', quality: 'low', credits: '5' }],
+                      creditsPerImage: '5',
                     },
             },
           },

@@ -125,7 +125,6 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
           capabilities: [kind],
           enabled: true,
           imageInput: 'auto',
-          imageTokenBudget: kind === 'text' ? 16384 : 0,
         },
       });
       const platform = await f.database.platformModel.create({
@@ -149,11 +148,9 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
                       outputPerMillion: '2000000',
                     }
                   : {
-                      schemaVersion: 1,
+                      schemaVersion: 2,
                       kind,
-                      images: [
-                        { size: '1024x1024', quality: 'low', credits: '5', editCredits: '9' },
-                      ],
+                      creditsPerImage: '5',
                     },
             },
           },
@@ -236,7 +233,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       (await f.database.referenceImage.findUniqueOrThrow({ where: { id: ref.id } })).userId,
     ).toBe(otherId);
   });
-  it('本地图片以 Base64 发给看图模型，预算计入图片 Token，按实际 usage 结算且幂等', async () => {
+  it('本地图片以 Base64 发给看图模型，按图片尺寸自动预留并按实际 usage 结算且幂等', async () => {
     const ref = (await upload()).body as ReferenceView;
     const plain = (
       await write(
@@ -247,7 +244,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       )
     ).body;
     const { body, view } = await create([ref.id]);
-    expect(BigInt(body.maxCredits) - BigInt(plain.maxCredits)).toBe(16384n);
+    expect(BigInt(body.maxCredits) - BigInt(plain.maxCredits)).toBe(1280n);
     const before = upstream.state.calls.length;
     await Promise.all([engine.execute(view.id), engine.execute(view.id)]);
     const call = upstream.state.calls.at(-1)!;
@@ -290,7 +287,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       expiresIn: null,
     });
   });
-  it('图片编辑 JSON 和 multipart 均传入真实图片，使用独立参考图价格；无参考图仍文生图', async () => {
+  it('图片编辑 JSON 和 multipart 均传入真实图片，与文生图使用同一张数单价；无参考图仍文生图', async () => {
     const ref = (await upload()).body as ReferenceView;
     const json = await create([ref.id], imageId);
     await engine.execute(json.view.id);
@@ -298,7 +295,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
       endpoint: 'images/edits',
       body: { images: [{ image_url: expect.stringMatching(/^data:image\/png;base64,/) }] },
     });
-    expect((await engine.view(json.view.id, userId)).charged).toBe('9');
+    expect((await engine.view(json.view.id, userId)).charged).toBe('5');
     await f.database.providerModel.update({
       where: { id: imageUpstream },
       data: { imageInput: 'multipart' },
@@ -312,12 +309,66 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     expect((await sharp(call.files![0]!.bytes).metadata()).width).toBe(32);
     expect(await engine.view(multipart.view.id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '9',
+      charged: '5',
     });
     const plain = await create([], imageId);
     await engine.execute(plain.view.id);
     expect(upstream.state.calls.at(-1)!.endpoint).toBe('images/generations');
     expect((await engine.view(plain.view.id, userId)).charged).toBe('5');
+  });
+  it('九张参考图在文本、图片 JSON 和 multipart 中按原顺序传输，第十张提前拒绝', async () => {
+    const refs: ReferenceView[] = [];
+    for (let i = 0; i < 10; i++) refs.push((await upload()).body);
+    const ids = refs.slice(0, 9).map((r) => r.id);
+    const before = upstream.state.calls.length;
+    await write(
+      user,
+      '/generations/quote',
+      { modelId: textId, prompt: '超限', referenceIds: refs.map((r) => r.id) },
+      400,
+    );
+    expect(upstream.state.calls).toHaveLength(before);
+    const text = await create(ids);
+    await engine.execute(text.view.id);
+    const messages = upstream.state.calls.at(-1)!.body!.messages as {
+      content: { type: string }[];
+    }[];
+    expect(messages[0]!.content.filter((item) => item.type === 'image_url')).toHaveLength(9);
+    expect(await engine.view(text.view.id, userId)).toMatchObject({
+      status: 'SUCCEEDED',
+      charged: '17',
+    });
+    const links = await f.database.requestReference.findMany({
+      where: { requestId: text.view.id },
+      orderBy: { position: 'asc' },
+    });
+    expect(links.map((r) => r.referenceId)).toEqual(ids);
+    expect(links.at(-1)!.position).toBe(8);
+    await expect(
+      f.database.requestReference.create({
+        data: { userId, requestId: text.view.id, referenceId: refs[9]!.id, position: 9 },
+      }),
+    ).rejects.toThrow();
+    for (const mode of ['auto', 'multipart']) {
+      await f.database.providerModel.update({
+        where: { id: imageUpstream },
+        data: { imageInput: mode },
+      });
+      const image = await create(ids, imageId);
+      await engine.execute(image.view.id);
+      const call = upstream.state.calls.at(-1)!;
+      if (mode === 'auto') expect(call.body!.images).toHaveLength(9);
+      else expect(call.files).toHaveLength(9);
+      expect(await engine.view(image.view.id, userId)).toMatchObject({
+        status: 'SUCCEEDED',
+        charged: '5',
+        usage: { imageCount: 1 },
+      });
+    }
+    await f.database.providerModel.update({
+      where: { id: imageUpstream },
+      data: { imageInput: 'auto' },
+    });
   });
   it('不支持图片、超出数量、重复 ID 和排队期间能力变化均在调用前拒绝', async () => {
     const ref = (await upload()).body as ReferenceView;
@@ -334,7 +385,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及过期清�
     );
     await f.database.providerModel.update({
       where: { id: textUpstream },
-      data: { maxReferenceImages: 4 },
+      data: { maxReferenceImages: 9 },
     });
     await write(
       user,

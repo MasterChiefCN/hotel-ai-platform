@@ -4,9 +4,9 @@
 
 ## 管理员配置
 
-1. 后台「渠道与模型 → 上游模型配置」明确选择参考图传输方式和最多数量（1–4）。既有模型默认不支持图片输入，不从模型名称推断。
-2. 看图文本模型须填写每张图片输入 Token 的保守预算（1–1000000），应覆盖该渠道模型及本平台允许的图片尺寸。实际按上游 usage 结算，超预算继续转人工核对，不额外扣款；不能把文件或 Base64 大小当作 Token。
-3. 图片模型在「平台模型与价格 → 积分价格」追加尺寸/质量的参考图生成积分 `editCredits`。留空的组合不支持参考图，原 `credits` 继续用于文生图，历史版本不改写。
+1. 后台「渠道与模型 → 上游模型配置」明确选择参考图传输方式和最多数量（1–9）。既有模型默认不支持图片输入，不从模型名称推断。
+2. 看图文本模型只需开启图片输入，无需配置每图 Token 预算；预留由服务端读取可信的图片尺寸自动估算，实际按上游 usage（含图片输入）结算。无法统一推断各渠道分词，实际超出冻结仍进入核对，不自动超扣，也不将图片视为免费。
+3. 图片模型在「平台模型与价格 → 积分价格」保存每张图片积分，文生图和参考图生成同价；支持比例和默认输出在上游能力配置中选择，仅开放十种 1K 规格。
 4. 「文件存储 → 参考图保留与清理」默认 7 天，可改为 1–30 天，使用管理员会话和 revision。新提交使用新策略，缩短配置不会立即删除既有文件，无需停用 COS。
 
 ## 上传、存储与调用
@@ -21,6 +21,8 @@
 | auto      | 有公开 CDN 时发送 CDN URL，否则读取原图内联 Base64 | `/images/edits` JSON `images[].image_url`，URL 选择相同 |
 | base64    | Chat Completions `content[].image_url` data URL    | `/images/edits` JSON，内联 Base64                       |
 | multipart | 不允许                                             | `/images/edits` 文件表单 `image[]`                      |
+
+服务端出站请求体上限覆盖九张各 10 MiB 的 Base64 编码与 JSON 余量，按实际 UTF-8 字节校验；浏览器上传仍为逐张请求，不扩大其他 API 的 64 KiB JSON 限额。
 
 没有参考图的图片请求仍调用 `/images/generations`。无 CDN 时不向模型发送本地相对链接或短期预览签名；服务端读取时检查 SHA256/字节数。有 CDN 的自动模式只发送公开链接，不加签名。失败不自动换格式重试模型，避免重复费用；兼容渠道应按实际协议配置。依据：[OpenAI 图片输入](https://developers.openai.com/api/docs/guides/images-vision)、[图片编辑](https://developers.openai.com/api/reference/resources/images/methods/edit)。
 
@@ -57,8 +59,10 @@ Worker 每分钟处理最多 20 张，清理与引用绑定共用用户账户锁
 | GET /generations/references                               | 本人未完成清理的参考图，最多 100 条       |
 | GET /generations/references/:id/download                  | 本人有效参考图预览链接                    |
 | DELETE /generations/references/:id                        | 停止引用并进入清理队列，JSON body         |
-| POST /generations/quote、/generations、/admin/generations | 新增有序 referenceIds，最多四个，不得重复 |
+| POST /generations/quote、/generations、/admin/generations | 新增有序 referenceIds，最多九个，不得重复 |
 | POST /admin/storage/references                            | revision、referenceRetentionDays          |
+
+第十三份迁移 202610260001_image_model_options 将模型和请求位置上限扩展到九张，移除旧 imageTokenBudget 列，新增支持比例及默认值。旧上限为四张的模型自动扩为九张，管理员此前设置的一到三张保留；原价格和请求快照不改写。
 
 全部入口需登录，写入保持严格 Origin/CSRF，仅上传端点接受受限 multipart，其他写入继续要求 JSON。Next 同源代理仅为此 POST 路径将 64 KiB 上限提高到 10 MiB + 64 KiB 表单余量，后台 Nginx 对此路径允许 11 MiB。外层 1Panel/Nginx/网关也须为此路径允许至少 11 MiB，否则大图会先返回 413。部署应用正式迁移；API/Worker 共用本地持久化卷。Sharp 0.35.5 复用现有依赖树版本，现作为直接生产依赖。
 

@@ -23,6 +23,7 @@ import {
 import { PageHeading } from './ui';
 import ReferencePicker from './reference-picker';
 import type { SelectedReference } from '../../../packages/client/src/references';
+import { imageSizeLabel } from '../../../packages/contracts/src/images';
 type Pending = {
   id: string;
   username: string;
@@ -85,13 +86,13 @@ export default function Generation() {
     return () => clearInterval(timer);
   }, [result?.id, result?.status]);
   function input(v: Values) {
-    const [size, quality] = (v.specification ?? '1024x1024:low').split(':');
+    const size = v.specification ?? model?.defaultImageSize ?? 'auto';
     return {
       modelId: v.modelId,
       prompt: v.prompt,
       maxOutputTokens: v.maxOutputTokens ?? 1024,
       size,
-      quality,
+      quality: 'auto',
       referenceIds: references.map((ref) => ref.id),
     };
   }
@@ -210,21 +211,21 @@ export default function Generation() {
                       />
                     )}
                     {model?.kind === 'image-generation' ? (
-                      <Form.Item label="图片规格" name="specification" rules={[{ required: true }]}>
-                        <Select
-                          disabled={busy || uploading}
-                          options={
-                            model.rates.kind === 'image-generation'
-                              ? model.rates.images
-                                  .filter((o) => !references.length || o.editCredits !== undefined)
-                                  .map((o) => ({
-                                    value: `${o.size}:${o.quality}`,
-                                    label: `${o.size} · ${o.quality} · ${references.length ? o.editCredits : o.credits} 积分`,
-                                  }))
-                              : []
-                          }
-                        />
-                      </Form.Item>
+                      <>
+                        {model.rates.kind === 'image-generation' && (
+                          <p>每张图片 {model.rates.creditsPerImage} 积分 · 每次生成 1 张</p>
+                        )}
+                        <Form.Item label="图片比例（1K）" name="specification">
+                          <Select
+                            disabled={busy || uploading}
+                            placeholder={imageSizeLabel(model.defaultImageSize)}
+                            options={model.imageSizes.map((size) => ({
+                              value: size,
+                              label: imageSizeLabel(size),
+                            }))}
+                          />
+                        </Form.Item>
+                      </>
                     ) : (
                       <Form.Item
                         label="最多输出 Token"

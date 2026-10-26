@@ -9,8 +9,15 @@ import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
 import { assetKey } from '../../storage/src';
 import { StorageManager } from '../../storage/src/manager';
 import { creditRatesSchema } from '../../contracts/src/prices';
-import type { GenerationView } from '../../contracts/src/generation';
-import { budget, generationInput, textCharge, type Input, type Usage } from './pricing';
+import type { GenerationModel, GenerationView } from '../../contracts/src/generation';
+import {
+  budget,
+  generationInput,
+  imageCharge,
+  textCharge,
+  type Input,
+  type Usage,
+} from './pricing';
 import { ReferenceImages, referenceView } from './references';
 import type { ImageInput } from '../../contracts/src/references';
 
@@ -78,19 +85,29 @@ export class GenerationEngine {
     model: {
       imageInput: string;
       maxReferenceImages: number;
-      imageTokenBudget: number;
-      protocol: string;
     },
-    input: Input,
+    input: Pick<Input, 'referenceIds'>,
   ) {
     const count = input.referenceIds?.length ?? 0;
-    if (
-      count &&
-      (model.imageInput === 'none' ||
-        count > model.maxReferenceImages ||
-        (model.protocol === 'chat_completions' && model.imageTokenBudget <= 0))
-    )
-      invalid('此模型不支持所选参考图数量或尚未配置图片输入预算');
+    if (count && (model.imageInput === 'none' || count > model.maxReferenceImages))
+      invalid('此模型未开启图片输入或超出参考图数量上限');
+  }
+  private imageSize(
+    model: { imageSizes: string[]; defaultImageSize: string },
+    input: Pick<Input, 'size'>,
+    kind: string,
+  ) {
+    if (kind !== 'image-generation') return input.size;
+    const size =
+      input.size === 'auto'
+        ? model.defaultImageSize === 'auto'
+          ? model.imageSizes.includes('1024x1024')
+            ? '1024x1024'
+            : model.imageSizes[0]!
+          : model.defaultImageSize
+        : input.size;
+    if (!model.imageSizes.includes(size)) invalid('此模型不支持所选的 1K 图片比例');
+    return size;
   }
   async authorize(tx: Tx, userId: string, sessionId: string, admin = false) {
     // 保持与身份/账务变更相同的政策锁 -> 账户锁顺序。
@@ -130,6 +147,8 @@ export class GenerationEngine {
     if (!model || !model.prices[0] || !model.routes[0])
       invalid('模型尚未启用或没有有效价格和路由', 409);
     const rates = creditRatesSchema.parse(model.prices[0].creditRates);
+    if (rates.kind === 'image-generation' && rates.schemaVersion !== 2)
+      invalid('请联系管理员保存按张计费的图片单价', 409);
     const upstream = model.routes[0].providerModel;
     if (
       rates.kind !== model.kind ||
@@ -140,12 +159,12 @@ export class GenerationEngine {
       invalid('模型能力配置不匹配', 409);
     return { model, rates, price: model.prices[0], route: model.routes[0] };
   }
-  async models() {
+  async models(): Promise<GenerationModel[]> {
     const models = await this.db.platformModel.findMany({
       where: { enabled: true },
       orderBy: { name: 'asc' },
     });
-    const result = [];
+    const result: GenerationModel[] = [];
     for (const item of models) {
       try {
         const { model, rates, price } = await this.model(this.db, item.id);
@@ -159,7 +178,13 @@ export class GenerationEngine {
             model.routes[0]!.providerModel.imageInput === 'none'
               ? 0
               : model.routes[0]!.providerModel.maxReferenceImages,
-          imageTokenBudget: model.routes[0]!.providerModel.imageTokenBudget,
+          imageSizes:
+            model.kind === 'image-generation' ? model.routes[0]!.providerModel.imageSizes : [],
+          defaultImageSize: this.imageSize(
+            model.routes[0]!.providerModel,
+            { size: 'auto' },
+            model.kind,
+          ),
         });
       } catch (error) {
         if (!(error instanceof BillingError)) throw error;
@@ -172,17 +197,14 @@ export class GenerationEngine {
     if (!parsed.success) invalid('生成参数无效');
     const selected = await this.model(this.db, parsed.data.modelId);
     this.referenceCapability(selected.route.providerModel, parsed.data);
-    if (parsed.data.referenceIds.length) {
-      if (!userId) invalid('请先登录', 401);
-      await this.references.check(this.db, userId, parsed.data.referenceIds);
-    }
+    if (parsed.data.referenceIds.length && !userId) invalid('请先登录', 401);
+    const refs = userId
+      ? await this.references.check(this.db, userId, parsed.data.referenceIds)
+      : [];
+    this.imageSize(selected.route.providerModel, parsed.data, selected.model.kind);
     return {
       priceVersionId: selected.price.id,
-      maxCredits: budget(
-        selected.rates,
-        parsed.data,
-        selected.route.providerModel.imageTokenBudget,
-      ).toString(),
+      maxCredits: budget(selected.rates, parsed.data, refs).toString(),
     };
   }
   async create(userId: string, sessionId: string, body: unknown, admin = false) {
@@ -223,7 +245,9 @@ export class GenerationEngine {
         const { model, price, rates, route } = await this.model(tx, input.modelId);
         if (price.id !== priceVersionId) invalid('模型价格已变化，请重新确认预算', 409);
         this.referenceCapability(route.providerModel, input);
-        const amount = budget(rates, input, route.providerModel.imageTokenBudget);
+        const refs = await this.references.check(tx, userId, input.referenceIds);
+        const size = this.imageSize(route.providerModel, input, model.kind);
+        const amount = budget(rates, input, refs);
         if (BigInt(maxCredits) !== amount) invalid('预算已变化，请重新确认', 409);
         const requestId = randomUUID();
         await tx.aiRequest.create({
@@ -261,8 +285,9 @@ export class GenerationEngine {
               creditRates: price.creditRates,
               providerCost: null,
               imageInput: route.providerModel.imageInput,
-              imageTokenBudget: route.providerModel.imageTokenBudget,
               maxReferenceImages: route.providerModel.maxReferenceImages,
+              imageSizes: route.providerModel.imageSizes,
+              size,
             },
           },
         });
@@ -272,7 +297,7 @@ export class GenerationEngine {
               userId,
               requestId,
               queueJobId: requestId,
-              parameters: { size: input.size, quality: input.quality, count: 1 },
+              parameters: { size, quality: input.quality, count: 1 },
             },
           });
           await tx.outboxEvent.create({
@@ -422,8 +447,7 @@ export class GenerationEngine {
         if (
           snapshot?.imageInput !== undefined &&
           (snapshot.imageInput !== route.providerModel.imageInput ||
-            snapshot.imageTokenBudget !== route.providerModel.imageTokenBudget ||
-            snapshot.maxReferenceImages !== route.providerModel.maxReferenceImages)
+            Number(snapshot.maxReferenceImages) > route.providerModel.maxReferenceImages)
         )
           invalid('图片输入配置已变化，请重新提交', 409);
         return route;
@@ -439,6 +463,15 @@ export class GenerationEngine {
         ),
       };
       const rates = creditRatesSchema.parse(original.priceVersion.creditRates);
+      const snapshot = attempt.routeSnapshot as Record<string, Prisma.JsonValue>;
+      // 新任务锁定最终像素值；旧任务继续使用原参数和旧价格。
+      const size = typeof snapshot.size === 'string' ? snapshot.size : input.size;
+      if (
+        rates.kind === 'image-generation' &&
+        rates.schemaVersion === 2 &&
+        !selected.providerModel.imageSizes.includes(size)
+      )
+        invalid('图片比例配置已变化，请重新提交', 409);
       this.referenceCapability(selected.providerModel, input);
       const referenceInputs = await this.references.inputs(
         id,
@@ -538,7 +571,7 @@ export class GenerationEngine {
                 model: selected.providerModel.upstreamId,
                 prompt: input.prompt,
                 n: 1,
-                size: input.size,
+                size,
                 quality: input.quality,
                 ...(referenceInputs.length && selected.providerModel.imageInput !== 'multipart'
                   ? { images: referenceInputs.map((ref) => ({ image_url: ref.url })) }
@@ -574,13 +607,7 @@ export class GenerationEngine {
         try {
           await this.finish(id, {
             status: 'SUCCEEDED',
-            actual: BigInt(
-              (input.referenceIds?.length
-                ? rates.images.find((r) => r.size === input.size && r.quality === input.quality)!
-                    .editCredits
-                : rates.images.find((r) => r.size === input.size && r.quality === input.quality)!
-                    .credits)!,
-            ),
+            actual: imageCharge(rates, input, imageCount),
             imageCount,
             latency: Date.now() - started,
             asset: {
