@@ -215,7 +215,9 @@ export default function Smtp({ user, onRefresh }: { user: UserView; onRefresh():
                 {proof && (
                   <Form
                     name="admin-verify-email"
-                    layout="inline"
+                    layout="vertical"
+                    colon={false}
+                    style={{ marginTop: 22 }}
                     onFinish={(values: { code: string }) =>
                       run(async () => {
                         await api('/auth/email/verify', 'POST', {
