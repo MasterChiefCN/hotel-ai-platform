@@ -13,7 +13,7 @@ import {
   type MaterialView,
 } from '../../../../../packages/contracts/src/materials';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
-import { ErrorNotice, PageHeading, date } from '../../ui';
+import { ErrorNotice, Icon, date } from '../../ui';
 import Modal from '../../modal';
 import MaterialGallery from './gallery';
 import UploadProgress from '../../upload-progress';
@@ -29,6 +29,7 @@ export default function MaterialsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<MaterialUploadProgress>();
   const [selected, setSelected] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
@@ -64,6 +65,16 @@ export default function MaterialsPage() {
       sequence.current++;
     };
   }, [page, query, order, source]);
+  async function refreshMaterials() {
+    if (busy || refreshing) return;
+    setRefreshing(true);
+    setError('');
+    try {
+      await reload();
+    } finally {
+      setRefreshing(false);
+    }
+  }
   async function upload(files: FileList) {
     if (busy || uploadLock.current || !files.length) return;
     const queue = Array.from(files);
@@ -128,8 +139,8 @@ export default function MaterialsPage() {
     : 0;
   return (
     <>
-      <PageHeading title="素材库" description="统一管理上传图片与 AI 生成作品，随时复用。" />
-      <div className="material-page-actions">
+      <header className="page-heading material-page-heading">
+        <h1>素材库</h1>
         <label
           className="primary material-upload"
           onDragOver={(e) => e.preventDefault()}
@@ -138,7 +149,7 @@ export default function MaterialsPage() {
             if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
           }}
         >
-          ＋ 上传图片
+          <span aria-hidden="true">＋</span> 上传图片
           <input
             aria-label="上传素材图片"
             type="file"
@@ -151,10 +162,8 @@ export default function MaterialsPage() {
             }}
           />
         </label>
-        <button className="outline" disabled={busy} onClick={() => void reload()}>
-          刷新素材
-        </button>
-      </div>
+        <p>统一管理上传图片与 AI 生成作品，随时复用。</p>
+      </header>
       {error && <ErrorNotice message={error} />}
       {notice && <p role="status">{notice}</p>}
       {uploadProgress && <UploadProgress progress={uploadProgress} />}
@@ -197,63 +206,83 @@ export default function MaterialsPage() {
           )}
         </section>
       )}
-      <div className="material-toolbar">
-        <div className="tabs" role="tablist" aria-label="素材来源">
-          {[
-            ['', '全部'],
-            ['UPLOAD', '上传图片'],
-            ['AIGC', 'AI 生成'],
-          ].map(([v, label]) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={source === v}
-              onClick={() => {
-                setSource(v!);
-                setPage(1);
-                setSelected([]);
-              }}
-            >
-              {label}
-            </button>
-          ))}
+      <div className="material-toolbar material-library-toolbar">
+        <div className="material-toolbar-heading">
+          <div className="tabs" role="tablist" aria-label="素材来源">
+            {[
+              ['', '全部'],
+              ['UPLOAD', '上传图片'],
+              ['AIGC', 'AI 生成'],
+            ].map(([v, label]) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={source === v}
+                onClick={() => {
+                  setSource(v!);
+                  setPage(1);
+                  setSelected([]);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            className="icon-button material-refresh"
+            type="button"
+            aria-label="刷新素材"
+            title="刷新素材"
+            aria-busy={refreshing}
+            disabled={busy || refreshing}
+            onClick={() => void refreshMaterials()}
+          >
+            <Icon name="refresh" size={18} />
+          </button>
+          <span className="sr-only" role="status">
+            {refreshing ? '正在刷新素材' : ''}
+          </span>
         </div>
-        <form
-          className="material-search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQuery(search);
-            setPage(1);
-          }}
-        >
-          <input
-            aria-label="搜索素材名称"
-            placeholder="搜索素材名称"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <button className="outline">搜索</button>
-        </form>
-        <select
-          aria-label="素材排序"
-          value={order}
-          onChange={(e) => {
-            setOrder(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="desc">最新优先</option>
-          <option value="asc">最早优先</option>
-        </select>
-        <button
-          className="outline"
-          onClick={() => {
-            setBatch(!batch);
-            setSelected([]);
-          }}
-        >
-          {batch ? '结束选择' : '批量选择'}
-        </button>
+        <div className="material-toolbar-controls">
+          <form
+            className="material-search"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setQuery(search);
+              setPage(1);
+            }}
+          >
+            <Icon name="search" size={17} />
+            <input
+              type="search"
+              aria-label="搜索素材名称"
+              placeholder="搜索素材名称"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </form>
+          <select
+            aria-label="素材排序"
+            value={order}
+            onChange={(e) => {
+              setOrder(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="desc">最新优先</option>
+            <option value="asc">最早优先</option>
+          </select>
+          <button
+            className="outline"
+            onClick={() => {
+              setBatch(!batch);
+              setSelected([]);
+            }}
+          >
+            {batch ? '结束选择' : '批量选择'}
+          </button>
+        </div>
       </div>
       {batch && (
         <div className="material-selection">

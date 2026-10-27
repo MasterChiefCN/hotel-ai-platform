@@ -401,9 +401,6 @@ export default function FactoryPage() {
           {catalog && (
             <VisualHistory key={tab} compact={tab === 'start'} onOpen={openWork} refresh={reload} />
           )}
-          <p className="muted vf-library-note">
-            上传和生成图片自动保存至<Link href="/dashboard/materials">素材库</Link>
-          </p>
         </>
       ) : (
         <>

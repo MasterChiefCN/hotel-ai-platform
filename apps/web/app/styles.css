@@ -3025,7 +3025,6 @@ select:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.material-page-actions,
 .material-actions,
 .material-toolbar,
 .material-search,
@@ -3037,9 +3036,26 @@ select:focus-visible {
   gap: 12px;
   flex-wrap: wrap;
 }
-.material-page-actions {
-  justify-content: flex-end;
-  margin: -12px 0 24px;
+.material-page-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+}
+.material-page-heading p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.material-page-heading .material-upload {
+  gap: 6px;
+  padding: 6px 12px;
+  min-height: 36px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.material-page-heading .material-upload input {
+  top: 0;
+  left: 0;
 }
 .material-upload {
   position: relative;
@@ -3171,6 +3187,68 @@ select:focus-visible {
 }
 .material-toolbar select {
   width: auto;
+}
+.material-library-toolbar {
+  display: block;
+}
+.material-toolbar-heading,
+.material-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.material-toolbar-heading .tabs {
+  min-width: 0;
+}
+.material-toolbar-controls {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.material-library-toolbar .material-search {
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.material-library-toolbar .material-search input {
+  min-height: 38px;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+}
+.material-toolbar-controls > .outline,
+.material-library-toolbar .material-toolbar-controls > select {
+  min-height: 40px;
+  padding: 7px 12px;
+  font-size: 14px;
+}
+.material-refresh[aria-busy='true'] svg {
+  animation: material-refresh-spin 1s linear infinite;
+}
+@keyframes material-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .material-refresh[aria-busy='true'] svg {
+    animation: none;
+  }
+}
+@media (pointer: coarse) {
+  .material-page-heading .material-upload,
+  .material-toolbar-controls > .outline,
+  .material-library-toolbar .material-toolbar-controls > select,
+  .material-library-toolbar .material-search input {
+    min-height: 44px;
+  }
+  .material-refresh {
+    width: 44px;
+    height: 44px;
+  }
 }
 .material-grid {
   display: grid;
@@ -3386,6 +3464,13 @@ select:focus-visible {
   .material-search {
     width: 100%;
     flex-basis: 100%;
+  }
+  .material-library-toolbar select {
+    flex: 1;
+    min-width: 0;
+  }
+  .material-library-toolbar .material-search input {
+    font-size: 16px;
   }
   .material-capacity-total b {
     font-size: 27px;
