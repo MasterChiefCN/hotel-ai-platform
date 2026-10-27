@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
@@ -7,6 +7,13 @@ import { storageSize } from '../../packages/contracts/src/materials';
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
+async function closePaymentResult(dialog: Locator) {
+  // AntD's paused opening frame can appear stable before the zoom animation starts.
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toHaveClass(/\bant-zoom-(?:appear|enter)(?:-start|-active)?\b/);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
 async function uploadWithVisibleProgress(
   page: Page,
   start: () => Promise<void>,
@@ -1864,11 +1871,19 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
       .click();
     await page.getByRole('tab', { name: '支付对账', exact: true }).click();
     await page.getByLabel('本系统订单 ID').fill(id);
+    // Exercise an opening animation longer than Playwright's frame-stability check.
+    const slowModalMotion = await page.addStyleTag({
+      content:
+        '.ant-modal.ant-zoom-appear, .ant-modal.ant-zoom-enter { animation-duration: 800ms !important; }',
+    });
     await page.getByRole('button', { name: '查询微信订单', exact: true }).click();
     const result = page.getByRole('dialog', { name: '微信订单查询结果' });
     await expect(result).toContainText('支付成功');
     await expect(result).toContainText('已开通');
-    await result.getByRole('button', { name: '关闭', exact: true }).click();
+    await closePaymentResult(result);
+    await slowModalMotion.evaluate((element) => {
+      element.parentNode?.removeChild(element);
+    });
     await page.getByRole('button', { name: '下载账单并对账', exact: true }).click();
 
     // 界面每 5 秒刷新排队任务，断言须覆盖至少一次刷新及 HTTP 返回。
@@ -1884,7 +1899,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
       path: testInfo.outputPath('wechat-reconciliation.png'),
       animations: 'disabled',
     });
-    await detail.getByRole('button', { name: '关闭', exact: true }).click();
+    await closePaymentResult(detail);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath('wechat-reconciliation-page.png'),
