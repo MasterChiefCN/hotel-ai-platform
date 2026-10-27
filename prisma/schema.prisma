@@ -435,30 +435,32 @@ model CreditLedger {
 }
 
 model AiRequest {
-  id              String             @id @default(uuid()) @db.Uuid
-  userId          String             @db.Uuid
-  platformModelId String             @db.Uuid
-  priceVersionId  String             @db.Uuid
-  idempotencyKey  String             @db.VarChar(200)
+  id                     String             @id @default(uuid()) @db.Uuid
+  userId                 String             @db.Uuid
+  platformModelId        String             @db.Uuid
+  priceVersionId         String             @db.Uuid
+  idempotencyKey         String             @db.VarChar(200)
   // 同 key 不同 payload 必须返回冲突。
-  payloadHash     String             @db.Char(64)
-  status          RequestStatus      @default(PENDING)
-  purpose         String             @default("user") @db.VarChar(20)
-  encryptedInput  String?
-  encryptedResult String?
-  errorCode       String?            @db.VarChar(80)
-  leaseExpiresAt  DateTime?          @db.Timestamptz(3)
-  completedAt     DateTime?          @db.Timestamptz(3)
-  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
-  user            User               @relation(fields: [userId], references: [id], onDelete: Restrict)
-  platformModel   PlatformModel      @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
-  priceVersion    ModelPriceVersion  @relation(fields: [priceVersionId, platformModelId], references: [id, platformModelId], onDelete: Restrict)
-  reservation     CreditReservation?
-  attempts        AiAttempt[]
-  job             GenerationJob?
-  references      RequestReference[]
-  materials       RequestMaterial[]
-  visualRevision  VisualRevision?
+  payloadHash            String             @db.Char(64)
+  status                 RequestStatus      @default(PENDING)
+  purpose                String             @default("user") @db.VarChar(20)
+  encryptedInput         String?
+  encryptedResult        String?
+  errorCode              String?            @db.VarChar(80)
+  leaseExpiresAt         DateTime?          @db.Timestamptz(3)
+  completedAt            DateTime?          @db.Timestamptz(3)
+  // 仅隐藏视图工厂的历史请求入口，不删除任务、素材或账务。
+  visualHistoryDeletedAt DateTime?          @db.Timestamptz(3)
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  platformModel          PlatformModel      @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
+  priceVersion           ModelPriceVersion  @relation(fields: [priceVersionId, platformModelId], references: [id, platformModelId], onDelete: Restrict)
+  reservation            CreditReservation?
+  attempts               AiAttempt[]
+  job                    GenerationJob?
+  references             RequestReference[]
+  materials              RequestMaterial[]
+  visualRevision         VisualRevision?
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
@@ -502,11 +504,13 @@ model VisualCreation {
   scene     String           @db.VarChar(10)
   createdAt DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime?        @db.Timestamptz(3)
   user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   revisions VisualRevision[]
 
   @@unique([id, userId])
   @@index([userId, updatedAt])
+  @@index([userId, deletedAt, updatedAt])
 }
 
 model VisualRevision {

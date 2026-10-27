@@ -25,6 +25,8 @@
 - 复用只关联 Material，不重复复制/计容。生成图自动入素材库；删除后显示素材已删除，保留版本、账务与请求记录，不再允许使用已删基准。
 - 刷新或重新打开恢复提交时的输入、模板版本与原任务。断网重试沿用同一幂等标识；UNKNOWN 等待核对，不自动重新调用。
 - 最近/完整记录按场景、最新版本状态筛选并分页。名称可主动修改；默认名称来自用途/日期，不把用户提示词明文作为自动标题。
+- “我的创作”卡片和作品详情可直接删除整项记录（包含所有版本的界面入口）；“历史图片请求”也支持单独删除记录。成功后重新查询列表，当前页删空时回到前一页，刷新后不重新出现。参考图标题、右侧张数及下一行限制说明共用左边界；分页中文按钮独立样式，桌面和手机均保持横排。
+- 删除仅隐藏创作入口，不删除素材库图片、不释放容量、不退款或清除积分明细；正在执行或等待核对的任务继续走原流程。图片需要在素材库主动删除。已删除作品不能重命名、继续生成版本或重新导入；请求、版本、模板快照、素材引用和账务保留。
 - 旧通用图片请求在“历史图片请求”按需纳入自由创作，无模型调用、重复图片或扣费。原加密请求与账本保持完整；复用表单描述最多取前 2500 字，旧非 1K 比例的新建默认改为自动。
 - URL 支持 ?scene=room|food|promo|free、?creation=ID、?history=1，以及既有 ?material=ID / ?request=ID。
 
@@ -49,6 +51,8 @@
 
 packages/visual-factory 管理产品逻辑；通用 GenerationEngine 通过仅限服务端的事务扩展，在授权和账户锁内复核模板/基准，同事务创建 AiRequest、素材引用、Outbox、容量预留和作品版本。事务失败无孤立作品；网络和结算走原有链。输入/修改要求采用用途绑定认证加密，日志及审计不保存原文。
 
+第十八份追加迁移 202610270001_visual_history_deletion 增加 VisualCreation.deletedAt、AiRequest.visualHistoryDeletedAt 和本人作品过滤索引，表总数仍为 50。现有记录默认为未删除，前十七份迁移不变。SQL 防止撤回/改写已设置的删除标记。删除接口复核当前会话和归属，与提交/导入/重命名共用个人账户锁；重复删除幂等，只写一次元数据审计，不向日志写入标题或输入。
+
 幂等摘要包含结构化输入、作品与父版本上下文。同 key 参数不同拒绝；重复提交、队列重投、刷新都不会重复调用、扣款或计容。HTTP 沿用会话、Origin/CSRF 和每人每小时 60 次生成限流。
 
 ## API
@@ -62,8 +66,10 @@ packages/visual-factory 管理产品逻辑；通用 GenerationEngine 通过仅�
 | POST /visual-factory/creations                    | form、idempotencyKey 创建首版           |
 | GET /visual-factory/creations/:id                 | 本人作品、版本、表单和生成结果          |
 | PATCH /visual-factory/creations/:id               | 修改本人作品 title                      |
+| DELETE /visual-factory/creations/:id              | 删除本人创作入口，保留素材和账务        |
 | POST /visual-factory/creations/:id/revisions      | form、parentId、idempotencyKey          |
 | GET /visual-factory/legacy                        | 尚未纳入的本人图片请求，每页十条        |
+| DELETE /visual-factory/legacy/:id                 | 删除本人未纳入的历史图片请求入口        |
 | POST /visual-factory/import                       | requestId，幂等关联旧图片请求           |
 | GET /admin/visual-factory/templates               | 模板、草稿和历史版本                    |
 | POST /admin/visual-factory/templates/preview      | scene、config，纯文本组装               |
@@ -75,10 +81,12 @@ form：templateVersionId、modelId、style、description、headline、copy、siz
 
 ## 升级与配图
 
-升级先停止旧 API/Worker 和前端，应用全部十七份迁移，再统一更新组件。原渠道、图片、价格和账务历史保留，无需重新配置既有模型。
+升级先停止旧 API/Worker 和前端，应用全部十八份迁移，再统一更新组件。原渠道、图片、价格和账务历史保留，无需重新配置既有模型。
 
 四张入口配图使用内置 image_gen 生成，实际 WebP 位于 apps/web/public/visual-factory/，提示词见 VISUAL-FACTORY-ASSETS.md。原参考项目仅借鉴交互与业务思路，未复制其源码。
 
 ## 验证
 
 新增回归覆盖模板编译/严格字段、同 key 并发、一次执行/扣费/入库、版本分支、模板发布/停用及历史快照、模型上限、跨用户/跨作品/不可变约束、容量拒绝回滚、UNKNOWN、旧记录幂等导入及删除基准后的历史。浏览器验证四类创作、刷新恢复、原图对比、后台预览/发布和窄屏布局。模型上游均为本地测试替身，真实效果需配置渠道后验收。
+
+删除回归覆盖完整作品和旧请求、重复/并发删除、CSRF/越权/失效会话、已删除作品的详情/改名/继续/重新导入拒绝、删除后原任务正常执行一次、素材/容量/积分不变及 SQL 删除标记保护。浏览器同时检查 390/768/1440px 参考图对齐、两类历史列表的横排分页和删除后刷新。

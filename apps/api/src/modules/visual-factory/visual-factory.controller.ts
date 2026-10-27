@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   Param,
@@ -48,6 +49,9 @@ export class VisualFactoryController {
       body,
     );
   }
+  @Delete('creations/:id') remove(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.service.factory.remove(req.identity.user.id, req.identity.session.id, uuid(id));
+  }
   @Post('creations/:id/revisions') revise(
     @Req() req: AuthRequest,
     @Param('id') id: string,
@@ -68,6 +72,14 @@ export class VisualFactoryController {
       req.identity.user.id,
       req.identity.session.id,
       q.requestId,
+    );
+  }
+  @Delete('legacy/:id') removeLegacy(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.service.factory.remove(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      true,
     );
   }
 }

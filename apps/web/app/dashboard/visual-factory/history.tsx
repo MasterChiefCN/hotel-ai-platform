@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
   visualScenes,
@@ -30,6 +30,38 @@ export default function VisualHistory({
     [error, setError] = useState('');
   const [loading, setLoading] = useState(false),
     [retry, setRetry] = useState(0);
+  const [deleting, setDeleting] = useState(''),
+    [notice, setNotice] = useState('');
+  const deleteLock = useRef(false),
+    alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  async function remove(id: string) {
+    if (deleteLock.current) return;
+    deleteLock.current = true;
+    setDeleting(id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api<{ message: string }>(
+        '/visual-factory/' + (tab === 'legacy' ? 'legacy/' : 'creations/') + id,
+        'DELETE',
+      );
+      if (alive.current) {
+        setNotice(result.message);
+        setRetry((v) => v + 1);
+      }
+    } catch (e) {
+      if (alive.current) setError(messageOf(e));
+    } finally {
+      deleteLock.current = false;
+      if (alive.current) setDeleting('');
+    }
+  }
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -46,6 +78,10 @@ export default function VisualHistory({
     void api<VisualCreationPage & { items: GenerationView[] }>(path)
       .then((v) => {
         if (alive) {
+          if (!v.items.length && page > 1) {
+            setPage((p) => p - 1);
+            return;
+          }
           if (tab === 'legacy') setLegacy(v);
           else setData(v);
         }
@@ -128,31 +164,44 @@ export default function VisualHistory({
         </>
       )}
       {error && <ErrorNotice message={error} retry={() => setRetry((v) => v + 1)} />}
+      {notice && <p role="status">{notice}</p>}
       {loading ? (
         <Skeleton label="正在加载创作记录" />
       ) : tab === 'works' ? (
         <div className="vf-work-grid">
           {!data?.items.length && <p className="muted">暂无创作记录，选择上方场景开始创作。</p>}
           {(compact ? data?.items.slice(0, 3) : data?.items)?.map((w) => (
-            <button className="vf-work-card" key={w.id} onClick={() => onOpen(w.id)}>
-              {w.thumbnailUrl ? (
-                <img src={w.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
-              ) : (
-                <span className="vf-work-placeholder" aria-hidden>
-                  ▧
+            <article className="vf-work-item" key={w.id} aria-label={w.title}>
+              <button className="vf-work-card" onClick={() => onOpen(w.id)}>
+                {w.thumbnailUrl ? (
+                  <img src={w.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                ) : (
+                  <span className="vf-work-placeholder" aria-hidden>
+                    ▧
+                  </span>
+                )}
+                <span>
+                  <strong>{w.title}</strong>
+                  <small>
+                    {visualScenes.find((s) => s.id === w.scene)?.name} · {w.versionCount} 个版本
+                  </small>
+                  <small>{date(w.updatedAt)}</small>
+                  <span className={'vf-status vf-status-' + w.status}>
+                    {generationStatus[w.status]}
+                  </span>
                 </span>
-              )}
-              <span>
-                <strong>{w.title}</strong>
-                <small>
-                  {visualScenes.find((s) => s.id === w.scene)?.name} · {w.versionCount} 个版本
-                </small>
-                <small>{date(w.updatedAt)}</small>
-                <span className={'vf-status vf-status-' + w.status}>
-                  {generationStatus[w.status]}
-                </span>
-              </span>
-            </button>
+              </button>
+              <div className="vf-work-actions">
+                <button
+                  className="text-link vf-delete"
+                  disabled={!!deleting}
+                  aria-label={'删除创作：' + w.title}
+                  onClick={() => void remove(w.id)}
+                >
+                  {deleting === w.id ? '正在删除…' : '删除记录'}
+                </button>
+              </div>
+            </article>
           ))}
         </div>
       ) : (
@@ -166,27 +215,38 @@ export default function VisualHistory({
                   {date(r.createdAt)} · {generationStatus[r.status]}
                 </small>
               </div>
-              <button className="text-link" onClick={() => onLegacy(r.id)}>
-                打开创作
-              </button>
+              <div className="vf-legacy-actions">
+                <button className="text-link" disabled={!!deleting} onClick={() => onLegacy(r.id)}>
+                  打开创作
+                </button>
+                <button
+                  className="text-link vf-delete"
+                  disabled={!!deleting}
+                  aria-label={'删除历史图片请求：' + r.modelName}
+                  onClick={() => void remove(r.id)}
+                >
+                  {deleting === r.id ? '正在删除…' : '删除记录'}
+                </button>
+              </div>
             </div>
           ))}
         </div>
       )}
       {!compact && (
-        <div className="pagination">
+        <nav className="vf-history-pagination" aria-label="创作记录分页">
           <button
             className="outline"
-            disabled={page === 1 || loading}
+            disabled={page === 1 || loading || !!deleting}
             onClick={() => setPage((p) => p - 1)}
           >
             上一页
           </button>
-          <span>第 {page} 页</span>
+          <span aria-live="polite">第 {page} 页</span>
           <button
             className="outline"
             disabled={
               loading ||
+              !!deleting ||
               page * (tab === 'works' ? 12 : 10) >=
                 (tab === 'works' ? (data?.total ?? 0) : (legacy?.total ?? 0))
             }
@@ -194,8 +254,11 @@ export default function VisualHistory({
           >
             下一页
           </button>
-        </div>
+        </nav>
       )}
+      <p className="muted vf-history-note">
+        删除记录后，图片仍保留在素材库中；正在执行的任务会继续完成。
+      </p>
     </section>
   );
 }

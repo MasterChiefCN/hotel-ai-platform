@@ -1027,7 +1027,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
   }
 });
 
-test('视图工厂四场景、刷新恢复、版本分支、原图对比与后台模板发布', async ({
+test('视图工厂四场景、刷新恢复、版本分支、原图对比、记录删除与后台模板发布', async ({
   page,
   browser,
 }, testInfo) => {
@@ -1147,6 +1147,24 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比与后�
     await expect(result.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
     for (const width of [390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
+      if (width <= 900)
+        await subscriber.getByRole('button', { name: '创作设置', exact: true }).click();
+      const picker = subscriber.locator('.reference-picker-compact');
+      await expect(picker.locator('legend')).toContainText('参考图片');
+      const aligned = await picker.evaluate((el) => {
+        const title = el.querySelector('legend')!.getBoundingClientRect();
+        const description = el.querySelector('p')!.getBoundingClientRect();
+        const upload = el.querySelector('button')!.getBoundingClientRect();
+        return Math.abs(title.x - description.x) < 1 && Math.abs(title.x - upload.x) < 1;
+      });
+      expect(aligned).toBe(true);
+      await subscriber.screenshot({
+        path: testInfo.outputPath('factory-references-' + width + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+      if (width <= 900)
+        await subscriber.getByRole('button', { name: '结果与版本', exact: true }).click();
       await expect
         .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -1211,7 +1229,90 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比与后�
     await expect(result.getByRole('button', { name: /继续调整/ })).toHaveCount(0);
     await subscriber.goto(web + '/dashboard/visual-factory?history=1');
     await subscriber.getByRole('combobox', { name: '创作场景', exact: true }).selectOption('room');
-    await expect(subscriber.getByRole('button', { name: /客房采光优化/ })).toBeVisible();
+    await expect(subscriber.getByRole('button', { name: /^客房采光优化/ })).toBeVisible();
+    const pager = subscriber.getByRole('navigation', { name: '创作记录分页' });
+    for (const width of [1440, 390]) {
+      await subscriber.setViewportSize({ width, height: 1000 });
+      for (const label of ['上一页', '下一页']) {
+        const button = pager.getByRole('button', { name: label, exact: true });
+        await expect(button).toBeDisabled();
+        const box = (await button.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(72);
+        expect(box.height).toBeGreaterThanOrEqual(36);
+        expect(await button.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+      }
+      expect(
+        await subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      ).toBe(true);
+      await subscriber.screenshot({
+        path: testInfo.outputPath('factory-history-' + width + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    const materialsBefore = await (
+      await subscriber.request.get(web + '/api/v1/materials/summary')
+    ).json();
+    const billingBefore = await (
+      await subscriber.request.get(web + '/api/v1/billing/summary')
+    ).json();
+    const removal = subscriber.waitForResponse(
+      (r) =>
+        r.url().endsWith('/visual-factory/creations/' + creationId) &&
+        r.request().method() === 'DELETE',
+    );
+    await subscriber.getByRole('button', { name: '删除创作：客房采光优化', exact: true }).click();
+    expect((await removal).status()).toBe(200);
+    await expect(subscriber.getByRole('button', { name: /客房采光优化/ })).toHaveCount(0);
+    await expect(
+      subscriber.getByText('暂无创作记录，选择上方场景开始创作。', { exact: true }),
+    ).toBeVisible();
+    await subscriber.reload();
+    await expect(subscriber.getByRole('button', { name: /客房采光优化/ })).toHaveCount(0);
+    expect(
+      (
+        await subscriber.request.get(web + '/api/v1/visual-factory/creations/' + creationId)
+      ).status(),
+    ).toBe(404);
+    // 详情入口也可删除；与列表按钮共用同一服务端语义。
+    await subscriber.getByRole('combobox', { name: '创作场景', exact: true }).selectOption('free');
+    await subscriber.getByRole('button', { name: /^自由创作创作/ }).click();
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
+    await subscriber.getByRole('button', { name: '删除记录', exact: true }).click();
+    await expect(subscriber.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+    expect(await (await subscriber.request.get(web + '/api/v1/materials/summary')).json()).toEqual(
+      materialsBefore,
+    );
+    expect(await (await subscriber.request.get(web + '/api/v1/billing/summary')).json()).toEqual(
+      billingBefore,
+    );
+    // 通过实际通用图片请求验证旧记录删除，不产生新的模型执行或扣费。
+    const modelId = work.revisions[0].form.modelId;
+    const legacy = await write(subscriber, web, '/generations', {
+      modelId,
+      prompt: '旧图片请求删除回归',
+      size: 'auto',
+      quality: 'auto',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await expect
+      .poll(
+        async () =>
+          (await (await subscriber.request.get(web + '/api/v1/generations/' + legacy.id)).json())
+            .status,
+      )
+      .toBe('SUCCEEDED');
+    await subscriber.getByRole('button', { name: '历史图片请求', exact: true }).click();
+    await expect(subscriber.getByRole('button', { name: '打开创作', exact: true })).toBeVisible();
+    for (const label of ['上一页', '下一页'])
+      expect(
+        (await pager.getByRole('button', { name: label }).boundingBox())!.width,
+      ).toBeGreaterThanOrEqual(72);
+    await subscriber.getByRole('button', { name: /^删除历史图片请求：/ }).click();
+    await expect(subscriber.getByText('暂无历史图片请求', { exact: true })).toBeVisible();
+    await subscriber.reload();
+    await subscriber.getByRole('button', { name: '历史图片请求', exact: true }).click();
+    await expect(subscriber.getByText('暂无历史图片请求', { exact: true })).toBeVisible();
   } finally {
     await context.close();
   }

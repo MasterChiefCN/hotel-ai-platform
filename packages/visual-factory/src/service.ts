@@ -88,7 +88,7 @@ export class VisualFactory {
   }
   async detail(userId: string, id: string): Promise<VisualCreationView> {
     const work = await this.db.visualCreation.findFirst({
-      where: { id, userId },
+      where: { id, userId, deletedAt: null },
       include: {
         revisions: {
           orderBy: { sequence: 'asc' },
@@ -129,6 +129,7 @@ export class VisualFactory {
     // Status refers to the latest submitted version, not any historical version.
     const where: Prisma.VisualCreationWhereInput = {
       userId,
+      deletedAt: null,
       ...(q.scene ? { scene: q.scene } : {}),
     };
     if (q.status) {
@@ -224,7 +225,7 @@ export class VisualFactory {
               where: { id: q.parentId, creationId, userId },
               include: { creation: true, request: true, templateVersion: true },
             });
-            if (!parent) fail('基准版本不存在', 404);
+            if (!parent || parent.creation.deletedAt) fail('基准版本不存在', 404);
             if (
               parent.creation.scene !== scene ||
               parent.templateVersion.templateId !== version.templateId
@@ -274,14 +275,19 @@ export class VisualFactory {
     const revision = await this.db.visualRevision.findUnique({ where: { requestId: result.id } });
     if (!revision || revision.userId !== userId)
       fail('此请求标识已用于其他生成，请勿重复使用', 409);
+    const work = await this.db.visualCreation.findUniqueOrThrow({
+      where: { id: revision.creationId },
+    });
+    if (work.deletedAt) fail('创作已删除，请重新开始创作', 404);
     return { creationId: revision.creationId, revisionId: revision.id, generation: result };
   }
   async rename(userId: string, sessionId: string, id: string, body: unknown) {
     const q = read(z.object({ title: z.string().trim().min(1).max(120) }).strict(), body);
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
       const changed = await tx.visualCreation.updateMany({
-        where: { id, userId },
+        where: { id, userId, deletedAt: null },
         data: { title: q.title },
       });
       if (!changed.count) fail('创作不存在', 404);
@@ -297,9 +303,48 @@ export class VisualFactory {
     });
     return { message: '创作名称已保存' };
   }
+  async remove(userId: string, sessionId: string, id: string, legacy = false) {
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      // 与提交、导入和重命名串行；删除不会取消上游任务或改变素材/积分。
+      await lockAccount(tx, userId);
+      if (legacy) {
+        const request = await tx.aiRequest.findFirst({
+          where: {
+            id,
+            userId,
+            platformModel: { kind: 'image-generation' },
+            visualRevision: { is: null },
+          },
+        });
+        if (!request) fail('图片请求不存在', 404);
+        if (request.visualHistoryDeletedAt) return;
+        await tx.aiRequest.update({
+          where: { id },
+          data: { visualHistoryDeletedAt: new Date() },
+        });
+      } else {
+        const work = await tx.visualCreation.findFirst({ where: { id, userId } });
+        if (!work) fail('创作不存在', 404);
+        if (work.deletedAt) return;
+        await tx.visualCreation.update({ where: { id }, data: { deletedAt: new Date() } });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: legacy ? 'visual.legacy.deleted' : 'visual.deleted',
+          targetType: legacy ? 'AiRequest' : 'VisualCreation',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    return { message: '创作记录已删除，图片仍保留在素材库中' };
+  }
   async legacy(userId: string, page: number) {
     const where = {
       userId,
+      visualHistoryDeletedAt: null,
       platformModel: { kind: 'image-generation' },
       visualRevision: { is: null },
     };
@@ -323,13 +368,16 @@ export class VisualFactory {
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
-      const prior = await tx.visualRevision.findUnique({ where: { requestId } });
+      const prior = await tx.visualRevision.findUnique({
+        where: { requestId },
+        include: { creation: true },
+      });
       if (prior) {
-        if (prior.userId !== userId) fail('请求不存在', 404);
+        if (prior.userId !== userId || prior.creation.deletedAt) fail('请求不存在', 404);
         return;
       }
       const request = await tx.aiRequest.findFirst({
-        where: { id: requestId, userId },
+        where: { id: requestId, userId, visualHistoryDeletedAt: null },
         include: { platformModel: true },
       });
       if (!request || request.platformModel.kind !== 'image-generation')

@@ -317,6 +317,24 @@ export default function FactoryPage() {
       setBusy(false);
     }
   }
+  async function remove() {
+    if (!work || submitLock.current) return;
+    submitLock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/visual-factory/creations/' + work.id, 'DELETE');
+      if (alive.current) {
+        url('history=1');
+        await restore(catalog!);
+      }
+    } catch (e) {
+      if (alive.current) setError(messageOf(e));
+    } finally {
+      submitLock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   const valid =
     !!model &&
     !!template &&
@@ -402,6 +420,7 @@ export default function FactoryPage() {
           )}
           {catalog && (
             <VisualHistory
+              key={tab}
               compact={tab === 'start'}
               onOpen={openWork}
               onLegacy={(id) => void importRequest(id)}
@@ -470,6 +489,13 @@ export default function FactoryPage() {
                   重命名创作
                 </button>
               )}
+              <button
+                className="text-link vf-delete"
+                disabled={busy || uploading}
+                onClick={() => void remove()}
+              >
+                删除记录
+              </button>
             </div>
           )}
           <div className="vf-mobile-tabs tabs">

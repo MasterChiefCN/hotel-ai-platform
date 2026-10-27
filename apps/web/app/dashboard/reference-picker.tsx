@@ -164,7 +164,18 @@ export default function ReferencePicker({
           if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
         }}
       >
-        <legend>{compact ? '参考图片 ' + value.length + ' / ' + maximum : '参考图（可选）'}</legend>
+        <legend>
+          {compact ? (
+            <>
+              <span>参考图片</span>
+              <span className="reference-count">
+                {value.length} / {maximum}
+              </span>
+            </>
+          ) : (
+            '参考图（可选）'
+          )}
+        </legend>
         <p>
           {compact
             ? '最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'

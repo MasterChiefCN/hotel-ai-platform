@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { testApplication, fixturePassword } from '../support/application';
 import { testUpstream } from '../support/upstream';
 import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
+import { VisualFactoryService } from '../../apps/api/src/modules/visual-factory/visual-factory.service';
 import { encryptSecret } from '../../packages/security/src';
 import type {
   AdminVisualTemplate,
@@ -31,7 +32,13 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
   let firstBody: ReturnType<typeof input>;
   async function write(agent: Agent, path: string, body: object, status = 201, method = 'post') {
     const csrf = (await agent.get('/api/v1/auth/csrf')).body.csrfToken;
-    return (method === 'patch' ? agent.patch('/api/v1' + path) : agent.post('/api/v1' + path))
+    return (
+      method === 'delete'
+        ? agent.delete('/api/v1' + path)
+        : method === 'patch'
+          ? agent.patch('/api/v1' + path)
+          : agent.post('/api/v1' + path)
+    )
       .set('Origin', 'http://localhost:3000')
       .set('x-csrf-token', csrf)
       .send(body)
@@ -465,5 +472,143 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     expect((await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items).toHaveLength(
       0,
     );
+  });
+  it('删除整项创作及其入口，幂等/隔离/CSRF 生效；素材、请求、版本和积分保持完整', async () => {
+    const path = '/visual-factory/creations/' + first.creationId;
+    const before = await Promise.all([
+      f.database.material.findMany({ where: { userId }, orderBy: { id: 'asc' } }),
+      f.database.creditLedger.findMany({ where: { userId }, orderBy: { id: 'asc' } }),
+      f.database.storageAccount.findUniqueOrThrow({ where: { userId } }),
+      f.database.visualRevision.findMany({ where: { creationId: first.creationId } }),
+    ]);
+    const total = (await user.get('/api/v1/visual-factory/creations').expect(200)).body.total;
+    await user
+      .delete('/api/v1' + path)
+      .set('Origin', 'http://localhost:3000')
+      .send({})
+      .expect(403);
+    await write(other, path, {}, 404, 'delete');
+    await Promise.all([write(user, path, {}, 200, 'delete'), write(user, path, {}, 200, 'delete')]);
+    expect((await user.get('/api/v1/visual-factory/creations').expect(200)).body.total).toBe(
+      total - 1,
+    );
+    expect(
+      (
+        await user.get('/api/v1/visual-factory/creations?scene=room&status=SUCCEEDED').expect(200)
+      ).body.items.some((w: { id: string }) => w.id === first.creationId),
+    ).toBe(false);
+    await user.get('/api/v1' + path).expect(404);
+    await write(user, path, { title: '不能复原' }, 404, 'patch');
+    await write(user, '/visual-factory/import', { requestId: first.generation.id }, 404);
+    const calls = upstream.state.calls.length;
+    await write(user, '/visual-factory/creations', firstBody, 404);
+    expect(upstream.state.calls).toHaveLength(calls);
+    const available = before[3]![1]!.requestId;
+    const generation = await engine.view(available, userId);
+    const template = catalog.templates.find((t) => t.key === 'room-guest')!;
+    const published = await f.database.visualTemplate.findUniqueOrThrow({
+      where: { id: template.id },
+    });
+    await f.database.visualTemplate.update({ where: { id: template.id }, data: { enabled: true } });
+    await write(
+      user,
+      path + '/revisions',
+      {
+        ...input('room-guest', {
+          templateVersionId: published.currentVersionId!,
+          materialIds: [generation.assets[0]!.id],
+          instruction: '不能继续已删除作品',
+        }),
+        parentId: before[3]![1]!.id,
+      },
+      404,
+    );
+    expect(
+      await Promise.all([
+        f.database.material.findMany({ where: { userId }, orderBy: { id: 'asc' } }),
+        f.database.creditLedger.findMany({ where: { userId }, orderBy: { id: 'asc' } }),
+        f.database.storageAccount.findUniqueOrThrow({ where: { userId } }),
+        f.database.visualRevision.findMany({ where: { creationId: first.creationId } }),
+      ]),
+    ).toEqual(before);
+    expect(
+      await f.database.auditLog.count({
+        where: { action: 'visual.deleted', targetId: first.creationId },
+      }),
+    ).toBe(1);
+    await expect(
+      f.database.visualCreation.update({
+        where: { id: first.creationId },
+        data: { deletedAt: null },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualCreation.delete({ where: { id: first.creationId } }),
+    ).rejects.toThrow();
+  });
+  it('待执行创作可删除入口，原任务仍只执行一次并正常计费、入素材库', async () => {
+    const body = input('free-general');
+    const pending = (await write(user, '/visual-factory/creations', body)).body;
+    const calls = upstream.state.calls.length;
+    await write(user, '/visual-factory/creations/' + pending.creationId, {}, 200, 'delete');
+    await write(user, '/visual-factory/creations', body, 404);
+    await engine.execute(pending.generation.id);
+    await engine.execute(pending.generation.id);
+    expect(upstream.state.calls.length).toBe(calls + 1);
+    const result = await engine.view(pending.generation.id, userId);
+    expect(result.status).toBe('SUCCEEDED');
+    expect(result.charged).toBe('5');
+    expect(
+      (await user.get('/api/v1/materials/' + result.assets[0]!.id).expect(200)).body.state,
+    ).toBe('READY');
+    expect(
+      (await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items,
+    ).not.toContainEqual(expect.objectContaining({ id: pending.generation.id }));
+    const stale = await f.database.session.findFirstOrThrow({
+      where: { userId: otherId, revokedAt: null },
+    });
+    await f.database.session.update({ where: { id: stale.id }, data: { revokedAt: new Date() } });
+    const factory = f.app.get(VisualFactoryService).factory;
+    await expect(factory.remove(otherId, stale.id, pending.creationId)).rejects.toThrow(
+      '会话已变化',
+    );
+  });
+  it('历史图片请求可独立删除入口，不重新导入、不影响任务、素材或积分，删除标记不可撤回', async () => {
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+    });
+    const old = await engine.create(userId, session.id, {
+      modelId,
+      prompt: '历史记录删除测试',
+      size: 'auto',
+      quality: 'auto',
+      idempotencyKey: randomUUID(),
+    });
+    await engine.execute(old.id);
+    const result = await engine.view(old.id, userId);
+    const before = await f.database.creditLedger.count({ where: { userId } });
+    const path = '/visual-factory/legacy/' + old.id;
+    await write(request.agent(f.app.getHttpServer()), path, {}, 401, 'delete');
+    await write(user, path, {}, 200, 'delete');
+    await write(user, path, {}, 200, 'delete');
+    expect((await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items).toHaveLength(
+      0,
+    );
+    await write(user, '/visual-factory/import', { requestId: old.id }, 404);
+    await user.get('/api/v1/materials/' + result.assets[0]!.id).expect(200);
+    expect(await f.database.creditLedger.count({ where: { userId } })).toBe(before);
+    expect((await engine.view(old.id, userId)).status).toBe('SUCCEEDED');
+    expect(
+      await f.database.auditLog.count({
+        where: { action: 'visual.legacy.deleted', targetId: old.id },
+      }),
+    ).toBe(1);
+    await expect(
+      f.database.aiRequest.update({
+        where: { id: old.id },
+        data: { visualHistoryDeletedAt: null },
+      }),
+    ).rejects.toThrow();
+    await write(user, '/visual-factory/legacy/' + first.generation.id, {}, 404, 'delete');
   });
 });
