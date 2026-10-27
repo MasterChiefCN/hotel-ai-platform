@@ -28,7 +28,6 @@ const Channels = lazy(() => import('./channels'));
 const Billing = lazy(() => import('./billing'));
 const Storage = lazy(() => import('./storage'));
 const Announcements = lazy(() => import('./announcements'));
-const Generation = lazy(() => import('./generation'));
 const SocialLogin = lazy(() => import('./social-login'));
 const Materials = lazy(() => import('./materials'));
 const VisualFactory = lazy(() => import('./visual-factory'));
@@ -39,13 +38,6 @@ const modules = [
     group: '平台管理',
     icon: 'image',
     keywords: 'visual factory template image 视图 工厂 创作 模板 风格',
-  },
-  {
-    key: 'generation',
-    label: '生成工作台',
-    group: '平台管理',
-    icon: 'home',
-    keywords: 'generation text image 文本 图片 测试 核对',
   },
   {
     key: 'users',
@@ -59,7 +51,7 @@ const modules = [
     label: '渠道与模型',
     group: '平台管理',
     icon: 'cube',
-    keywords: 'channel model provider llm 渠道 模型 路由 价格',
+    keywords: 'channel model provider llm reconciliation 渠道 模型 路由 价格 超时 核对',
   },
   {
     key: 'billing',
@@ -380,8 +372,6 @@ function App() {
               <Channels />
             ) : selected === 'announcements' ? (
               <Announcements />
-            ) : selected === 'generation' ? (
-              <Generation />
             ) : (
               <Billing />
             )}
@@ -403,8 +393,9 @@ function App() {
         }
       >
         <p>
-          在侧栏搜索并进入生成工作台、用户、渠道模型、套餐积分、系统公告、文件存储或邮件设置。支持直接收藏当前模块的网址。
+          在侧栏搜索并进入用户、渠道模型、创作模板、套餐积分、系统公告、素材库、文件存储或邮件设置。支持直接收藏当前模块的网址。
         </p>
+        <p>生成请求的超时核对位于“渠道与模型”的“超时核对”页签。</p>
         <p>
           套餐按北京时间自然月计费，未使用积分不结转。支付接入中可配置微信 Native
           扫码收款、查询订单和核对日账单，也可登记线下收款。

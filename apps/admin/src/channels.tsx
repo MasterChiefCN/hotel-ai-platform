@@ -19,6 +19,7 @@ import { api, messageOf } from '../../../packages/client/src';
 import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
 import { ModelImportDialog } from './model-import';
 import { ImageSizeFields } from './image-size-fields';
+import GenerationReconciliation from './generation-reconciliation';
 import { defaultImageSizes } from '../../../packages/contracts/src/images';
 import type {
   ChannelDetail,
@@ -485,7 +486,7 @@ export default function Channels() {
       <Alert
         type="info"
         message="平台模型名称独立于上游模型"
-        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用，用户即可在生成工作台中选择。"
+        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用，用户即可在运营策划或视图工厂中选择。"
       />
       <Button
         type="primary"
@@ -562,7 +563,7 @@ export default function Channels() {
       )}
       <PageHeading
         title="渠道与模型"
-        description="连接模型渠道，管理上游目录、路由与积分价格。"
+        description="连接模型渠道，管理上游目录、路由与积分价格，处理超时请求。"
         actions={
           <Button
             type="primary"
@@ -592,6 +593,7 @@ export default function Channels() {
         items={[
           { key: 'channels', label: '渠道与上游模型', children: channelContent },
           { key: 'models', label: '平台模型与价格', children: platformContent },
+          { key: 'reconciliation', label: '超时核对', children: <GenerationReconciliation /> },
         ]}
       />
       {platform && (

@@ -72,6 +72,12 @@ async function main() {
   const localDownload = await fixture.storage.local.signedDownloadUrl(localKey, 3600);
   const mailbox = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    // 仅限隔离的浏览器测试服务：让模拟上游省略用量，走真实 UNKNOWN/人工核对链路。
+    if (req.url === '/upstream/missing-usage' && ['POST', 'DELETE'].includes(req.method ?? '')) {
+      upstream.state.missingUsage = req.method === 'POST';
+      res.end('{}');
+      return;
+    }
     if (req.method === 'POST' && req.url === '/wechat-login/code') {
       let body = '';
       req.on('data', (chunk: Buffer) => {

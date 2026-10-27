@@ -52,3 +52,18 @@ export const generationStatus: Record<GenerationView['status'], string> = {
   FAILED: '失败',
   UNKNOWN: '等待核对',
 };
+export interface GenerationReconciliationItem {
+  id: string;
+  username: string;
+  modelName: string;
+  createdAt: string;
+  billingMode: 'RESERVED' | 'POSTPAID';
+  reserved: string;
+  errorCode: string | null;
+  upstreamRequestId: string | null;
+}
+export interface GenerationReconciliationPage {
+  page: number;
+  total: number;
+  items: GenerationReconciliationItem[];
+}

@@ -487,24 +487,25 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       }),
     ).rejects.toThrow();
   });
-  it('管理员工作台使用登录会话，无需重复密码或勾选确认，费用归本人', async () => {
+  it('删除管理员测试生成接口，保留本人生成与受权限保护的超时核对列表', async () => {
     const { body, view } = await create(admin);
     await engine.execute(view.id);
-    await mutate(user, '/admin/generations', { ...body, idempotencyKey: randomUUID() }, 403);
-    const r = (
-      await mutate(admin, '/admin/generations', {
-        ...body,
-        idempotencyKey: randomUUID(),
-      })
-    ).body;
-    await engine.execute(r.id);
-    expect((await f.database.aiRequest.findUniqueOrThrow({ where: { id: r.id } })).userId).toBe(
+    await mutate(user, '/admin/generations', { ...body, idempotencyKey: randomUUID() }, 404);
+    await mutate(admin, '/admin/generations', { ...body, idempotencyKey: randomUUID() }, 404);
+    expect((await f.database.aiRequest.findUniqueOrThrow({ where: { id: view.id } })).userId).toBe(
       adminId,
     );
-    expect((await engine.view(r.id, adminId)).charged).toBe('17');
+    expect((await engine.view(view.id, adminId)).charged).toBe('17');
     await stranger.get('/api/v1/admin/generations/reconciliation').expect(403);
     const list = (await admin.get('/api/v1/admin/generations/reconciliation').expect(200)).body;
     expect(JSON.stringify(list)).not.toContain('酒店营销方案');
+    expect(list.items.length).toBeGreaterThan(0);
+    for (const item of list.items) {
+      expect(item.billingMode).toBe('POSTPAID');
+      expect(item.reserved).toBe('0');
+      expect(item).not.toHaveProperty('encryptedInput');
+      expect(item).not.toHaveProperty('text');
+    }
   });
   it('图片存储故障等待核对，COS 素材沿原存储位置签名且先检查归属', async () => {
     const broken = await create(user, imageId);

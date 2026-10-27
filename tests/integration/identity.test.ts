@@ -506,7 +506,6 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       ['post', `/admin/billing/orders/${memberId}/confirm`],
       ['post', `/admin/billing/orders/${memberId}/refund`],
       ['post', `/admin/channels/${memberId}/test`],
-      ['post', '/admin/generations'],
       ['post', `/admin/generations/${memberId}/reconcile`],
       ['patch', '/admin/social-login/wechat'],
       ['post', '/admin/social-login/wechat/enabled'],

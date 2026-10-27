@@ -1303,22 +1303,29 @@ select {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.workbench-result {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  max-height: 600px;
-  overflow: auto;
-}
-.workbench-image {
+.generation-reconciliation {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  min-width: 0;
 }
-.workbench-image img {
-  width: 100%;
-  max-width: 640px;
-  height: auto;
-  border-radius: 12px;
+.generation-reconciliation > .ant-card {
+  min-width: 0;
+}
+.generation-reconciliation-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.generation-reconciliation-toolbar h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.generation-reconciliation-request {
+  overflow-wrap: anywhere;
 }
 .payment-settings {
   padding: 24px;
@@ -1492,148 +1499,6 @@ select {
   }
 }
 
-.image-upload-progress {
-  min-width: 0;
-  margin: 16px 0;
-  padding: 14px 16px;
-  border: 1px solid #e7e7e4;
-  border-radius: 10px;
-  background: #f7f7f4;
-}
-.image-upload-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-.image-upload-heading span {
-  flex-shrink: 0;
-  color: #2563eb;
-  font-variant-numeric: tabular-nums;
-}
-.image-upload-progress progress {
-  display: block;
-  width: 100%;
-  height: 8px;
-  overflow: hidden;
-  border: none;
-  border-radius: 8px;
-  background: #e7e7e4;
-  appearance: none;
-}
-.image-upload-progress progress::-webkit-progress-bar {
-  background: #e7e7e4;
-}
-.image-upload-progress progress::-webkit-progress-value {
-  border-radius: 8px;
-  background: #2563eb;
-}
-.image-upload-progress progress::-moz-progress-bar {
-  border-radius: 8px;
-  background: #2563eb;
-}
-.image-upload-progress small {
-  display: block;
-  overflow: hidden;
-  margin-top: 8px;
-  color: #73736e;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reference-picker {
-  min-width: 0;
-  border: 1px solid #e7e7e4;
-  border-radius: 12px;
-  padding: 18px;
-  margin: 18px 0;
-}
-.reference-picker legend {
-  float: none;
-  width: auto;
-  font-weight: 600;
-  font-size: 15px;
-  padding: 0 6px;
-  margin: 0;
-}
-.reference-picker p {
-  color: #73736e;
-  font-size: 13px;
-}
-.reference-picker [role='alert'] {
-  color: #b42318;
-}
-.reference-drop {
-  padding: 16px;
-  background: #f3f3f0;
-  border: 1px dashed #cececa;
-  border-radius: 8px;
-}
-.reference-drop label {
-  display: grid;
-  gap: 8px;
-}
-.reference-drop input {
-  max-width: 100%;
-  min-width: 0;
-}
-.reference-thumbnails {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 12px;
-}
-.reference-thumbnails figure {
-  margin: 0;
-  width: 120px;
-}
-.reference-thumbnails img {
-  width: 120px;
-  height: 96px;
-  object-fit: contain;
-  background: #f3f3f0;
-  border-radius: 6px;
-}
-.reference-thumbnails figcaption {
-  font-size: 12px;
-  color: #73736e;
-}
-.reference-picker button.text-link {
-  border: none;
-  background: transparent;
-  color: #2563eb;
-  padding: 6px 4px;
-  cursor: pointer;
-  font: inherit;
-  min-height: 32px;
-}
-.reference-picker button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.reference-library-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid #e7e7e4;
-  font-size: 13px;
-}
-.reference-library-row span {
-  flex: 1;
-  min-width: 140px;
-  overflow-wrap: anywhere;
-}
-.reference-picker details {
-  margin-top: 12px;
-}
-.reference-picker summary {
-  cursor: pointer;
-  font-size: 13px;
-}
 .upstream-settings-modal .ant-modal-body {
   max-height: 75dvh;
   overflow-y: auto;
@@ -1701,126 +1566,9 @@ select {
   margin: 8px 0;
   accent-color: #2563eb;
 }
-.material-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin: 20px 0;
-}
-.material-picker-card {
-  display: block;
-  padding: 0;
-  border: 1px solid #e7e7e4;
-  border-radius: 10px;
-  background: white;
-  color: #171717;
-  text-align: left;
-  overflow: hidden;
-  cursor: pointer;
-  min-width: 0;
-}
-.material-picker-card.selected {
-  border-color: #2563eb;
-  box-shadow: inset 0 0 0 1px #2563eb;
-}
-.material-picker-card:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.material-picker-card:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-}
-.material-picker-cover {
-  position: relative;
-  aspect-ratio: 4/3;
-  background: #f3f3f0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.material-picker-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.material-picker-check {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  width: 26px;
-  height: 26px;
-  border: 2px solid white;
-  border-radius: 50%;
-  background: #17171740;
-  text-align: center;
-  color: white;
-}
-.material-picker-card.selected .material-picker-check {
-  background: #2563eb;
-}
-.material-picker-card strong {
-  display: block;
-  margin: 12px 12px 6px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.material-picker-card small {
-  display: block;
-  margin: 0 12px 12px;
-  color: #73736e;
-}
-.material-picker-selected {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  background: #f3f3f0;
-  padding: 16px;
-  margin-top: 20px;
-  border-radius: 8px;
-}
-.material-picker-selected > div {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.material-picker-selected img {
-  width: 48px;
-  height: 40px;
-  object-fit: cover;
-}
-.material-picker-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.material-picker-footer small {
-  flex: 1;
-  min-width: 160px;
-  text-align: left;
-  color: #73736e;
-}
 @media (max-width: 760px) {
   .material-admin-stats {
     grid-template-columns: 1fr;
-  }
-  .material-picker-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .material-picker-footer small {
-    flex-basis: 100%;
-  }
-  .material-picker-card strong {
-    margin: 8px;
-    font-size: 13px;
-  }
-  .material-picker-card small {
-    margin: 0 8px 8px;
-    font-size: 12px;
   }
 }
 /* Hotel image creation template management */

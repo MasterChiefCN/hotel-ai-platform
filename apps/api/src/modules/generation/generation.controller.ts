@@ -108,9 +108,6 @@ export class GenerationController {
 @UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
 export class AdminGenerationController {
   constructor(@Inject(GenerationService) private readonly service: GenerationService) {}
-  @Post() create(@Req() req: AuthRequest, @Body() body: unknown) {
-    return this.service.create(req, body, true);
-  }
   @Get('reconciliation') pending(@Query() query: unknown) {
     return this.service.pending(query);
   }

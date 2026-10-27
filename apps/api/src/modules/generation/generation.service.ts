@@ -5,6 +5,10 @@ import { OpenAiTransport } from '../../../../../packages/providers/src/transport
 import { GenerationEngine } from '../../../../../packages/generation/src/engine';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse } from '../validation';
+import type {
+  GenerationReconciliationItem,
+  GenerationReconciliationPage,
+} from '../../../../../packages/contracts/src/generation';
 
 @Injectable()
 export class ReferenceUploadGuard implements CanActivate {
@@ -27,12 +31,9 @@ export class GenerationService {
   ) {
     this.engine = new GenerationEngine(infra.database, infra.env, transport, infra.storage);
   }
-  async create(req: AuthRequest, body: unknown, admin = false) {
+  async create(req: AuthRequest, body: unknown) {
     await this.security.limit('generation-create', req.identity.user.id, 60, 3600);
-    if (admin) {
-      await this.security.limit('generation-sensitive', req.identity.user.id, 20, 3600);
-    }
-    return this.engine.create(req.identity.user.id, req.identity.session.id, body, admin);
+    return this.engine.create(req.identity.user.id, req.identity.session.id, body);
   }
   async upload(req: AuthRequest, bytes: Buffer) {
     return this.engine.references.upload(req.identity.user.id, req.identity.session.id, bytes);
@@ -41,7 +42,7 @@ export class GenerationService {
     return parse(z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }), query)
       .page;
   }
-  async pending(query: unknown) {
+  async pending(query: unknown): Promise<GenerationReconciliationPage> {
     const page = this.page(query);
     const where = { status: 'UNKNOWN' as const };
     const [items, total] = await Promise.all([
@@ -62,11 +63,12 @@ export class GenerationService {
     return {
       page,
       total,
-      items: items.map((r) => ({
+      items: items.map<GenerationReconciliationItem>((r) => ({
         id: r.id,
         username: r.user.username,
         modelName: r.platformModel.name,
         createdAt: r.createdAt.toISOString(),
+        billingMode: r.reservation?.billingMode === 'RESERVED' ? 'RESERVED' : 'POSTPAID',
         reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
         errorCode: r.errorCode,
         upstreamRequestId: r.attempts[0]?.upstreamRequestId ?? null,
