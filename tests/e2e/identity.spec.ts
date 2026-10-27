@@ -1582,16 +1582,30 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   await page.getByLabel('存储桶名称', { exact: true }).fill('browser-assets-1250000000');
   await page.getByLabel('COS SecretId', { exact: true }).fill('browser-test-id');
   await page.getByLabel('COS SecretKey', { exact: true }).fill('browser-test-key');
-  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  const saveButton = page.getByRole('button', { name: '保存 COS 配置', exact: true });
+  async function saveConfiguration() {
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url() === `${admin}/api/v1/admin/storage` &&
+        response.request().method() === 'POST',
+    );
+    await saveButton.click();
+    const response = await saved;
+    expect(response.status()).toBe(201);
+    await expect(
+      page.getByText('COS 配置已保存，请测试连接后启用。', { exact: true }),
+    ).toBeVisible();
+    await expect(saveButton).toBeEnabled();
+    return response;
+  }
+  await saveButton.click();
   await expect(page.getByText('请填写 Endpoint 域名', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
   const endpoint = 'https://cos.example.com';
   await page.getByLabel('Endpoint 域名', { exact: true }).fill(endpoint);
   // CDN 留空也可保存，原有私有源站下载模式继续可用。
-  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await saveConfiguration();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-
-  await expect(page.getByText('COS 配置已保存，请测试连接后启用。', { exact: true })).toBeVisible();
   await expect(page.getByLabel('COS SecretKey', { exact: true })).toHaveValue('');
   expect(
     (await (await page.request.get(`${admin}/api/v1/admin/storage`)).json()).cdnDomain,
@@ -1605,7 +1619,7 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
     page.getByText('填写 HTTPS 域名，不含路径、端口或参数', { exact: true }),
   ).toBeVisible();
   await page.getByLabel('CDN 加速域名（可选）', { exact: true }).fill('https://cdn.example.com/');
-  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
+  await saveConfiguration();
 
   await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
   await expect(page.getByLabel('CDN 加速域名（可选）', { exact: true })).toHaveValue(
@@ -1653,11 +1667,46 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
     animations: 'disabled',
   });
   await page.getByLabel('CDN 加速域名（可选）', { exact: true }).fill('');
-  await page.getByRole('button', { name: '保存 COS 配置', exact: true }).click();
-
-  await expect(page.getByRole('dialog', { name: '确认保存 COS 配置' })).toBeHidden();
+  // 挂起真实写入，证明没有确认弹窗不代表保存完成，放行后再读取持久化结果。
+  let releaseSave!: () => void;
+  const saveReleased = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  const holdSave = async (route: Route) => {
+    if (route.request().method() === 'POST') await saveReleased;
+    await route.continue();
+  };
+  const storageUrl = `${admin}/api/v1/admin/storage`;
+  await page.route(storageUrl, holdSave);
+  const saveRequest = page.waitForRequest(
+    (request) => request.url() === storageUrl && request.method() === 'POST',
+  );
+  const saving = saveConfiguration();
+  try {
+    await saveRequest;
+    await expect(saveButton).toBeDisabled();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const unchanged = await (await page.request.get(storageUrl)).json();
+    expect(unchanged.cdnDomain).toBe('https://cdn.example.com');
+    expect(unchanged.testedAt).not.toBeNull();
+  } finally {
+    releaseSave();
+  }
+  const saved = await saving;
+  await page.unroute(storageUrl, holdSave);
+  expect(await saved.json()).toMatchObject({
+    endpoint,
+    cdnDomain: null,
+    testedAt: null,
+    enabled: false,
+  });
   const cleared = await (await page.request.get(`${admin}/api/v1/admin/storage`)).json();
   expect(cleared).toMatchObject({ endpoint, cdnDomain: null, testedAt: null, enabled: false });
+  await page.reload();
+  await expect(page.getByLabel('Endpoint 域名', { exact: true })).toHaveValue(endpoint);
+  await expect(page.getByLabel('CDN 加速域名（可选）', { exact: true })).toHaveValue('');
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).not.toBeChecked();
 });
 
 test('后台配置微信 Native、用户扫码到账开通、主动查单与日账单对账', async ({
