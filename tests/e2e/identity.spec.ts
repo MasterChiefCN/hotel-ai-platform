@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
@@ -1277,30 +1277,39 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
   await expect(page.getByLabel('创作需求')).toBeVisible();
   await page.getByRole('button', { name: '打开导航' }).click();
-  // 前一用例已启用参考图。挂起真实模型请求，验证加载态不会被误判为最终界面。
+  // 前一用例已启用参考图。开发模式可能重复请求，检查期间须挂起全部目录请求。
+  const modelsUrl = `${web}/api/v1/visual-factory/templates`;
+  let interceptedModels = 0;
   let releaseModels!: () => void;
   const modelsReleased = new Promise<void>((resolve) => {
     releaseModels = resolve;
   });
-  await page.route(
-    `${web}/api/v1/visual-factory/templates`,
-    async (route) => {
-      await modelsReleased;
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  const modelsRequest = page.waitForRequest(`${web}/api/v1/visual-factory/templates`);
+  const holdModels = async (route: Route) => {
+    interceptedModels++;
+    await modelsReleased;
+    await route.continue();
+  };
+  await page.route(modelsUrl, holdModels);
+  const modelsRequest = page.waitForRequest(modelsUrl);
   try {
     await drawer.getByRole('link', { name: /视图工厂/ }).click();
     await modelsRequest;
     await expect(drawer).toBeHidden();
     await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+    // 重新挂载也必须保持加载态，不能让后续目录请求绕过挂起条件。
+    const reloadedModelsRequest = page.waitForRequest(modelsUrl);
+    await page.reload();
+    await reloadedModelsRequest;
+    await expect.poll(() => interceptedModels).toBeGreaterThan(1);
     await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeVisible();
     await expect(page.getByLabel('生成模型')).toHaveCount(0);
+    await expect(page.locator('.vf-scene-card:disabled')).toHaveCount(4);
   } finally {
     releaseModels();
+    // 等待已挂起的处理器放行完毕，再移除拦截，避免同一路由被继续两次。
+    await page.unrouteAll({ behavior: 'wait' });
   }
+  await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeHidden();
   await page.getByRole('button', { name: /自由创作/ }).click();
   await expect(page.getByLabel('生成模型')).toBeVisible();
   const referenceUpload = page.getByLabel('上传参考图', { exact: true });
