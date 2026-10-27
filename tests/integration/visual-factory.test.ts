@@ -252,7 +252,6 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
   });
   it('所有权、同作品父子、结果基准和模型数量上限由服务器验证', async () => {
     await other.get('/api/v1/visual-factory/creations/' + first.creationId).expect(404);
-    await write(other, '/visual-factory/import', { requestId: first.generation.id }, 404);
     const current = (await work()).revisions[0]!;
     const otherWork = (await write(user, '/visual-factory/creations', input('free-general'))).body;
     await engine.execute(otherWork.generation.id);
@@ -443,23 +442,15 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     await engine.execute(r.generation.id);
     expect(upstream.state.calls).toHaveLength(calls);
   });
-  it('旧图片记录按需纳入，无模型调用、无重复素材或扣费；新创作可重命名', async () => {
-    const old = await engine.create(
-      userId,
-      (await f.database.session.findFirstOrThrow({ where: { userId, revokedAt: null } })).id,
-      {
-        modelId,
-        prompt: '旧图片需求',
-        size: 'auto',
-        quality: 'auto',
-        idempotencyKey: randomUUID(),
-      },
-    );
-    await engine.execute(old.id);
+  it('创作可重命名，不创建额外请求、素材或积分流水', async () => {
+    const a = (await write(user, '/visual-factory/creations', input('free-general'))).body;
+    await engine.execute(a.generation.id);
+    const before = await Promise.all([
+      f.database.aiRequest.count({ where: { userId } }),
+      f.database.material.count({ where: { userId } }),
+      f.database.creditLedger.count({ where: { userId } }),
+    ]);
     const calls = upstream.state.calls.length;
-    const a = (await write(user, '/visual-factory/import', { requestId: old.id })).body;
-    expect((await write(user, '/visual-factory/import', { requestId: old.id })).body).toEqual(a);
-    expect(upstream.state.calls).toHaveLength(calls);
     await write(
       user,
       '/visual-factory/creations/' + a.creationId,
@@ -468,10 +459,14 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       'patch',
     );
     expect((await work(a.creationId)).title).toBe('我命名的庭院作品');
-    expect((await work(a.creationId)).revisions[0]!.form.description).toBe('旧图片需求');
-    expect((await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items).toHaveLength(
-      0,
-    );
+    expect(upstream.state.calls).toHaveLength(calls);
+    expect(
+      await Promise.all([
+        f.database.aiRequest.count({ where: { userId } }),
+        f.database.material.count({ where: { userId } }),
+        f.database.creditLedger.count({ where: { userId } }),
+      ]),
+    ).toEqual(before);
   });
   it('删除整项创作及其入口，幂等/隔离/CSRF 生效；素材、请求、版本和积分保持完整', async () => {
     const path = '/visual-factory/creations/' + first.creationId;
@@ -499,7 +494,6 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     ).toBe(false);
     await user.get('/api/v1' + path).expect(404);
     await write(user, path, { title: '不能复原' }, 404, 'patch');
-    await write(user, '/visual-factory/import', { requestId: first.generation.id }, 404);
     const calls = upstream.state.calls.length;
     await write(user, '/visual-factory/creations', firstBody, 404);
     expect(upstream.state.calls).toHaveLength(calls);
@@ -562,8 +556,8 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       (await user.get('/api/v1/materials/' + result.assets[0]!.id).expect(200)).body.state,
     ).toBe('READY');
     expect(
-      (await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items,
-    ).not.toContainEqual(expect.objectContaining({ id: pending.generation.id }));
+      (await user.get('/api/v1/visual-factory/creations').expect(200)).body.items,
+    ).not.toContainEqual(expect.objectContaining({ id: pending.creationId }));
     const stale = await f.database.session.findFirstOrThrow({
       where: { userId: otherId, revokedAt: null },
     });
@@ -573,42 +567,54 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       '会话已变化',
     );
   });
-  it('历史图片请求可独立删除入口，不重新导入、不影响任务、素材或积分，删除标记不可撤回', async () => {
+  it('旧图片列表、导入和删除接口已移除；旧请求、素材、容量及积分不受影响', async () => {
     const session = await f.database.session.findFirstOrThrow({
       where: { userId, revokedAt: null },
     });
     const old = await engine.create(userId, session.id, {
       modelId,
-      prompt: '历史记录删除测试',
+      prompt: '历史功能移除测试',
       size: 'auto',
       quality: 'auto',
       idempotencyKey: randomUUID(),
     });
     await engine.execute(old.id);
     const result = await engine.view(old.id, userId);
-    const before = await f.database.creditLedger.count({ where: { userId } });
+    const snapshot = () =>
+      Promise.all([
+        f.database.aiRequest.findUniqueOrThrow({ where: { id: old.id } }),
+        f.database.material.findMany({ where: { userId }, orderBy: { id: 'asc' } }),
+        f.database.storageAccount.findUniqueOrThrow({ where: { userId } }),
+        f.database.creditLedger.findMany({ where: { userId }, orderBy: { id: 'asc' } }),
+        f.database.visualCreation.count({ where: { userId } }),
+        f.database.visualRevision.count({ where: { userId } }),
+      ]);
+    const before = await snapshot();
+    const calls = upstream.state.calls.length;
     const path = '/visual-factory/legacy/' + old.id;
-    await write(request.agent(f.app.getHttpServer()), path, {}, 401, 'delete');
-    await write(user, path, {}, 200, 'delete');
-    await write(user, path, {}, 200, 'delete');
-    expect((await user.get('/api/v1/visual-factory/legacy').expect(200)).body.items).toHaveLength(
-      0,
-    );
+    await user.get('/api/v1/visual-factory/legacy').expect(404);
+    await write(user, path, {}, 404, 'delete');
     await write(user, '/visual-factory/import', { requestId: old.id }, 404);
+    await write(user, '/visual-factory/import', { requestId: second.generation.id }, 404);
     await user.get('/api/v1/materials/' + result.assets[0]!.id).expect(200);
-    expect(await f.database.creditLedger.count({ where: { userId } })).toBe(before);
+    expect(await snapshot()).toEqual(before);
+    expect(upstream.state.calls).toHaveLength(calls);
     expect((await engine.view(old.id, userId)).status).toBe('SUCCEEDED');
     expect(
       await f.database.auditLog.count({
         where: { action: 'visual.legacy.deleted', targetId: old.id },
       }),
-    ).toBe(1);
+    ).toBe(0);
+    // 已发布的旧删除标记仍保留，不因入口移除而允许复原历史数据。
+    await f.database.aiRequest.update({
+      where: { id: old.id },
+      data: { visualHistoryDeletedAt: new Date() },
+    });
     await expect(
       f.database.aiRequest.update({
         where: { id: old.id },
         data: { visualHistoryDeletedAt: null },
       }),
     ).rejects.toThrow();
-    await write(user, '/visual-factory/legacy/' + first.generation.id, {}, 404, 'delete');
   });
 });

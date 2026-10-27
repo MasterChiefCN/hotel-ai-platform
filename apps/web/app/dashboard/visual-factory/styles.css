@@ -223,12 +223,6 @@
 .vf-page button.vf-delete:not(:disabled):hover {
   color: #8a1c13;
 }
-.vf-legacy-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
 .vf-history-pagination {
   display: flex;
   align-items: center;
@@ -246,10 +240,6 @@
 }
 .vf-history-pagination > span {
   white-space: nowrap;
-}
-.vf-history-note {
-  font-size: 13px;
-  line-height: 1.7;
 }
 .vf-work-card > img,
 .vf-work-placeholder {

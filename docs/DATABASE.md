@@ -1,6 +1,6 @@
 # 数据库设计
 
-创作记录删除新增第十八份迁移 202610270001_visual_history_deletion，表总数仍为 50。VisualCreation.deletedAt 和 AiRequest.visualHistoryDeletedAt 只标记视图工厂入口删除，默认 NULL；删除标记设置后不可撤回/改写，版本、请求、素材、引用与账务记录保留。个人列表和写入复核标记，删除、导入、提交及重命名共用个人账户锁；见 VISUAL-FACTORY.md。
+创作记录删除新增第十八份迁移 202610270001_visual_history_deletion，表总数仍为 50。VisualCreation.deletedAt 和 AiRequest.visualHistoryDeletedAt 只标记视图工厂入口删除，默认 NULL；删除标记设置后不可撤回/改写，版本、请求、素材、引用与账务记录保留。个人作品列表和写入复核删除标记，删除、提交及重命名共用个人账户锁。旧图片请求列表/导入/删除功能已移除，AiRequest.visualHistoryDeletedAt 及约束保留为历史兼容，不再提供对应写入口，本次不增加或改写迁移；见 VISUAL-FACTORY.md。
 
 视图工厂新增第十七份迁移 202610260005_visual_factory，总计 50 张业务表。VisualTemplate/VisualTemplateVersion 管理草稿与不可变发布版本；VisualCreation/VisualRevision 保存用户作品、同作品父子关系、唯一请求和加密表单。SQL 约束发布指针不串模板、请求/作品同用户、场景匹配、父版本先于子版本及历史不可改写。十个初始用途随迁移创建，不修改旧生成/价格/素材/账本，见 VISUAL-FACTORY.md。
 

@@ -11,14 +11,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { z } from 'zod';
 import {
   CsrfGuard,
   SessionGuard,
   PlatformGuard,
   type AuthRequest,
 } from '../identity/security.service';
-import { parse, uuid } from '../validation';
+import { uuid } from '../validation';
 import { VisualFactoryService } from './visual-factory.service';
 
 @Controller('visual-factory')
@@ -58,29 +57,6 @@ export class VisualFactoryController {
     @Body() body: unknown,
   ) {
     return this.service.submit(req, body, uuid(id));
-  }
-  @Get('legacy') legacy(@Req() req: AuthRequest, @Query() query: unknown) {
-    const q = parse(
-      z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }).strict(),
-      query,
-    );
-    return this.service.factory.legacy(req.identity.user.id, q.page);
-  }
-  @Post('import') import(@Req() req: AuthRequest, @Body() body: unknown) {
-    const q = parse(z.object({ requestId: z.uuid() }).strict(), body);
-    return this.service.factory.importLegacy(
-      req.identity.user.id,
-      req.identity.session.id,
-      q.requestId,
-    );
-  }
-  @Delete('legacy/:id') removeLegacy(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.service.factory.remove(
-      req.identity.user.id,
-      req.identity.session.id,
-      uuid(id),
-      true,
-    );
   }
 }
 @Controller('admin/visual-factory/templates')

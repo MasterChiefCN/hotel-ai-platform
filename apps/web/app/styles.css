@@ -3075,29 +3075,82 @@ select:focus-visible {
   cursor: default;
 }
 .material-capacity {
+  min-width: 0;
+}
+.material-capacity-heading,
+.material-capacity-overview {
   display: flex;
-  align-items: center;
-  gap: 32px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
   flex-wrap: wrap;
 }
-.material-capacity p {
-  margin: 8px 0;
+.material-capacity-overview {
+  margin-top: 18px;
 }
-.material-capacity b {
-  font-size: 24px;
+.material-capacity-total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
-.material-capacity small {
-  display: block;
+.material-capacity-total b {
+  font-size: 30px;
+  line-height: 1.2;
+}
+.material-capacity small,
+.material-capacity-total > span,
+.material-capacity-sources dt,
+.material-capacity-reserved {
   color: #73736e;
 }
 .material-meter {
-  flex: 1;
-  min-width: 180px;
-}
-.material-meter progress {
+  display: block;
   width: 100%;
-  height: 8px;
+  height: 6px;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  appearance: none;
+  background: #ecece8;
   accent-color: #2563eb;
+}
+.material-meter::-webkit-progress-bar {
+  background: #ecece8;
+  border-radius: 8px;
+}
+.material-meter::-webkit-progress-value {
+  background: #2563eb;
+  border-radius: 8px;
+}
+.material-meter::-moz-progress-bar {
+  background: #2563eb;
+  border-radius: 8px;
+}
+.material-capacity-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin: 24px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid #e7e7e4;
+}
+.material-capacity-sources dt {
+  font-size: 13px;
+}
+.material-capacity-sources dd {
+  margin: 6px 0 0;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.material-capacity-reserved {
+  margin: 16px 0 0;
+  font-size: 13px;
 }
 .material-toolbar {
   margin: 24px 0 20px;
@@ -3334,8 +3387,8 @@ select:focus-visible {
     width: 100%;
     flex-basis: 100%;
   }
-  .material-capacity {
-    gap: 16px;
+  .material-capacity-total b {
+    font-size: 27px;
   }
   .material-picker-modal {
     width: calc(100vw - 16px);

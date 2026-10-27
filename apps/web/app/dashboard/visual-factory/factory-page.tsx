@@ -144,29 +144,9 @@ export default function FactoryPage() {
     url('creation=' + encodeURIComponent(id));
     void open(id);
   }
-  async function importRequest(id: string) {
-    const version = ++serial.current;
-    setLoading(true);
-    setError('');
-    try {
-      const r = await api<{ creationId: string }>('/visual-factory/import', 'POST', {
-        requestId: id,
-      });
-      if (version === serial.current) {
-        url('creation=' + r.creationId);
-        await open(r.creationId);
-      }
-    } catch (e) {
-      if (version === serial.current) {
-        setError(messageOf(e));
-        setLoading(false);
-      }
-    }
-  }
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
     if (q.get('creation')) return open(q.get('creation')!);
-    if (q.get('request')) return importRequest(q.get('request')!);
     if (q.get('material')) {
       start('free', c);
       const version = serial.current;
@@ -419,13 +399,7 @@ export default function FactoryPage() {
             </>
           )}
           {catalog && (
-            <VisualHistory
-              key={tab}
-              compact={tab === 'start'}
-              onOpen={openWork}
-              onLegacy={(id) => void importRequest(id)}
-              refresh={reload}
-            />
+            <VisualHistory key={tab} compact={tab === 'start'} onOpen={openWork} refresh={reload} />
           )}
           <p className="muted vf-library-note">
             上传和生成图片自动保存至<Link href="/dashboard/materials">素材库</Link>

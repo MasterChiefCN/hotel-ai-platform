@@ -2,6 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
+import { storageSize } from '../../packages/contracts/src/materials';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -914,12 +915,21 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await subscriber.goto(`${web}/dashboard/materials`);
     await expect(subscriber.getByRole('heading', { name: '素材库', exact: true })).toBeVisible();
     await expect(subscriber.locator('.material-card')).toHaveCount(10);
+    const capacity = subscriber.getByRole('region', { name: '素材库容量', exact: true });
+    const usage = await (await subscriber.request.get(web + '/api/v1/materials/summary')).json();
+    await expect(capacity).toContainText('10 张素材');
+    await expect(capacity.locator('dd')).toHaveText([
+      storageSize(usage.uploadBytes),
+      storageSize(usage.generatedBytes),
+    ]);
+    await expect(capacity.getByText(/处理中预留/)).toHaveCount(0);
     await subscriber.getByRole('tab', { name: 'AI 生成', exact: true }).click();
     await expect(subscriber.locator('.material-card')).toHaveCount(1);
     await subscriber.getByRole('button', { name: '预览与下载', exact: true }).click();
     const preview = subscriber.getByRole('dialog', { name: '素材预览', exact: true });
     await expect(preview.locator('img')).toBeVisible();
     await expect(preview.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    await expect(preview.getByRole('link', { name: '查看生成记录', exact: true })).toHaveCount(0);
     await preview.getByRole('button', { name: '关闭窗口', exact: true }).click();
     await subscriber.getByRole('button', { name: '重命名', exact: true }).click();
     await subscriber.getByLabel('素材名称', { exact: true }).fill('酒店素材库成品');
@@ -969,11 +979,25 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       },
     );
     await expect(subscriber.locator('.material-card')).toHaveCount(11);
-    for (const width of [390, 1440]) {
+    for (const width of [320, 390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
       await expect
         .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
+      const uploaded = (await capacity.locator('dt').nth(0).boundingBox())!;
+      const generated = (await capacity.locator('dt').nth(1).boundingBox())!;
+      const uploadValue = (await capacity.locator('dd').nth(0).boundingBox())!;
+      const generatedValue = (await capacity.locator('dd').nth(1).boundingBox())!;
+      const meter = (await capacity.getByRole('progressbar').boundingBox())!;
+      expect(Math.abs(uploaded.y - generated.y)).toBeLessThan(1);
+      expect(Math.abs(uploadValue.y - generatedValue.y)).toBeLessThan(1);
+      expect(uploadValue.y).toBeGreaterThan(uploaded.y + uploaded.height);
+      expect(uploaded.y).toBeGreaterThan(meter.y + meter.height);
+      expect(Math.abs(meter.x - uploaded.x)).toBeLessThan(1);
+      await capacity.screenshot({
+        path: testInfo.outputPath(`material-capacity-${width}.png`),
+        animations: 'disabled',
+      });
       await subscriber.screenshot({
         path: testInfo.outputPath(`material-library-${width}.png`),
         fullPage: true,
@@ -1039,6 +1063,11 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
   await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible();
   const context = await browser.newContext(),
     subscriber = await context.newPage();
+  const retiredRequests: string[] = [];
+  subscriber.on('request', (request) => {
+    if (/\/api\/v1\/visual-factory\/(legacy|import)(?:[/?]|$)/.test(request.url()))
+      retiredRequests.push(request.url());
+  });
   async function write(p: Page, origin: string, path: string, body: object, method = 'POST') {
     const csrf = (await (await p.request.get(origin + '/api/v1/auth/csrf')).json()).csrfToken;
     const response = await p.request.fetch(origin + '/api/v1' + path, {
@@ -1228,6 +1257,11 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await expect(result.getByRole('heading', { name: '素材已删除或不可用' })).toBeVisible();
     await expect(result.getByRole('button', { name: /继续调整/ })).toHaveCount(0);
     await subscriber.goto(web + '/dashboard/visual-factory?history=1');
+    const history = subscriber.getByRole('region', { name: '创作记录', exact: true });
+    await expect(history.getByRole('heading', { name: '创作记录', exact: true })).toBeVisible();
+    await expect(history.getByRole('button', { name: '我的创作', exact: true })).toHaveCount(0);
+    await expect(history.getByRole('button', { name: '历史图片请求', exact: true })).toHaveCount(0);
+    await expect(subscriber.getByText(/删除记录后，图片仍保留在素材库中/)).toHaveCount(0);
     await subscriber.getByRole('combobox', { name: '创作场景', exact: true }).selectOption('room');
     await expect(subscriber.getByRole('button', { name: /^客房采光优化/ })).toBeVisible();
     const pager = subscriber.getByRole('navigation', { name: '创作记录分页' });
@@ -1286,33 +1320,16 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     expect(await (await subscriber.request.get(web + '/api/v1/billing/summary')).json()).toEqual(
       billingBefore,
     );
-    // 通过实际通用图片请求验证旧记录删除，不产生新的模型执行或扣费。
-    const modelId = work.revisions[0].form.modelId;
-    const legacy = await write(subscriber, web, '/generations', {
-      modelId,
-      prompt: '旧图片请求删除回归',
-      size: 'auto',
-      quality: 'auto',
-      idempotencyKey: crypto.randomUUID(),
-    });
-    await expect
-      .poll(
-        async () =>
-          (await (await subscriber.request.get(web + '/api/v1/generations/' + legacy.id)).json())
-            .status,
-      )
-      .toBe('SUCCEEDED');
-    await subscriber.getByRole('button', { name: '历史图片请求', exact: true }).click();
-    await expect(subscriber.getByRole('button', { name: '打开创作', exact: true })).toBeVisible();
-    for (const label of ['上一页', '下一页'])
-      expect(
-        (await pager.getByRole('button', { name: label }).boundingBox())!.width,
-      ).toBeGreaterThanOrEqual(72);
-    await subscriber.getByRole('button', { name: /^删除历史图片请求：/ }).click();
-    await expect(subscriber.getByText('暂无历史图片请求', { exact: true })).toBeVisible();
     await subscriber.reload();
-    await subscriber.getByRole('button', { name: '历史图片请求', exact: true }).click();
-    await expect(subscriber.getByText('暂无历史图片请求', { exact: true })).toBeVisible();
+    await expect(history.getByRole('combobox', { name: '创作场景', exact: true })).toBeVisible();
+    await expect(history.getByRole('button', { name: '我的创作', exact: true })).toHaveCount(0);
+    await expect(history.getByRole('button', { name: '历史图片请求', exact: true })).toHaveCount(0);
+    await expect(subscriber.getByText(/删除记录后，图片仍保留在素材库中/)).toHaveCount(0);
+    await subscriber.goto(
+      web + '/dashboard/visual-factory?request=' + work.revisions[0].generation.id,
+    );
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
+    expect(retiredRequests).toEqual([]);
   } finally {
     await context.close();
   }

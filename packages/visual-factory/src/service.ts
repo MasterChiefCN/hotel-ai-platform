@@ -303,138 +303,26 @@ export class VisualFactory {
     });
     return { message: '创作名称已保存' };
   }
-  async remove(userId: string, sessionId: string, id: string, legacy = false) {
+  async remove(userId: string, sessionId: string, id: string) {
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
-      // 与提交、导入和重命名串行；删除不会取消上游任务或改变素材/积分。
+      // 与提交和重命名串行；删除不会取消上游任务或改变素材/积分。
       await lockAccount(tx, userId);
-      if (legacy) {
-        const request = await tx.aiRequest.findFirst({
-          where: {
-            id,
-            userId,
-            platformModel: { kind: 'image-generation' },
-            visualRevision: { is: null },
-          },
-        });
-        if (!request) fail('图片请求不存在', 404);
-        if (request.visualHistoryDeletedAt) return;
-        await tx.aiRequest.update({
-          where: { id },
-          data: { visualHistoryDeletedAt: new Date() },
-        });
-      } else {
-        const work = await tx.visualCreation.findFirst({ where: { id, userId } });
-        if (!work) fail('创作不存在', 404);
-        if (work.deletedAt) return;
-        await tx.visualCreation.update({ where: { id }, data: { deletedAt: new Date() } });
-      }
+      const work = await tx.visualCreation.findFirst({ where: { id, userId } });
+      if (!work) fail('创作不存在', 404);
+      if (work.deletedAt) return;
+      await tx.visualCreation.update({ where: { id }, data: { deletedAt: new Date() } });
       await tx.auditLog.create({
         data: {
           actorId: userId,
-          action: legacy ? 'visual.legacy.deleted' : 'visual.deleted',
-          targetType: legacy ? 'AiRequest' : 'VisualCreation',
+          action: 'visual.deleted',
+          targetType: 'VisualCreation',
           targetId: id,
           detail: {},
         },
       });
     });
-    return { message: '创作记录已删除，图片仍保留在素材库中' };
-  }
-  async legacy(userId: string, page: number) {
-    const where = {
-      userId,
-      visualHistoryDeletedAt: null,
-      platformModel: { kind: 'image-generation' },
-      visualRevision: { is: null },
-    };
-    const [rows, total] = await Promise.all([
-      this.db.aiRequest.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * 10,
-        take: 10,
-        select: { id: true },
-      }),
-      this.db.aiRequest.count({ where }),
-    ]);
-    return {
-      items: await Promise.all(rows.map((r) => this.engine.view(r.id, userId))),
-      total,
-      page,
-    };
-  }
-  async importLegacy(userId: string, sessionId: string, requestId: string) {
-    await this.db.$transaction(async (tx) => {
-      await this.engine.authorize(tx, userId, sessionId);
-      await lockAccount(tx, userId);
-      const prior = await tx.visualRevision.findUnique({
-        where: { requestId },
-        include: { creation: true },
-      });
-      if (prior) {
-        if (prior.userId !== userId || prior.creation.deletedAt) fail('请求不存在', 404);
-        return;
-      }
-      const request = await tx.aiRequest.findFirst({
-        where: { id: requestId, userId, visualHistoryDeletedAt: null },
-        include: { platformModel: true },
-      });
-      if (!request || request.platformModel.kind !== 'image-generation')
-        fail('图片请求不存在', 404);
-      const template = await tx.visualTemplate.findUniqueOrThrow({
-        where: { key: 'free-general' },
-        include: { currentVersion: true },
-      });
-      // Decrypt after transaction through the same DB is avoided; parse the authenticated envelope directly.
-      if (!request.encryptedInput) fail('历史输入不可用', 409);
-      const input = JSON.parse(
-        decryptSecret(
-          request.encryptedInput,
-          this.engine.env.CHANNEL_ENCRYPTION_KEY,
-          'generation:' + requestId + ':input:v1',
-        ),
-      ) as { prompt: string; size: string; referenceIds?: string[] };
-      const form: VisualForm = {
-        templateVersionId: template.currentVersionId!,
-        modelId: request.platformModelId,
-        style: visualConfigSchema.parse(template.currentVersion!.config).defaultStyle,
-        description: input.prompt,
-        size: input.size,
-        materialIds: input.referenceIds ?? [],
-        headline: '',
-        copy: '',
-        instruction: '',
-      };
-      // Legacy descriptions can exceed the new structured field limit; preserve the full encrypted input on AiRequest.
-      form.description = form.description.slice(0, 2500);
-      form.size = visualFormSchema.shape.size.safeParse(form.size).success ? form.size : 'auto';
-      const creationId = randomUUID(),
-        id = randomUUID();
-      await tx.visualCreation.create({
-        data: {
-          id: creationId,
-          userId,
-          scene: 'free',
-          title: request.platformModel.name + '历史创作',
-        },
-      });
-      await tx.visualRevision.create({
-        data: {
-          id,
-          userId,
-          creationId,
-          requestId,
-          templateVersionId: template.currentVersionId!,
-          sequence: 1,
-          encryptedForm: this.encode(id, form),
-        },
-      });
-    });
-    return {
-      creationId: (await this.db.visualRevision.findUniqueOrThrow({ where: { requestId } }))
-        .creationId,
-    };
+    return { message: '创作记录已删除' };
   }
   async adminTemplates(): Promise<AdminVisualTemplate[]> {
     const rows = await this.db.visualTemplate.findMany({

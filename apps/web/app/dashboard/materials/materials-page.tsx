@@ -160,23 +160,38 @@ export default function MaterialsPage() {
       {uploadProgress && <UploadProgress progress={uploadProgress} />}
       {summary && (
         <section className="panel material-capacity" aria-label="素材库容量">
-          <div>
+          <div className="material-capacity-heading">
             <strong>存储空间</strong>
-            <p>
-              <b>{storageSize(summary.usedBytes)}</b> / {storageSize(summary.quotaBytes)}
+            <small>{summary.count} 张素材</small>
+          </div>
+          <div className="material-capacity-overview">
+            <p className="material-capacity-total">
+              <b>{storageSize(summary.usedBytes)}</b>
+              <span>/ {storageSize(summary.quotaBytes)}</span>
             </p>
-            <small>
-              {summary.count} 张素材 · 处理中预留 {storageSize(summary.reservedBytes)}
-            </small>
+            <small>已使用 {ratio.toFixed(1)}%</small>
           </div>
-          <div className="material-meter">
-            <progress max={100} value={ratio} aria-label="素材容量使用比例" />
-            <small>{ratio.toFixed(1)}%</small>
-          </div>
-          <div>
-            <small>上传图片 {storageSize(summary.uploadBytes)}</small>
-            <small>AI 生成 {storageSize(summary.generatedBytes)}</small>
-          </div>
+          <progress
+            className="material-meter"
+            max={100}
+            value={ratio}
+            aria-label="素材容量使用比例"
+          />
+          <dl className="material-capacity-sources">
+            <div>
+              <dt>上传图片</dt>
+              <dd>{storageSize(summary.uploadBytes)}</dd>
+            </div>
+            <div>
+              <dt>AI 生成</dt>
+              <dd>{storageSize(summary.generatedBytes)}</dd>
+            </div>
+          </dl>
+          {Number(summary.reservedBytes) > 0 && (
+            <p className="material-capacity-reserved">
+              处理中预留 {storageSize(summary.reservedBytes)}
+            </p>
+          )}
           {Number(summary.availableBytes) === 0 && (
             <p role="status">空间已满，请删除素材或联系管理员调整容量。</p>
           )}
@@ -355,14 +370,6 @@ export default function MaterialsPage() {
               用作参考图
             </Link>
           </div>
-          {preview.m.requestId && (
-            <Link
-              className="text-link"
-              href={`/dashboard/visual-factory?request=${preview.m.requestId}`}
-            >
-              查看生成记录
-            </Link>
-          )}
         </Modal>
       )}
       {renaming && (
