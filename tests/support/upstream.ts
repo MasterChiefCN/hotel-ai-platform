@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { SseParser } from '../../packages/contracts/src/sse';
+import { operationFixture } from './operations';
 export const fixturePng =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC';
 import {
@@ -16,6 +17,7 @@ export async function testUpstream() {
     status: 200,
     invalid: false,
     missingUsage: false,
+    operationResponse: null as string | null,
     invalidUsage: false,
     excessiveUsage: false,
     outputTokens: 4,
@@ -67,12 +69,24 @@ export async function testUpstream() {
     if (endpoint === 'models')
       res.end(JSON.stringify({ data: state.models.map((id) => ({ id })) }));
     else if (endpoint === 'chat/completions' && body?.stream) {
+      const prompt = JSON.stringify(body.messages);
+      const operation = prompt.includes('智宿AI运营结果');
+      const resultText = operation
+        ? (state.operationResponse ??
+          JSON.stringify(
+            operationFixture(
+              prompt.includes('本次只根据基准脚本生成分镜'),
+              prompt.includes('场景：marketing'),
+            ),
+          ))
+        : '酒店营销方案';
+      const mid = operation ? Math.floor(resultText.length / 2) : 2;
       res.write(
-        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: '酒店' }, finish_reason: null }] })}\n\n`,
+        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(0, mid) }, finish_reason: null }] })}\n\n`,
       );
       await new Promise<void>((resolve) => setImmediate(resolve));
       res.write(
-        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: '营销方案' }, finish_reason: 'stop' }] })}\n\n`,
+        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(mid) }, finish_reason: 'stop' }] })}\n\n`,
       );
       if (!state.missingUsage)
         res.write(

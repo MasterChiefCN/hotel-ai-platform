@@ -2,6 +2,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 const paths = {
+  users:
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M16 3a4 4 0 0 1 0 8',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   external: 'M6 18 18 6M6 6h12v12',
   chart: 'M5 20V10m7 10V4m7 16v-7',

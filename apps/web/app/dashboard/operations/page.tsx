@@ -1,4 +1,5 @@
-import Generation from '../generation';
+import OperationsPage from './operations-page';
+import './styles.css';
 export default function Operations() {
-  return <Generation />;
+  return <OperationsPage />;
 }

@@ -39,6 +39,7 @@ export const visualSubmitSchema = z
   .object({
     form: visualFormSchema,
     parentId: z.uuid().optional(),
+    sourceOperationRevisionId: z.uuid().optional(),
     idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
   })
   .strict();

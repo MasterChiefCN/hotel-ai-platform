@@ -73,6 +73,7 @@ export interface VisualRevisionView {
   thumbnailUrl: string | null;
 }
 export interface VisualCreationView {
+  sourceOperationRevisionId?: string | null;
   id: string;
   title: string;
   scene: VisualScene;

@@ -9,7 +9,7 @@ import {
 import type { GenerationModel } from '../../../packages/contracts/src/generation';
 import { PageHeading } from './ui';
 type Values = Omit<VisualConfig, 'styles'> & { stylesText: string };
-export default function VisualFactoryAdmin() {
+export default function VisualFactoryAdmin({ embedded = false }: { embedded?: boolean }) {
   const [templates, setTemplates] = useState<AdminVisualTemplate[]>([]),
     [models, setModels] = useState<GenerationModel[]>([]);
   const [selected, setSelected] = useState(''),
@@ -95,15 +95,22 @@ export default function VisualFactoryAdmin() {
   }
   return (
     <>
-      <PageHeading
-        title="创作模板"
-        description="管理视图工厂的酒店场景、风格与提示词版本。"
-        actions={
-          <Button disabled={busy} onClick={() => void load()}>
-            刷新
-          </Button>
-        }
-      />
+      {!embedded && (
+        <PageHeading
+          title="创作模板"
+          description="管理视图工厂的酒店场景、风格与提示词版本。"
+          actions={
+            <Button disabled={busy} onClick={() => void load()}>
+              刷新
+            </Button>
+          }
+        />
+      )}
+      {embedded && (
+        <Button disabled={busy} onClick={() => void load()}>
+          刷新图片模板
+        </Button>
+      )}
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <Alert type="success" showIcon message={notice} />}
       <div className="visual-admin-layout">

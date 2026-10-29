@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common';
 import {
+  OperationsController,
+  AdminOperationsController,
+} from './modules/operations/operations.controller';
+import { OperationsService } from './modules/operations/operations.service';
+import {
   VisualFactoryController,
   AdminVisualFactoryController,
 } from './modules/visual-factory/visual-factory.controller';
@@ -61,6 +66,8 @@ import {
 
 @Module({
   controllers: [
+    OperationsController,
+    AdminOperationsController,
     VisualFactoryController,
     AdminVisualFactoryController,
     MaterialsController,
@@ -85,6 +92,7 @@ import {
     AdminAnnouncementsController,
   ],
   providers: [
+    OperationsService,
     VisualFactoryService,
     MaterialsService,
     InfrastructureService,

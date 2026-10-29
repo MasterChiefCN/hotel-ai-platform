@@ -21,6 +21,7 @@ import { useDashboard } from '../shell';
 import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
 import VisualHistory from './history';
+import type { OperationBrief } from '../../../../../packages/contracts/src/operations';
 
 const blank: VisualForm = {
   templateVersionId: '',
@@ -34,6 +35,7 @@ const blank: VisualForm = {
   instruction: '',
 };
 export default function FactoryPage() {
+  const [operationSource, setOperationSource] = useState('');
   const { refresh, summary } = useDashboard();
   const [catalog, setCatalog] = useState<VisualCatalog>(),
     [scene, setScene] = useState<VisualScene>(),
@@ -53,6 +55,7 @@ export default function FactoryPage() {
     [editing, setEditing] = useState(false),
     [reload, setReload] = useState(0);
   const serial = useRef(0),
+    bootstrap = useRef(0),
     alive = useRef(true),
     submitKey = useRef(''),
     submitLock = useRef(false),
@@ -86,6 +89,7 @@ export default function FactoryPage() {
     };
   }
   function start(s: VisualScene, c = catalogRef.current, keep?: Partial<VisualForm>) {
+    setOperationSource('');
     if (!c) return;
     serial.current++;
     setError('');
@@ -147,6 +151,43 @@ export default function FactoryPage() {
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
     if (q.get('creation')) return open(q.get('creation')!);
+    if (q.get('operation')) {
+      start('promo', c);
+      const version = serial.current;
+      try {
+        const source = await api<OperationBrief>(
+          '/operations/revisions/' +
+            encodeURIComponent(q.get('operation')!) +
+            '/brief?idea=' +
+            encodeURIComponent(q.get('idea') ?? '0'),
+        );
+        const target = c.templates.find((t) => t.scene === 'promo');
+        if (!target) throw new Error('营销宣传模板已停用，请先启用模板');
+        const model = c.models.find(
+          (m) =>
+            (!target.defaultModelId || m.id === target.defaultModelId) &&
+            m.maxReferenceImages >= source.materialIds.length,
+        );
+        if (!model) throw new Error('当前没有兼容这些参考图的图片模型，请先配置模型');
+        const refs = await Promise.all(
+          source.materialIds.map((id) => api<MaterialView>('/materials/' + id)),
+        );
+        if (version === serial.current && alive.current) {
+          setOperationSource(source.revisionId);
+          setReferences(refs.map((m) => ({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' })));
+          setForm((f) => ({
+            ...f,
+            modelId: model.id,
+            description: source.description,
+            headline: source.title.slice(0, 100),
+            materialIds: source.materialIds,
+          }));
+        }
+      } catch (e) {
+        if (version === serial.current && alive.current) setError(messageOf(e));
+      }
+      return;
+    }
     if (q.get('material')) {
       start('free', c);
       const version = serial.current;
@@ -176,16 +217,17 @@ export default function FactoryPage() {
   }
   useEffect(() => {
     alive.current = true;
+    const token = ++bootstrap.current;
     void api<VisualCatalog>('/visual-factory/templates')
       .then((c) => {
-        if (alive.current) {
+        if (alive.current && token === bootstrap.current) {
           setCatalog(c);
           catalogRef.current = c;
           void restore(c);
         }
       })
       .catch((e) => {
-        if (alive.current) setError(messageOf(e));
+        if (alive.current && token === bootstrap.current) setError(messageOf(e));
       });
     const pop = () => {
       if (catalogRef.current) void restore(catalogRef.current);
@@ -193,6 +235,7 @@ export default function FactoryPage() {
     window.addEventListener('popstate', pop);
     return () => {
       alive.current = false;
+      bootstrap.current++;
       serial.current++;
       window.removeEventListener('popstate', pop);
     };
@@ -267,6 +310,7 @@ export default function FactoryPage() {
           form: { ...form, materialIds: references.map((r) => r.id) },
           ...(work && revision ? { parentId: revision.id } : {}),
           idempotencyKey: submitKey.current,
+          ...(!work && operationSource ? { sourceOperationRevisionId: operationSource } : {}),
         },
       );
       if (alive.current && version === serial.current) {

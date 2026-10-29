@@ -18,6 +18,7 @@ type Tx = Prisma.TransactionClient;
 // Internal product extension: runs inside the same authorized account transaction.
 // HTTP callers cannot supply hooks or override the locked route/price/settlement.
 export interface GenerationExtension {
+  kind: 'text' | 'image-generation';
   fingerprint: string;
   validate(tx: Tx): Promise<void>;
   attach(tx: Tx, requestId: string): Promise<void>;
@@ -258,7 +259,7 @@ export class GenerationEngine {
         if (active >= 3) invalid('最多同时处理三个生成请求', 429);
         await this.available(tx, userId, now);
         const { model, price, route } = await this.model(tx, input.modelId);
-        if (extension && model.kind !== 'image-generation') invalid('视图工厂只支持图片模型');
+        if (extension && model.kind !== extension.kind) invalid('所选模型与创作用途不匹配');
         this.referenceCapability(route.providerModel, input);
         await this.references.check(tx, userId, input.referenceIds);
         const size = this.imageSize(route.providerModel, input, model.kind);

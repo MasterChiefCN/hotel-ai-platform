@@ -1,0 +1,1208 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { api, messageOf } from '../../../../../packages/client/src';
+import { streamGeneration } from '../../../../../packages/client/src/generation';
+import type { SelectedReference } from '../../../../../packages/client/src/references';
+import { asReference } from '../../../../../packages/client/src/materials';
+import type { MaterialView } from '../../../../../packages/contracts/src/materials';
+import {
+  operationScenes,
+  operationText,
+  type OperationScene,
+  type OperationForm,
+  type OperationsCatalog,
+  type OperationCreation,
+  type OperationPage,
+  type OperationsProfile,
+  type OperationOutput,
+  type OperationRevision,
+} from '../../../../../packages/contracts/src/operations';
+import { generationStatus } from '../../../../../packages/contracts/src/generation';
+import { PageHeading, ErrorNotice, Skeleton, date, Icon } from '../../ui';
+import Modal from '../../modal';
+import ReferencePicker from '../reference-picker';
+import { useDashboard } from '../shell';
+import OperationContent from './content';
+const empty: OperationForm = {
+  templateVersionId: '',
+  modelId: '',
+  facts: '',
+  style: '',
+  length: '标准',
+  platform: '通用',
+  duration: '30秒',
+  values: {},
+  materialIds: [],
+};
+function previewText(raw: string) {
+  return [...raw.matchAll(/"(?:title|body|narration)"\s*:\s*"((?:\\.|[^"\\])*)/g)]
+    .map((m) => {
+      try {
+        return JSON.parse('"' + m[1]!.replace(/\\$/, '') + '"') as string;
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean)
+    .join('\n\n');
+}
+export default function OperationsPage() {
+  const { refresh, summary } = useDashboard();
+  const [catalog, setCatalog] = useState<OperationsCatalog>(),
+    [profile, setProfile] = useState<OperationsProfile>({ facts: '', revision: 0 }),
+    [profileOpen, setProfileOpen] = useState(false),
+    [profileFacts, setProfileFacts] = useState('');
+  const [scene, setScene] = useState<OperationScene>(),
+    [form, setForm] = useState<OperationForm>(empty),
+    [work, setWork] = useState<OperationCreation>(),
+    [selected, setSelected] = useState('');
+  const [references, setReferences] = useState<SelectedReference[]>([]),
+    [uploading, setUploading] = useState(false),
+    [busy, setBusy] = useState(false),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState('');
+  const [tab, setTab] = useState('start'),
+    [mobileTab, setMobileTab] = useState('settings'),
+    [more, setMore] = useState(false),
+    [partial, setPartial] = useState(''),
+    [instruction, setInstruction] = useState('');
+  const [page, setPage] = useState(1),
+    [history, setHistory] = useState<OperationPage>(),
+    [sceneFilter, setSceneFilter] = useState(''),
+    [statusFilter, setStatusFilter] = useState(''),
+    [rename, setRename] = useState(false),
+    [title, setTitle] = useState('');
+  const [edited, setEdited] = useState<OperationOutput>(),
+    [editing, setEditing] = useState(false);
+  const alive = useRef(true),
+    bootstrap = useRef(0),
+    serial = useRef(0),
+    historySerial = useRef(0),
+    lock = useRef(false),
+    key = useRef(''),
+    catalogRef = useRef<OperationsCatalog>(undefined),
+    profileRef = useRef<OperationsProfile>({ facts: '', revision: 0 });
+  const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1);
+  const template = catalog?.templates.find((t) => t.scene === scene),
+    model = catalog?.models.find((m) => m.id === form.modelId),
+    limit = Math.min(9, model?.maxReferenceImages ?? 0);
+  const running =
+      revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
+    usable = revision && (!revision.generation || revision.generation.status === 'SUCCEEDED');
+  function invalidate() {
+    key.current = '';
+  }
+  function change(p: Partial<OperationForm>) {
+    invalidate();
+    setForm((f) => ({ ...f, ...p }));
+  }
+  function url(q: string, replace = false) {
+    window.history[replace ? 'replaceState' : 'pushState'](
+      null,
+      '',
+      '/dashboard/operations' + (q ? '?' + q : ''),
+    );
+  }
+  function start(s: OperationScene, c = catalogRef.current, topic = '') {
+    if (!c) return;
+    serial.current++;
+    setScene(s);
+    setWork(undefined);
+    setSelected('');
+    setError('');
+    setNotice('');
+    setReferences([]);
+    setEditing(false);
+    setLoading(false);
+    setInstruction('');
+    setPartial('');
+    setMobileTab('settings');
+    invalidate();
+    const t = c.templates.find((t) => t.scene === s);
+    const id = t?.defaultModelId
+      ? (c.models.find((m) => m.id === t.defaultModelId)?.id ?? '')
+      : (c.models[0]?.id ?? '');
+    setForm({
+      ...empty,
+      templateVersionId: t?.versionId ?? '',
+      modelId: id,
+      style: t?.defaultStyle ?? '',
+      facts: profileRef.current.facts,
+      values: topic ? { topic } : {},
+      materialIds: [],
+      platform:
+        s === 'video'
+          ? '抖音'
+          : s === 'private'
+            ? '朋友圈'
+            : s === 'xiaohongshu'
+              ? '小红书'
+              : '通用',
+    });
+  }
+  async function loadHistory(p = tab === 'start' ? 1 : page) {
+    const token = ++historySerial.current;
+    const q = new URLSearchParams({
+      page: String(p),
+      ...(tab === 'history' && sceneFilter ? { scene: sceneFilter } : {}),
+      ...(tab === 'history' && statusFilter ? { status: statusFilter } : {}),
+    });
+    const result = await api<OperationPage>('/operations/creations?' + q);
+    if (alive.current && token === historySerial.current) {
+      if (!result.items.length && p > 1) {
+        setPage(p - 1);
+        return;
+      }
+      setHistory(result);
+    }
+  }
+  async function hydrate(r: OperationRevision, token: number) {
+    const t = catalogRef.current?.templates.find((t) => t.id === r.template.id);
+    setForm({
+      ...r.form,
+      templateVersionId: t?.versionId ?? r.form.templateVersionId,
+      style: t?.styles.includes(r.form.style) ? r.form.style : (t?.defaultStyle ?? r.form.style),
+    });
+    setInstruction('');
+    setPartial('');
+    setEdited(undefined);
+    setEditing(false);
+    invalidate();
+    const refs = await Promise.all(
+      r.form.materialIds.map(async (id) => {
+        try {
+          const m = await api<MaterialView>('/materials/' + id);
+          return { ...asReference(m), previewUrl: m.thumbnailUrl ?? '' };
+        } catch {
+          return {
+            id,
+            width: 0,
+            height: 0,
+            sizeBytes: '0',
+            contentType: 'image/jpeg',
+            available: false,
+            expiresAt: null,
+            cleanupError: null,
+            previewUrl: '',
+          };
+        }
+      }),
+    );
+    if (alive.current && serial.current === token) setReferences(refs);
+  }
+  async function open(id: string, choose?: string) {
+    const token = ++serial.current;
+    setLoading(true);
+    setError('');
+    try {
+      const w = await api<OperationCreation>('/operations/creations/' + id);
+      if (!alive.current || token !== serial.current) return;
+      setWork(w);
+      setScene(w.scene);
+      setTitle(w.title);
+      setMobileTab('result');
+      const r = w.revisions.find((r) => r.id === choose) ?? w.revisions.at(-1);
+      setSelected(r?.id ?? '');
+      if (r) await hydrate(r, token);
+    } catch (e) {
+      if (alive.current && token === serial.current) setError(messageOf(e));
+    } finally {
+      if (alive.current && token === serial.current) setLoading(false);
+    }
+  }
+  function openWork(id: string) {
+    url('creation=' + encodeURIComponent(id));
+    void open(id);
+  }
+  async function restore(c: OperationsCatalog) {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('creation')) return open(q.get('creation')!);
+    if (q.get('material')) {
+      start('free', c);
+      const token = serial.current;
+      try {
+        const m = await api<MaterialView>('/materials/' + encodeURIComponent(q.get('material')!)),
+          model = c.models.find((m) => m.maxReferenceImages > 0);
+        if (!model || m.state !== 'READY') throw new Error('没有支持图片的文本模型，或素材不可用');
+        if (token === serial.current && alive.current) {
+          setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
+          setForm((f) => ({ ...f, modelId: model.id, materialIds: [m.id] }));
+        }
+      } catch (e) {
+        if (token === serial.current && alive.current) setError(messageOf(e));
+      }
+      return;
+    }
+    if (operationScenes.some((s) => s.id === q.get('scene')))
+      start(q.get('scene') as OperationScene, c);
+    else {
+      serial.current++;
+      setScene(undefined);
+      setWork(undefined);
+      setLoading(false);
+      setTab(q.get('history') ? 'history' : 'start');
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    const token = ++bootstrap.current;
+    void Promise.all([
+      api<OperationsCatalog>('/operations/templates'),
+      api<OperationsProfile>('/operations/profile'),
+    ])
+      .then(([c, p]) => {
+        if (!alive.current || token !== bootstrap.current) return;
+        catalogRef.current = c;
+        profileRef.current = p;
+        setCatalog(c);
+        setProfile(p);
+        void restore(c);
+      })
+      .catch((e) => {
+        if (alive.current && token === bootstrap.current) setError(messageOf(e));
+      });
+    const pop = () => {
+      if (catalogRef.current) void restore(catalogRef.current);
+    };
+    window.addEventListener('popstate', pop);
+    return () => {
+      alive.current = false;
+      bootstrap.current++;
+      serial.current++;
+      historySerial.current++;
+      window.removeEventListener('popstate', pop);
+    };
+  }, []);
+  useEffect(() => {
+    void loadHistory().catch((e) => {
+      if (alive.current) setError(messageOf(e));
+    });
+  }, [page, sceneFilter, statusFilter, tab]);
+  useEffect(() => {
+    if (!running || !work) return;
+    const token = serial.current;
+    const timer = setInterval(() => {
+      void api<OperationCreation>('/operations/creations/' + work.id)
+        .then((w) => {
+          if (alive.current && token === serial.current) {
+            setWork(w);
+            if (
+              w.revisions.every(
+                (r) => !r.generation || !['PENDING', 'RUNNING'].includes(r.generation.status),
+              )
+            )
+              void refresh();
+          }
+        })
+        .catch((e) => {
+          if (alive.current && token === serial.current) setError(messageOf(e));
+        });
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [work?.id, running, revision?.id]);
+  async function action(fn: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await fn();
+    } catch (e) {
+      if (alive.current) setError(messageOf(e));
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+  async function follow(id: string) {
+    setPartial('');
+    await streamGeneration(id, (text) => {
+      if (alive.current) setPartial((p) => p + text);
+    });
+  }
+  function submit(actionType: 'generate' | 'refine' | 'storyboard') {
+    if (uploading || !template) return;
+    void action(async () => {
+      if (references.length > limit || references.some((r) => r.available === false))
+        throw new Error('请移除不可用或超出当前模型上限的参考图');
+      key.current ||= crypto.randomUUID();
+      const result = await api<{
+        creationId: string;
+        revisionId: string;
+        generation: { id: string; status: string };
+      }>(
+        work ? '/operations/creations/' + work.id + '/revisions' : '/operations/creations',
+        'POST',
+        {
+          form: {
+            ...form,
+            templateVersionId: template.versionId,
+            values: Object.fromEntries(
+              template.fields
+                .filter((f) => form.values[f.key] !== undefined)
+                .map((f) => [f.key, form.values[f.key]]),
+            ),
+            materialIds: references.map((r) => r.id),
+          },
+          idempotencyKey: key.current,
+          action: actionType,
+          instruction,
+          ...(work && revision ? { parentId: revision.id } : {}),
+        },
+      );
+      url('creation=' + result.creationId, true);
+      await open(result.creationId, result.revisionId);
+      if (result.generation.status === 'PENDING') await follow(result.generation.id);
+      if (!alive.current) return;
+      await open(result.creationId, result.revisionId);
+      await refresh();
+      await loadHistory();
+    });
+  }
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice('已复制');
+    } catch {
+      setError('复制失败，请选中文字复制');
+    }
+  }
+  function download(markdown: boolean) {
+    if (!revision) return;
+    const output = editing && edited ? edited : revision.output;
+    const text = output ? operationText(output, markdown) : revision.rawText;
+    const href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' })),
+      a = document.createElement('a');
+    a.href = href;
+    a.download =
+      Array.from(work?.title ?? '运营文稿')
+        .filter((c) => c.charCodeAt(0) >= 32)
+        .join('')
+        .replace(/[<>:"/\\|?*]/g, '_') + (markdown ? '.md' : '.txt');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+  function remove(id: string) {
+    void action(async () => {
+      await api('/operations/creations/' + id, 'DELETE');
+      if (!alive.current) return;
+      if (work?.id === id) {
+        serial.current++;
+        setWork(undefined);
+        setScene(undefined);
+        setTab('history');
+        url('history=1');
+      }
+      await loadHistory();
+      setNotice('创作记录已删除');
+    });
+  }
+  return (
+    <section className="operations-page">
+      {scene && (
+        <button
+          disabled={busy || uploading}
+          className="text-button operation-back"
+          onClick={() => {
+            serial.current++;
+            setScene(undefined);
+            setWork(undefined);
+            setLoading(false);
+            url('');
+          }}
+        >
+          ← 返回运营策划
+        </button>
+      )}
+      <PageHeading
+        title={
+          work?.title ?? (scene ? operationScenes.find((s) => s.id === scene)!.name : '运营策划')
+        }
+        description={
+          scene
+            ? work
+              ? '查看内容，或基于所选版本继续调整。'
+              : '填写真实资料，开始一次内容创作。'
+            : '把酒店卖点，写成可执行的内容与方案。'
+        }
+      >
+        <div className="operation-actions">
+          {!scene && (
+            <button
+              className="button outline"
+              disabled={busy}
+              onClick={() => {
+                setProfileFacts(profile.facts);
+                setProfileOpen(true);
+              }}
+            >
+              常用资料
+            </button>
+          )}
+          <button
+            className="button outline"
+            disabled={busy || uploading}
+            onClick={() => {
+              serial.current++;
+              setScene(undefined);
+              setWork(undefined);
+              setLoading(false);
+              setTab('history');
+              url('history=1');
+            }}
+          >
+            创作记录
+          </button>
+        </div>
+      </PageHeading>
+      {error && <ErrorNotice message={error} />}{' '}
+      {notice && (
+        <p role="status" className="operation-notice">
+          {notice}
+        </p>
+      )}
+      {!catalog ? (
+        <Skeleton label="正在加载运营场景" />
+      ) : loading ? (
+        <Skeleton label="正在加载创作" />
+      ) : !scene ? (
+        <>
+          <div className="tabs" role="tablist" aria-label="运营策划">
+            <button
+              role="tab"
+              aria-selected={tab === 'start'}
+              className={tab === 'start' ? 'active' : ''}
+              onClick={() => {
+                setTab('start');
+                url('');
+              }}
+            >
+              开始创作
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === 'history'}
+              className={tab === 'history' ? 'active' : ''}
+              onClick={() => {
+                setTab('history');
+                url('history=1');
+              }}
+            >
+              最近创作
+            </button>
+          </div>
+          {tab === 'start' && (
+            <>
+              <div className="operation-scenes">
+                {operationScenes.map((s) => {
+                  const t = catalog.templates.find((t) => t.scene === s.id);
+                  return (
+                    <article className="panel operation-scene" key={s.id}>
+                      <Icon
+                        name={
+                          s.id === 'marketing'
+                            ? 'speaker'
+                            : s.id === 'video'
+                              ? 'grid'
+                              : s.id === 'live'
+                                ? 'chart'
+                                : s.id === 'private'
+                                  ? 'users'
+                                  : 'document'
+                        }
+                      />
+                      <div>
+                        <h2>{t?.name ?? s.name}</h2>
+                        <p>{t?.description ?? s.description}</p>
+                        <small>{s.detail}</small>
+                        <button
+                          className="text-button"
+                          disabled={!t || !catalog.models.length}
+                          onClick={() => {
+                            start(s.id);
+                            url('scene=' + s.id);
+                          }}
+                        >
+                          开始创作 →
+                        </button>
+                        {!t && <small>此场景暂未开放</small>}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!catalog.models.length && (
+                <p className="panel">暂无可用文本模型，请联系管理员配置渠道、路由与价格。</p>
+              )}
+              <section className="panel operation-nodes">
+                <h2>营销节点</h2>
+                <div>
+                  {catalog.nodes.map((n) => (
+                    <button
+                      disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
+                      className="operation-node"
+                      key={n.id}
+                      onClick={() => {
+                        start('marketing', catalog, n.name);
+                        url('scene=marketing');
+                      }}
+                    >
+                      <strong>{n.name}</strong>
+                      <small>{n.month === null ? '自定时间' : `${n.month}月${n.day}日`}</small>
+                      <span>{n.description}</span>
+                    </button>
+                  ))}
+                  <button
+                    className="operation-node"
+                    disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
+                    onClick={() => {
+                      start('marketing');
+                      url('scene=marketing');
+                    }}
+                  >
+                    <strong>＋ 自定义活动</strong>
+                    <small>填写你的主题与活动时间</small>
+                  </button>
+                </div>
+              </section>
+            </>
+          )}
+          <section className="operation-history">
+            <h2>{tab === 'history' ? '创作记录' : '最近创作'}</h2>
+            {tab === 'history' && (
+              <div className="operation-filters">
+                <label>
+                  创作场景
+                  <select
+                    value={sceneFilter}
+                    onChange={(e) => {
+                      setSceneFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">全部场景</option>
+                    {operationScenes.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  任务状态
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">全部状态</option>
+                    {Object.entries(generationStatus).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="button outline"
+                  disabled={busy}
+                  onClick={() => void loadHistory().catch((e) => setError(messageOf(e)))}
+                >
+                  刷新记录
+                </button>
+              </div>
+            )}
+            {!history ? (
+              <Skeleton label="正在加载记录" />
+            ) : !history.items.length ? (
+              <p className="panel muted">暂无创作记录，选择一个场景开始创作。</p>
+            ) : (
+              <div className="panel operation-history-list">
+                {(tab === 'start' ? history.items.slice(0, 4) : history.items).map((w) => (
+                  <article key={w.id}>
+                    <button
+                      className="operation-history-open"
+                      disabled={busy}
+                      onClick={() => openWork(w.id)}
+                    >
+                      <strong>{w.title}</strong>
+                      <span>
+                        {operationScenes.find((s) => s.id === w.scene)?.name} · {w.versionCount}{' '}
+                        个版本
+                      </span>
+                      <small>
+                        {date(w.updatedAt)} · {generationStatus[w.status]}
+                      </small>
+                    </button>
+                    <button
+                      className="text-button danger"
+                      disabled={busy}
+                      onClick={() => remove(w.id)}
+                    >
+                      删除记录
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+            {tab === 'history' && history && history.total > 0 && (
+              <div className="operation-pagination">
+                <button
+                  className="button outline"
+                  disabled={page === 1 || busy}
+                  onClick={() => setPage((p) => p - 1)}
+                >
+                  上一页
+                </button>
+                <span>第 {page} 页</span>
+                <button
+                  className="button outline"
+                  disabled={page * 12 >= history.total || busy}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        <>
+          {work && (
+            <div className="operation-work-actions">
+              <button disabled={busy} className="text-button" onClick={() => setRename(true)}>
+                重命名创作
+              </button>
+              <button
+                disabled={busy}
+                className="text-button"
+                onClick={() => {
+                  start(scene);
+                  url('scene=' + scene);
+                }}
+              >
+                开始新创作
+              </button>
+              <button
+                disabled={busy}
+                className="text-button danger"
+                onClick={() => remove(work.id)}
+              >
+                删除记录
+              </button>
+            </div>
+          )}
+          <div className="tabs operation-mobile-tabs" role="tablist" aria-label="工作区视图">
+            {[
+              ['settings', '创作设置'],
+              ['result', '内容结果'],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={mobileTab === key}
+                className={mobileTab === key ? 'active' : ''}
+                onClick={() => setMobileTab(key!)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="operation-workspace" data-view={mobileTab}>
+            <section className="panel operation-settings">
+              <h2>{work ? '下一版创作设置' : '创作设置'}</h2>
+              {!template ? (
+                <p>此场景已停用，仍可查看和编辑历史内容。</p>
+              ) : (
+                <fieldset disabled={busy || uploading || !!running}>
+                  <label>
+                    酒店真实资料
+                    <textarea
+                      rows={3}
+                      maxLength={1600}
+                      value={form.facts}
+                      onChange={(e) => change({ facts: e.target.value })}
+                      placeholder="填写实际房型、设施与服务；也可不填。"
+                    />
+                  </label>
+                  {profile.facts && (
+                    <button
+                      className="text-button"
+                      onClick={() => change({ facts: profile.facts })}
+                    >
+                      使用常用资料
+                    </button>
+                  )}
+                  {template.fields
+                    .filter(
+                      (f) =>
+                        (f.key !== 'budget' && f.key !== 'source' && f.key !== 'requirements') ||
+                        more,
+                    )
+                    .map((f) => (
+                      <label key={f.key}>
+                        {f.label}
+                        {f.required ? ' *' : ''}
+                        {f.key === 'topic' || f.key === 'period' || f.key === 'budget' ? (
+                          <input
+                            maxLength={1600}
+                            required={f.required}
+                            value={form.values[f.key] ?? ''}
+                            onChange={(e) =>
+                              change({ values: { ...form.values, [f.key]: e.target.value } })
+                            }
+                          />
+                        ) : (
+                          <textarea
+                            rows={f.key === 'product' ? 4 : 3}
+                            maxLength={1600}
+                            required={f.required}
+                            value={form.values[f.key] ?? ''}
+                            onChange={(e) =>
+                              change({ values: { ...form.values, [f.key]: e.target.value } })
+                            }
+                          />
+                        )}
+                      </label>
+                    ))}
+                  {scene === 'video' && (
+                    <>
+                      <label>
+                        发布平台
+                        <select
+                          value={form.platform}
+                          onChange={(e) => change({ platform: e.target.value })}
+                        >
+                          {['抖音', '小红书', '视频号'].map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        视频时长
+                        <select
+                          value={form.duration}
+                          onChange={(e) => change({ duration: e.target.value })}
+                        >
+                          {['15秒', '30秒', '60秒'].map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  {scene === 'private' && (
+                    <label>
+                      发布渠道
+                      <select
+                        value={form.platform}
+                        onChange={(e) => change({ platform: e.target.value })}
+                      >
+                        {['朋友圈', '会员社群', '老客激活'].map((s) => (
+                          <option key={s}>{s}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <button
+                    className="text-button"
+                    aria-expanded={more}
+                    onClick={() => setMore((v) => !v)}
+                  >
+                    {more ? '收起设置' : '更多设置'}
+                  </button>
+                  {more && (
+                    <>
+                      <label>
+                        生成模型
+                        <select
+                          value={form.modelId}
+                          onChange={(e) => change({ modelId: e.target.value })}
+                        >
+                          <option value="" disabled>
+                            请选择可用模型
+                          </option>
+                          {catalog.models.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        文案风格
+                        <select
+                          value={form.style}
+                          onChange={(e) => change({ style: e.target.value })}
+                        >
+                          {template.styles.map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        内容篇幅
+                        <select
+                          value={form.length}
+                          onChange={(e) => change({ length: e.target.value })}
+                        >
+                          {['简短', '标准', '详细'].map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                </fieldset>
+              )}
+              {(limit > 0 || references.length > 0) && (
+                <ReferencePicker
+                  compact
+                  value={references}
+                  maximum={limit}
+                  disabled={busy || !!running}
+                  onBusyChange={setUploading}
+                  onChange={(r) => {
+                    invalidate();
+                    setReferences(r);
+                  }}
+                />
+              )}
+              {references.length > limit && (
+                <p role="alert">参考图超过当前模型上限，请更换模型或移除部分图片。</p>
+              )}
+              {!work && (
+                <button
+                  className="button operation-generate"
+                  disabled={
+                    busy ||
+                    uploading ||
+                    !template ||
+                    !model ||
+                    !summary?.subscription ||
+                    references.length > limit ||
+                    template.fields.some((f) => f.required && !form.values[f.key]?.trim())
+                  }
+                  onClick={() => submit('generate')}
+                >
+                  {busy ? '正在生成…' : '开始生成 →'}
+                </button>
+              )}
+              {!summary?.subscription && <p className="muted">请先在订阅与积分开通本月套餐。</p>}
+            </section>
+            <section className="panel operation-result" aria-label="内容结果">
+              {!revision ? (
+                <div className="operation-empty">
+                  <Icon name="document" />
+                  <h2>内容将在这里呈现</h2>
+                  <p>填写需求后开始生成。</p>
+                </div>
+              ) : (
+                <>
+                  <div className="operation-result-heading">
+                    <h2>内容结果</h2>
+                    <span>
+                      {revision.source === 'EDIT'
+                        ? '手动编辑'
+                        : generationStatus[revision.generation!.status]}{' '}
+                      · V{revision.sequence}
+                    </span>
+                  </div>
+                  <div className="operation-version-bar" role="group" aria-label="版本记录">
+                    {work?.revisions.map((r) => (
+                      <button
+                        key={r.id}
+                        className={r.id === revision.id ? 'active' : ''}
+                        disabled={busy || editing}
+                        onClick={() => {
+                          setSelected(r.id);
+                          void hydrate(r, serial.current);
+                        }}
+                      >
+                        V{r.sequence} ·{' '}
+                        {r.source === 'EDIT'
+                          ? '手动编辑'
+                          : r.action === 'storyboard'
+                            ? '分镜'
+                            : 'AI生成'}
+                      </button>
+                    ))}
+                  </div>
+                  {usable && (
+                    <div className="operation-result-actions">
+                      <button
+                        className="button outline"
+                        disabled={busy}
+                        onClick={() => {
+                          if (editing) {
+                            setEditing(false);
+                            return;
+                          }
+                          if (revision.output) {
+                            setEdited(structuredClone(revision.output));
+                            setEditing(true);
+                            invalidate();
+                          } else {
+                            setEdited({
+                              title: work!.title,
+                              sections: [{ heading: '正文', body: revision.rawText }],
+                              timeline: [],
+                              shots: [],
+                              imageSuggestions: [],
+                            });
+                            setEditing(true);
+                            invalidate();
+                          }
+                        }}
+                      >
+                        {editing ? '取消编辑' : '手动编辑'}
+                      </button>
+                      <button
+                        className="button outline"
+                        onClick={() =>
+                          void copy(
+                            editing && edited ? operationText(edited) : baseTextForView(revision),
+                          )
+                        }
+                      >
+                        复制全文
+                      </button>
+                      <button className="button outline" onClick={() => download(false)}>
+                        下载 TXT
+                      </button>
+                      <button className="button outline" onClick={() => download(true)}>
+                        下载 Markdown
+                      </button>
+                    </div>
+                  )}
+                  {editing && edited ? (
+                    <>
+                      <fieldset disabled={busy} className="operation-edit-fields">
+                        <OperationContent
+                          output={edited}
+                          revisionId={revision.id}
+                          editing
+                          onChange={(o) => {
+                            invalidate();
+                            setEdited(o);
+                          }}
+                          onCopy={(text) => void copy(text)}
+                        />
+                      </fieldset>
+                      <button
+                        className="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void action(async () => {
+                            key.current ||= crypto.randomUUID();
+                            const w = await api<OperationCreation>(
+                              '/operations/creations/' + work!.id + '/edits',
+                              'POST',
+                              {
+                                parentId: revision.id,
+                                idempotencyKey: key.current,
+                                output: edited,
+                              },
+                            );
+                            await open(w.id, w.revisions.at(-1)?.id);
+                            await loadHistory();
+                            setNotice('编辑版本已保存');
+                          })
+                        }
+                      >
+                        保存编辑版本
+                      </button>
+                    </>
+                  ) : revision.output ? (
+                    <OperationContent
+                      output={revision.output}
+                      revisionId={revision.id}
+                      editing={false}
+                      onChange={() => {}}
+                      onCopy={(text) => void copy(text)}
+                    />
+                  ) : running ? (
+                    <div role="status" className="operation-stream">
+                      <p>正在生成内容…</p>
+                      <pre>{previewText(partial)}</pre>
+                    </div>
+                  ) : revision.formatError ? (
+                    <div>
+                      <p role="status">内容已生成，排版未完成。可复制原文或手动编辑。</p>
+                      <pre className="operation-raw">{revision.rawText}</pre>
+                    </div>
+                  ) : (
+                    <p>
+                      {revision.generation?.status === 'UNKNOWN'
+                        ? '结果或用量需要核对，请联系管理员并提供请求编号。'
+                        : '本次未生成可用内容，可修改需求后开始新创作。'}
+                    </p>
+                  )}
+                  {revision.generation && (
+                    <details className="operation-details">
+                      <summary>请求与提交资料</summary>
+                      <p>请求编号：{revision.generation.id}</p>
+                      <p>已结算 {revision.generation.charged} 积分</p>
+                      <p>酒店资料：{revision.form.facts || '未提供'}</p>
+                      <p>需求：{revision.form.values.topic}</p>
+                      {revision.generation.references.map((ref, i) => (
+                        <p key={ref.id}>
+                          参考图 {i + 1} · {ref.available ? '可用' : '素材已删除或不可用'}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                  {revision.generation?.status === 'PENDING' && !busy && (
+                    <button
+                      className="button outline"
+                      onClick={() =>
+                        void action(async () => {
+                          await follow(revision.generation!.id);
+                          await open(work!.id, revision.id);
+                          await refresh();
+                        })
+                      }
+                    >
+                      继续读取结果
+                    </button>
+                  )}
+                  {usable && !editing && (
+                    <section className="operation-refine">
+                      <h3>继续调整</h3>
+                      <div className="operation-actions">
+                        {['更简洁', '表达更自然'].map((s) => (
+                          <button
+                            disabled={busy}
+                            className="button outline"
+                            key={s}
+                            onClick={() => {
+                              invalidate();
+                              setInstruction(s);
+                            }}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                      <label>
+                        调整要求
+                        <textarea
+                          rows={3}
+                          maxLength={1200}
+                          disabled={busy}
+                          value={instruction}
+                          onChange={(e) => {
+                            invalidate();
+                            setInstruction(e.target.value);
+                          }}
+                          placeholder="例如：突出亲子客群，保留原价格与权益。"
+                        />
+                      </label>
+                      <div className="operation-actions">
+                        <button
+                          className="button"
+                          disabled={
+                            busy ||
+                            uploading ||
+                            !instruction.trim() ||
+                            !template ||
+                            !model ||
+                            references.length > limit
+                          }
+                          onClick={() => submit('refine')}
+                        >
+                          生成新版本 →
+                        </button>
+                        {scene === 'video' && !revision.output?.shots.length && (
+                          <button
+                            className="button outline"
+                            disabled={
+                              busy || uploading || !template || !model || references.length > limit
+                            }
+                            onClick={() => submit('storyboard')}
+                          >
+                            生成分镜
+                          </button>
+                        )}
+                      </div>
+                      <small className="muted">基于 V{revision.sequence} 继续调整</small>
+                    </section>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+      {profileOpen && (
+        <Modal title="常用资料" busy={busy} onClose={() => setProfileOpen(false)}>
+          <h2>常用资料</h2>
+          <p>保存本账号常用的酒店真实卖点，下次创作时预填。</p>
+          <label>
+            酒店资料
+            <textarea
+              rows={9}
+              maxLength={1600}
+              value={profileFacts}
+              disabled={busy}
+              onChange={(e) => setProfileFacts(e.target.value)}
+            />
+          </label>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() =>
+              void action(async () => {
+                const p = await api<OperationsProfile>('/operations/profile', 'PATCH', {
+                  facts: profileFacts,
+                  revision: profile.revision,
+                });
+                profileRef.current = p;
+                setProfile(p);
+                setProfileOpen(false);
+                setNotice('常用资料已保存');
+              })
+            }
+          >
+            保存资料
+          </button>
+        </Modal>
+      )}
+      {rename && work && (
+        <Modal title="重命名创作" busy={busy} onClose={() => setRename(false)}>
+          <h2>重命名创作</h2>
+          <label>
+            创作名称
+            <input
+              maxLength={120}
+              value={title}
+              disabled={busy}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+          <button
+            className="button"
+            disabled={busy || !title.trim()}
+            onClick={() =>
+              void action(async () => {
+                await api('/operations/creations/' + work.id, 'PATCH', { title });
+                setWork({ ...work, title });
+                setRename(false);
+                await loadHistory();
+              })
+            }
+          >
+            保存名称
+          </button>
+        </Modal>
+      )}
+    </section>
+  );
+}
+function baseTextForView(r: OperationRevision) {
+  return r.output ? operationText(r.output) : r.rawText;
+}

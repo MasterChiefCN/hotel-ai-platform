@@ -44,19 +44,21 @@ enum LedgerKind {
 }
 
 model User {
-  id                 String             @id @default(uuid()) @db.Uuid
-  username           String             @unique @db.VarChar(32)
-  email              String?            @unique @db.VarChar(254)
+  id                 String              @id @default(uuid()) @db.Uuid
+  username           String              @unique @db.VarChar(32)
+  email              String?             @unique @db.VarChar(254)
   passwordHash       String
-  displayName        String?            @db.VarChar(100)
-  status             UserStatus         @default(ACTIVE)
-  platformRole       String             @default("USER") @db.VarChar(30)
-  emailVerifiedAt    DateTime?          @db.Timestamptz(3)
-  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime           @updatedAt @db.Timestamptz(3)
+  displayName        String?             @db.VarChar(100)
+  status             UserStatus          @default(ACTIVE)
+  platformRole       String              @default("USER") @db.VarChar(30)
+  emailVerifiedAt    DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
   sessions           Session[]
   requests           AiRequest[]
   visualCreations    VisualCreation[]
+  operationCreations OperationCreation[]
+  operationProfile   OperationsProfile?
   subscriptions      Subscription[]
   account            CreditAccount?
   assets             Asset[]
@@ -498,15 +500,16 @@ model VisualTemplateVersion {
 }
 
 model VisualCreation {
-  id        String           @id @default(uuid()) @db.Uuid
-  userId    String           @db.Uuid
-  title     String           @db.VarChar(120)
-  scene     String           @db.VarChar(10)
-  createdAt DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
-  deletedAt DateTime?        @db.Timestamptz(3)
-  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  revisions VisualRevision[]
+  sourceOperationRevisionId String?          @db.Uuid
+  id                        String           @id @default(uuid()) @db.Uuid
+  userId                    String           @db.Uuid
+  title                     String           @db.VarChar(120)
+  scene                     String           @db.VarChar(10)
+  createdAt                 DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt                 DateTime?        @db.Timestamptz(3)
+  user                      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  revisions                 VisualRevision[]
 
   @@unique([id, userId])
   @@index([userId, updatedAt])
@@ -793,6 +796,91 @@ model MaterialSettings {
   id                String @id @default("default")
   defaultQuotaBytes BigInt @default(1073741824)
   revision          Int    @default(1)
+}
+
+model OperationsProfile {
+  userId         String @id @db.Uuid
+  user           User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  encryptedFacts String
+  revision       Int    @default(1)
+}
+
+model OperationNode {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @db.VarChar(40)
+  description String  @db.VarChar(200)
+  month       Int?
+  day         Int?
+  enabled     Boolean @default(true)
+  sort        Int     @default(0)
+  revision    Int     @default(1)
+}
+
+model OperationTemplate {
+  id               String                     @id @default(uuid()) @db.Uuid
+  scene            String                     @unique @db.VarChar(20)
+  enabled          Boolean                    @default(true)
+  sort             Int                        @default(0)
+  revision         Int                        @default(1)
+  draft            Json?
+  currentVersionId String?                    @unique @db.Uuid
+  currentVersion   OperationTemplateVersion?  @relation("OperationCurrent", fields: [currentVersionId, id], references: [id, templateId], onDelete: Restrict)
+  versions         OperationTemplateVersion[] @relation("OperationVersions")
+
+  @@unique([currentVersionId, id])
+}
+
+model OperationTemplateVersion {
+  id         String              @id @default(uuid()) @db.Uuid
+  templateId String              @db.Uuid
+  template   OperationTemplate   @relation("OperationVersions", fields: [templateId], references: [id], onDelete: Restrict)
+  currentFor OperationTemplate?  @relation("OperationCurrent")
+  version    Int
+  config     Json
+  createdAt  DateTime            @default(now()) @db.Timestamptz(3)
+  revisions  OperationRevision[]
+
+  @@unique([templateId, version])
+  @@unique([id, templateId])
+}
+
+model OperationCreation {
+  id        String              @id @default(uuid()) @db.Uuid
+  userId    String              @db.Uuid
+  user      User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  title     String              @db.VarChar(120)
+  scene     String              @db.VarChar(20)
+  createdAt DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime            @default(now()) @db.Timestamptz(3)
+  deletedAt DateTime?           @db.Timestamptz(3)
+  revisions OperationRevision[]
+
+  @@unique([id, userId])
+  @@index([userId, deletedAt, updatedAt])
+}
+
+model OperationRevision {
+  id                String                   @id @default(uuid()) @db.Uuid
+  userId            String                   @db.Uuid
+  creationId        String                   @db.Uuid
+  creation          OperationCreation        @relation(fields: [creationId, userId], references: [id, userId], onDelete: Restrict)
+  parentId          String?                  @db.Uuid
+  parent            OperationRevision?       @relation("OperationParent", fields: [parentId, creationId, userId], references: [id, creationId, userId], onDelete: Restrict)
+  children          OperationRevision[]      @relation("OperationParent")
+  requestId         String?                  @unique @db.Uuid
+  templateVersionId String                   @db.Uuid
+  templateVersion   OperationTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  idempotencyKey    String                   @db.Uuid
+  sequence          Int
+  source            String                   @db.VarChar(10)
+  action            String                   @db.VarChar(20)
+  encryptedSnapshot String
+  createdAt         DateTime                 @default(now()) @db.Timestamptz(3)
+
+  @@unique([creationId, sequence])
+  @@unique([userId, idempotencyKey])
+  @@unique([id, userId])
+  @@unique([id, creationId, userId])
 }
 
 model StorageAccount {

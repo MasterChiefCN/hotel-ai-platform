@@ -601,8 +601,8 @@ test('文本和图片生成、私有下载及渠道中的超时核对', async ({
     await expect(
       subscriber.getByRole('heading', { name: '你好，billing_browser_user' }),
     ).toBeVisible();
-    await subscriber.goto(`${web}/dashboard/operations`);
-    await subscriber.getByLabel('创作需求').fill('写一份酒店营销方案');
+    await subscriber.goto(`${web}/dashboard/operations?scene=free`);
+    await subscriber.getByLabel('创作主题').fill('写一份酒店营销方案');
     await expect(subscriber.getByRole('button', { name: '计算预算' })).toHaveCount(0);
     await expect(subscriber.getByText(/我确认使用本人积分/)).toHaveCount(0);
     const submitted: Record<string, unknown>[] = [];
@@ -610,15 +610,20 @@ test('文本和图片生成、私有下载及渠道中的超时核对', async ({
       if (new URL(request.url()).pathname === '/api/v1/generations' && request.method() === 'POST')
         submitted.push(request.postDataJSON() as Record<string, unknown>);
       if (
+        new URL(request.url()).pathname === '/api/v1/operations/creations' &&
+        request.method() === 'POST'
+      )
+        submitted.push(request.postDataJSON().form as Record<string, unknown>);
+      if (
         new URL(request.url()).pathname === '/api/v1/visual-factory/creations' &&
         request.method() === 'POST'
       )
         submitted.push(request.postDataJSON().form as Record<string, unknown>);
       expect(new URL(request.url()).pathname).not.toBe('/api/v1/generations/quote');
     });
-    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
-    const result = subscriber.getByRole('article', { name: '生成结果' });
-    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible();
+    await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
+    const result = subscriber.getByRole('region', { name: '内容结果' });
+    await expect(result).toContainText('已完成');
     await expect(result).toContainText('酒店营销方案');
     await expect(result).toContainText('已结算 1 积分');
     await subscriber.screenshot({
@@ -685,20 +690,21 @@ test('文本和图片生成、私有下载及渠道中的超时核对', async ({
       path: testInfo.outputPath('image-generation-mobile.png'),
       fullPage: true,
     });
-    await subscriber.goto(`${web}/dashboard/operations`);
-    await subscriber.getByLabel('创作需求').fill('核对缺失用量的酒店营销方案');
+    await subscriber.goto(`${web}/dashboard/operations?scene=free`);
+    await subscriber.getByLabel('创作主题').fill('核对缺失用量的酒店营销方案');
     const created = subscriber.waitForResponse(
       (response) =>
-        response.url() === `${web}/api/v1/generations` && response.request().method() === 'POST',
+        response.url() === `${web}/api/v1/operations/creations` &&
+        response.request().method() === 'POST',
     );
     let unknownId: string;
     expect(
       (await subscriber.request.post('http://127.0.0.1:43401/upstream/missing-usage')).ok(),
     ).toBe(true);
     try {
-      await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
-      unknownId = (await (await created).json()).id;
-      await expect(subscriber.getByRole('article', { name: '生成结果' })).toContainText('等待核对');
+      await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
+      unknownId = (await (await created).json()).generation.id;
+      await expect(subscriber.getByRole('region', { name: '内容结果' })).toContainText('等待核对');
     } finally {
       expect(
         (await subscriber.request.delete('http://127.0.0.1:43401/upstream/missing-usage')).ok(),
@@ -877,7 +883,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       .png()
       .toBuffer();
     expect(png.length).toBeGreaterThan(65536);
-    await subscriber.goto(`${web}/dashboard/operations`);
+    await subscriber.goto(`${web}/dashboard/operations?scene=free`);
     await uploadWithVisibleProgress(
       subscriber,
       () =>
@@ -898,10 +904,10 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(subscriber.getByRole('img', { name: '参考图 9', exact: true })).toBeVisible();
     await expect(subscriber.getByRole('progressbar', { name: '图片上传进度' })).toBeHidden();
     await expect(subscriber.getByLabel('上传参考图', { exact: true })).toBeDisabled();
-    await subscriber.getByLabel('创作需求').fill('根据参考图写一份酒店介绍');
-    await subscriber.getByRole('button', { name: '开始生成', exact: true }).click();
-    const result = subscriber.getByRole('article', { name: '生成结果' });
-    await expect(result.getByRole('heading', { name: '已完成' })).toBeVisible();
+    await subscriber.getByLabel('创作主题').fill('根据参考图写一份酒店介绍');
+    await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
+    const result = subscriber.getByRole('region', { name: '内容结果' });
+    await expect(result).toContainText('已完成');
     await expect(result).toContainText('参考图 1');
     await expect(result).toContainText('已结算 1 积分');
     const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
@@ -1449,7 +1455,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await drawer.getByRole('link', { name: /运营策划/ }).click();
   await expect(drawer).toBeHidden();
   await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
-  await expect(page.getByLabel('创作需求')).toBeVisible();
+  await expect(page.locator('.operation-scene')).toHaveCount(6);
   await page.getByRole('button', { name: '打开导航' }).click();
   // 前一用例已启用参考图。开发模式可能重复请求，检查期间须挂起全部目录请求。
   const modelsUrl = `${web}/api/v1/visual-factory/templates`;
@@ -2313,6 +2319,188 @@ test('SMTP 开启时注册验证邮箱，密码登录及微信登录和关联均
   await page.getByLabel('邮件验证码').fill(await mailCode(page, registeredEmail));
   await page.getByRole('button', { name: '注册并关联', exact: true }).click();
   await expect(page.getByRole('heading', { name: '你好，wechat_smtp_new' })).toBeVisible();
+});
+
+test('运营六场景首页、模板发布、版本编辑、按需分镜和视图工厂衔接', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(90000);
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '创作模板', exact: true }).click();
+  await page.getByRole('tab', { name: '运营模板', exact: true }).click();
+  await expect(page.getByText('营销活动 · 运营模板', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '预览运营模板', exact: true }).click();
+  await expect(page.locator('pre').filter({ hasText: '智宿AI运营结果' })).toBeVisible();
+  await page.getByRole('button', { name: '保存运营草稿', exact: true }).click();
+  await expect(page.getByText('草稿已保存', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '发布运营模板', exact: true }).click();
+  await expect(page.getByText('运营模板已发布', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`operations-admin-${width}.png`),
+      fullPage: true,
+      animations: 'disabled',
+    });
+  }
+  const context = await browser.newContext(),
+    user = await context.newPage();
+  try {
+    await login(user, 'billing_browser_user');
+    await expect(
+      user.getByRole('heading', { name: '你好，billing_browser_user', exact: true }),
+    ).toBeVisible();
+    await user.goto(`${web}/dashboard/operations`);
+    await expect(user.locator('.operation-scene')).toHaveCount(6);
+    await user.getByRole('button', { name: '常用资料', exact: true }).click();
+    const profile = user.getByRole('dialog', { name: '常用资料', exact: true });
+    await profile
+      .getByLabel('酒店资料', { exact: true })
+      .fill('真实亲子房，含双早；没有接送和赠品。');
+    await profile.getByRole('button', { name: '保存资料', exact: true }).click();
+    await expect(profile).toBeHidden();
+    await user.screenshot({ path: testInfo.outputPath('operations-home.png'), fullPage: true });
+    const calls: string[] = [];
+    user.on('request', (req) => {
+      const path = new URL(req.url()).pathname;
+      if (
+        req.method() === 'POST' &&
+        /^\/api\/v1\/operations\/creations(?:\/[^/]+\/revisions)?$/.test(path)
+      )
+        calls.push(path);
+    });
+    const before = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())
+      .available;
+    await user
+      .locator('.operation-scene')
+      .filter({ hasText: '营销活动' })
+      .getByRole('button', { name: '开始创作 →' })
+      .click();
+    await expect(user.getByLabel('酒店真实资料')).toHaveValue(
+      '真实亲子房，含双早；没有接送和赠品。',
+    );
+    let releaseCatalog!: () => void;
+    const catalogReleased = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    let catalogRequests = 0;
+    await user.route(`${web}/api/v1/operations/templates`, async (route) => {
+      catalogRequests++;
+      if (catalogRequests === 1) await catalogReleased;
+      await route.continue();
+    });
+    try {
+      await user.reload();
+      await user.getByLabel('创作主题').fill('周末亲子活动方案');
+      await expect.poll(() => catalogRequests).toBeGreaterThan(1);
+    } finally {
+      releaseCatalog();
+      await user.unrouteAll({ behavior: 'wait' });
+    }
+    await expect(user.getByLabel('创作主题')).toHaveValue('周末亲子活动方案');
+    await user.getByLabel('已有产品与权益').fill('亲子房一晚，含双早，699元；每周五和周六可用。');
+    await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
+    const result = user.getByRole('region', { name: '内容结果' });
+    await expect(result).toContainText('已完成');
+    await expect(result.getByRole('heading', { name: '酒店营销方案', exact: true })).toBeVisible();
+    const creationId = new URL(user.url()).searchParams.get('creation')!;
+    expect(calls).toHaveLength(1);
+    const charged = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())
+      .available;
+    expect(BigInt(before) - BigInt(charged)).toBe(1n);
+    await result.getByRole('button', { name: '手动编辑', exact: true }).click();
+    await result.getByLabel('作品标题', { exact: true }).fill('亲子活动方案 · 编辑版');
+    await result
+      .getByLabel('第 1 段正文', { exact: true })
+      .fill('保留真实套餐价格与权益，先展示房型，再介绍早餐。');
+    await result.getByRole('button', { name: '保存编辑版本', exact: true }).click();
+    await expect(
+      result.getByRole('heading', { name: '亲子活动方案 · 编辑版', exact: true }),
+    ).toBeVisible();
+    expect(calls).toHaveLength(1);
+    expect((await (await user.request.get(`${web}/api/v1/billing/summary`)).json()).available).toBe(
+      charged,
+    );
+    await user.reload();
+    await expect(
+      user.getByRole('heading', { name: '亲子活动方案 · 编辑版', exact: true }),
+    ).toBeVisible();
+    expect(calls).toHaveLength(1);
+    await user.getByLabel('调整要求', { exact: true }).fill('表达更简洁，保留已有权益。');
+    await user.getByRole('button', { name: '生成新版本 →', exact: true }).click();
+    await expect(result).toContainText('已完成 · V3');
+    expect(calls).toHaveLength(2);
+    const download = user.waitForEvent('download');
+    await result.getByRole('button', { name: '下载 Markdown', exact: true }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.md$/);
+    for (const width of [360, 390, 768, 1440]) {
+      await user.setViewportSize({ width, height: 1000 });
+      if (width <= 900) await user.getByRole('tab', { name: '内容结果', exact: true }).click();
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      if (width === 390 || width === 1440)
+        await user.screenshot({
+          path: testInfo.outputPath(`operations-work-${width}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+    }
+    const prior = (await (await user.request.get(`${web}/api/v1/generations`)).json()).total;
+    await result.getByRole('link', { name: '去制作配图 →' }).first().click();
+    await user.waitForURL(/\/dashboard\/visual-factory\?operation=/);
+    await expect(user.getByRole('textbox', { name: '宣传主题', exact: true })).toHaveValue(
+      /使用真实客房照片/,
+    );
+    expect((await (await user.request.get(`${web}/api/v1/generations`)).json()).total).toBe(prior);
+    await user.goto(`${web}/dashboard/operations?scene=video`);
+    await user.getByLabel('创作主题').fill('晨光里的酒店周末');
+    await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
+    await expect(user.getByRole('region', { name: '内容结果' })).toContainText('已完成');
+    const videoId = new URL(user.url()).searchParams.get('creation')!;
+    const scriptCalls = calls.length;
+    await user.reload();
+    await expect(user.getByRole('button', { name: '生成分镜', exact: true })).toBeVisible();
+    expect(calls).toHaveLength(scriptCalls);
+    await user.getByRole('button', { name: '生成分镜', exact: true }).click();
+    await expect(user.getByRole('heading', { name: '拍摄分镜', exact: true })).toBeVisible();
+    expect(calls).toHaveLength(scriptCalls + 1);
+    for (const width of [1440, 390]) {
+      await user.setViewportSize({ width, height: 1000 });
+      if (width === 390) await user.getByRole('tab', { name: '内容结果', exact: true }).click();
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await user.screenshot({
+        path: testInfo.outputPath(`operations-storyboard-${width}.png`),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    await user.getByRole('button', { name: '删除记录', exact: true }).click();
+    await expect(user.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
+    expect((await user.request.get(`${web}/api/v1/operations/creations/${videoId}`)).status()).toBe(
+      404,
+    );
+    await user.goto(`${web}/dashboard/operations?creation=${creationId}`);
+    await expect(user.getByRole('region', { name: '内容结果' })).toContainText('V3');
+    expect(calls).toHaveLength(scriptCalls + 1);
+  } catch (e) {
+    await user
+      .screenshot({ path: testInfo.outputPath('operations-user-failure.png'), fullPage: true })
+      .catch(() => undefined);
+    throw e;
+  } finally {
+    await context.close();
+  }
 });
 
 test('用户端及后台找回密码、确认校验、新密码登录和旧设备会话失效', async ({

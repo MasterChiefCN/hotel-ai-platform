@@ -1650,3 +1650,46 @@ select {
     flex-wrap: wrap;
   }
 }
+.operation-admin-fields {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.operation-admin-fields > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(120px, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid #e7e7e4;
+}
+.operation-admin-fields .ant-form-item {
+  min-width: 0;
+}
+.operation-admin .ant-select {
+  min-width: 0;
+}
+.operation-admin-nodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.operation-admin-node {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid #e7e7e4;
+  border-radius: 8px;
+  min-width: 0;
+}
+.operation-admin-node label {
+  display: grid;
+  gap: 8px;
+}
+@media (max-width: 1000px) {
+  .operation-admin-nodes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .operation-admin-fields > div {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

@@ -19,7 +19,7 @@
 | `/setup`                    | 创建首位管理员，初始化后关闭               | 服务端限制一次 |
 | `/dashboard`                | 个人可用、已用、冻结积分、套餐和最新公告   | 登录           |
 | `/dashboard/announcements`  | 当前有效公告列表                           | 登录           |
-| `/dashboard/operations`     | 文本生成、一键提交、流式结果与本人记录     | 登录           |
+| `/dashboard/operations`     | 六场景文案/方案、流式结果、编辑与作品版本  | 登录           |
 | `/dashboard/visual-factory` | 四场景创作、原图对比、版本调整与记录       | 登录           |
 | `/dashboard/billing`        | 套餐、同套餐下月续订、积分明细、订单与取消 | 登录           |
 | `/dashboard/settings`       | 账号信息、邮箱绑定、改密、设备会话         | 登录           |
