@@ -5,6 +5,7 @@ import { GenerationService } from '../../apps/api/src/modules/generation/generat
 import { PaymentsService } from '../../apps/api/src/modules/payments/payments.service';
 import { testWechat, tradeBill } from './wechat';
 import { testWechatLogin } from './wechat-login';
+import { operationFixture } from './operations';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
@@ -70,8 +71,31 @@ async function main() {
   }, 1000);
   await fixture.storage.local.put(localKey, Buffer.from('browser-local-storage'), 'text/plain');
   const localDownload = await fixture.storage.local.signedDownloadUrl(localKey, 3600);
+  let releaseOperationStream: (() => void) | undefined;
   const mailbox = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    // Keep a real stream between deltas so layout is checked before structured results arrive.
+    if (req.url === '/upstream/operation-stream' && ['POST', 'DELETE'].includes(req.method ?? '')) {
+      releaseOperationStream?.();
+      releaseOperationStream = undefined;
+      if (req.method === 'POST') {
+        const output = operationFixture(false, true);
+        output.sections[0]!.body =
+          '建议方案：保留酒店真实权益，说明活动流程与适用日期。'.repeat(12) +
+          '\nhttps://example.test/' +
+          'long-activity-link-'.repeat(40) +
+          '\n建议方案：分渠道发布活动，核对可售房量、参与条件和推广节奏。'.repeat(40);
+        upstream.state.operationResponse = JSON.stringify(output);
+        upstream.state.operationStreamHold = new Promise<void>((resolve) => {
+          releaseOperationStream = resolve;
+        });
+      } else {
+        upstream.state.operationResponse = null;
+        upstream.state.operationStreamHold = null;
+      }
+      res.end('{}');
+      return;
+    }
     // 仅限隔离的浏览器测试服务：让模拟上游省略用量，走真实 UNKNOWN/人工核对链路。
     if (req.url === '/upstream/missing-usage' && ['POST', 'DELETE'].includes(req.method ?? '')) {
       upstream.state.missingUsage = req.method === 'POST';

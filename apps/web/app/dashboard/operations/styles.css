@@ -323,12 +323,19 @@
   padding-top: 24px;
   margin-top: 24px;
 }
-.operation-stream,
+.operation-stream {
+  min-width: 0;
+  min-height: 120px;
+}
+.operation-stream pre,
 .operation-raw {
+  min-width: 0;
+  max-width: 100%;
   min-height: 120px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: inherit;
+  line-height: 1.9;
 }
 .operation-empty {
   min-height: 400px;

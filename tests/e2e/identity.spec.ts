@@ -2407,10 +2407,44 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     }
     await expect(user.getByLabel('创作主题')).toHaveValue('周末亲子活动方案');
     await user.getByLabel('已有产品与权益').fill('亲子房一晚，含双早，699元；每周五和周六可用。');
-    await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
     const result = user.getByRole('region', { name: '内容结果' });
+    const streamControl = 'http://127.0.0.1:43401/upstream/operation-stream';
+    expect((await user.request.post(streamControl)).ok()).toBe(true);
+    try {
+      await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
+      const preview = result.locator('.operation-stream pre');
+      await expect(preview).toContainText('long-activity-link-'.repeat(40));
+      for (const width of [1440, 768, 390, 360]) {
+        await user.setViewportSize({ width, height: 1000 });
+        await expect(result).toContainText('生成中');
+        await expect
+          .poll(() =>
+            preview.evaluate((element) => ({
+              pageFits: document.documentElement.scrollWidth <= innerWidth,
+              textFits: element.scrollWidth <= element.clientWidth + 1,
+              panelFits:
+                element.getBoundingClientRect().right <=
+                element.closest('.operation-result')!.getBoundingClientRect().right,
+            })),
+          )
+          .toEqual({ pageFits: true, textFits: true, panelFits: true });
+        if (width === 1440 || width === 390)
+          await user.screenshot({
+            path: testInfo.outputPath(`operations-stream-${width}.png`),
+            fullPage: true,
+            animations: 'disabled',
+          });
+      }
+    } finally {
+      expect((await user.request.delete(streamControl)).ok()).toBe(true);
+    }
     await expect(result).toContainText('已完成');
     await expect(result.getByRole('heading', { name: '酒店营销方案', exact: true })).toBeVisible();
+    await expect(result.locator('.operation-stream')).toHaveCount(0);
+    await expect
+      .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await user.setViewportSize({ width: 1440, height: 1000 });
     const creationId = new URL(user.url()).searchParams.get('creation')!;
     expect(calls).toHaveLength(1);
     const charged = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())

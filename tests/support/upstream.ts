@@ -18,6 +18,7 @@ export async function testUpstream() {
     invalid: false,
     missingUsage: false,
     operationResponse: null as string | null,
+    operationStreamHold: null as Promise<void> | null,
     invalidUsage: false,
     excessiveUsage: false,
     outputTokens: 4,
@@ -84,6 +85,7 @@ export async function testUpstream() {
       res.write(
         `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(0, mid) }, finish_reason: null }] })}\n\n`,
       );
+      if (operation) await state.operationStreamHold;
       await new Promise<void>((resolve) => setImmediate(resolve));
       res.write(
         `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(mid) }, finish_reason: 'stop' }] })}\n\n`,

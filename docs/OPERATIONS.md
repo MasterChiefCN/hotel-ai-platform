@@ -29,6 +29,8 @@
 
 统一结果为 title、sections（heading/body）、timeline（timing/action）、shots（duration/visual/narration/advice）、imageSuggestions；各场景定义分段标题。兼容普通文本渠道，不强制 JSON Schema。流式阶段提取可读正文，完成后服务端校验结构；结构错误保留安全显示的原文、真实用量和编号，提示排版未完成，可复制或手工编辑。不执行 HTML，不自动付费修复、退款、重发或将错误当作免费。
 
+流式预览和排版失败原文均在文本元素上启用自动换行，保留段落换行与空格；长段落和无空格链接可在容器内折行，使用页面字体，避免生成完成前撑宽结果面板或整页。
+
 “去制作配图”打开 `/dashboard/visual-factory?operation=<revisionId>&idea=<index>`。API 检查本人版本、删除标记和完成状态，只返回摘要与仍可用的本人素材；跳转本身不调用模型或预留生图容量。目标页预填营销宣传用途、说明、标题和参考图，选择兼容图片数量的模型。用户明确提交才建立 VisualCreation，保存不可变 sourceOperationRevisionId。同用户复合外键保护归属，删除运营入口不会删除已生成图片。
 
 ## 后台与节点
