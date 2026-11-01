@@ -176,7 +176,8 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       operationScenes.map((s) => s.id).sort(),
     );
     expect(catalog.models.map((m) => m.id)).toEqual([modelId]);
-    expect(catalog.nodes).toHaveLength(4);
+    expect(catalog.nodes).toHaveLength(25);
+    expect(catalog.nodes.every((n) => n.date !== null)).toBe(true);
     expect(JSON.stringify(catalog)).not.toContain('只能把');
     expect(catalog.templates.every((t) => !('prompt' in t))).toBe(true);
     await request(f.app.getHttpServer()).get('/api/v1/operations/templates').expect(401);
@@ -317,6 +318,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     let templates = (await admin.get('/api/v1/admin/operations/templates'))
       .body as AdminOperationTemplate[];
     let t = templates.find((t) => t.scene === 'marketing')!;
+    const existingVersions = t.versions.length;
     const config = { ...t.versions[0]!.config, name: '营销方案新版本', defaultModelId: modelId };
     expect(
       (await write(admin, '/admin/operations/templates/preview', { scene: t.scene, config })).body
@@ -335,7 +337,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       })
     ).body;
     t = templates.find((r) => r.id === t.id)!;
-    expect(t.versions).toHaveLength(2);
+    expect(t.versions).toHaveLength(existingVersions + 1);
     await write(
       admin,
       '/admin/operations/templates/' + t.id,
@@ -364,19 +366,29 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
         data: { currentVersionId: catalog.templates.find((t) => t.scene === 'video')!.versionId },
       }),
     ).rejects.toThrow();
-    const node = catalog.nodes[0]!;
+    const node = catalog.nodes.find((n) => n.name === '情人节')!;
+    // date 由后端换算得出，保存请求只带可编辑字段
+    const values = {
+      name: node.name,
+      description: node.description,
+      month: node.month,
+      day: node.day,
+      rule: node.rule,
+      brief: node.brief,
+      enabled: node.enabled,
+      sort: node.sort,
+    };
     await write(
       admin,
       '/admin/operations/nodes/' + node.id,
-      { ...node, id: undefined, month: 2, day: 30 },
+      { ...values, revision: node.revision, month: 2, day: 30 },
       400,
       'patch',
     );
-    const { id, ...values } = node;
     await write(
       admin,
-      '/admin/operations/nodes/' + id,
-      { ...values, description: '测试节点说明' },
+      '/admin/operations/nodes/' + node.id,
+      { ...values, revision: node.revision, description: '测试节点说明' },
       200,
       'patch',
     );

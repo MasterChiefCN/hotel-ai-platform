@@ -1,6 +1,8 @@
 # 数据库设计
 
-运营策划新增第十九份迁移 202610290001_operations，总计 56 张业务表。OperationsProfile 保存本人加密常用资料；OperationNode 管理营销节点；OperationTemplate/OperationTemplateVersion 管理草稿/发布；OperationCreation/OperationRevision 保存作品、父版本、AI/编辑来源、唯一操作与加密快照。SQL 约束场景、同用户请求/作品、父版本先后、文本模型类型、历史不可变及删除不可撤回。VisualCreation 增加可空运营来源，同用户复合外键与触发器保护归属和不可变性。旧数据与迁移不改写，见 OPERATIONS.md。
+运营策划新增第十九份迁移 202610290001_operations，总计 56 张业务表。OperationsProfile 保存本人加密常用资料；OperationNode 管理营销节点；OperationTemplate/OperationTemplateVersion 管理草稿/发布；OperationCreation/OperationRevision 保存作品、父版本、AI/编辑来源、唯一操作与加密快照。SQL 约束场景、同用户请求/作品、父版本先后、文本模型类型、历史不可变及删除不可撤回。VisualCreation 增加可空运营来源，同用户复合外键与触发器保护归属和不可变性。
+
+第二十份 202610310001_operations_content_config 与第二十一份 202611010001_operation_node_rules 只追加数据与列，不增删表：前者为六个场景各插入 version=2 的配置并改指 currentVersionId，历史作品仍指向提交时的版本；后者给 OperationNode 增加 rule JSONB 与 brief 两列，rule 仅允许 lunar/term/weekday/range 四种且与 month/day 互斥（公历日期用列、其余按规则由服务端换算），并把公共节日与三个季节区间（高考、毕业季、开学季）并入节点表共 25 条。旧数据与迁移不改写，见 OPERATIONS.md。
 
 创作记录删除新增第十八份迁移 202610270001_visual_history_deletion，表总数仍为 50。VisualCreation.deletedAt 和 AiRequest.visualHistoryDeletedAt 只标记视图工厂入口删除，默认 NULL；删除标记设置后不可撤回/改写，版本、请求、素材、引用与账务记录保留。个人作品列表和写入复核删除标记，删除、提交及重命名共用个人账户锁。旧图片请求列表/导入/删除功能已移除，AiRequest.visualHistoryDeletedAt 及约束保留为历史兼容，不再提供对应写入口，本次不增加或改写迁移；见 VISUAL-FACTORY.md。
 

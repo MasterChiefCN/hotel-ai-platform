@@ -2384,9 +2384,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       .filter({ hasText: '营销活动' })
       .getByRole('button', { name: '开始创作 →' })
       .click();
-    await expect(user.getByLabel('酒店真实资料')).toHaveValue(
-      '真实亲子房，含双早；没有接送和赠品。',
-    );
+    await expect(user.getByText('内容基于常用资料生成，资料没写的不编。')).toBeVisible();
     let releaseCatalog!: () => void;
     const catalogReleased = new Promise<void>((resolve) => {
       releaseCatalog = resolve;

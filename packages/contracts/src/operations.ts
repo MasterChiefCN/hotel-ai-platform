@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { GenerationModel, GenerationView } from './generation';
 
 export const operationScenes = [
@@ -71,15 +72,68 @@ export interface OperationTemplate extends Omit<OperationConfig, 'prompt'> {
   versionId: string;
   version: number;
 }
+const nodeDatePoint = z
+  .object({ month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) })
+  .strict();
+/** 节点的日期规则：公历用 month/day 两列，其余都存进 rule，具体日期由后端按当前年份换算。 */
+export const nodeRuleSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('lunar'),
+      month: z.number().int().min(1).max(12),
+      day: z.number().int().min(1).max(31),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('term'),
+      month: z.number().int().min(1).max(12),
+      startDay: z.number().int().min(1).max(31),
+      endDay: z.number().int().min(1).max(31),
+      term: z.string().min(1).max(8),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('weekday'),
+      month: z.number().int().min(1).max(12),
+      week: z.number().int().min(1).max(5),
+      weekday: z.number().int().min(0).max(6),
+    })
+    .strict(),
+  z.object({ type: z.literal('range'), from: nodeDatePoint, to: nodeDatePoint }).strict(),
+]);
+export type OperationNodeRule = z.infer<typeof nodeRuleSchema>;
+export interface OperationNodeDate {
+  month: number;
+  day: number;
+  daysFromToday: number;
+  active: boolean;
+  endMonth: number | null;
+  endDay: number | null;
+}
 export interface OperationNode {
   id: string;
   name: string;
   description: string;
   month: number | null;
   day: number | null;
+  rule: OperationNodeRule | null;
+  brief: string | null;
+  date: OperationNodeDate | null;
   enabled: boolean;
   sort: number;
   revision: number;
+}
+const weekdayNames = ['日', '一', '二', '三', '四', '五', '六'];
+/** 一行规则说明，给后台和前端复用；公历与无日期节点返回空串。 */
+export function operationNodeRuleLabel(rule: OperationNodeRule | null): string {
+  if (!rule) return '';
+  if (rule.type === 'lunar') return `农历 ${rule.month}月${rule.day}日`;
+  if (rule.type === 'term') return `${rule.term}（${rule.month}月${rule.startDay}日起）`;
+  if (rule.type === 'weekday')
+    return `${rule.month}月第${rule.week}个周${weekdayNames[rule.weekday]}`;
+  return `${rule.from.month}月${rule.from.day}日 – ${rule.to.month}月${rule.to.day}日`;
 }
 export interface OperationsCatalog {
   templates: OperationTemplate[];

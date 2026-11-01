@@ -159,6 +159,21 @@
   gap: 20px;
   min-width: 0;
 }
+.operation-settings-note {
+  margin: -12px 0 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.operations-page .modal label {
+  display: grid;
+  gap: 8px;
+  margin: 24px 0;
+}
+.operations-page .modal textarea,
+.operations-page .modal input {
+  width: 100%;
+  min-width: 0;
+}
 .operation-settings label,
 .operation-content label,
 .operation-refine label {

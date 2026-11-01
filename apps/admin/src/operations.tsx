@@ -15,6 +15,7 @@ import {
 import { api, messageOf } from '../../../packages/client/src';
 import {
   operationFieldLabels,
+  operationNodeRuleLabel,
   operationScenes,
   type AdminOperationTemplate,
   type OperationConfig,
@@ -361,7 +362,7 @@ export default function OperationsAdmin() {
       </div>
       <Card title="营销节点">
         <p className="settings-note">
-          固定公历节点填写月/日；季节或未确认日期留空，创作时自行填写时间。
+          固定公历节点填写月/日；农历、节气、每月第几个周与季节区间由系统按年份实时换算，月/日留空。
         </p>
         <div className="operation-admin-nodes">
           {nodes.map((n) => (
@@ -393,6 +394,23 @@ export default function OperationsAdmin() {
                   }
                 />
               </label>
+              <label>
+                通用打法（点节点时预填到补充要求）
+                <Input.TextArea
+                  rows={3}
+                  maxLength={600}
+                  value={n.brief ?? ''}
+                  disabled={busy}
+                  onChange={(e) =>
+                    setNodes((rows) =>
+                      rows.map((r) => (r.id === n.id ? { ...r, brief: e.target.value } : r)),
+                    )
+                  }
+                />
+              </label>
+              {n.rule !== null && (
+                <p className="settings-note">日期按规则换算：{operationNodeRuleLabel(n.rule)}</p>
+              )}
               <Space wrap>
                 <InputNumber
                   aria-label={n.id + ' 月'}
@@ -400,7 +418,7 @@ export default function OperationsAdmin() {
                   max={12}
                   value={n.month}
                   placeholder="月"
-                  disabled={busy}
+                  disabled={busy || n.rule !== null}
                   onChange={(v) =>
                     setNodes((rows) => rows.map((r) => (r.id === n.id ? { ...r, month: v } : r)))
                   }
@@ -411,7 +429,7 @@ export default function OperationsAdmin() {
                   max={31}
                   value={n.day}
                   placeholder="日"
-                  disabled={busy}
+                  disabled={busy || n.rule !== null}
                   onChange={(v) =>
                     setNodes((rows) => rows.map((r) => (r.id === n.id ? { ...r, day: v } : r)))
                   }
@@ -441,10 +459,11 @@ export default function OperationsAdmin() {
                   onClick={() =>
                     void action(async () => {
                       const { id, ...body } = n;
+                      // date 由后端换算，保存时不回传
                       const rows = await api<OperationNode[]>(
                         '/admin/operations/nodes/' + id,
                         'PATCH',
-                        body,
+                        { ...body, date: undefined },
                       );
                       if (alive.current) {
                         setNodes(rows);
