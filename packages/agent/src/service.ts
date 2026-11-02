@@ -56,17 +56,15 @@ export class AgentPlatform {
     });
   }
   async memory(userId: string, db: Tx | typeof this.db = this.db): Promise<AgentMemoryView> {
-    const [p, m] = await Promise.all([
-      db.operationsProfile.findUnique({ where: { userId } }),
-      db.agentMemory.findUnique({ where: { userId } }),
-    ]);
-    const facts = p
+    const m = await db.agentMemory.findUnique({ where: { userId } });
+    // Keep the original encryption purpose so migrated ciphertext remains readable.
+    const facts = m?.encryptedFacts
       ? z
           .string()
           .parse(
             JSON.parse(
               decryptSecret(
-                p.encryptedFacts,
+                m.encryptedFacts,
                 this.engine.env.CHANNEL_ENCRYPTION_KEY,
                 'operations:profile:' + userId + ':v1',
               ),
@@ -75,7 +73,7 @@ export class AgentPlatform {
       : '';
     return {
       facts,
-      profileRevision: p?.revision ?? 0,
+      profileRevision: m?.profileRevision ?? 0,
       preferences: m
         ? z.array(z.string()).parse(this.open('memory:' + userId, m.encryptedPreferences))
         : [],
@@ -88,11 +86,8 @@ export class AgentPlatform {
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
-      const [p, m] = await Promise.all([
-        tx.operationsProfile.findUnique({ where: { userId } }),
-        tx.agentMemory.findUnique({ where: { userId } }),
-      ]);
-      if ((p?.revision ?? 0) !== q.profileRevision || (m?.revision ?? 0) !== q.revision)
+      const m = await this.memory(userId, tx);
+      if (m.profileRevision !== q.profileRevision || m.revision !== q.revision)
         fail('资料已更新，请重新读取后修改', 409);
       if (sourceRunId) {
         const r = await tx.agentRun.findFirst({
@@ -107,30 +102,20 @@ export class AgentPlatform {
         'operations:profile:' + userId + ':v1',
       );
       // Preserve the existing facts revision on preference-only/onboarding edits.
-      const oldFacts = p
-        ? (JSON.parse(
-            decryptSecret(
-              p.encryptedFacts,
-              this.engine.env.CHANNEL_ENCRYPTION_KEY,
-              'operations:profile:' + userId + ':v1',
-            ),
-          ) as unknown)
-        : '';
-      const changed = oldFacts !== q.facts;
-      if (changed)
-        await tx.operationsProfile.upsert({
-          where: { userId },
-          create: { userId, encryptedFacts },
-          update: { encryptedFacts, revision: { increment: 1 } },
-        });
+      const changed = m.facts !== q.facts;
+      const profileRevision = q.profileRevision + (changed ? 1 : 0);
       await tx.agentMemory.upsert({
         where: { userId },
         create: {
           userId,
+          encryptedFacts,
+          profileRevision,
           encryptedPreferences: this.seal('memory:' + userId, q.preferences),
           onboardingDismissed: q.onboardingDismissed,
         },
         update: {
+          encryptedFacts,
+          profileRevision,
           encryptedPreferences: this.seal('memory:' + userId, q.preferences),
           onboardingDismissed: q.onboardingDismissed,
           revision: { increment: 1 },
@@ -141,7 +126,7 @@ export class AgentPlatform {
           where: { id: sourceRunId },
           data: {
             memoryRevision: q.revision + 1,
-            profileRevision: changed ? (p?.revision ?? 0) + 1 : q.profileRevision,
+            profileRevision,
           },
         });
       // A direct user edit invalidates the active model's old memory snapshot.
@@ -553,13 +538,12 @@ export class AgentPlatform {
       },
     });
     if (!r) fail('任务已停止或执行权已变化', 409);
-    const [s, p, m] = await Promise.all([
+    const [s, m] = await Promise.all([
       this.published(tx),
-      tx.operationsProfile.findUnique({ where: { userId: r.userId } }),
       tx.agentMemory.findUnique({ where: { userId: r.userId } }),
     ]);
     if (!s?.config.enabled) fail('助手已停用', 409);
-    if ((p?.revision ?? 0) !== r.profileRevision || (m?.revision ?? 0) !== r.memoryRevision)
+    if ((m?.profileRevision ?? 0) !== r.profileRevision || (m?.revision ?? 0) !== r.memoryRevision)
       fail('资料已变化，请补充新要求后继续', 409);
     return { run: r, current: s.config };
   }

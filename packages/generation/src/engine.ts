@@ -477,10 +477,7 @@ export class GenerationEngine {
             ? await tx.agentConfigVersion.findUnique({ where: { id: settings.currentVersionId } })
             : null;
           const config = version?.config as { enabled?: boolean; tools?: string[] } | undefined;
-          const [profile, memory] = await Promise.all([
-            tx.operationsProfile.findUnique({ where: { userId: original.userId } }),
-            tx.agentMemory.findUnique({ where: { userId: original.userId } }),
-          ]);
+          const memory = await tx.agentMemory.findUnique({ where: { userId: original.userId } });
           if (
             agentStep.run.stopRequested ||
             agentStep.run.task.deletedAt ||
@@ -489,7 +486,7 @@ export class GenerationEngine {
           )
             invalid('助手任务已停止或工具已停用', 409);
           if (
-            (profile?.revision ?? 0) !== agentStep.run.profileRevision ||
+            (memory?.profileRevision ?? 0) !== agentStep.run.profileRevision ||
             (memory?.revision ?? 0) !== agentStep.run.memoryRevision
           )
             invalid('酒店资料已变化，请补充新要求后继续', 409);

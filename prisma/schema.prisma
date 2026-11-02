@@ -820,6 +820,8 @@ model AgentConfigVersion {
 model AgentMemory {
   userId               String   @id @db.Uuid
   user                 User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  encryptedFacts       String?
+  profileRevision      Int      @default(0)
   encryptedPreferences String
   onboardingDismissed  Boolean  @default(false)
   revision             Int      @default(1)

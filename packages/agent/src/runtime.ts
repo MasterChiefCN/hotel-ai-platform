@@ -489,7 +489,8 @@ export class AgentRunner {
       return this.finishJob(run, lease, { ...step, requestId: r.generation.id });
     } else if (name === 'generate_image' || name === 'revise_image') {
       if (!config.imageModelId) fail('管理员尚未配置图片模型', 409);
-      const catalog = await this.p.visual.catalog();
+      const catalog = await this.p.visual.catalog(),
+        memory = await this.p.memory(userId);
       let body: unknown, creationId: string | undefined;
       if (name === 'generate_image') {
         const a = toolSchemas.generate_image.parse(args),
@@ -533,13 +534,10 @@ export class AgentRunner {
           },
         };
       }
-      const r = await this.p.visual.submit(
-        userId,
-        sessionId,
-        body,
-        creationId,
-        this.extension(run, lease, step),
-      );
+      const r = await this.p.visual.submit(userId, sessionId, body, creationId, {
+        ...this.extension(run, lease, step),
+        context: { facts: memory.facts, preferences: memory.preferences },
+      });
       return { status: 'WAITING', stepId: step.id, requestId: r.generation.id };
     } else fail('未开放的工具', 403);
     return this.completed(run, lease, step, result);

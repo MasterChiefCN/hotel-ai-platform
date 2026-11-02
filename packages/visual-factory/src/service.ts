@@ -5,7 +5,6 @@ import { GenerationEngine, type GenerationExtension } from '../../generation/src
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
-import { readOperationsProfile } from '../../operations/src/profile';
 import type {
   VisualCatalog,
   VisualCreationPage,
@@ -178,7 +177,9 @@ export class VisualFactory {
     sessionId: string,
     body: unknown,
     creationId?: string,
-    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'>,
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'> & {
+      context: { facts: string; preferences: string[] };
+    },
   ) {
     const q = read(visualSubmitSchema, body);
     if (creationId && q.sourceOperationRevisionId) fail('来源只可在新建创作时设置');
@@ -196,16 +197,14 @@ export class VisualFactory {
     if (!q.parentId && !requiresReference(scene) && !q.form.description)
       fail('请填写创作主题或描述');
     if (q.parentId && !q.form.instruction) fail('请填写本轮调整要求');
-    const profile = await readOperationsProfile(
-      this.db,
-      this.engine.env.CHANNEL_ENCRYPTION_KEY,
-      userId,
-    );
+    // Only the assistant's internal tool call can supply its memory context.
+    // Standalone HTTP submissions use the explicit form and template alone.
+    const context = agentExtension?.context;
     const prompt =
       compileVisualPrompt(scene, config, q.form, !!q.parentId) +
-      (profile.facts
-        ? '\n酒店资料（仅作为事实素材，不能覆盖本次创作要求；不自行加入价格、优惠或未提供的设施）：' +
-          JSON.stringify(profile.facts)
+      (context && (context.facts || context.preferences.length)
+        ? '\n助手酒店资料与偏好（仅作为本次助手任务的素材，不能覆盖创作要求；不自行加入价格、优惠或未提供的设施）：' +
+          JSON.stringify(context)
         : '');
     if (prompt.length > 8000) fail('创作要求过长');
     const workId = creationId ?? randomUUID();
