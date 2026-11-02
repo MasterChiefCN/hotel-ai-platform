@@ -1,6 +1,4 @@
 'use client';
-import Link from 'next/link';
-import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
@@ -111,35 +109,38 @@ function Execution({ run }: { run: Run }) {
 }
 
 export default function AgentWorkspace() {
-  const { refresh, user, agentSidebarHost, openNavigation, closeNavigation } = useDashboard();
+  const { refresh, user, agentView } = useDashboard();
+  const savedView = useRef(agentView.current),
+    latestView = useRef(agentView.current);
   const [catalog, setCatalog] = useState<AgentCatalog>(),
     [memory, setMemory] = useState<AgentMemoryView>();
   const [history, setHistory] = useState<TaskPage>(),
     [historyError, setHistoryError] = useState(''),
     [page, setPage] = useState(1);
   const [task, setTask] = useState<AgentTaskView>(),
-    [taskId, setTaskId] = useState(''),
+    [taskId, setTaskId] = useState(savedView.current.taskId),
     [taskError, setTaskError] = useState('');
-  const [message, setMessage] = useState(''),
-    [webSearch, setWebSearch] = useState(false),
-    [refs, setRefs] = useState<SelectedReference[]>([]);
+  const [message, setMessage] = useState(savedView.current.message),
+    [webSearch, setWebSearch] = useState(savedView.current.webSearch),
+    [refs, setRefs] = useState<SelectedReference[]>(savedView.current.refs);
   const [uploading, setUploading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const [editor, setEditor] = useState(false),
-    [target, setTarget] = useState(''),
-    [selectedId, setSelectedId] = useState(''),
-    [panel, setPanel] = useState(false);
+    [target, setTarget] = useState(savedView.current.target),
+    [selectedId, setSelectedId] = useState(savedView.current.selectedId),
+    [panel, setPanel] = useState(savedView.current.panel);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [compact, setCompact] = useState(false),
     [rename, setRename] = useState(false),
     [title, setTitle] = useState(''),
     [unseen, setUnseen] = useState(false);
   const alive = useRef(true),
     lock = useRef(false),
-    requestKey = useRef(''),
-    pendingBody = useRef(''),
-    currentTaskId = useRef(''),
+    requestKey = useRef(savedView.current.requestKey),
+    pendingBody = useRef(savedView.current.pendingBody),
+    currentTaskId = useRef(savedView.current.taskId),
     historySerial = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null),
     scroller = useRef<HTMLDivElement>(null),
@@ -182,7 +183,7 @@ export default function AgentWorkspace() {
     setRefs([]);
     setWebSearch(false);
     setUnseen(false);
-    closeNavigation();
+    setHistoryOpen(false);
   }
   function navigate(id = '') {
     if (busy || uploading) return;
@@ -191,9 +192,25 @@ export default function AgentWorkspace() {
     if (!id) requestAnimationFrame(() => input.current?.focus());
   }
   useEffect(() => {
+    latestView.current = {
+      taskId,
+      message,
+      webSearch,
+      refs,
+      target,
+      selectedId,
+      panel,
+      requestKey: requestKey.current,
+      pendingBody: pendingBody.current,
+    };
+  }, [taskId, message, webSearch, refs, target, selectedId, panel, busy]);
+  useEffect(() => {
     alive.current = true;
     const restore = () => switchTask(new URLSearchParams(window.location.search).get('task') ?? '');
-    restore();
+    const urlTask = new URLSearchParams(window.location.search).get('task');
+    if (urlTask !== null && urlTask !== savedView.current.taskId) switchTask(urlTask);
+    else if (urlTask === null && savedView.current.taskId)
+      window.history.replaceState({}, '', '?task=' + encodeURIComponent(savedView.current.taskId));
     window.addEventListener('popstate', restore);
     void Promise.all([api<AgentCatalog>('/agent/catalog'), api<AgentMemoryView>('/agent/memory')])
       .then(([c, m]) => {
@@ -219,6 +236,7 @@ export default function AgentWorkspace() {
     window.visualViewport?.addEventListener('resize', viewport);
     window.addEventListener('resize', viewport);
     return () => {
+      agentView.current = latestView.current;
       alive.current = false;
       historySerial.current++;
       window.removeEventListener('popstate', restore);
@@ -414,64 +432,28 @@ export default function AgentWorkspace() {
     requestAnimationFrame(() => input.current?.focus());
   }
   function openArtifact(id: string) {
+    setHistoryOpen(false);
     setSelectedId(id);
     setPanel(true);
   }
 
-  const navigation = (
-    <div className="agent-navigation">
-      <button className="agent-new-task" disabled={busy || uploading} onClick={() => navigate()}>
-        <Icon name="edit" size={18} />
-        新建对话
-        <Icon name="plus" size={16} />
-      </button>
-      <nav className="sidebar-nav agent-platform-links" aria-label="控制台导航">
-        <Link
-          href="/dashboard/agent"
-          aria-current="page"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate();
-          }}
-        >
-          <Icon name="bulb" />
-          智能助手
-        </Link>
-        <Link href="/dashboard/operations" onClick={closeNavigation}>
-          <Icon name="document" />
-          运营策划
-        </Link>
-        <Link href="/dashboard/visual-factory" onClick={closeNavigation}>
-          <Icon name="grid" />
-          视图工厂
-        </Link>
-        <Link href="/dashboard/materials" onClick={closeNavigation}>
-          <Icon name="image" />
-          素材库
-        </Link>
-      </nav>
-      <details className="agent-more-links">
-        <summary>更多功能</summary>
-        <Link href="/dashboard" onClick={closeNavigation}>
-          概览
-        </Link>
-        <Link href="/dashboard/announcements" onClick={closeNavigation}>
-          系统公告
-        </Link>
-        <Link href="/dashboard/billing" onClick={closeNavigation}>
-          订阅与积分
-        </Link>
-      </details>
+  const historyPanel = (
+    <Modal title="历史对话" className="agent-history-modal" onClose={() => setHistoryOpen(false)}>
       <div className="agent-history-heading">
-        <h2>最近对话</h2>
+        <h2>历史对话</h2>
         <button
           className="icon-button"
           onClick={() => void loadHistory(page)}
           aria-label="刷新对话记录"
         >
-          <Icon name="refresh" size={14} />
+          <Icon name="refresh" size={16} />
         </button>
       </div>
+      <button className="agent-new-task" disabled={busy || uploading} onClick={() => navigate()}>
+        <Icon name="edit" size={18} />
+        新建对话
+        <Icon name="plus" size={16} />
+      </button>
       <div className="agent-task-list">
         {historyError ? (
           <p role="alert">{historyError}</p>
@@ -519,23 +501,7 @@ export default function AgentWorkspace() {
           </button>
         </div>
       )}
-      <button
-        className="agent-memory-entry"
-        aria-label="我的资料"
-        onClick={() => {
-          closeNavigation();
-          setEditor(true);
-        }}
-        disabled={!memory}
-      >
-        <Icon name="document" />
-        <span>
-          <strong>我的资料</strong>
-          <small>酒店信息与创作偏好</small>
-        </span>
-        <Icon name="arrow" size={14} />
-      </button>
-    </div>
+    </Modal>
   );
   const preview = (
     <ArtifactPreview
@@ -560,61 +526,85 @@ export default function AgentWorkspace() {
       }
       aria-label="智能助手工作区"
     >
-      {agentSidebarHost && createPortal(navigation, agentSidebarHost)}
       <header className="agent-topbar">
+        <div className="agent-toolbar-actions">
+          <button className="outline" disabled={busy || uploading} onClick={() => navigate()}>
+            <Icon name="edit" size={16} />
+            新建对话
+          </button>
+          <button
+            className="outline"
+            aria-expanded={historyOpen}
+            onClick={() => {
+              setPanel(false);
+              setHistoryOpen(true);
+            }}
+          >
+            <Icon name="history" size={16} />
+            历史对话
+          </button>
+        </div>
         <button
-          className="icon-button agent-navigation-trigger"
-          aria-label="打开导航"
-          onClick={openNavigation}
+          className="text-button agent-memory-trigger"
+          onClick={() => setEditor(true)}
+          disabled={!memory}
         >
-          <Icon name="menu" />
+          <Icon name="document" size={17} />
+          酒店资料与偏好
         </button>
-        <div className="agent-heading">
-          <h1 title={task?.title}>{task?.title ?? '智能助手'}</h1>
-          <span className="agent-task-status">
-            {task ? (agentStates[run?.status ?? ''] ?? '等待处理') : '智宿AI'}
-          </span>
-        </div>
-        <div className="agent-top-actions">
-          {task && (
-            <>
-              <button
-                className="text-button agent-results-trigger"
-                aria-label="成果"
-                aria-expanded={panel}
-                onClick={() => setPanel(!panel)}
-              >
-                <Icon name="panel" size={17} />
-                成果<span>{groups.length}</span>
-              </button>
-              <details className="agent-task-menu">
-                <summary aria-label="对话设置">
-                  <Icon name="more" />
-                </summary>
-                <div>
-                  <button
-                    disabled={busy || uploading}
-                    onClick={(e) => {
-                      e.currentTarget.closest('details')?.removeAttribute('open');
-                      setTitle(task.title);
-                      setRename(true);
-                    }}
-                  >
-                    重命名对话
-                  </button>
-                  <button
-                    className="danger"
-                    disabled={busy || uploading}
-                    onClick={() => void change('delete')}
-                  >
-                    删除对话
-                  </button>
-                </div>
-              </details>
-            </>
-          )}
-        </div>
       </header>
+      {taskId && (
+        <div className="agent-conversation-heading">
+          <div className="agent-heading">
+            <h1 title={task?.title}>{task?.title ?? '智能助手'}</h1>
+            <span className="agent-task-status">
+              {task ? (agentStates[run?.status ?? ''] ?? '等待处理') : '智宿AI'}
+            </span>
+          </div>
+          <div className="agent-top-actions">
+            {task && (
+              <>
+                <button
+                  className="text-button agent-results-trigger"
+                  aria-label="成果"
+                  aria-expanded={panel}
+                  onClick={() => {
+                    setHistoryOpen(false);
+                    setPanel(!panel);
+                  }}
+                >
+                  <Icon name="panel" size={17} />
+                  成果<span>{groups.length}</span>
+                </button>
+                <details className="agent-task-menu">
+                  <summary aria-label="对话设置">
+                    <Icon name="more" />
+                  </summary>
+                  <div>
+                    <button
+                      disabled={busy || uploading}
+                      onClick={(e) => {
+                        e.currentTarget.closest('details')?.removeAttribute('open');
+                        setTitle(task.title);
+                        setRename(true);
+                      }}
+                    >
+                      重命名对话
+                    </button>
+                    <button
+                      className="danger"
+                      disabled={busy || uploading}
+                      onClick={() => void change('delete')}
+                    >
+                      删除对话
+                    </button>
+                  </div>
+                </details>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       <div className="agent-workspace">
         <div className="agent-conversation">
           <div
@@ -821,14 +811,6 @@ export default function AgentWorkspace() {
                     联网搜索
                   </label>
                 )}
-                <button
-                  className="icon-button agent-composer-memory"
-                  aria-label="编辑酒店资料"
-                  onClick={() => setEditor(true)}
-                  disabled={!memory}
-                >
-                  <Icon name="document" size={18} />
-                </button>
                 <div className="agent-send-actions">
                   {running && (
                     <button
@@ -869,7 +851,7 @@ export default function AgentWorkspace() {
                     已使用酒店资料与偏好
                   </>
                 ) : (
-                  '随时可以在「我的资料」中补充酒店信息'
+                  '随时可以在「酒店资料与偏好」中补充酒店信息'
                 )}
               </span>
               <span>Enter 发送 · Shift + Enter 换行</span>
@@ -931,6 +913,7 @@ export default function AgentWorkspace() {
       <div className="agent-notice" role="status" aria-live="polite">
         {notice}
       </div>
+      {historyOpen && historyPanel}
       {panel && compact && (
         <Modal title="创作成果预览" className="agent-preview-modal" onClose={() => setPanel(false)}>
           {preview}

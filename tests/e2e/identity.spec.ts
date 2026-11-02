@@ -2640,8 +2640,9 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
     await user.reload();
     await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
-    await user.getByRole('button', { name: '我的资料', exact: true }).click();
-    const memory = user.getByRole('dialog', { name: '我的资料', exact: true });
+    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    const memory = user.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
+    await expect(memory).toContainText('仅在智能助手中使用');
     await memory.getByLabel('酒店名称与位置', { exact: true }).fill('示例杭州酒店，杭州');
     await memory.getByLabel('酒店定位与特色', { exact: true }).fill('精品酒店，客房采光好');
     await memory.getByLabel('主要客群', { exact: true }).fill('周边亲子家庭');
@@ -2671,6 +2672,52 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       });
     }
     await user.setViewportSize({ width: 1440, height: 1000 });
+    const navigationGeometry = () =>
+      user.locator('.sidebar').evaluate((el) =>
+        [...el.querySelectorAll('nav a, .settings-link')].map((a) => {
+          const rect = a.getBoundingClientRect();
+          return {
+            text: a.textContent?.trim(),
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+          };
+        }),
+      );
+    const commonNavigation = await navigationGeometry();
+    expect(commonNavigation.map((x) => x.text)).toEqual([
+      '概览',
+      '智能助手',
+      '系统公告',
+      '运营策划',
+      '视图工厂',
+      '素材库',
+      '订阅与积分',
+      '账号设置',
+    ]);
+    await expect(user.locator('.console-header')).toBeVisible();
+    await user.getByLabel('创作需求', { exact: true }).fill('切换页面后仍保留的未发送草稿');
+    await user.getByRole('checkbox', { name: '联网搜索', exact: true }).check();
+    for (const [name, path] of [
+      ['概览', ''],
+      ['运营策划', '/operations'],
+      ['视图工厂', '/visual-factory'],
+      ['素材库', '/materials'],
+    ]) {
+      await user.locator('.sidebar').getByRole('link', { name, exact: true }).click();
+      await expect(user).toHaveURL(web + '/dashboard' + path);
+      expect(await navigationGeometry()).toEqual(commonNavigation);
+    }
+    await user.locator('.sidebar').getByRole('link', { name: '智能助手', exact: true }).click();
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
+      '切换页面后仍保留的未发送草稿',
+    );
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
+    expect(await navigationGeometry()).toEqual(commonNavigation);
+    await user.getByRole('button', { name: '新建对话', exact: true }).click();
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue('');
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).not.toBeChecked();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
       data: [
         { tools: [{ name: 'read_profile', arguments: {} }] },
@@ -2741,6 +2788,29 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       /revision=/,
     );
     await expect(user.locator('.agent-turn')).toHaveCount(2);
+    await user.getByLabel('创作需求', { exact: true }).fill('继续调整之前先查看其他页面');
+    await user.locator('.sidebar').getByRole('link', { name: '智能助手', exact: true }).click();
+    await expect(user).toHaveURL(taskUrl);
+    await user.locator('.sidebar').getByRole('link', { name: '运营策划', exact: true }).click();
+    await expect(user).toHaveURL(web + '/dashboard/operations');
+    await user.locator('.sidebar').getByRole('link', { name: '智能助手', exact: true }).click();
+    await expect(user).toHaveURL(taskUrl);
+    await expect(user.locator('.agent-artifact')).toHaveCount(3);
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
+      '继续调整之前先查看其他页面',
+    );
+    await expect(user.getByLabel('成果版本', { exact: true })).toHaveValue(/./);
+    await expect(user.getByLabel('成果版本', { exact: true }).locator('option:checked')).toHaveText(
+      'V2',
+    );
+    await user.getByRole('button', { name: '历史对话', exact: true }).click();
+    const historyPanel = user.getByRole('dialog', { name: '历史对话', exact: true });
+    await expect(historyPanel.locator('.agent-history-item')).toHaveCount(1);
+    await expect(user.locator('.agent-preview')).toHaveCount(0);
+    await historyPanel.press('Escape');
+    await expect(historyPanel).toBeHidden();
+    await expect(user.getByRole('button', { name: '历史对话', exact: true })).toBeFocused();
+    await user.getByRole('button', { name: '成果', exact: true }).click();
     for (const width of [1440, 1024, 768, 390, 320]) {
       await user.setViewportSize({ width, height: 1000 });
       await expect(user.locator('.agent-preview')).toBeVisible();
@@ -2796,9 +2866,30 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.setViewportSize({ width: 390, height: 800 });
     await user.getByRole('button', { name: '打开导航', exact: true }).click();
     const navigation = user.getByRole('dialog', { name: '控制台导航', exact: true });
-    await expect(navigation.getByRole('button', { name: '新建对话', exact: true })).toBeVisible();
+    await expect(navigation.getByRole('navigation').getByRole('link')).toHaveText([
+      '概览',
+      '智能助手',
+      '系统公告',
+      '运营策划',
+      '视图工厂',
+      '素材库',
+      '订阅与积分',
+    ]);
+    await expect(navigation.getByRole('button', { name: '新建对话', exact: true })).toHaveCount(0);
+    await expect(navigation.getByRole('link', { name: '账号设置', exact: true })).toBeVisible();
     await navigation.getByRole('button', { name: '关闭窗口', exact: true }).click();
     await expect(user.getByRole('button', { name: '打开导航', exact: true })).toBeFocused();
+    await user.getByRole('button', { name: '历史对话', exact: true }).click();
+    await expect(historyPanel).toBeVisible();
+    await expect(historyPanel.locator('.agent-history-item')).toHaveCount(2);
+    await user.screenshot({
+      path: testInfo.outputPath('agent-history-mobile.png'),
+      fullPage: true,
+    });
+    await historyPanel.locator('.agent-history-item').filter({ hasText: '做一篇小红书' }).click();
+    await expect(historyPanel).toBeHidden();
+    await expect(user).toHaveURL(taskUrl);
+    await expect(user.locator('.agent-artifact')).toHaveCount(3);
     const ledger = await (await user.request.get(web + '/api/v1/billing/ledger')).json();
     expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
   } finally {

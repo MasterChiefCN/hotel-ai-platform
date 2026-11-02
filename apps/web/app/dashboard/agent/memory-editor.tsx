@@ -48,10 +48,10 @@ export default function MemoryEditor({
     }
   }
   return (
-    <Modal title="我的资料" onClose={onClose} busy={busy} className="agent-memory-modal">
-      <h2>我的资料</h2>
+    <Modal title="酒店资料与偏好" onClose={onClose} busy={busy} className="agent-memory-modal">
+      <h2>酒店资料与偏好</h2>
       <p className="muted">
-        告诉助手酒店的位置、特色和客群，之后创作时会自动参考。所有项目均可留空。
+        告诉助手酒店的位置、特色和客群，仅在智能助手中使用。所有项目均可留空。
       </p>
       {error && <ErrorNotice message={error} />}
       <form

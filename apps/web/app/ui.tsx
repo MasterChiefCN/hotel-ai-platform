@@ -32,6 +32,7 @@ const paths = {
   info: 'M12 11v6m0-10v.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z',
   logout: 'M9 4H4v16h5m4-13 5 5-5 5m-5-5h13',
   refresh: 'M20 8a9 9 0 1 0 0 9M20 3v5h-5',
+  history: 'M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2',
   search: 'M21 21l-5-5M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0',
   laptop: 'M4 4h16v13H4zM2 21h20',
 } as const;

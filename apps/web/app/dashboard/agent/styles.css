@@ -14,37 +14,8 @@
   display: flex;
   flex-direction: column;
 }
-.agent-console .console-header,
 .agent-console .console-footer {
   display: none;
-}
-.agent-console .sidebar {
-  height: var(--agent-viewport, 100dvh);
-  padding-top: 24px;
-}
-.agent-console .sidebar-brand {
-  padding-bottom: 22px;
-}
-.agent-sidebar-slot {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.agent-console .sidebar-bottom,
-.agent-navigation-drawer .sidebar-bottom {
-  padding-top: 12px;
-}
-.agent-console .sidebar-bottom .settings-link,
-.agent-navigation-drawer .sidebar-bottom .settings-link {
-  padding-block: 8px;
-  min-height: 36px;
-  font-size: 12px;
-}
-.agent-navigation {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-height: 0;
 }
 .agent-new-task {
   background: #fff;
@@ -63,38 +34,16 @@
   background: var(--soft);
   border-color: var(--line);
 }
-.agent-platform-links {
-  padding: 14px 0 6px;
-}
-.agent-platform-links a {
-  padding: 8px 12px;
-  min-height: 38px;
-  font-size: 13px;
-}
-.agent-more-links {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 0 10px 12px;
-}
-.agent-more-links summary {
-  cursor: pointer;
-  padding: 6px 0;
-}
-.agent-more-links a {
-  display: block;
-  padding: 6px 12px;
-}
 .agent-history-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-top: 1px solid var(--line);
-  padding: 9px 10px 5px;
+  padding: 0 36px 20px 0;
 }
 .agent-history-heading h2 {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--muted);
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0;
 }
 .agent-history-heading .icon-button {
   min-height: 28px;
@@ -105,6 +54,7 @@
   min-height: 40px;
   overflow: auto;
   overscroll-behavior: contain;
+  margin-top: 18px;
 }
 .agent-task-list > p {
   padding: 10px;
@@ -170,44 +120,6 @@
   color: var(--muted);
   padding: 4px 5px;
 }
-.agent-memory-entry {
-  margin-top: 12px;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  padding: 14px 8px 0;
-  min-height: 50px;
-  font-weight: 400;
-  font-size: 12px;
-  text-align: left;
-}
-.agent-memory-entry:not(:disabled):hover {
-  background: transparent;
-  border-color: var(--line);
-}
-.agent-memory-entry > span {
-  flex: 1;
-  min-width: 0;
-}
-.agent-memory-entry small {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
-}
-.agent-memory-entry strong {
-  font-weight: 500;
-}
-.agent-navigation-drawer .modal-close {
-  top: 22px;
-}
-.agent-navigation-drawer .sidebar-brand {
-  padding-bottom: 22px;
-}
-.agent-navigation-drawer .agent-sidebar-slot {
-  min-height: 0;
-}
 .agent-page {
   height: 100%;
   flex: 1;
@@ -221,7 +133,6 @@
 .agent-topbar {
   min-height: 64px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -264,9 +175,6 @@
   padding: 0 5px;
   background: var(--soft);
   border-radius: 4px;
-}
-.agent-navigation-trigger {
-  display: none;
 }
 .agent-task-menu {
   position: relative;
@@ -421,9 +329,6 @@
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
-}
-.agent-composer-memory {
-  padding: 6px;
 }
 .agent-send-actions {
   display: flex;
@@ -1123,9 +1028,6 @@
     min-height: 60px;
     gap: 8px;
   }
-  .agent-navigation-trigger {
-    display: inline-flex;
-  }
   .agent-heading h1 {
     font-size: 14px;
   }
@@ -1215,15 +1117,11 @@
     padding-inline: 6px;
     font-size: 11px;
   }
-  .agent-composer-memory {
-    display: none;
-  }
 }
 @media (pointer: coarse) {
   .agent-page button,
-  .agent-navigation button,
+  .agent-history-modal button,
   .agent-page summary,
-  .agent-navigation summary,
   .agent-page a.agent-open-editor {
     min-height: 44px;
   }
@@ -1239,5 +1137,89 @@
   }
   .agent-history-pagination .icon-button {
     min-height: 36px;
+  }
+}
+
+.agent-console .console-header {
+  flex-shrink: 0;
+}
+.agent-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.agent-toolbar-actions > button {
+  font-size: 12px;
+  min-height: 34px;
+  padding: 7px 11px;
+  gap: 7px;
+}
+.agent-memory-trigger {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.agent-conversation-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 28px 12px;
+  min-height: 44px;
+}
+.agent-history-modal {
+  position: fixed;
+  inset: 65px 0 0 auto;
+  margin: 0;
+  width: 340px;
+  max-width: calc(100vw - 232px);
+  height: calc(100dvh - 65px);
+  max-height: calc(100dvh - 65px);
+  border-radius: 0;
+  padding: 24px 22px;
+  background: #fff;
+}
+.agent-history-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+.agent-history-modal .modal-close {
+  top: 20px;
+  right: 14px;
+}
+@media (max-width: 800px) {
+  .agent-toolbar-actions {
+    gap: 6px;
+  }
+  .agent-toolbar-actions > button {
+    padding-inline: 8px;
+  }
+  .agent-memory-trigger {
+    font-size: 11px;
+    padding: 6px 0;
+    gap: 5px;
+  }
+  .agent-conversation-heading {
+    padding: 0 20px 10px;
+  }
+  .agent-history-modal {
+    inset-block-start: 72px;
+    height: calc(100dvh - 72px);
+    max-height: calc(100dvh - 72px);
+    max-width: 100vw;
+  }
+}
+@media (max-width: 360px) {
+  .agent-toolbar-actions > button {
+    font-size: 11px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .agent-memory-trigger > svg {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .agent-toolbar-actions > button {
+    min-height: 44px;
   }
 }

@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { SelectedReference } from '../../../../packages/client/src/references';
 import { api, ApiError, messageOf } from '../../../../packages/client/src';
 import type { UserView } from '../../../../packages/contracts/src/identity';
 import type { BillingSummary } from '../../../../packages/contracts/src/billing';
@@ -11,6 +12,17 @@ import { takePlan } from '../subscription-intent';
 import Subscription from './subscription';
 import NativePayment from './billing/payment';
 
+export interface AgentWorkspaceView {
+  taskId: string;
+  message: string;
+  webSearch: boolean;
+  refs: SelectedReference[];
+  target: string;
+  selectedId: string;
+  panel: boolean;
+  requestKey: string;
+  pendingBody: string;
+}
 interface DashboardState {
   user: UserView;
   summary?: BillingSummary;
@@ -19,9 +31,7 @@ interface DashboardState {
   revision: number;
   openSubscription(planId: string): void;
   openPayment(orderId: string): void;
-  agentSidebarHost: HTMLElement | null;
-  openNavigation(): void;
-  closeNavigation(): void;
+  agentView: { current: AgentWorkspaceView };
 }
 const DashboardContext = createContext<DashboardState | null>(null);
 export function useDashboard() {
@@ -56,8 +66,17 @@ export default function DashboardShell({
   const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [paying, setPaying] = useState<string>();
-  const [agentSidebarHost, setAgentSidebarHost] = useState<HTMLDivElement | null>(null);
-  const [agentDrawerHost, setAgentDrawerHost] = useState<HTMLDivElement | null>(null);
+  const agentView = useRef<AgentWorkspaceView>({
+    taskId: '',
+    message: '',
+    webSearch: false,
+    refs: [],
+    target: '',
+    selectedId: '',
+    panel: false,
+    requestKey: '',
+    pendingBody: '',
+  });
   const isAgent = path === '/dashboard/agent';
   const refresh = useCallback(async () => {
     const results = await Promise.allSettled([
@@ -133,36 +152,39 @@ export default function DashboardShell({
         )}
       </div>
     );
-  const sidebar = (mobile = false) => (
+  const sidebar = () => (
     <>
       <div className="sidebar-brand">
         <Brand />
       </div>
-      {isAgent ? (
-        <div
-          className="agent-sidebar-slot"
-          ref={mobile ? setAgentDrawerHost : setAgentSidebarHost}
-        />
-      ) : (
-        <>
-          <p className="sidebar-label">工作台</p>
-          <nav className="sidebar-nav" aria-label="控制台导航">
-            {links.map((link) => (
-              <Link
-                href={link.href}
-                key={link.href}
-                className={link.href === '/dashboard/billing' ? 'billing-nav' : ''}
-                aria-current={path === link.href ? 'page' : undefined}
-                onClick={() => setDrawer(false)}
-              >
-                <Icon name={link.icon} />
-                <span>{link.label}</span>
-                {link.soon && <ComingBadge />}
-              </Link>
-            ))}
-          </nav>
-        </>
-      )}
+      <p className="sidebar-label">工作台</p>
+      <nav className="sidebar-nav" aria-label="控制台导航">
+        {links.map((link) => (
+          <Link
+            href={link.href}
+            key={link.href}
+            className={link.href === '/dashboard/billing' ? 'billing-nav' : ''}
+            aria-current={path === link.href ? 'page' : undefined}
+            onClick={(event) => {
+              if (
+                isAgent &&
+                link.href === '/dashboard/agent' &&
+                event.button === 0 &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                !event.altKey
+              )
+                event.preventDefault();
+              setDrawer(false);
+            }}
+          >
+            <Icon name={link.icon} />
+            <span>{link.label}</span>
+            {link.soon && <ComingBadge />}
+          </Link>
+        ))}
+      </nav>
       <div className="sidebar-bottom">
         <Link
           href="/dashboard/settings"
@@ -209,9 +231,7 @@ export default function DashboardShell({
         revision,
         openSubscription: setSelected,
         openPayment: setPaying,
-        agentSidebarHost: agentDrawerHost ?? agentSidebarHost,
-        openNavigation: () => setDrawer(true),
-        closeNavigation: () => setDrawer(false),
+        agentView,
       }}
     >
       <div className={'console-shell' + (isAgent ? ' agent-console' : '')}>
@@ -220,12 +240,8 @@ export default function DashboardShell({
         </a>
         <aside className="sidebar">{sidebar()}</aside>
         {drawer && (
-          <Modal
-            title="控制台导航"
-            className={'navigation-drawer' + (isAgent ? ' agent-navigation-drawer' : '')}
-            onClose={() => setDrawer(false)}
-          >
-            {sidebar(true)}
+          <Modal title="控制台导航" className="navigation-drawer" onClose={() => setDrawer(false)}>
+            {sidebar()}
           </Modal>
         )}
         <div className="console-body">
