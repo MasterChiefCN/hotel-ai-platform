@@ -21,7 +21,7 @@ const paths = {
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   card: 'M3 8h18M7 16h4M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   settings:
-    'm10 3-1 3-3 1-3 3 2 2-1 3 3 3 3-1 2 2 3-1 1-3 3-1 1-3-2-2 1-3-3-3-3 1-2-2Zm2 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+    'M9.85 4.5 10.61 2.1h2.78l.76 2.4 1.63.68 2.24-1.17 1.97 1.97-1.17 2.24.68 1.63 2.4.76v2.78l-2.4.76-.68 1.63 1.17 2.24-1.97 1.97-2.24-1.17-1.63.68-.76 2.4h-2.78l-.76-2.4-1.63-.68-2.24 1.17-1.97-1.97 1.17-2.24-.68-1.63-2.4-.76v-2.78l2.4-.76.68-1.63-1.17-2.24 1.97-1.97 2.24 1.17Z M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',
   speaker: 'M4 9h4l9-5v16l-9-5H4V9Zm4 6 2 6h3l-2-5M21 8a8 8 0 0 1 0 8',
   image: 'M3 3h18v18H3zM3 17l6-7 12 11M17 7h.01',
   bulb: 'M9 18h6m-5 3h4M8 14a7 7 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z',
@@ -61,20 +61,26 @@ export function Icon({
     </svg>
   );
 }
+export function BrandMark({ size = 38, className = '' }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={(size * 36) / 42}
+      height={size}
+      viewBox="0 0 36 42"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M3 39V13L15 6v33H3Zm12 0V6l12-4v37H15Zm12 0V11l7 4v24h-7Z" />
+    </svg>
+  );
+}
 export function Brand() {
   return (
     <Link href="/" className="brand" aria-label="智宿AI 首页">
-      <svg
-        width="32"
-        height="38"
-        viewBox="0 0 36 42"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        aria-hidden="true"
-      >
-        <path d="M3 39V13L15 6v33H3Zm12 0V6l12-4v37H15Zm12 0V11l7 4v24h-7Z" />
-      </svg>
+      <BrandMark />
       <span>智宿AI</span>
     </Link>
   );

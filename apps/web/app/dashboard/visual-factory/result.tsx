@@ -6,7 +6,7 @@ import type { AssetDownloadView } from '../../../../../packages/contracts/src/ge
 import type { VisualRevisionView } from '../../../../../packages/contracts/src/visual-factory';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
-import { ErrorNotice } from '../../ui';
+import { BrandMark, ErrorNotice } from '../../ui';
 
 export default function VisualResult({
   revision,
@@ -84,6 +84,7 @@ export default function VisualResult({
         </div>
       ) : revision && !asset ? (
         <div className="vf-result-empty">
+          <BrandMark size={56} className="vf-empty-image" />
           <h3>素材已删除或不可用</h3>
           <p>创作记录仍保留，可重新选择参考图开始新的创作。</p>
         </div>
@@ -159,9 +160,7 @@ export default function VisualResult({
         </>
       ) : (
         <div className="vf-result-empty">
-          <span className="vf-empty-image" aria-hidden>
-            ▧
-          </span>
+          <BrandMark size={56} className="vf-empty-image" />
           <h3>{revision ? '正在读取图片' : '在这里看到你的创作'}</h3>
           <p>选择场景、提供素材与要求，开始生成图片。</p>
         </div>

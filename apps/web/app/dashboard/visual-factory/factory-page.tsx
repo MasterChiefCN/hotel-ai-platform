@@ -16,7 +16,7 @@ import {
 } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { imageSizeLabel } from '../../../../../packages/contracts/src/images';
-import { ErrorNotice, PageHeading, Skeleton, date } from '../../ui';
+import { BrandMark, ErrorNotice, PageHeading, Skeleton, date } from '../../ui';
 import { useDashboard } from '../shell';
 import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
@@ -758,7 +758,7 @@ export default function FactoryPage() {
                             />
                           ) : (
                             <span className="vf-version-placeholder" aria-hidden="true">
-                              ▧
+                              <BrandMark size={30} />
                             </span>
                           )}
                           <span>

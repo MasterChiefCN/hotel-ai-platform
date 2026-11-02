@@ -431,8 +431,8 @@
   line-height: 1.8;
 }
 .vf-empty-image {
-  font-size: 55px;
-  font-weight: 300;
+  flex-shrink: 0;
+  margin-bottom: 12px;
   color: #b2b2ac;
 }
 .vf-spinner {
@@ -565,6 +565,7 @@
 .vf-version-placeholder {
   display: grid;
   place-items: center;
+  color: #959590;
 }
 .vf-mobile-tabs {
   display: none;

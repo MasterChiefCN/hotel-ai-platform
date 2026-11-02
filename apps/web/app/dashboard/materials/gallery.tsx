@@ -1,6 +1,7 @@
 'use client';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 import { storageSize } from '../../../../../packages/contracts/src/materials';
+import { BrandMark } from '../../ui';
 export default function MaterialGallery({
   items,
   selected = [],
@@ -31,7 +32,10 @@ export default function MaterialGallery({
             {m.thumbnailUrl ? (
               <img loading="lazy" src={m.thumbnailUrl} alt={m.name} referrerPolicy="no-referrer" />
             ) : (
-              <span>图片{m.state === 'READY' ? '处理中' : '不可用'}</span>
+              <span className="material-placeholder">
+                <BrandMark size={48} />
+                <span>图片{m.state === 'READY' ? '处理中' : '不可用'}</span>
+              </span>
             )}
             {onSelect && (
               <span className={`material-check ${selected.includes(m.id) ? 'checked' : ''}`}>

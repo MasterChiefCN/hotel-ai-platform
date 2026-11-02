@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import type { AgentTaskView, SearchSource } from '../../../../../packages/contracts/src/agent';
 import { operationText } from '../../../../../packages/contracts/src/operations';
-import { Icon } from '../../ui';
+import { BrandMark, Icon } from '../../ui';
 import RichText from './rich-text';
 
 export type Artifact = AgentTaskView['artifacts'][number];
@@ -53,7 +53,7 @@ export function ArtifactCard({
           />
         ) : (
           <span className="agent-artifact-symbol">
-            <Icon name={artifact.visual ? 'image' : 'document'} />
+            {artifact.visual ? <BrandMark size={28} /> : <Icon name="document" />}
           </span>
         )}
         <span>
@@ -173,7 +173,10 @@ export default function ArtifactPreview({
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <p className="muted">图片已删除或暂不可用</p>
+                  <div className="material-placeholder">
+                    <BrandMark size={56} />
+                    <p className="muted">图片已删除或暂不可用</p>
+                  </div>
                 )}
                 <h3>{selected.visual.template.name}</h3>
                 <p className="muted">V{selected.visual.sequence}</p>

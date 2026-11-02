@@ -6,7 +6,7 @@ import {
   type VisualCreationPage,
 } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
-import { ErrorNotice, Skeleton, date } from '../../ui';
+import { BrandMark, ErrorNotice, Skeleton, date } from '../../ui';
 export default function VisualHistory({
   onOpen,
   compact = false,
@@ -140,7 +140,7 @@ export default function VisualHistory({
                   <img src={w.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
                 ) : (
                   <span className="vf-work-placeholder" aria-hidden>
-                    ▧
+                    <BrandMark />
                   </span>
                 )}
                 <span>

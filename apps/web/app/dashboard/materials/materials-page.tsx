@@ -13,7 +13,7 @@ import {
   type MaterialView,
 } from '../../../../../packages/contracts/src/materials';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
-import { ErrorNotice, Icon, date } from '../../ui';
+import { BrandMark, ErrorNotice, Icon, date } from '../../ui';
 import Modal from '../../modal';
 import MaterialGallery from './gallery';
 import UploadProgress from '../../upload-progress';
@@ -302,7 +302,8 @@ export default function MaterialsPage() {
       {!data ? (
         <p role="status">正在加载素材…</p>
       ) : !data.items.length ? (
-        <div className="panel empty">
+        <div className="panel empty material-empty">
+          <BrandMark size={56} className="material-empty-mark" />
           <h2>{query ? '没有匹配的素材' : '素材库还没有图片'}</h2>
           <p>上传图片或完成一次图片生成后，会自动保存在这里。</p>
         </div>
