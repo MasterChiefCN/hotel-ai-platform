@@ -19,11 +19,15 @@ describe('运营升级保留已发布配置、草稿与节点日期', () => {
       await pg.connect();
       await pg.query(`CREATE SCHEMA "${schema}"`);
       await pg.query(`SET search_path TO "${schema}"`);
-    } else embedded = await PGlite.create();
-    // 模拟已部署最新 main（含助手/搜索）后，再补上这两份较早时间戳的迁移。
+    } else {
+      embedded = await PGlite.create();
+      await embedded.exec(`CREATE SCHEMA "${schema}"; SET search_path TO "${schema}"`);
+    }
+    // 模拟已部署助手/搜索后，补上运营迁移及后续的备份恢复修复。
     const upgrades = [
       '202610310001_operations_content_config',
       '202611010001_operation_node_rules',
+      '202611020003_operations_restore_search_path',
     ];
     const existing = (await migrationFolders()).filter((folder) => !upgrades.includes(folder));
     for (const folder of [...existing, ...upgrades]) {
@@ -131,5 +135,52 @@ describe('运营升级保留已发布配置、草稿与节点日期', () => {
     expect((await query(`SELECT count(*)::int AS count FROM "OperationNode"`)).rows[0]).toEqual({
       count: 25,
     });
+  });
+  it('pg_restore 清空 search_path 时仍能回填四种规则的节点', async () => {
+    const namespace = String((await query('SELECT current_schema() AS name')).rows[0]!.name);
+    const original = String((await query('SHOW search_path')).rows[0]!.search_path);
+    const ids: string[] = [];
+    try {
+      await query("SELECT pg_catalog.set_config('search_path','',false)");
+      for (const rule of [
+        { type: 'lunar', month: 5, day: 5 },
+        { type: 'term', month: 4, startDay: 4, endDay: 6, term: '清明' },
+        { type: 'weekday', month: 5, week: 2, weekday: 0 },
+        { type: 'range', from: { month: 12, day: 1 }, to: { month: 2, day: 28 } },
+      ]) {
+        const id = randomUUID();
+        ids.push(id);
+        const restored = await query(
+          `INSERT INTO "${namespace}"."OperationNode" (id,name,description,rule)
+           VALUES ($1,'恢复验证','模拟 pg_restore 写入节点',$2::jsonb) RETURNING rule`,
+          [id, JSON.stringify(rule)],
+        );
+        expect(restored.rows[0]!.rule).toEqual(rule);
+      }
+    } finally {
+      await query("SELECT pg_catalog.set_config('search_path',$1,false)", [original]);
+      await query('DELETE FROM "OperationNode" WHERE id=ANY($1::uuid[])', [ids]);
+    }
+  });
+  it('恢复环境仍执行日期约束，不因修复而放过非法规则', async () => {
+    const namespace = String((await query('SELECT current_schema() AS name')).rows[0]!.name);
+    const original = String((await query('SHOW search_path')).rows[0]!.search_path);
+    try {
+      await query("SELECT pg_catalog.set_config('search_path','',false)");
+      for (const rule of [
+        {},
+        { type: 'lunar', month: 5, day: 31 },
+        { type: 'range', from: { month: 2, day: 30 }, to: { month: 3, day: 2 } },
+      ])
+        await expect(
+          query(
+            `INSERT INTO "${namespace}"."OperationNode" (id,name,description,rule)
+         VALUES ($1,'恢复校验','非法数据不能恢复',$2::jsonb)`,
+            [randomUUID(), JSON.stringify(rule)],
+          ),
+        ).rejects.toThrow('operations_node_valid');
+    } finally {
+      await query("SELECT pg_catalog.set_config('search_path',$1,false)", [original]);
+    }
   });
 });

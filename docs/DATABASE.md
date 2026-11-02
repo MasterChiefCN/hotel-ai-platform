@@ -1,5 +1,7 @@
 # 数据库设计
 
+追加第二十四份迁移 `202611020003_operations_restore_search_path`，将三个运营日期校验函数的 search_path 固定为 pg_catalog 与函数所属 schema，支持 pg_restore 清空会话搜索路径后的数据回填；普通 public 与隔离测试 schema 均适用。只修改函数配置，校验逻辑、不可变标记、节点数据和已发布迁移不改写，表总数仍为 68。函数局部设置见 [PostgreSQL ALTER FUNCTION](https://www.postgresql.org/docs/17/sql-alterfunction.html)。
+
 运营内容更新追加 `202610310001_operations_content_config` 与 `202611010001_operation_node_rules` 两份迁移，合并后共二十三份迁移、68 张业务表。前者仅为仍停留初始版本的默认模板追加并启用新配置，已发布的自定义版本、默认模型和草稿保留；后者增加 OperationNode.rule/brief 与完整 JSON 日期约束，新增 21 个节日/区间节点，共 25 条。已有冬季节点公历日期保留，仅无日期节点转为默认冬季区间。节点按北京时间换算，不依赖服务器时区；历史作品继续原模板版本，见 OPERATIONS.md。
 
 联网搜索追加第二十三份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表。AgentRun 锁定搜索配置版本；搜索请求经同用户外键和触发器匹配运行/步骤及单价，单独保存成功、空结果、失败与实际扣款。配置版本、完成后的搜索凭据与正文不可改写，所有历史不可删除。搜索和模型共用账户锁、批次分配及 SETTLE 流水，SearchRequest 为搜索结算凭据，CreditReservation 保持原模型用途。网页引用只属于本人任务，详见 AGENT.md。
