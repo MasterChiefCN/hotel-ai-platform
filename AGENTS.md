@@ -20,6 +20,8 @@
 - 视图工厂场景、作品与版本由 packages/visual-factory 管理，实际调用/计费/素材走通用生成链；模板发布/提交共用模板锁，发布版本及父子关系不可改。规则见 docs/VISUAL-FACTORY.md。
 - 运营策划六场景、常用资料、作品/编辑版本由 packages/operations 管理，见 docs/OPERATIONS.md；生成扩展显式限定 text/image-generation，复用原执行与收费。手工编辑免费、分镜按需生成，配图跳转仅预填；不接入第二套模型服务或浏览器凭据。
 - apps/worker：异步任务执行器，复用业务服务，不复制扣费规则。
+- 智能助手由 packages/agent 编排 Pi Agent Core；模型调用经 GenerationEngine 内部受限会话扩展，复用原路由/价格/结算，业务工具关联原运营/图片版本事务。酒店事实共用 OperationsProfile，偏好按用户加密；删除后不从旧摘要恢复。任务租约、步骤/请求幂等、停止及 UNKNOWN 规则见 docs/AGENT.md。
+- 联网搜索使用固定 Tavily 接口与受限来源 ID 阅读，按成功搜索请求的锁定单价后付费；无结果/失败不收搜索积分、正文包含在搜索费内，模型分析另按原用量。SearchRequest 是搜索凭据，复用 Credits 分配和不可变流水；外部资料不授权工具或长期记忆写入，不能自动重发未保存结果的在途请求，见 docs/AGENT.md。
 - packages：共享配置、数据库工厂、存储适配器、协议类型。禁止前端导入包含秘密值的服务端包。
 - 管理后台与用户端统一为暖白、炭黑、细边框和少量蓝色强调：建筑线条标志、实色浅灰侧栏、黑色主按钮、下划线页签、白色面板与圆点状态标签。新增页面复用 apps/admin/src/theme.ts、ui.tsx，保持窄屏导航和可见键盘焦点，详见 docs/ADMIN-UI.md。
 - prisma：模型和有序迁移；SQL 约束/触发器也是设计的一部分。

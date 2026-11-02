@@ -393,6 +393,42 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       'patch',
     );
   });
+  it('营销节点拒绝无效日期规则，允许保留无日期的停用节点', async () => {
+    const nodes = (await admin.get('/api/v1/admin/operations/nodes'))
+      .body as OperationsCatalog['nodes'];
+    const { id, date: _date, ...values } = nodes.find((n) => n.name === '情人节')!;
+    void _date;
+    for (const rule of [
+      {},
+      { type: 'lunar', month: 5, day: 31 },
+      { type: 'range', from: { month: 2, day: 30 }, to: { month: 3, day: 1 } },
+      { type: 'term', month: 5, startDay: 1, endDay: 3, term: '清明' },
+    ])
+      await write(
+        admin,
+        '/admin/operations/nodes/' + id,
+        { ...values, month: null, day: null, rule },
+        400,
+        'patch',
+      );
+    const saved = (
+      await write(
+        admin,
+        '/admin/operations/nodes/' + id,
+        { ...values, month: null, day: null, rule: null, enabled: false },
+        200,
+        'patch',
+      )
+    ).body as OperationsCatalog['nodes'];
+    expect(saved.find((n) => n.id === id)).toMatchObject({ date: null, enabled: false });
+    await write(
+      admin,
+      '/admin/operations/nodes/' + id,
+      { ...values, revision: values.revision + 1 },
+      200,
+      'patch',
+    );
+  });
   it('排版失败保留原文与真实费用，缺失用量进入核对，不假装成功或自动重试', async () => {
     upstream.state.operationResponse = '非 JSON 原文 <script>alert(1)</script>';
     const malformed = (await write(user, '/operations/creations', input('free'))).body;

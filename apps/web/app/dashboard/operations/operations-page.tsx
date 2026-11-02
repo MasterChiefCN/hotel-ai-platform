@@ -246,7 +246,7 @@ export default function OperationsPage() {
   }
   async function restore(c: OperationsCatalog) {
     const q = new URLSearchParams(window.location.search);
-    if (q.get('creation')) return open(q.get('creation')!);
+    if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     if (q.get('material')) {
       start('free', c);
       const token = serial.current;
@@ -1182,6 +1182,7 @@ export default function OperationsPage() {
                   facts: profileFacts,
                   revision: profile.revision,
                 });
+                invalidate();
                 setProfile(p);
                 setProfileOpen(false);
                 setNotice('常用资料已保存');

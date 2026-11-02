@@ -13,6 +13,11 @@ import { generationInput, imageCharge, textCharge, type Input, type Usage } from
 import { ReferenceImages } from './references';
 import { Materials, materialReferenceView } from '../../materials/src/service';
 import type { ImageInput } from '../../contracts/src/references';
+import {
+  conversationSchema,
+  ToolCallCollector,
+  type AgentConversation,
+} from '../../providers/src/agent-protocol';
 
 type Tx = Prisma.TransactionClient;
 // Internal product extension: runs inside the same authorized account transaction.
@@ -20,6 +25,7 @@ type Tx = Prisma.TransactionClient;
 export interface GenerationExtension {
   kind: 'text' | 'image-generation';
   fingerprint: string;
+  conversation?: AgentConversation;
   validate(tx: Tx): Promise<void>;
   attach(tx: Tx, requestId: string): Promise<void>;
 }
@@ -48,7 +54,10 @@ const chunkSchema = z.object({
   choices: z.array(
     z.object({
       index: z.number().int().optional(),
-      delta: z.object({ content: z.string().nullable().optional() }),
+      delta: z.object({
+        content: z.string().nullable().optional(),
+        tool_calls: z.unknown().optional(),
+      }),
       finish_reason: z.string().nullable().optional(),
     }),
   ),
@@ -212,6 +221,9 @@ export class GenerationEngine {
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
     const { idempotencyKey, materialIds, ...input } = parsed.data;
+    const conversation = extension?.conversation
+      ? conversationSchema.parse(extension.conversation)
+      : undefined;
     if (materialIds && body && typeof body === 'object' && 'referenceIds' in body)
       invalid('不能同时提交两种素材标识');
     if (materialIds) input.referenceIds = materialIds;
@@ -221,6 +233,7 @@ export class GenerationEngine {
           ...input,
           admin,
           ...(extension ? { context: extension.fingerprint } : {}),
+          ...(conversation ? { conversation } : {}),
         }),
       )
       .digest('hex');
@@ -257,6 +270,12 @@ export class GenerationEngine {
           where: { userId, status: { in: ['PENDING', 'RUNNING'] } },
         });
         if (active >= 3) invalid('最多同时处理三个生成请求', 429);
+        if (
+          (await tx.aiRequest.count({
+            where: { userId, createdAt: { gt: new Date(now.getTime() - 3600000) } },
+          })) >= 60
+        )
+          invalid('每小时最多创建六十次模型请求，请稍后继续', 429);
         await this.available(tx, userId, now);
         const { model, price, route } = await this.model(tx, input.modelId);
         if (extension && model.kind !== extension.kind) invalid('所选模型与创作用途不匹配');
@@ -275,7 +294,11 @@ export class GenerationEngine {
             purpose: admin ? 'admin-test' : 'user',
             encryptedInput: this.encrypt(
               requestId,
-              JSON.stringify({ ...input, sessionId }),
+              JSON.stringify({
+                ...input,
+                sessionId,
+                ...(conversation ? { agentConversation: conversation } : {}),
+              }),
               'input',
             ),
           },
@@ -408,6 +431,7 @@ export class GenerationEngine {
     if (!original?.encryptedInput || !original.attempts[0] || original.status !== 'PENDING') return;
     const input = JSON.parse(this.decrypt(id, original.encryptedInput, 'input')) as Input & {
       sessionId: string;
+      agentConversation?: AgentConversation;
     };
     const attempt = original.attempts[0];
     let text = '',
@@ -443,6 +467,33 @@ export class GenerationEngine {
           original.purpose === 'admin-test',
         );
         await lockAccount(tx, original.userId);
+        const agentStep = await tx.agentStep.findUnique({
+          where: { requestId: id },
+          include: { run: { include: { task: true } } },
+        });
+        if (agentStep) {
+          const settings = await tx.agentSettings.findUnique({ where: { id: 'default' } });
+          const version = settings?.currentVersionId
+            ? await tx.agentConfigVersion.findUnique({ where: { id: settings.currentVersionId } })
+            : null;
+          const config = version?.config as { enabled?: boolean; tools?: string[] } | undefined;
+          const [profile, memory] = await Promise.all([
+            tx.operationsProfile.findUnique({ where: { userId: original.userId } }),
+            tx.agentMemory.findUnique({ where: { userId: original.userId } }),
+          ]);
+          if (
+            agentStep.run.stopRequested ||
+            agentStep.run.task.deletedAt ||
+            !config?.enabled ||
+            (agentStep.name !== 'planner' && !config.tools?.includes(agentStep.name))
+          )
+            invalid('助手任务已停止或工具已停用', 409);
+          if (
+            (profile?.revision ?? 0) !== agentStep.run.profileRevision ||
+            (memory?.revision ?? 0) !== agentStep.run.memoryRevision
+          )
+            invalid('酒店资料已变化，请补充新要求后继续', 409);
+        }
         const reservation = await tx.creditReservation.findUnique({
           where: { requestId: id },
           include: { allocations: { include: { grant: true } } },
@@ -517,6 +568,32 @@ export class GenerationEngine {
         if (!this.transport.stream) throw new UpstreamError('STREAM_UNAVAILABLE');
         let done = false,
           finished = false;
+        let finishReason = '';
+        const collector = new ToolCallCollector();
+        const conversation = input.agentConversation
+          ? conversationSchema.parse(input.agentConversation)
+          : null;
+        const messages: object[] = conversation
+          ? conversation.messages.map((m) => ({ ...m }))
+          : [{ role: 'user', content: input.prompt }];
+        if (referenceInputs.length) {
+          let lastUser = messages.length - 1;
+          while (
+            lastUser >= 0 &&
+            (!('role' in messages[lastUser]!) ||
+              (messages[lastUser] as { role: string }).role !== 'user')
+          )
+            lastUser--;
+          if (lastUser < 0) throw new UpstreamError('INVALID_AGENT_CONTEXT');
+          const message = messages[lastUser] as { role: string; content: string };
+          messages[lastUser] = {
+            ...message,
+            content: [
+              { type: 'text', text: message.content },
+              ...referenceInputs.map((ref) => ({ type: 'image_url', image_url: { url: ref.url } })),
+            ],
+          };
+        }
         sent = true;
         await this.transport.stream(
           {
@@ -524,20 +601,10 @@ export class GenerationEngine {
             endpoint: 'chat/completions',
             body: {
               model: selected.providerModel.upstreamId,
-              messages: [
-                {
-                  role: 'user',
-                  content: referenceInputs.length
-                    ? [
-                        { type: 'text', text: input.prompt },
-                        ...referenceInputs.map((ref) => ({
-                          type: 'image_url',
-                          image_url: { url: ref.url },
-                        })),
-                      ]
-                    : input.prompt,
-                },
-              ],
+              messages,
+              ...(conversation?.tools.length
+                ? { tools: conversation.tools, tool_choice: 'auto', parallel_tool_calls: false }
+                : {}),
               max_tokens: input.maxOutputTokens,
               stream: true,
               stream_options: { include_usage: true },
@@ -559,7 +626,12 @@ export class GenerationEngine {
                 if (text.length > 200000) throw new UpstreamError('RESPONSE_TOO_LARGE');
                 delta(choice.delta.content);
               }
-              if (choice.finish_reason) finished = true;
+              if (conversation && choice.delta.tool_calls !== undefined)
+                collector.add(choice.delta.tool_calls);
+              if (choice.finish_reason) {
+                finished = true;
+                finishReason = choice.finish_reason;
+              }
             }
             if (chunk.usage) {
               const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
@@ -572,8 +644,17 @@ export class GenerationEngine {
             }
           },
         );
-        if (!done || !finished || !usage || !text)
+        const toolCalls = conversation ? collector.finish() : [];
+        if (
+          !done ||
+          !finished ||
+          !usage ||
+          (!text && !toolCalls.length) ||
+          (conversation && !['stop', 'tool_calls'].includes(finishReason)) ||
+          (conversation && (finishReason === 'tool_calls') !== !!toolCalls.length)
+        )
           throw new UpstreamError('MISSING_USAGE_OR_RESULT');
+        if (conversation) text = JSON.stringify({ content: text, toolCalls });
         await this.finish(id, {
           status: 'SUCCEEDED',
           actual: textCharge(rates, usage),

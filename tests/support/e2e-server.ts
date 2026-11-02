@@ -6,10 +6,13 @@ import { PaymentsService } from '../../apps/api/src/modules/payments/payments.se
 import { testWechat, tradeBill } from './wechat';
 import { testWechatLogin } from './wechat-login';
 import { operationFixture } from './operations';
+import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
+import { testSearch } from './search';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
   const upstream = await testUpstream();
+  const search = await testSearch();
   upstream.state.models.push(
     ...Array.from(
       { length: 12 },
@@ -23,6 +26,7 @@ async function main() {
     webOrigin: 'http://127.0.0.1:3000',
     adminOrigin: 'http://127.0.0.1:3001',
     transport: upstream.transport,
+    searchTransport: search.transport,
     wechatTransport: wechat.transport,
     wechatLoginTransport: wechatLogin.transport,
     storageProbe: {
@@ -49,6 +53,7 @@ async function main() {
           .finally(() => running.delete(task));
       })
       .then(() => payments.reconciler.tick())
+      .then(() => fixture.app.get(AgentService).runner.tick())
       .then(() => fixture.recoveryMailer.tick())
       .catch(() => console.error('测试 Outbox 派发失败'))
       .finally(() => {
@@ -74,6 +79,23 @@ async function main() {
   let releaseOperationStream: (() => void) | undefined;
   const mailbox = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/upstream/agent') {
+      const chunks: Buffer[] = [];
+      req.on('data', (v: Buffer) => chunks.push(v));
+      req.on('end', () => {
+        try {
+          const rows = JSON.parse(
+            Buffer.concat(chunks).toString(),
+          ) as typeof upstream.state.agentResponses;
+          upstream.state.agentResponses = rows;
+          res.end('{}');
+        } catch {
+          res.statusCode = 400;
+          res.end('{}');
+        }
+      });
+      return;
+    }
     // Keep a real stream between deltas so layout is checked before structured results arrive.
     if (req.url === '/upstream/operation-stream' && ['POST', 'DELETE'].includes(req.method ?? '')) {
       releaseOperationStream?.();
@@ -153,6 +175,7 @@ async function main() {
         smtpConfig: fixture.smtpConfig,
         localDownload,
         channelFixture: { baseUrl: 'https://api.example.com', apiKey: upstream.state.key },
+        searchFixture: { apiKey: search.state.key },
         wechatFixture: { configuration: wechat.fields, credentials: wechat.credentials },
         wechatLoginFixture: wechatLogin.fields,
       }),
@@ -166,6 +189,7 @@ async function main() {
     mailbox.close();
     await fixture.close();
     await upstream.close();
+    await search.close();
     process.exit(0);
   };
   process.on('SIGINT', close);

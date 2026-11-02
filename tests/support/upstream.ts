@@ -19,6 +19,7 @@ export async function testUpstream() {
     missingUsage: false,
     operationResponse: null as string | null,
     operationStreamHold: null as Promise<void> | null,
+    agentResponses: [] as { content?: string; tools?: { name: string; arguments: object }[] }[],
     invalidUsage: false,
     excessiveUsage: false,
     outputTokens: 4,
@@ -70,6 +71,37 @@ export async function testUpstream() {
     if (endpoint === 'models')
       res.end(JSON.stringify({ data: state.models.map((id) => ({ id })) }));
     else if (endpoint === 'chat/completions' && body?.stream) {
+      if (Array.isArray(body.tools)) {
+        const reply = state.agentResponses.shift() ?? {
+          content: '已完成当前任务，可查看右侧成果或继续补充要求。',
+        };
+        const calls = reply.tools?.map((t, i) => ({
+          index: i,
+          id: 'call_' + state.calls.length + '_' + i,
+          type: 'function',
+          function: { name: t.name, arguments: JSON.stringify(t.arguments) },
+        }));
+        if (calls?.length) {
+          for (const c of calls) {
+            const n = Math.floor(c.function.arguments.length / 2);
+            res.write(
+              `data: ${JSON.stringify({ id: 'agent_fixture', choices: [{ index: 0, delta: { tool_calls: [{ ...c, function: { name: c.function.name, arguments: c.function.arguments.slice(0, n) } }] }, finish_reason: null }] })}\n\n`,
+            );
+            res.write(
+              `data: ${JSON.stringify({ id: 'agent_fixture', choices: [{ index: 0, delta: { tool_calls: [{ index: c.index, function: { arguments: c.function.arguments.slice(n) } }] }, finish_reason: null }] })}\n\n`,
+            );
+          }
+        }
+        res.write(
+          `data: ${JSON.stringify({ id: 'agent_fixture', choices: [{ index: 0, delta: { content: reply.content ?? '' }, finish_reason: calls?.length ? 'tool_calls' : 'stop' }] })}\n\n`,
+        );
+        if (!state.missingUsage)
+          res.write(
+            `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 2 } } })}\n\n`,
+          );
+        res.end(state.truncatedStream ? '' : 'data: [DONE]\n\n');
+        return;
+      }
       const prompt = JSON.stringify(body.messages);
       const operation = prompt.includes('智宿AI运营结果');
       const resultText = operation

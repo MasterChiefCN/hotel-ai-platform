@@ -72,16 +72,21 @@ export interface OperationTemplate extends Omit<OperationConfig, 'prompt'> {
   versionId: string;
   version: number;
 }
+export function validOperationDate(month: number, day: number, year = 2000) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 const nodeDatePoint = z
   .object({ month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) })
-  .strict();
+  .strict()
+  .refine((p) => validOperationDate(p.month, p.day));
 /** 节点的日期规则：公历用 month/day 两列，其余都存进 rule，具体日期由后端按当前年份换算。 */
 export const nodeRuleSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('lunar'),
       month: z.number().int().min(1).max(12),
-      day: z.number().int().min(1).max(31),
+      day: z.number().int().min(1).max(30),
     })
     .strict(),
   z
@@ -92,7 +97,8 @@ export const nodeRuleSchema = z.discriminatedUnion('type', [
       endDay: z.number().int().min(1).max(31),
       term: z.string().min(1).max(8),
     })
-    .strict(),
+    .strict()
+    .refine((r) => r.startDay <= r.endDay && validOperationDate(r.month, r.endDay)),
   z
     .object({
       type: z.literal('weekday'),

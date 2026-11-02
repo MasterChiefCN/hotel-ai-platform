@@ -59,6 +59,8 @@ model User {
   visualCreations    VisualCreation[]
   operationCreations OperationCreation[]
   operationProfile   OperationsProfile?
+  agentTasks         AgentTask[]
+  agentMemory        AgentMemory?
   subscriptions      Subscription[]
   account            CreditAccount?
   assets             Asset[]
@@ -85,6 +87,7 @@ model Session {
   externalIdentity   ExternalIdentity? @relation(fields: [externalIdentityId, userId], references: [id, userId], onDelete: Restrict)
   user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([id, userId])
   @@index([userId, expiresAt])
 }
 
@@ -534,6 +537,7 @@ model VisualRevision {
 
   @@unique([creationId, sequence])
   @@unique([requestId, userId])
+  @@unique([id, userId])
   @@unique([id, creationId, userId])
 }
 
@@ -796,6 +800,182 @@ model MaterialSettings {
   id                String @id @default("default")
   defaultQuotaBytes BigInt @default(1073741824)
   revision          Int    @default(1)
+}
+
+model AgentSettings {
+  id               String  @id @default("default") @db.VarChar(20)
+  revision         Int     @default(1)
+  currentVersionId String? @db.Uuid
+  draft            Json
+}
+
+model AgentConfigVersion {
+  id        String     @id @default(uuid()) @db.Uuid
+  version   Int        @unique
+  config    Json
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  runs      AgentRun[]
+}
+
+model AgentMemory {
+  userId               String   @id @db.Uuid
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  encryptedPreferences String
+  onboardingDismissed  Boolean  @default(false)
+  revision             Int      @default(1)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model AgentTask {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @db.Uuid
+  user      User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  title     String         @db.VarChar(120)
+  revision  Int            @default(1)
+  deletedAt DateTime?      @db.Timestamptz(3)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+  runs      AgentRun[]
+  messages  AgentMessage[]
+
+  @@unique([id, userId])
+  @@index([userId, deletedAt, updatedAt])
+}
+
+model AgentRun {
+  id               String               @id @default(uuid()) @db.Uuid
+  taskId           String               @db.Uuid
+  userId           String               @db.Uuid
+  task             AgentTask            @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
+  sessionId        String               @db.Uuid
+  configVersionId  String               @db.Uuid
+  searchVersionId  String?              @db.Uuid
+  searchVersion    SearchConfigVersion? @relation(fields: [searchVersionId], references: [id], onDelete: Restrict)
+  configVersion    AgentConfigVersion   @relation(fields: [configVersionId], references: [id], onDelete: Restrict)
+  idempotencyKey   String               @db.Uuid
+  payloadHash      String               @db.Char(64)
+  status           String               @default("QUEUED") @db.VarChar(30)
+  encryptedInput   String
+  encryptedContext String?
+  memoryRevision   Int                  @default(0)
+  profileRevision  Int                  @default(0)
+  turnCount        Int                  @default(0)
+  toolCount        Int                  @default(0)
+  imageCount       Int                  @default(0)
+  stopRequested    Boolean              @default(false)
+  leaseToken       String?              @db.Uuid
+  leaseExpiresAt   DateTime?            @db.Timestamptz(3)
+  errorCode        String?              @db.VarChar(100)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+  steps            AgentStep[]
+
+  @@unique([userId, idempotencyKey])
+  @@unique([id, userId])
+  @@index([status, leaseExpiresAt])
+}
+
+model AgentStep {
+  id               String         @id @default(uuid()) @db.Uuid
+  runId            String         @db.Uuid
+  userId           String         @db.Uuid
+  run              AgentRun       @relation(fields: [runId, userId], references: [id, userId], onDelete: Restrict)
+  key              String         @db.VarChar(240)
+  name             String         @db.VarChar(64)
+  status           String         @default("PENDING") @db.VarChar(30)
+  encryptedInput   String
+  encryptedOutput  String?
+  encryptedPreview String?
+  requestId        String?        @unique @db.Uuid
+  errorCode        String?        @db.VarChar(100)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+  searchRequest    SearchRequest?
+
+  @@unique([runId, key])
+  @@unique([id, userId])
+}
+
+model SearchSettings {
+  id               String              @id @default("default") @db.VarChar(20)
+  revision         Int                 @default(1)
+  currentVersionId String              @db.Uuid
+  currentVersion   SearchConfigVersion @relation(fields: [currentVersionId], references: [id], onDelete: Restrict)
+}
+
+model SearchConfigVersion {
+  id              String           @id @default(uuid()) @db.Uuid
+  version         Int              @unique
+  config          Json
+  encryptedApiKey String?
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  settings        SearchSettings[]
+  runs            AgentRun[]
+  requests        SearchRequest[]
+}
+
+model SearchRequest {
+  id              String              @id @db.Uuid
+  userId          String              @db.Uuid
+  runId           String              @db.Uuid
+  step            AgentStep           @relation(fields: [id, userId], references: [id, userId], onDelete: Restrict)
+  configVersionId String              @db.Uuid
+  configVersion   SearchConfigVersion @relation(fields: [configVersionId], references: [id], onDelete: Restrict)
+  queryHash       String              @db.Char(64)
+  sourceStart     Int                 @default(0)
+  status          String              @default("RUNNING") @db.VarChar(20)
+  unitCredits     BigInt
+  amount          BigInt              @default(0)
+  settled         BigInt              @default(0)
+  encryptedResult String?
+  errorCode       String?             @db.VarChar(80)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?           @db.Timestamptz(3)
+  pages           SearchPage[]
+
+  @@unique([id, userId])
+  @@index([runId, createdAt])
+}
+
+model SearchPage {
+  id               String        @id @default(uuid()) @db.Uuid
+  searchId         String        @db.Uuid
+  userId           String        @db.Uuid
+  search           SearchRequest @relation(fields: [searchId, userId], references: [id, userId], onDelete: Restrict)
+  sourceIndex      Int
+  status           String        @default("RUNNING") @db.VarChar(20)
+  encryptedContent String?
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  completedAt      DateTime?     @db.Timestamptz(3)
+
+  @@unique([searchId, sourceIndex])
+}
+
+model AgentMessage {
+  id               String    @id @default(uuid()) @db.Uuid
+  taskId           String    @db.Uuid
+  userId           String    @db.Uuid
+  task             AgentTask @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
+  key              String    @db.VarChar(240)
+  role             String    @db.VarChar(20)
+  encryptedContent String
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([taskId, key])
+  @@index([taskId, createdAt])
+}
+
+model AgentArtifact {
+  id                  String   @id @default(uuid()) @db.Uuid
+  taskId              String   @db.Uuid
+  runId               String   @db.Uuid
+  stepId              String   @unique @db.Uuid
+  userId              String   @db.Uuid
+  operationRevisionId String?  @db.Uuid
+  visualRevisionId    String?  @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([taskId, userId])
 }
 
 model OperationsProfile {

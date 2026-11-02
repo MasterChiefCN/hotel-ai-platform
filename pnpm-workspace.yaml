@@ -11,6 +11,8 @@ allowBuilds:
   sharp: true
   '@scarf/scarf': false
   msgpackr-extract: false
+  '@google/genai': false
+  protobufjs: false
 
 minimumReleaseAgeExclude:
   - nodemailer@10.2.1

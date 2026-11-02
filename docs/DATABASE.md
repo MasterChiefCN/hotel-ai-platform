@@ -1,8 +1,12 @@
 # 数据库设计
 
-运营策划新增第十九份迁移 202610290001_operations，总计 56 张业务表。OperationsProfile 保存本人加密常用资料；OperationNode 管理营销节点；OperationTemplate/OperationTemplateVersion 管理草稿/发布；OperationCreation/OperationRevision 保存作品、父版本、AI/编辑来源、唯一操作与加密快照。SQL 约束场景、同用户请求/作品、父版本先后、文本模型类型、历史不可变及删除不可撤回。VisualCreation 增加可空运营来源，同用户复合外键与触发器保护归属和不可变性。
+运营内容更新追加 `202610310001_operations_content_config` 与 `202611010001_operation_node_rules` 两份迁移，合并后共二十三份迁移、68 张业务表。前者仅为仍停留初始版本的默认模板追加并启用新配置，已发布的自定义版本、默认模型和草稿保留；后者增加 OperationNode.rule/brief 与完整 JSON 日期约束，新增 21 个节日/区间节点，共 25 条。已有冬季节点公历日期保留，仅无日期节点转为默认冬季区间。节点按北京时间换算，不依赖服务器时区；历史作品继续原模板版本，见 OPERATIONS.md。
 
-第二十份 202610310001_operations_content_config 与第二十一份 202611010001_operation_node_rules 只追加数据与列，不增删表：前者为六个场景各插入 version=2 的配置并改指 currentVersionId，历史作品仍指向提交时的版本；后者给 OperationNode 增加 rule JSONB 与 brief 两列，rule 仅允许 lunar/term/weekday/range 四种且与 month/day 互斥（公历日期用列、其余按规则由服务端换算），并把公共节日与三个季节区间（高考、毕业季、开学季）并入节点表共 25 条。旧数据与迁移不改写，见 OPERATIONS.md。
+联网搜索追加第二十三份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表。AgentRun 锁定搜索配置版本；搜索请求经同用户外键和触发器匹配运行/步骤及单价，单独保存成功、空结果、失败与实际扣款。配置版本、完成后的搜索凭据与正文不可改写，所有历史不可删除。搜索和模型共用账户锁、批次分配及 SETTLE 流水，SearchRequest 为搜索结算凭据，CreditReservation 保持原模型用途。网页引用只属于本人任务，详见 AGENT.md。
+
+智能助手追加第二十二份迁移 202611020001_agent，增加八张 Agent 表，总计 64 张业务表。事实复用 OperationsProfile，偏好/引导按用户保存；任务、运行、步骤、消息与成果有同用户外键，成果版本匹配原请求。每用户唯一活跃运行，发布/消息/成果不可改写，删除/计数/停止不可回退。见 AGENT.md。
+
+运营策划新增第十九份迁移 202610290001_operations，总计 56 张业务表。OperationsProfile 保存本人加密常用资料；OperationNode 管理营销节点；OperationTemplate/OperationTemplateVersion 管理草稿/发布；OperationCreation/OperationRevision 保存作品、父版本、AI/编辑来源、唯一操作与加密快照。SQL 约束场景、同用户请求/作品、父版本先后、文本模型类型、历史不可变及删除不可撤回。VisualCreation 增加可空运营来源，同用户复合外键与触发器保护归属和不可变性。旧数据与迁移不改写，见 OPERATIONS.md。
 
 创作记录删除新增第十八份迁移 202610270001_visual_history_deletion，表总数仍为 50。VisualCreation.deletedAt 和 AiRequest.visualHistoryDeletedAt 只标记视图工厂入口删除，默认 NULL；删除标记设置后不可撤回/改写，版本、请求、素材、引用与账务记录保留。个人作品列表和写入复核删除标记，删除、提交及重命名共用个人账户锁。旧图片请求列表/导入/删除功能已移除，AiRequest.visualHistoryDeletedAt 及约束保留为历史兼容，不再提供对应写入口，本次不增加或改写迁移；见 VISUAL-FACTORY.md。
 
@@ -22,6 +26,7 @@
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                            |
 | 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement                           |
 | 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation           |
+| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                     |
 
 ```mermaid
 erDiagram
@@ -54,7 +59,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。新增视图工厂后共 50 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
+User 是业务数据和计费归属边界。当前共 68 张业务表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 

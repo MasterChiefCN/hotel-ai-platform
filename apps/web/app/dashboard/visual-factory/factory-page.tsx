@@ -150,7 +150,7 @@ export default function FactoryPage() {
   }
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
-    if (q.get('creation')) return open(q.get('creation')!);
+    if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     if (q.get('operation')) {
       start('promo', c);
       const version = serial.current;

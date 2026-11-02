@@ -31,7 +31,15 @@ const Announcements = lazy(() => import('./announcements'));
 const SocialLogin = lazy(() => import('./social-login'));
 const Materials = lazy(() => import('./materials'));
 const VisualFactory = lazy(() => import('./creation-templates'));
+const Agent = lazy(() => import('./agent'));
 const modules = [
+  {
+    key: 'agent',
+    label: '智能助手',
+    group: '平台管理',
+    icon: 'sparkle',
+    keywords: 'agent pi 智能 助手 任务 记忆',
+  },
   {
     key: 'visual-factory',
     label: '创作模板',
@@ -357,7 +365,9 @@ function App() {
               </div>
             }
           >
-            {selected === 'users' ? (
+            {selected === 'agent' ? (
+              <Agent />
+            ) : selected === 'users' ? (
               <Users currentUser={user} />
             ) : selected === 'smtp' ? (
               <Smtp user={user} onRefresh={reload} />

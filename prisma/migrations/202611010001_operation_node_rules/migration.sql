@@ -3,6 +3,53 @@
 ALTER TABLE "OperationNode" ADD COLUMN "rule" JSONB;
 ALTER TABLE "OperationNode" ADD COLUMN "brief" VARCHAR(600);
 
+-- JSONB 的 CHECK 必须显式返回 false，不能让缺字段产生的 NULL 绕过约束。
+CREATE FUNCTION operations_node_integer(value JSONB, low INTEGER, high INTEGER)
+RETURNS BOOLEAN LANGUAGE SQL IMMUTABLE AS $$
+  SELECT CASE WHEN jsonb_typeof(value) = 'number' AND value::text ~ '^[0-9]+$'
+    THEN value::text::numeric BETWEEN low AND high ELSE false END
+$$;
+
+CREATE FUNCTION operations_node_date_valid(value JSONB)
+RETURNS BOOLEAN LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF jsonb_typeof(value) IS DISTINCT FROM 'object'
+    OR value - ARRAY['month','day'] <> '{}'::jsonb
+    OR NOT operations_node_integer(value->'month',1,12)
+    OR NOT operations_node_integer(value->'day',1,31) THEN RETURN false; END IF;
+  RETURN EXTRACT(MONTH FROM make_date(2000,(value->>'month')::int,(value->>'day')::int)) = (value->>'month')::int;
+EXCEPTION WHEN datetime_field_overflow THEN RETURN false;
+END
+$$;
+
+CREATE FUNCTION operations_node_rule_valid(value JSONB)
+RETURNS BOOLEAN LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF jsonb_typeof(value) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
+  CASE value->>'type'
+    WHEN 'lunar' THEN RETURN value - ARRAY['type','month','day'] = '{}'::jsonb
+      AND operations_node_integer(value->'month',1,12)
+      AND operations_node_integer(value->'day',1,30);
+    WHEN 'weekday' THEN RETURN value - ARRAY['type','month','week','weekday'] = '{}'::jsonb
+      AND operations_node_integer(value->'month',1,12)
+      AND operations_node_integer(value->'week',1,5)
+      AND operations_node_integer(value->'weekday',0,6);
+    WHEN 'range' THEN RETURN value - ARRAY['type','from','to'] = '{}'::jsonb
+      AND operations_node_date_valid(value->'from') AND operations_node_date_valid(value->'to');
+    WHEN 'term' THEN
+      IF value - ARRAY['type','month','startDay','endDay','term'] <> '{}'::jsonb
+        OR NOT operations_node_integer(value->'month',1,12)
+        OR NOT operations_node_integer(value->'startDay',1,31)
+        OR NOT operations_node_integer(value->'endDay',1,31)
+        OR jsonb_typeof(value->'term') IS DISTINCT FROM 'string'
+        OR length(trim(value->>'term')) NOT BETWEEN 1 AND 8 THEN RETURN false; END IF;
+      RETURN (value->>'startDay')::int <= (value->>'endDay')::int
+        AND operations_node_date_valid(jsonb_build_object('month',value->'month','day',value->'endDay'));
+    ELSE RETURN false;
+  END CASE;
+END
+$$;
+
 ALTER TABLE "OperationNode" DROP CONSTRAINT operations_node_valid;
 ALTER TABLE "OperationNode"
     ADD CONSTRAINT operations_node_valid CHECK (
@@ -20,13 +67,7 @@ ALTER TABLE "OperationNode"
                 AND EXTRACT(MONTH FROM make_date(2000, month, day)) = month
             )
         )
-        AND (
-            rule IS NULL
-            OR (
-                jsonb_typeof(rule) = 'object'
-                AND (rule ->> 'type') IN ('lunar', 'term', 'weekday', 'range')
-            )
-        )
+        AND (rule IS NULL OR operations_node_rule_valid(rule))
         AND NOT (month IS NOT NULL AND rule IS NOT NULL)
     );
 
@@ -74,7 +115,9 @@ SET brief = '跨年夜主题活动：倒计时派对或观影夜、延迟退房�
 WHERE id = '50000000-0000-4000-8000-000000000003';
 
 UPDATE "OperationNode"
-SET rule = '{"type":"range","from":{"month":12,"day":1},"to":{"month":2,"day":28}}'::jsonb,
+SET rule = CASE WHEN month IS NULL AND day IS NULL
+      THEN '{"type":"range","from":{"month":12,"day":1},"to":{"month":2,"day":28}}'::jsonb
+      ELSE NULL END,
     brief = '12 月到 2 月的冬季整体安排：连住与寒假家庭套餐、店内季节性体验活动，配合元旦与春节两个节点排宣传节奏。',
     revision = revision + 1
 WHERE id = '50000000-0000-4000-8000-000000000002';

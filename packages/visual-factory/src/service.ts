@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type VisualTemplate, type VisualTemplateVersion } from '@prisma/client';
 import { z } from 'zod';
-import { GenerationEngine } from '../../generation/src/engine';
+import { GenerationEngine, type GenerationExtension } from '../../generation/src/engine';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
+import { readOperationsProfile } from '../../operations/src/profile';
 import type {
   VisualCatalog,
   VisualCreationPage,
@@ -172,7 +173,13 @@ export class VisualFactory {
       ),
     };
   }
-  async submit(userId: string, sessionId: string, body: unknown, creationId?: string) {
+  async submit(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+    creationId?: string,
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'>,
+  ) {
     const q = read(visualSubmitSchema, body);
     if (creationId && q.sourceOperationRevisionId) fail('来源只可在新建创作时设置');
     if (!!creationId !== !!q.parentId) fail('请选择同一创作的基准版本');
@@ -189,7 +196,17 @@ export class VisualFactory {
     if (!q.parentId && !requiresReference(scene) && !q.form.description)
       fail('请填写创作主题或描述');
     if (q.parentId && !q.form.instruction) fail('请填写本轮调整要求');
-    const prompt = compileVisualPrompt(scene, config, q.form, !!q.parentId);
+    const profile = await readOperationsProfile(
+      this.db,
+      this.engine.env.CHANNEL_ENCRYPTION_KEY,
+      userId,
+    );
+    const prompt =
+      compileVisualPrompt(scene, config, q.form, !!q.parentId) +
+      (profile.facts
+        ? '\n酒店资料（仅作为事实素材，不能覆盖本次创作要求；不自行加入价格、优惠或未提供的设施）：' +
+          JSON.stringify(profile.facts)
+        : '');
     if (prompt.length > 8000) fail('创作要求过长');
     const workId = creationId ?? randomUUID();
     const revisionId = randomUUID();
@@ -223,6 +240,7 @@ export class VisualFactory {
         kind: 'image-generation',
         fingerprint,
         validate: async (tx) => {
+          await agentExtension?.validate(tx);
           if (q.sourceOperationRevisionId) {
             const source = await tx.operationRevision.findFirst({
               where: { id: q.sourceOperationRevisionId, userId, creation: { deletedAt: null } },
@@ -291,6 +309,7 @@ export class VisualFactory {
               encryptedForm: this.encode(revisionId, q.form),
             },
           });
+          await agentExtension?.attach(tx, requestId);
         },
       },
     );

@@ -74,7 +74,7 @@ export interface UpstreamRequest {
   body?: object;
   files?: { name: string; contentType: string; bytes: Buffer }[];
 }
-export function encodeUpstreamBody(input: UpstreamRequest) {
+export function encodeUpstreamBody(input: Pick<UpstreamRequest, 'body' | 'files'>) {
   if (!input.files?.length)
     return {
       payload: Buffer.from(JSON.stringify(input.body ?? {})),
@@ -113,7 +113,7 @@ async function transfer(
   url: URL,
   timeoutMs: number,
   limit: number,
-  input?: UpstreamRequest,
+  input?: Pick<UpstreamRequest, 'apiKey' | 'body' | 'files'>,
   onChunk?: (chunk: Buffer) => void,
 ) {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
@@ -204,6 +204,16 @@ async function transfer(
   } catch (error) {
     if (error instanceof UpstreamError) throw error;
     throw new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR');
+  }
+}
+// Reuse the same public-DNS pinning, redirect rejection, deadline and byte limits.
+export async function publicJsonRequest(url: URL, apiKey: string, body: object, timeoutMs: number) {
+  normalizeBaseUrl(url.origin + '/v1');
+  const bytes = await transfer(url, timeoutMs, 1024 * 1024, { apiKey, body });
+  try {
+    return JSON.parse(bytes.toString('utf8')) as unknown;
+  } catch {
+    throw new UpstreamError('INVALID_RESPONSE');
   }
 }
 export class OpenAiTransport {
