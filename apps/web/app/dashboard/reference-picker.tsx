@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, messageOf } from '../../../../packages/client/src';
 import {
   uploadMaterial,
@@ -16,6 +17,7 @@ import {
 import Modal from '../modal';
 import MaterialGallery from './materials/gallery';
 import UploadProgress from '../upload-progress';
+import { Icon } from '../ui';
 
 export default function ReferencePicker({
   value,
@@ -24,6 +26,7 @@ export default function ReferencePicker({
   disabled,
   onBusyChange,
   compact = false,
+  composer = false,
 }: {
   value: SelectedReference[];
   onChange(value: SelectedReference[]): void;
@@ -31,6 +34,7 @@ export default function ReferencePicker({
   disabled: boolean;
   onBusyChange(busy: boolean): void;
   compact?: boolean;
+  composer?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SelectedReference[]>([]);
@@ -48,6 +52,7 @@ export default function ReferencePicker({
   const serial = useRef(0);
   const dragged = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -141,7 +146,7 @@ export default function ReferencePicker({
   const fileInput = (
     <input
       ref={fileRef}
-      hidden={compact && !open}
+      hidden={(compact || composer) && !open}
       type="file"
       aria-label="上传参考图"
       accept="image/jpeg,image/png,image/webp"
@@ -153,10 +158,42 @@ export default function ReferencePicker({
       }}
     />
   );
+  const actions = (
+    <>
+      <button
+        type="button"
+        className="outline"
+        disabled={disabled || uploading || value.length >= maximum}
+        onClick={() => {
+          menuRef.current?.removeAttribute('open');
+          fileRef.current?.click();
+        }}
+      >
+        上传图片
+      </button>
+      <button
+        type="button"
+        className="outline"
+        disabled={disabled || uploading}
+        onClick={() => {
+          menuRef.current?.removeAttribute('open');
+          setDraft([...value]);
+          setError('');
+          setOpen(true);
+        }}
+      >
+        从素材库选择
+      </button>
+    </>
+  );
   return (
     <>
       <fieldset
-        className={'reference-picker' + (compact ? ' reference-picker-compact' : '')}
+        className={
+          'reference-picker' +
+          (compact ? ' reference-picker-compact' : '') +
+          (composer ? ' reference-picker-composer' : '')
+        }
         disabled={disabled || uploading}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -164,7 +201,7 @@ export default function ReferencePicker({
           if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
         }}
       >
-        <legend>
+        <legend className={composer ? 'sr-only' : undefined}>
           {compact ? (
             <>
               <span>参考图片</span>
@@ -176,41 +213,68 @@ export default function ReferencePicker({
             '参考图（可选）'
           )}
         </legend>
-        <p>
+        <p className={composer ? 'sr-only' : undefined}>
           {compact
             ? '最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'
             : 'JPEG、PNG、WebP，单张最多 10 MiB，最多 ' +
               maximum +
               ' 张。上传后保存到素材库，可重复使用。'}
         </p>
-        <div className="material-actions">
-          {compact ? (
-            <>
-              <button
-                type="button"
-                className="outline"
-                disabled={value.length >= maximum}
-                onClick={() => fileRef.current?.click()}
+        {composer ? (
+          <>
+            <details
+              className="reference-attach-menu"
+              ref={menuRef}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  menuRef.current?.removeAttribute('open');
+                  menuRef.current?.querySelector('summary')?.focus();
+                }
+              }}
+            >
+              <summary
+                aria-label="添加图片"
+                aria-disabled={disabled || uploading}
+                onClick={(e) => {
+                  if (disabled || uploading) e.preventDefault();
+                }}
               >
-                上传图片
-              </button>
-              {!open && fileInput}
-            </>
-          ) : (
-            <label className="reference-drop">上传参考图{!open && fileInput}</label>
-          )}
-          <button
-            type="button"
-            className="outline"
-            onClick={() => {
-              setDraft([...value]);
-              setError('');
-              setOpen(true);
-            }}
-          >
-            从素材库选择
-          </button>
-        </div>
+                <Icon name="plus" size={20} />
+              </summary>
+              <div className="reference-attach-actions">{actions}</div>
+            </details>
+            {!open && fileInput}
+          </>
+        ) : (
+          <div className="material-actions">
+            {compact ? (
+              <>
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={value.length >= maximum}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  上传图片
+                </button>
+                {!open && fileInput}
+              </>
+            ) : (
+              <label className="reference-drop">上传参考图{!open && fileInput}</label>
+            )}
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                setDraft([...value]);
+                setError('');
+                setOpen(true);
+              }}
+            >
+              从素材库选择
+            </button>
+          </div>
+        )}
         {!open && uploadProgress && <UploadProgress progress={uploadProgress} />}
         {!open && error && <p role="alert">{error}</p>}
         <div className="reference-thumbnails">
@@ -234,160 +298,166 @@ export default function ReferencePicker({
           ))}
         </div>
       </fieldset>
-      {open && (
-        <Modal
-          title="从素材库选择"
-          className="material-picker-modal"
-          busy={uploading}
-          onClose={() => setOpen(false)}
-        >
-          <h2>从素材库选择</h2>
-          <p className="muted">
-            选择图片作为本次生成的参考图。
-            {summary && ` ${storageSize(summary.usedBytes)} / ${storageSize(summary.quotaBytes)}`}
-          </p>
-          <div className="material-toolbar">
-            <div className="tabs" role="tablist" aria-label="选图来源">
-              {[
-                ['', '全部'],
-                ['UPLOAD', '上传图片'],
-                ['AIGC', 'AI 生成'],
-              ].map(([v, label]) => (
-                <button
-                  type="button"
-                  key={v}
-                  role="tab"
-                  aria-selected={source === v}
-                  onClick={() => {
-                    setSource(v!);
-                    setPage(1);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <form
-              className="material-search"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setQuery(search);
-                setPage(1);
-              }}
-            >
-              <input
-                aria-label="搜索参考素材"
-                placeholder="搜索素材名称"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <button className="outline">搜索</button>
-            </form>
-            <label className="material-upload outline">＋ 上传图片{fileInput}</label>
-          </div>
-          {error && <p role="alert">{error}</p>}
-          {uploadProgress && <UploadProgress progress={uploadProgress} />}
-          {!library ? (
-            <p role="status">正在加载素材…</p>
-          ) : !library.items.length ? (
-            <p className="empty">暂无可选素材</p>
-          ) : (
-            <MaterialGallery
-              items={library.items}
-              selected={draft.map((r) => r.id)}
-              onSelect={uploading ? undefined : select}
-            />
-          )}
-          <div className="material-pagination">
-            <button
-              type="button"
-              className="outline"
-              disabled={page <= 1 || uploading}
-              onClick={() => setPage(page - 1)}
-            >
-              上一页
-            </button>
-            <span>{page}</span>
-            <button
-              type="button"
-              className="outline"
-              disabled={!library || page * 20 >= library.total || uploading}
-              onClick={() => setPage(page + 1)}
-            >
-              下一页
-            </button>
-          </div>
-          <div className="material-selected-strip">
-            <strong>
-              已选 {draft.length} / {maximum} 张
-            </strong>
-            {draft.map((r, i) => (
-              <div
-                key={r.id}
-                draggable={!uploading}
-                onDragStart={() => {
-                  dragged.current = i;
-                }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
+      {open &&
+        createPortal(
+          <Modal
+            title="从素材库选择"
+            className="material-picker-modal"
+            busy={uploading}
+            onClose={() => setOpen(false)}
+          >
+            <h2>从素材库选择</h2>
+            <p className="muted">
+              选择图片作为本次生成的参考图。
+              {summary && ` ${storageSize(summary.usedBytes)} / ${storageSize(summary.quotaBytes)}`}
+            </p>
+            <div className="material-toolbar">
+              <div className="tabs" role="tablist" aria-label="选图来源">
+                {[
+                  ['', '全部'],
+                  ['UPLOAD', '上传图片'],
+                  ['AIGC', 'AI 生成'],
+                ].map(([v, label]) => (
+                  <button
+                    type="button"
+                    key={v}
+                    role="tab"
+                    aria-selected={source === v}
+                    onClick={() => {
+                      setSource(v!);
+                      setPage(1);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <form
+                className="material-search"
+                onSubmit={(e) => {
                   e.preventDefault();
-                  move(dragged.current, i);
+                  setQuery(search);
+                  setPage(1);
                 }}
               >
-                <span>{i + 1}</span>
-                {r.previewUrl && (
-                  <img src={r.previewUrl} alt={`已选素材 ${i + 1}`} referrerPolicy="no-referrer" />
-                )}
-                <button
-                  type="button"
-                  aria-label={`参考图 ${i + 1} 前移`}
-                  disabled={i === 0 || uploading}
-                  onClick={() => move(i, i - 1)}
+                <input
+                  aria-label="搜索参考素材"
+                  placeholder="搜索素材名称"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                <button className="outline">搜索</button>
+              </form>
+              <label className="material-upload outline">＋ 上传图片{fileInput}</label>
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {uploadProgress && <UploadProgress progress={uploadProgress} />}
+            {!library ? (
+              <p role="status">正在加载素材…</p>
+            ) : !library.items.length ? (
+              <p className="empty">暂无可选素材</p>
+            ) : (
+              <MaterialGallery
+                items={library.items}
+                selected={draft.map((r) => r.id)}
+                onSelect={uploading ? undefined : select}
+              />
+            )}
+            <div className="material-pagination">
+              <button
+                type="button"
+                className="outline"
+                disabled={page <= 1 || uploading}
+                onClick={() => setPage(page - 1)}
+              >
+                上一页
+              </button>
+              <span>{page}</span>
+              <button
+                type="button"
+                className="outline"
+                disabled={!library || page * 20 >= library.total || uploading}
+                onClick={() => setPage(page + 1)}
+              >
+                下一页
+              </button>
+            </div>
+            <div className="material-selected-strip">
+              <strong>
+                已选 {draft.length} / {maximum} 张
+              </strong>
+              {draft.map((r, i) => (
+                <div
+                  key={r.id}
+                  draggable={!uploading}
+                  onDragStart={() => {
+                    dragged.current = i;
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    move(dragged.current, i);
+                  }}
                 >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  aria-label={`参考图 ${i + 1} 后移`}
-                  disabled={i === draft.length - 1 || uploading}
-                  onClick={() => move(i, i + 1)}
-                >
-                  →
-                </button>
-                <button
-                  type="button"
-                  aria-label={`取消选择参考图 ${i + 1}`}
-                  disabled={uploading}
-                  onClick={() => setDraft(draft.filter((m) => m.id !== r.id))}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-          <footer className="material-picker-footer">
-            <small>选择已有素材不会重复占用空间，可拖动调整顺序。</small>
-            <button
-              type="button"
-              className="outline"
-              disabled={uploading}
-              onClick={() => setOpen(false)}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => {
-                onChange(draft);
-                setOpen(false);
-              }}
-            >
-              添加到参考图（{draft.length}）
-            </button>
-          </footer>
-        </Modal>
-      )}
+                  <span>{i + 1}</span>
+                  {r.previewUrl && (
+                    <img
+                      src={r.previewUrl}
+                      alt={`已选素材 ${i + 1}`}
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`参考图 ${i + 1} 前移`}
+                    disabled={i === 0 || uploading}
+                    onClick={() => move(i, i - 1)}
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`参考图 ${i + 1} 后移`}
+                    disabled={i === draft.length - 1 || uploading}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    →
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`取消选择参考图 ${i + 1}`}
+                    disabled={uploading}
+                    onClick={() => setDraft(draft.filter((m) => m.id !== r.id))}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+            <footer className="material-picker-footer">
+              <small>选择已有素材不会重复占用空间，可拖动调整顺序。</small>
+              <button
+                type="button"
+                className="outline"
+                disabled={uploading}
+                onClick={() => setOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => {
+                  onChange(draft);
+                  setOpen(false);
+                }}
+              >
+                添加到参考图（{draft.length}）
+              </button>
+            </footer>
+          </Modal>,
+          document.body,
+        )}
     </>
   );
 }

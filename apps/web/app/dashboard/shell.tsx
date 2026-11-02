@@ -19,6 +19,9 @@ interface DashboardState {
   revision: number;
   openSubscription(planId: string): void;
   openPayment(orderId: string): void;
+  agentSidebarHost: HTMLElement | null;
+  openNavigation(): void;
+  closeNavigation(): void;
 }
 const DashboardContext = createContext<DashboardState | null>(null);
 export function useDashboard() {
@@ -53,6 +56,9 @@ export default function DashboardShell({
   const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [paying, setPaying] = useState<string>();
+  const [agentSidebarHost, setAgentSidebarHost] = useState<HTMLDivElement | null>(null);
+  const [agentDrawerHost, setAgentDrawerHost] = useState<HTMLDivElement | null>(null);
+  const isAgent = path === '/dashboard/agent';
   const refresh = useCallback(async () => {
     const results = await Promise.allSettled([
       api<UserView>('/auth/me'),
@@ -127,27 +133,36 @@ export default function DashboardShell({
         )}
       </div>
     );
-  const sidebar = (
+  const sidebar = (mobile = false) => (
     <>
       <div className="sidebar-brand">
         <Brand />
       </div>
-      <p className="sidebar-label">工作台</p>
-      <nav className="sidebar-nav" aria-label="控制台导航">
-        {links.map((link) => (
-          <Link
-            href={link.href}
-            key={link.href}
-            className={link.href === '/dashboard/billing' ? 'billing-nav' : ''}
-            aria-current={path === link.href ? 'page' : undefined}
-            onClick={() => setDrawer(false)}
-          >
-            <Icon name={link.icon} />
-            <span>{link.label}</span>
-            {link.soon && <ComingBadge />}
-          </Link>
-        ))}
-      </nav>
+      {isAgent ? (
+        <div
+          className="agent-sidebar-slot"
+          ref={mobile ? setAgentDrawerHost : setAgentSidebarHost}
+        />
+      ) : (
+        <>
+          <p className="sidebar-label">工作台</p>
+          <nav className="sidebar-nav" aria-label="控制台导航">
+            {links.map((link) => (
+              <Link
+                href={link.href}
+                key={link.href}
+                className={link.href === '/dashboard/billing' ? 'billing-nav' : ''}
+                aria-current={path === link.href ? 'page' : undefined}
+                onClick={() => setDrawer(false)}
+              >
+                <Icon name={link.icon} />
+                <span>{link.label}</span>
+                {link.soon && <ComingBadge />}
+              </Link>
+            ))}
+          </nav>
+        </>
+      )}
       <div className="sidebar-bottom">
         <Link
           href="/dashboard/settings"
@@ -194,16 +209,23 @@ export default function DashboardShell({
         revision,
         openSubscription: setSelected,
         openPayment: setPaying,
+        agentSidebarHost: agentDrawerHost ?? agentSidebarHost,
+        openNavigation: () => setDrawer(true),
+        closeNavigation: () => setDrawer(false),
       }}
     >
-      <div className="console-shell">
+      <div className={'console-shell' + (isAgent ? ' agent-console' : '')}>
         <a href="#main-content" className="skip-link">
           跳至主内容
         </a>
-        <aside className="sidebar">{sidebar}</aside>
+        <aside className="sidebar">{sidebar()}</aside>
         {drawer && (
-          <Modal title="控制台导航" className="navigation-drawer" onClose={() => setDrawer(false)}>
-            {sidebar}
+          <Modal
+            title="控制台导航"
+            className={'navigation-drawer' + (isAgent ? ' agent-navigation-drawer' : '')}
+            onClose={() => setDrawer(false)}
+          >
+            {sidebar(true)}
           </Modal>
         )}
         <div className="console-body">

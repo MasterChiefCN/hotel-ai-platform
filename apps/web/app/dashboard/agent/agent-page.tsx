@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import {
@@ -8,19 +9,26 @@ import {
   type AgentCatalog,
   type AgentMemoryView,
   type AgentTaskView,
-  type SearchSource,
 } from '../../../../../packages/contracts/src/agent';
-import { operationText } from '../../../../../packages/contracts/src/operations';
-import { PageHeading, ErrorNotice, Skeleton, date, Icon } from '../../ui';
+import { ErrorNotice, Skeleton, date, Icon } from '../../ui';
 import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
+import MemoryEditor from './memory-editor';
+import RichText from './rich-text';
+import ArtifactPreview, {
+  ArtifactCard,
+  artifactGroups,
+  artifactName,
+  type Artifact,
+} from './artifacts';
 
 type TaskPage = {
   page: number;
   total: number;
   items: { id: string; title: string; updatedAt: string; status: string }[];
 };
+type Run = AgentTaskView['runs'][number];
 const active = ['QUEUED', 'RUNNING', 'WAITING_TOOL', 'RECONCILIATION'];
 const labels: Record<string, string> = {
   planner: '整理需求',
@@ -37,30 +45,9 @@ const labels: Record<string, string> = {
   web_search: '联网搜索',
   read_webpage: '阅读网页',
 };
-function CitedText({ text, sources }: { text: string; sources: SearchSource[] }) {
-  return (
-    <>
-      {text.split(/(\[\d{1,4}\])/g).map((part, i) => {
-        const n = /^\[(\d+)\]$/.exec(part),
-          source = n ? sources.find((s) => s.number === Number(n[1])) : undefined;
-        return source ? (
-          <a
-            key={i}
-            className="agent-citation"
-            href={source.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={source.title}
-            aria-label={'来源 ' + source.number + '：' + source.title}
-          >
-            {part}
-          </a>
-        ) : (
-          part
-        );
-      })}
-    </>
-  );
+function statusMessage(value: string) {
+  if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
+  return /^[A-Z][A-Z_]+$/.test(value) ? '此步骤未完成，请查看原请求状态或补充要求。' : value;
 }
 function readable(raw: string) {
   if (!raw.startsWith('{')) return raw;
@@ -75,173 +62,137 @@ function readable(raw: string) {
     .filter(Boolean)
     .join('\n\n');
 }
-function statusMessage(value: string) {
-  if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
-  return /^[A-Z][A-Z_]+$/.test(value) ? '此步骤未完成，请查看原请求状态或补充要求。' : value;
-}
-function MemoryEditor({
-  value,
-  onClose,
-  onSaved,
-}: {
-  value: AgentMemoryView;
-  onClose(): void;
-  onSaved(v: AgentMemoryView): void;
-}) {
-  const [groups, setGroups] = useState(['', '', '']);
-  const [extra, setExtra] = useState(value.facts),
-    [preferences, setPreferences] = useState(value.preferences.join('\n')),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const names = ['酒店名称与位置', '酒店定位与特色', '主要客群'];
-  async function save(clear = false) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const facts = clear
-        ? ''
-        : [...groups.map((v, i) => (v.trim() ? names[i] + '：' + v.trim() : '')), extra.trim()]
-            .filter(Boolean)
-            .join('\n');
-      const next = await api<AgentMemoryView>('/agent/memory', 'PATCH', {
-        ...value,
-        facts,
-        preferences: clear
-          ? []
-          : preferences
-              .split('\n')
-              .map((s) => s.trim())
-              .filter(Boolean),
-        onboardingDismissed: true,
-      });
-      onSaved(next);
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+function Execution({ run }: { run: Run }) {
+  const current = run.steps.find((s) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status));
+  const summary =
+    run.stopRequested && active.includes(run.status)
+      ? '正在停止后续步骤'
+      : active.includes(run.status) && current
+        ? (labels[current.name] ?? '处理任务')
+        : (agentStates[run.status] ?? '等待处理');
   return (
-    <Modal title="我的资料" onClose={onClose} busy={busy} className="agent-memory-modal">
-      <h2>我的资料</h2>
-      <p className="muted">
-        告诉助手酒店的位置、特色和客群，之后创作时会自动参考。所有项目均可留空。
-      </p>
-      {error && <ErrorNotice message={error} />}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <h3>酒店资料</h3>
-        {names.map((name, i) => (
-          <label key={name}>
-            {name}
-            <textarea
-              rows={2}
-              maxLength={600}
-              value={groups[i]}
-              placeholder={
-                [
-                  '酒店名称、所在城市或区域',
-                  '酒店类型、已确认的特色与服务',
-                  '亲子家庭、商务客或周末度假客',
-                ][i]
-              }
-              onChange={(e) => setGroups(groups.map((v, n) => (n === i ? e.target.value : v)))}
-            />
-          </label>
+    <details className="agent-execution">
+      <summary>
+        <span className={'agent-run-dot ' + run.status} />
+        <span>{summary}</span>
+        <small>{run.steps.length ? run.steps.length + ' 个步骤' : '任务状态'}</small>
+      </summary>
+      <ol className="agent-steps">
+        {run.steps.map((s) => (
+          <li key={s.id}>
+            <span className={'agent-step-mark ' + s.status}>
+              {s.status === 'SUCCEEDED' ? (
+                <Icon name="check" size={14} />
+              ) : s.status === 'FAILED' ? (
+                '!'
+              ) : (
+                '·'
+              )}
+            </span>
+            <span>
+              {labels[s.name] ?? '处理任务'}
+              <small>
+                {s.status === 'SUCCEEDED'
+                  ? '已完成'
+                  : s.status === 'FAILED'
+                    ? statusMessage(s.errorCode ?? 'FAILED')
+                    : s.status === 'RECONCILIATION'
+                      ? '等待核对'
+                      : s.status === 'CANCELLED'
+                        ? '已停止'
+                        : '处理中'}
+              </small>
+            </span>
+          </li>
         ))}
-        <label>
-          已有资料与其他信息
-          <textarea
-            rows={4}
-            maxLength={1600}
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-          />
-        </label>
-        <h3>创作偏好</h3>
-        <label>
-          品牌语气、常用风格或禁用词，每行一项
-          <textarea
-            rows={4}
-            maxLength={2400}
-            value={preferences}
-            placeholder="自然可信，不夸张宣传"
-            onChange={(e) => setPreferences(e.target.value)}
-          />
-        </label>
-        <div className="agent-actions">
-          <button className="primary" disabled={busy}>
-            保存资料
-          </button>
-          <button
-            type="button"
-            className="text-button danger"
-            disabled={busy}
-            onClick={() => void save(true)}
-          >
-            清空长期资料与偏好
-          </button>
-        </div>
-      </form>
-    </Modal>
+      </ol>
+    </details>
   );
 }
-export default function AgentPage() {
-  const { refresh, user } = useDashboard();
+
+export default function AgentWorkspace() {
+  const { refresh, user, agentSidebarHost, openNavigation, closeNavigation } = useDashboard();
   const [catalog, setCatalog] = useState<AgentCatalog>(),
-    [memory, setMemory] = useState<AgentMemoryView>(),
-    [history, setHistory] = useState<TaskPage>(),
-    [task, setTask] = useState<AgentTaskView>(),
+    [memory, setMemory] = useState<AgentMemoryView>();
+  const [history, setHistory] = useState<TaskPage>(),
+    [historyError, setHistoryError] = useState(''),
+    [page, setPage] = useState(1);
+  const [task, setTask] = useState<AgentTaskView>(),
     [taskId, setTaskId] = useState(''),
-    [showHistory, setShowHistory] = useState(false),
-    [page, setPage] = useState(1),
-    [message, setMessage] = useState(''),
+    [taskError, setTaskError] = useState('');
+  const [message, setMessage] = useState(''),
     [webSearch, setWebSearch] = useState(false),
-    [refs, setRefs] = useState<SelectedReference[]>([]),
-    [uploading, setUploading] = useState(false),
+    [refs, setRefs] = useState<SelectedReference[]>([]);
+  const [uploading, setUploading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
-    [editor, setEditor] = useState(false),
+    [notice, setNotice] = useState('');
+  const [editor, setEditor] = useState(false),
     [target, setTarget] = useState(''),
-    [tab, setTab] = useState('conversation'),
-    [filter, setFilter] = useState('all'),
+    [selectedId, setSelectedId] = useState(''),
+    [panel, setPanel] = useState(false);
+  const [compact, setCompact] = useState(false),
     [rename, setRename] = useState(false),
-    [title, setTitle] = useState('');
+    [title, setTitle] = useState(''),
+    [unseen, setUnseen] = useState(false);
   const alive = useRef(true),
     lock = useRef(false),
     requestKey = useRef(''),
-    pendingBody = useRef('');
+    pendingBody = useRef(''),
+    currentTaskId = useRef(''),
+    historySerial = useRef(0);
+  const input = useRef<HTMLTextAreaElement>(null),
+    scroller = useRef<HTMLDivElement>(null),
+    content = useRef<HTMLDivElement>(null),
+    follow = useRef(true),
+    root = useRef<HTMLElement>(null);
   const run = task?.runs.find((r) => active.includes(r.status)) ?? task?.runs[0],
     running = !!run && active.includes(run.status);
-  function navigate(id = '') {
-    window.history.pushState({}, '', id ? '?task=' + encodeURIComponent(id) : '/dashboard/agent');
+  const groups = artifactGroups(task?.artifacts ?? []),
+    selectedTarget = task?.artifacts.find((a) => a.id === target);
+
+  const loadHistory = useCallback(async (p: number) => {
+    const serial = ++historySerial.current;
+    try {
+      const next = await api<TaskPage>('/agent/tasks?page=' + p);
+      if (alive.current && serial === historySerial.current) {
+        if (p > 1 && !next.items.length) {
+          setPage(p - 1);
+          return;
+        }
+        setHistory(next);
+        setHistoryError('');
+      }
+    } catch (e) {
+      if (alive.current && serial === historySerial.current) setHistoryError(messageOf(e));
+    }
+  }, []);
+  function switchTask(id = '') {
+    currentTaskId.current = id;
+    follow.current = true;
     setTaskId(id);
     setTask(undefined);
+    setTaskError('');
     setTarget('');
-    setShowHistory(false);
+    setSelectedId('');
+    setPanel(false);
     setError('');
+    setNotice('');
+    setMessage('');
+    setRefs([]);
+    setWebSearch(false);
+    setUnseen(false);
+    closeNavigation();
   }
-  async function loadHistory(p = page) {
-    try {
-      const h = await api<TaskPage>('/agent/tasks?page=' + p);
-      if (alive.current) setHistory(h);
-    } catch (e) {
-      if (alive.current) setError(messageOf(e));
-    }
+  function navigate(id = '') {
+    if (busy || uploading) return;
+    window.history.pushState({}, '', id ? '?task=' + encodeURIComponent(id) : '/dashboard/agent');
+    switchTask(id);
+    if (!id) requestAnimationFrame(() => input.current?.focus());
   }
   useEffect(() => {
     alive.current = true;
-    const restore = () => {
-      setTaskId(new URLSearchParams(window.location.search).get('task') ?? '');
-      setTask(undefined);
-      setTarget('');
-    };
+    const restore = () => switchTask(new URLSearchParams(window.location.search).get('task') ?? '');
     restore();
     window.addEventListener('popstate', restore);
     void Promise.all([api<AgentCatalog>('/agent/catalog'), api<AgentMemoryView>('/agent/memory')])
@@ -254,37 +205,57 @@ export default function AgentPage() {
       .catch((e) => {
         if (alive.current) setError(messageOf(e));
       });
+    const media = matchMedia('(max-width: 1100px)'),
+      resize = () => setCompact(media.matches);
+    resize();
+    media.addEventListener('change', resize);
+    const shell = root.current?.closest<HTMLElement>('.agent-console');
+    const viewport = () =>
+      shell?.style.setProperty(
+        '--agent-viewport',
+        (window.visualViewport?.height ?? window.innerHeight) + 'px',
+      );
+    viewport();
+    window.visualViewport?.addEventListener('resize', viewport);
+    window.addEventListener('resize', viewport);
     return () => {
       alive.current = false;
+      historySerial.current++;
       window.removeEventListener('popstate', restore);
+      media.removeEventListener('change', resize);
+      window.visualViewport?.removeEventListener('resize', viewport);
+      window.removeEventListener('resize', viewport);
+      shell?.style.removeProperty('--agent-viewport');
     };
   }, []);
   useEffect(() => {
-    void loadHistory();
-  }, [page, showHistory]);
+    void loadHistory(page);
+  }, [page, loadHistory]);
   useEffect(() => {
     if (!taskId) return;
     let current = true;
+    const accept = (next: AgentTaskView) => {
+      if (current && next.id === currentTaskId.current) {
+        setTask((old) => (!old || next.revision >= old.revision ? next : old));
+        setTaskError('');
+      }
+    };
     void api<AgentTaskView>('/agent/tasks/' + taskId)
-      .then((v) => {
-        if (current) setTask(v);
-      })
+      .then(accept)
       .catch((e) => {
-        if (current) setError(messageOf(e));
+        if (current) setTaskError(messageOf(e));
       });
     const events = new EventSource('/api/v1/agent/tasks/' + taskId + '/events');
     events.addEventListener('state', (event) => {
       try {
-        const value = JSON.parse((event as MessageEvent<string>).data) as AgentTaskView;
-        if (current && value.id === taskId)
-          setTask((old) => (!old || value.revision >= old.revision ? value : old));
+        accept(JSON.parse((event as MessageEvent<string>).data) as AgentTaskView);
       } catch {
-        if (current) setError('任务状态读取失败，请刷新');
+        if (current) setTaskError('任务状态读取失败，请刷新');
       }
     });
     events.addEventListener('expired', () => {
       events.close();
-      if (current) setError('会话或任务状态已变化，请刷新');
+      if (current) setTaskError('会话或任务状态已变化，请刷新');
     });
     return () => {
       current = false;
@@ -292,17 +263,57 @@ export default function AgentPage() {
     };
   }, [taskId]);
   useEffect(() => {
-    if (task && !running) {
+    if (!task) return;
+    void loadHistory(page);
+    if (!running) {
       void refresh();
       void api<AgentMemoryView>('/agent/memory')
         .then((v) => {
-          if (alive.current) setMemory(v);
+          if (alive.current)
+            setMemory((old) =>
+              !old || (v.revision >= old.revision && v.profileRevision >= old.profileRevision)
+                ? v
+                : old,
+            );
         })
         .catch(() => {});
     }
   }, [task?.id, run?.status]);
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (follow.current && scroller.current)
+        scroller.current.scrollTop = scroller.current.scrollHeight;
+      else if (task) setUnseen(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [task?.revision, task?.id]);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      if (follow.current && scroller.current && taskId)
+        scroller.current.scrollTop = scroller.current.scrollHeight;
+    });
+    if (content.current) observer.observe(content.current);
+    if (scroller.current) observer.observe(scroller.current);
+    return () => observer.disconnect();
+  }, [taskId]);
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (field) {
+      field.style.height = 'auto';
+      field.style.height = Math.min(field.scrollHeight, 160) + 'px';
+    }
+  }, [message, taskId]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   async function submit() {
-    if (lock.current || uploading || !message.trim() || !catalog?.ready) return;
+    if (lock.current || uploading || !message.trim() || !catalog?.ready || (taskId && !task))
+      return;
+    const submittingId = taskId,
+      wasRunning = running;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -311,7 +322,7 @@ export default function AgentPage() {
       const body = {
           message: message.trim(),
           materialIds: refs.map((r) => r.id),
-          webSearch: webSearch && !!catalog?.searchEnabled,
+          webSearch: webSearch && !!catalog.searchEnabled,
           ...(target ? { targetArtifactId: target } : {}),
         },
         fingerprint = JSON.stringify({ taskId, ...body });
@@ -319,51 +330,62 @@ export default function AgentPage() {
         pendingBody.current = fingerprint;
         requestKey.current = crypto.randomUUID();
       }
-      const v = await api<AgentTaskView>(
+      const next = await api<AgentTaskView>(
         taskId ? '/agent/tasks/' + taskId + '/messages' : '/agent/tasks',
         'POST',
         { ...body, idempotencyKey: requestKey.current },
       );
-      if (!alive.current) return;
-      if (!taskId) navigate(v.id);
-      setTask(v);
+      if (!alive.current || currentTaskId.current !== submittingId) return;
+      if (!submittingId) {
+        window.history.pushState({}, '', '?task=' + encodeURIComponent(next.id));
+        currentTaskId.current = next.id;
+        setTaskId(next.id);
+      }
+      follow.current = true;
+      setTask((old) => (!old || next.revision >= old.revision ? next : old));
       setMessage('');
       setRefs([]);
       setTarget('');
+      setWebSearch(false);
       requestKey.current = '';
       pendingBody.current = '';
-      if (running) setNotice('补充要求已排队，将在当前步骤结束后处理');
-      setTab('conversation');
+      if (wasRunning) setNotice('补充要求已排队，将在当前步骤结束后处理');
+      void loadHistory(page);
     } catch (e) {
-      if (alive.current) setError(messageOf(e));
+      if (alive.current && currentTaskId.current === submittingId) setError(messageOf(e));
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);
     }
   }
   async function change(action: 'stop' | 'delete' | 'rename') {
-    if (!task || lock.current) return;
+    if (!task || lock.current || uploading) return;
+    const id = task.id;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
       await api(
-        '/agent/tasks/' + task.id + (action === 'stop' ? '/stop' : ''),
+        '/agent/tasks/' + id + (action === 'stop' ? '/stop' : ''),
         action === 'stop' ? 'POST' : action === 'delete' ? 'DELETE' : 'PATCH',
         action === 'rename' ? { title } : {},
       );
+      if (!alive.current || currentTaskId.current !== id) return;
       if (action === 'delete') {
-        navigate();
-        void loadHistory();
+        window.history.pushState({}, '', '/dashboard/agent');
+        switchTask();
       } else {
-        setTask(await api<AgentTaskView>('/agent/tasks/' + task.id));
+        const next = await api<AgentTaskView>('/agent/tasks/' + id);
+        if (alive.current && currentTaskId.current === id)
+          setTask((old) => (!old || next.revision >= old.revision ? next : old));
         setRename(false);
       }
+      void loadHistory(page);
     } catch (e) {
-      setError(messageOf(e));
+      if (alive.current) setError(messageOf(e));
     } finally {
       lock.current = false;
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
   async function copy(text: string) {
@@ -376,8 +398,8 @@ export default function AgentPage() {
   }
   async function download(id: string) {
     try {
-      const v = await api<{ url: string }>('/materials/' + id + '/download');
-      const a = document.createElement('a');
+      const v = await api<{ url: string }>('/materials/' + id + '/download'),
+        a = document.createElement('a');
       a.href = v.url;
       a.download = '智宿AI原图';
       a.rel = 'noopener';
@@ -386,457 +408,533 @@ export default function AgentPage() {
       setError(messageOf(e));
     }
   }
-  const composer = (
-    <form
-      className="agent-composer"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      {target && (
-        <div className="agent-target">
-          正在调整选中成果
-          <button type="button" className="text-button" onClick={() => setTarget('')}>
-            取消选择
+  function adjust(a: Artifact) {
+    setTarget(a.id);
+    if (compact) setPanel(false);
+    requestAnimationFrame(() => input.current?.focus());
+  }
+  function openArtifact(id: string) {
+    setSelectedId(id);
+    setPanel(true);
+  }
+
+  const navigation = (
+    <div className="agent-navigation">
+      <button className="agent-new-task" disabled={busy || uploading} onClick={() => navigate()}>
+        <Icon name="edit" size={18} />
+        新建对话
+        <Icon name="plus" size={16} />
+      </button>
+      <nav className="sidebar-nav agent-platform-links" aria-label="控制台导航">
+        <Link
+          href="/dashboard/agent"
+          aria-current="page"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate();
+          }}
+        >
+          <Icon name="bulb" />
+          智能助手
+        </Link>
+        <Link href="/dashboard/operations" onClick={closeNavigation}>
+          <Icon name="document" />
+          运营策划
+        </Link>
+        <Link href="/dashboard/visual-factory" onClick={closeNavigation}>
+          <Icon name="grid" />
+          视图工厂
+        </Link>
+        <Link href="/dashboard/materials" onClick={closeNavigation}>
+          <Icon name="image" />
+          素材库
+        </Link>
+      </nav>
+      <details className="agent-more-links">
+        <summary>更多功能</summary>
+        <Link href="/dashboard" onClick={closeNavigation}>
+          概览
+        </Link>
+        <Link href="/dashboard/announcements" onClick={closeNavigation}>
+          系统公告
+        </Link>
+        <Link href="/dashboard/billing" onClick={closeNavigation}>
+          订阅与积分
+        </Link>
+      </details>
+      <div className="agent-history-heading">
+        <h2>最近对话</h2>
+        <button
+          className="icon-button"
+          onClick={() => void loadHistory(page)}
+          aria-label="刷新对话记录"
+        >
+          <Icon name="refresh" size={14} />
+        </button>
+      </div>
+      <div className="agent-task-list">
+        {historyError ? (
+          <p role="alert">{historyError}</p>
+        ) : !history ? (
+          <p>正在读取对话…</p>
+        ) : !history.items.length ? (
+          <p>从一个想法开始创作</p>
+        ) : (
+          history.items.map((t) => (
+            <button
+              key={t.id}
+              className={'agent-history-item' + (t.id === taskId ? ' selected' : '')}
+              disabled={busy || uploading}
+              onClick={() => navigate(t.id)}
+              aria-current={t.id === taskId ? 'true' : undefined}
+              title={t.title + ' · ' + (agentStates[t.status] ?? t.status)}
+            >
+              <span>{t.title}</span>
+              <span
+                className={'agent-history-dot ' + t.status}
+                aria-label={agentStates[t.status] ?? t.status}
+              />
+            </button>
+          ))
+        )}
+      </div>
+      {history && history.total > 12 && (
+        <div className="agent-history-pagination">
+          <button
+            className="icon-button"
+            disabled={page === 1}
+            onClick={() => setPage(page - 1)}
+            aria-label="上一页对话"
+          >
+            ←
+          </button>
+          <span>第 {page} 页</span>
+          <button
+            className="icon-button"
+            disabled={page * 12 >= history.total}
+            onClick={() => setPage(page + 1)}
+            aria-label="下一页对话"
+          >
+            →
           </button>
         </div>
       )}
-      <label className="sr-only" htmlFor="agent-message">
-        创作需求
-      </label>
-      <textarea
-        id="agent-message"
-        rows={task ? 3 : 5}
-        maxLength={2500}
-        placeholder={task ? '继续描述你想调整的内容……' : '帮我用客房照片，做一套周末亲子推广内容……'}
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-      />
-      <ReferencePicker
-        compact
-        value={refs}
-        onChange={setRefs}
-        maximum={9}
-        disabled={busy}
-        onBusyChange={setUploading}
-      />
-      <div className="agent-actions">
-        {catalog?.searchEnabled && (
-          <label className="agent-search-toggle">
-            <input
-              type="checkbox"
-              checked={webSearch}
-              onChange={(e) => setWebSearch(e.target.checked)}
-              disabled={busy}
-            />
-            联网搜索
-          </label>
-        )}
-        <button type="button" className="text-button" onClick={() => setEditor(true)}>
-          我的资料
-        </button>
-        <button
-          className="primary"
-          disabled={busy || uploading || !message.trim() || !catalog?.ready}
-        >
-          {running ? '发送补充要求' : task ? '发送' : '开始创作'} <Icon name="arrow" size={16} />
-        </button>
-      </div>
-    </form>
-  );
-  return (
-    <div className="agent-page">
-      <PageHeading
-        title={task?.title ?? '智能助手'}
-        description={
-          task
-            ? (agentStates[run?.status ?? ''] ?? '正在读取任务')
-            : '描述你的目标，我来整理资料、创作文案与配图。'
-        }
+      <button
+        className="agent-memory-entry"
+        aria-label="我的资料"
+        onClick={() => {
+          closeNavigation();
+          setEditor(true);
+        }}
+        disabled={!memory}
       >
-        <div className="agent-actions">
-          <button
-            className="outline"
-            onClick={() => {
-              setShowHistory(!showHistory);
-              void loadHistory();
+        <Icon name="document" />
+        <span>
+          <strong>我的资料</strong>
+          <small>酒店信息与创作偏好</small>
+        </span>
+        <Icon name="arrow" size={14} />
+      </button>
+    </div>
+  );
+  const preview = (
+    <ArtifactPreview
+      artifacts={task?.artifacts ?? []}
+      sources={task?.sources ?? []}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      onAdjust={adjust}
+      onCopy={(text) => void copy(text)}
+      onDownload={(id) => void download(id)}
+      onClose={() => setPanel(false)}
+    />
+  );
+  const knownRuns = new Set(task?.runs.map((r) => r.id));
+  return (
+    <section
+      ref={root}
+      className={
+        'agent-page' +
+        (taskId ? ' agent-in-chat' : '') +
+        (panel && !compact ? ' agent-with-preview' : '')
+      }
+      aria-label="智能助手工作区"
+    >
+      {agentSidebarHost && createPortal(navigation, agentSidebarHost)}
+      <header className="agent-topbar">
+        <button
+          className="icon-button agent-navigation-trigger"
+          aria-label="打开导航"
+          onClick={openNavigation}
+        >
+          <Icon name="menu" />
+        </button>
+        <div className="agent-heading">
+          <h1 title={task?.title}>{task?.title ?? '智能助手'}</h1>
+          <span className="agent-task-status">
+            {task ? (agentStates[run?.status ?? ''] ?? '等待处理') : '智宿AI'}
+          </span>
+        </div>
+        <div className="agent-top-actions">
+          {task && (
+            <>
+              <button
+                className="text-button agent-results-trigger"
+                aria-label="成果"
+                aria-expanded={panel}
+                onClick={() => setPanel(!panel)}
+              >
+                <Icon name="panel" size={17} />
+                成果<span>{groups.length}</span>
+              </button>
+              <details className="agent-task-menu">
+                <summary aria-label="对话设置">
+                  <Icon name="more" />
+                </summary>
+                <div>
+                  <button
+                    disabled={busy || uploading}
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open');
+                      setTitle(task.title);
+                      setRename(true);
+                    }}
+                  >
+                    重命名对话
+                  </button>
+                  <button
+                    className="danger"
+                    disabled={busy || uploading}
+                    onClick={() => void change('delete')}
+                  >
+                    删除对话
+                  </button>
+                </div>
+              </details>
+            </>
+          )}
+        </div>
+      </header>
+      <div className="agent-workspace">
+        <div className="agent-conversation">
+          <div
+            className="agent-chat-scroll"
+            ref={scroller}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 80;
+              if (follow.current) setUnseen(false);
             }}
           >
-            任务记录
-          </button>
-          {task && (
-            <button className="outline" onClick={() => navigate()}>
-              新建任务
-            </button>
-          )}
-          {running && (
-            <button
-              className="outline"
-              disabled={busy || run?.stopRequested}
-              onClick={() => void change('stop')}
-            >
-              {run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
-            </button>
-          )}
-        </div>
-      </PageHeading>
-      {error && <ErrorNotice message={error} />}
-      <div role="status" aria-live="polite">
-        {notice}
-      </div>
-      {catalog && !catalog.ready && (
-        <p className="agent-info">智能助手尚未配置就绪，请联系管理员。你仍可完善酒店资料。</p>
-      )}
-      {!catalog && !error && <Skeleton label="正在加载智能助手" />}
-      {showHistory ? (
-        <section className="agent-history">
-          <h2>任务记录</h2>
-          {history?.items.length === 0 && <p className="muted">还没有任务，从一个想法开始创作。</p>}
-          {history?.items.map((t) => (
-            <button className="agent-task-row" key={t.id} onClick={() => navigate(t.id)}>
-              <span>
-                {t.title}
-                <small>{date(t.updatedAt)}</small>
-              </span>
-              <span>
-                {agentStates[t.status] ?? t.status} <Icon name="arrow" size={16} />
-              </span>
-            </button>
-          ))}
-          {history && history.total > 12 && (
-            <div className="agent-pagination">
-              <button className="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
-                上一页
-              </button>
-              <span>第 {page} 页</span>
-              <button
-                className="outline"
-                disabled={page * 12 >= history.total}
-                onClick={() => setPage(page + 1)}
-              >
-                下一页
-              </button>
+            <div className="agent-chat-content" ref={content}>
+              {catalog && !catalog.ready && (
+                <p className="agent-info">
+                  智能助手尚未配置就绪，请联系管理员。你仍可完善酒店资料。
+                </p>
+              )}
+              {!catalog && !error && <Skeleton label="正在加载智能助手" />}
+              {taskError && (
+                <ErrorNotice message={taskError} retry={() => window.location.reload()} />
+              )}
+              {taskId && !task && !taskError ? (
+                <Skeleton label="正在读取对话" />
+              ) : !taskId ? (
+                <div className="agent-welcome">
+                  <span className="agent-welcome-mark">
+                    <Icon name="bulb" size={28} />
+                  </span>
+                  <p>你好，{user.displayName ?? user.username}</p>
+                  <h2>今天，为酒店创造些什么？</h2>
+                  <p>从一个想法，到文案、方案和配图。</p>
+                </div>
+              ) : (
+                task && (
+                  <div className="agent-timeline">
+                    {task.messages
+                      .filter((m) => !m.runId || !knownRuns.has(m.runId))
+                      .map((m) => (
+                        <div className={'agent-message ' + m.role} key={m.id}>
+                          <RichText text={m.content} sources={task.sources} />
+                        </div>
+                      ))}
+                    {[...task.runs].reverse().map((r) => (
+                      <section
+                        className="agent-turn"
+                        key={r.id}
+                        data-run-id={r.id}
+                        aria-label={'创作批次：' + date(r.createdAt)}
+                      >
+                        {task.messages
+                          .filter((m) => m.runId === r.id && m.role === 'user')
+                          .map((m) => (
+                            <div className="agent-message user" key={m.id}>
+                              <p>{m.content}</p>
+                            </div>
+                          ))}
+                        <div className="agent-assistant-label">
+                          <Icon name="bulb" size={19} />
+                          智宿AI
+                        </div>
+                        <Execution run={r} />
+                        {task.messages
+                          .filter((m) => m.runId === r.id && m.role !== 'user')
+                          .map((m) => (
+                            <div className="agent-message assistant" key={m.id}>
+                              <RichText text={m.content} sources={task.sources} />
+                              <button
+                                className="icon-button agent-copy-message"
+                                aria-label="复制回复"
+                                onClick={() => void copy(m.content)}
+                              >
+                                <Icon name="copy" size={15} />
+                              </button>
+                            </div>
+                          ))}
+                        {r.errorCode && <p className="agent-info">{statusMessage(r.errorCode)}</p>}
+                        {r.steps
+                          .filter(
+                            (s) =>
+                              s.status === 'WAITING' &&
+                              s.preview &&
+                              ['generate_copy', 'revise_copy'].includes(s.name),
+                          )
+                          .map((s) => (
+                            <div className="agent-stream" key={s.id}>
+                              <p>{labels[s.name]}中…</p>
+                              <RichText text={readable(s.preview)} sources={task.sources} />
+                            </div>
+                          ))}
+                        <div className="agent-artifact-list">
+                          {task.artifacts
+                            .filter((a) => a.runId === r.id)
+                            .map((a) => (
+                              <ArtifactCard key={a.id} artifact={a} onOpen={openArtifact} />
+                            ))}
+                        </div>
+                      </section>
+                    ))}
+                    {task.sources.length > 0 && (
+                      <details className="agent-sources">
+                        <summary>
+                          <Icon name="globe" size={15} />
+                          本对话参考来源 · {task.sources.length}
+                        </summary>
+                        <ol>
+                          {task.sources.map((s) => (
+                            <li key={s.id}>
+                              <a href={s.url} target="_blank" rel="noopener noreferrer">
+                                [{s.number}] {s.title} ↗
+                              </a>
+                              <small>
+                                {new URL(s.url).hostname}
+                                {s.publishedAt ? ' · 发布于 ' + date(s.publishedAt) : ''} · 检索于{' '}
+                                {date(s.retrievedAt)}
+                              </small>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
+                  </div>
+                )
+              )}
             </div>
-          )}
-        </section>
-      ) : task ? (
-        <>
-          <div className="agent-task-tools">
+          </div>
+          {unseen && task && (
             <button
-              className="text-button"
+              className="agent-jump-latest outline"
               onClick={() => {
-                setTitle(task.title);
-                setRename(true);
+                follow.current = true;
+                setUnseen(false);
+                scroller.current?.scrollTo({
+                  top: scroller.current.scrollHeight,
+                  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'instant'
+                    : 'smooth',
+                });
               }}
             >
-              重命名任务
+              <Icon name="down" size={14} />
+              回到最新内容
             </button>
-            <button
-              className="text-button danger"
-              disabled={busy}
-              onClick={() => void change('delete')}
-            >
-              删除记录
-            </button>
-          </div>
-          <div className="tabs agent-mobile-tabs">
-            <button
-              className={tab === 'conversation' ? 'active' : ''}
-              onClick={() => setTab('conversation')}
-            >
-              对话
-            </button>
-            <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
-              成果
-            </button>
-          </div>
-          <div className="agent-workspace">
-            <section
-              className={
-                'agent-panel agent-chat ' + (tab === 'conversation' ? 'mobile-selected' : '')
-              }
-            >
-              <h2>需求与对话</h2>
-              <div className="agent-messages">
-                {task.messages.map((m) => (
-                  <div key={m.id} className={'agent-message ' + m.role}>
-                    <span className="agent-avatar">
-                      {m.role === 'user' ? (
-                        (user.displayName ?? user.username).slice(0, 1)
-                      ) : (
-                        <Icon name="bulb" size={18} />
-                      )}
-                    </span>
-                    <div>
-                      <p>
-                        <CitedText text={m.content} sources={task.sources} />
-                      </p>
-                      <small>{date(m.createdAt)}</small>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {run && (
-                <ol className="agent-steps" aria-label="执行步骤">
-                  {run.steps.map((s) => (
-                    <li key={s.id}>
-                      <span className={'agent-step-mark ' + s.status}>
-                        {s.status === 'SUCCEEDED' ? '✓' : s.status === 'FAILED' ? '!' : '·'}
-                      </span>
-                      <span>
-                        {labels[s.name] ?? '处理任务'}
-                        <small>
-                          {s.status === 'SUCCEEDED'
-                            ? '已完成'
-                            : s.status === 'FAILED'
-                              ? statusMessage(s.errorCode ?? '未完成')
-                              : s.status === 'RECONCILIATION'
-                                ? '等待核对'
-                                : '处理中'}
-                        </small>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {run?.errorCode && <p className="agent-info">{statusMessage(run.errorCode)}</p>}
-              {task.sources.length > 0 && (
-                <details className="agent-sources" open>
-                  <summary>参考来源 · {task.sources.length}</summary>
-                  <ol>
-                    {task.sources.map((s) => (
-                      <li key={s.id} id={'source-' + s.number}>
-                        <a href={s.url} target="_blank" rel="noopener noreferrer">
-                          [{s.number}] {s.title} ↗
-                        </a>
-                        <small>
-                          {new URL(s.url).hostname}
-                          {s.publishedAt ? ' · 发布于 ' + date(s.publishedAt) : ''} · 检索于{' '}
-                          {date(s.retrievedAt)}
-                        </small>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              )}
-              {composer}
-            </section>
-            <section
-              className={
-                'agent-panel agent-results ' + (tab === 'results' ? 'mobile-selected' : '')
-              }
-            >
-              <div className="agent-results-heading">
-                <h2>创作成果</h2>
-                <Link href="/dashboard/materials">查看素材库 ↗</Link>
-              </div>
-              <div className="tabs">
-                {[
-                  ['all', '全部成果'],
-                  ['copy', '文案'],
-                  ['image', '图片'],
-                ].map(([v, label]) => (
-                  <button
-                    key={v}
-                    className={filter === v ? 'active' : ''}
-                    onClick={() => setFilter(v!)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {!task.artifacts.length && (
-                <p className="muted">
-                  {running ? '正在整理需求，成果将逐步显示在这里。' : '本任务还没有生成成果。'}
-                </p>
-              )}
-              {task.artifacts
-                .filter((a) => filter === 'all' || (filter === 'copy' ? a.operation : a.visual))
-                .map((a) => (
-                  <article
-                    className={'agent-artifact ' + (target === a.id ? 'selected' : '')}
-                    key={a.id}
-                  >
-                    {a.operation ? (
-                      <>
-                        <div className="agent-artifact-heading">
-                          <strong>{a.operation.template.name}</strong>
-                          <span>V{a.operation.sequence}</span>
-                        </div>
-                        <h3>{a.operation.output?.title ?? '文案结果'}</h3>
-                        {a.operation.output?.sections.map((s, i) => (
-                          <section key={i}>
-                            <strong>{s.heading}</strong>
-                            <p>
-                              <CitedText text={s.body} sources={task.sources} />
-                            </p>
-                          </section>
-                        ))}
-                        {!a.operation.output && <pre>{a.operation.rawText}</pre>}
-                        <div className="agent-actions">
-                          <button
-                            className="outline"
-                            onClick={() =>
-                              void copy(
-                                a.operation!.output
-                                  ? operationText(a.operation!.output)
-                                  : a.operation!.rawText,
-                              )
-                            }
-                          >
-                            复制文案
-                          </button>
-                          <Link
-                            className="outline"
-                            href={
-                              '/dashboard/operations?creation=' +
-                              a.operationCreationId +
-                              '&revision=' +
-                              a.operation.id
-                            }
-                          >
-                            在运营策划中打开 ↗
-                          </Link>
-                          <button
-                            className="text-button"
-                            onClick={() => {
-                              setTarget(a.id);
-                              setTab('conversation');
-                            }}
-                          >
-                            调整此文案
-                          </button>
-                        </div>
-                      </>
-                    ) : a.visual ? (
-                      <>
-                        <div className="agent-artifact-heading">
-                          <strong>{a.visual.template.name}</strong>
-                          <span>V{a.visual.sequence}</span>
-                        </div>
-                        {a.visual.thumbnailUrl ? (
-                          <img src={a.visual.thumbnailUrl} alt="生成图片预览" />
-                        ) : (
-                          <p className="muted">图片已删除或暂不可用</p>
-                        )}
-                        <div className="agent-actions">
-                          <button
-                            className="outline"
-                            disabled={!a.visual.generation.assets.some((m) => m.available)}
-                            onClick={() =>
-                              void download(
-                                a.visual!.generation.assets.find((m) => m.available)!.id,
-                              )
-                            }
-                          >
-                            下载原图
-                          </button>
-                          <Link
-                            className="outline"
-                            href={
-                              '/dashboard/visual-factory?creation=' +
-                              a.visualCreationId +
-                              '&revision=' +
-                              a.visual.id
-                            }
-                          >
-                            在视图工厂中打开 ↗
-                          </Link>
-                          <button
-                            className="text-button"
-                            onClick={() => {
-                              setTarget(a.id);
-                              setTab('conversation');
-                            }}
-                          >
-                            调整此图片
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <p className="muted">原创作已删除</p>
-                    )}
-                  </article>
-                ))}
-              {run?.steps
-                .filter((s) => s.status === 'WAITING' && s.preview)
-                .map((s) => (
-                  <section className="agent-stream" key={s.id}>
-                    <h3>{labels[s.name]}中…</h3>
-                    <pre>{readable(s.preview)}</pre>
-                  </section>
-                ))}
-            </section>
-          </div>
-        </>
-      ) : taskId ? (
-        <Skeleton label="正在读取任务" />
-      ) : (
-        <>
-          <div className="agent-welcome">
-            <p>你好，{user.displayName ?? user.username}</p>
-            <h2>从一个想法，开始一整套创作</h2>
-          </div>
-          {memory && !memory.onboardingDismissed && (
-            <section className="agent-onboarding">
-              <div>
-                <h3>让助手更了解你的酒店</h3>
-                <p>
-                  告诉我酒店的位置、特色和主要客群，之后创作时我会自动参考。你也可以先开始，稍后补充。
-                </p>
-              </div>
-              <div className="agent-actions">
-                <button className="outline" onClick={() => setEditor(true)}>
-                  完善酒店资料
-                </button>
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    void api<AgentMemoryView>('/agent/memory', 'PATCH', {
-                      ...memory,
-                      onboardingDismissed: true,
-                    })
-                      .then(setMemory)
-                      .catch((e) => setError(messageOf(e)));
-                  }}
-                >
-                  稍后填写
-                </button>
-              </div>
-            </section>
           )}
-          {composer}
-          <div className="agent-starters">
-            {[
-              ['活动推广', '帮我设计一套酒店周末推广内容。'],
-              ['内容改写', '帮我把下面的文案改得更自然：'],
-              ['图片创作', '帮我结合客房照片制作一张宣传图片。'],
-            ].map(([name, prompt]) => (
-              <button key={name} className="agent-starter" onClick={() => setMessage(prompt!)}>
-                <Icon name={name === '图片创作' ? 'image' : 'document'} />
-                <strong>{name}</strong>
-                <Icon name="arrow" size={16} />
-              </button>
-            ))}
-          </div>
-          <section className="agent-history">
-            <div className="agent-results-heading">
-              <h2>最近任务</h2>
-              <button className="text-button" onClick={() => setShowHistory(true)}>
-                查看全部 →
-              </button>
-            </div>
-            {history?.items.slice(0, 4).map((t) => (
-              <button className="agent-task-row" key={t.id} onClick={() => navigate(t.id)}>
-                <span>{t.title}</span>
+          <div className="agent-compose-region">
+            {error && <ErrorNotice message={error} />}
+            {selectedTarget && (
+              <div className="agent-target">
+                <Icon name="edit" size={16} />
                 <span>
-                  {agentStates[t.status] ?? t.status} <Icon name="arrow" size={16} />
+                  正在调整：{artifactName(selectedTarget)} · V
+                  {selectedTarget.operation?.sequence ?? selectedTarget.visual?.sequence}
                 </span>
-              </button>
-            ))}
-          </section>
-        </>
+                <button
+                  className="icon-button"
+                  onClick={() => setTarget('')}
+                  aria-label="取消调整目标"
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </div>
+            )}
+            <div className="agent-composer">
+              <label className="sr-only" htmlFor="agent-message">
+                创作需求
+              </label>
+              <textarea
+                ref={input}
+                id="agent-message"
+                rows={2}
+                maxLength={2500}
+                placeholder={task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    e.keyCode !== 229
+                  ) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+              />
+              <div className="agent-composer-toolbar">
+                <ReferencePicker
+                  composer
+                  value={refs}
+                  onChange={setRefs}
+                  maximum={9}
+                  disabled={busy}
+                  onBusyChange={setUploading}
+                />
+                {catalog?.searchEnabled && (
+                  <label className={'agent-search-toggle' + (webSearch ? ' selected' : '')}>
+                    <input
+                      type="checkbox"
+                      checked={webSearch}
+                      onChange={(e) => setWebSearch(e.target.checked)}
+                      disabled={busy}
+                    />
+                    <Icon name="globe" size={15} />
+                    联网搜索
+                  </label>
+                )}
+                <button
+                  className="icon-button agent-composer-memory"
+                  aria-label="编辑酒店资料"
+                  onClick={() => setEditor(true)}
+                  disabled={!memory}
+                >
+                  <Icon name="document" size={18} />
+                </button>
+                <div className="agent-send-actions">
+                  {running && (
+                    <button
+                      className="icon-button agent-stop"
+                      disabled={busy || run?.stopRequested}
+                      onClick={() => void change('stop')}
+                      aria-label={run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
+                      title={run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
+                    >
+                      <Icon name="stop" size={15} />
+                    </button>
+                  )}
+                  {(!running || message.trim()) && (
+                    <button
+                      className="agent-send"
+                      aria-label={running ? '发送补充要求' : task ? '发送' : '开始创作'}
+                      title={running ? '发送补充要求' : '发送'}
+                      disabled={
+                        busy ||
+                        uploading ||
+                        !message.trim() ||
+                        !catalog?.ready ||
+                        !!(taskId && !task)
+                      }
+                      onClick={() => void submit()}
+                    >
+                      <Icon name="up" size={19} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="agent-composer-caption">
+              <span>
+                {memory?.facts || memory?.preferences.length ? (
+                  <>
+                    <Icon name="check" size={13} />
+                    已使用酒店资料与偏好
+                  </>
+                ) : (
+                  '随时可以在「我的资料」中补充酒店信息'
+                )}
+              </span>
+              <span>Enter 发送 · Shift + Enter 换行</span>
+            </div>
+            {!taskId && (
+              <>
+                <div className="agent-starters">
+                  {[
+                    ['活动策划', '把营销想法变成执行方案', '帮我设计一套酒店周末推广内容。'],
+                    ['内容改写', '适合小红书、社群与短视频', '帮我把下面的文案改得更自然：'],
+                    ['图片创作', '让酒店实景更有吸引力', '帮我结合客房照片制作一张宣传图片。'],
+                  ].map(([name, description, prompt]) => (
+                    <button
+                      className="agent-starter"
+                      key={name}
+                      onClick={() => {
+                        setMessage(prompt!);
+                        input.current?.focus();
+                      }}
+                    >
+                      <Icon name={name === '图片创作' ? 'image' : 'document'} />
+                      <strong>{name}</strong>
+                      <small>{description}</small>
+                      <Icon name="external" size={14} />
+                    </button>
+                  ))}
+                </div>
+                {memory && !memory.onboardingDismissed && (
+                  <div className="agent-onboarding">
+                    <div>
+                      <h3>让助手更了解你的酒店</h3>
+                      <p>补充位置、特色与客群，创作时会自动参考。</p>
+                    </div>
+                    <button className="text-button" onClick={() => setEditor(true)}>
+                      完善酒店资料
+                    </button>
+                    <button
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => {
+                        void api<AgentMemoryView>('/agent/memory', 'PATCH', {
+                          ...memory,
+                          onboardingDismissed: true,
+                        })
+                          .then(setMemory)
+                          .catch((e) => setError(messageOf(e)));
+                      }}
+                    >
+                      稍后填写
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        {panel && !compact && preview}
+      </div>
+      <div className="agent-notice" role="status" aria-live="polite">
+        {notice}
+      </div>
+      {panel && compact && (
+        <Modal title="创作成果预览" className="agent-preview-modal" onClose={() => setPanel(false)}>
+          {preview}
+        </Modal>
       )}
       {editor && memory && (
         <MemoryEditor
@@ -850,8 +948,8 @@ export default function AgentPage() {
         />
       )}
       {rename && (
-        <Modal title="重命名任务" onClose={() => setRename(false)} busy={busy}>
-          <h2>重命名任务</h2>
+        <Modal title="重命名对话" onClose={() => setRename(false)} busy={busy}>
+          <h2>重命名对话</h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -859,7 +957,7 @@ export default function AgentPage() {
             }}
           >
             <label>
-              任务名称
+              对话名称
               <input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
             </label>
             <button className="primary" disabled={busy || !title.trim()}>
@@ -868,6 +966,6 @@ export default function AgentPage() {
           </form>
         </Modal>
       )}
-    </div>
+    </section>
   );
 }

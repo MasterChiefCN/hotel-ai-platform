@@ -204,6 +204,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(task.artifacts, JSON.stringify(task.runs)).toHaveLength(2);
     expect(task.artifacts.some((v) => v.operation)).toBe(true);
     expect(task.artifacts.some((v) => v.visual)).toBe(true);
+    expect(task.artifacts.every((v) => v.runId === task.runs[0]!.id)).toBe(true);
+    expect(task.messages.every((m) => m.runId === task.runs[0]!.id)).toBe(true);
     const before = u.state.calls.length;
     await write(user, '/agent/tasks', body);
     await a.runner.tick();
@@ -234,6 +236,16 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
     expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(calls);
     expect(task.artifacts.find((v) => v.operation?.sequence === 2)).toBeTruthy();
+    const revised = task.artifacts.find((v) => v.operation?.sequence === 2)!;
+    expect(revised.runId).toBe(task.runs[0]!.id);
+    expect(
+      task.messages
+        .filter((m) => m.runId === revised.runId)
+        .some((m) => m.role === 'user' && m.content.includes('更自然')),
+    ).toBe(true);
+    expect(task.artifacts.filter((v) => v.visual).every((v) => v.runId !== revised.runId)).toBe(
+      true,
+    );
     const planning = u.state.calls
       .filter((c) => Array.isArray((c.body as { tools?: unknown })?.tools))
       .at(-1)!;

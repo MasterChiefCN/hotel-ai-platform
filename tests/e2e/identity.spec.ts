@@ -2560,7 +2560,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   page,
   browser,
 }, testInfo) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   // Reuse the preceding admin session instead of spending another login rate-limit slot.
   if (assistantAdminState) {
     await page.context().addCookies(assistantAdminState.cookies);
@@ -2648,6 +2648,18 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await memory.getByLabel('品牌语气、常用风格或禁用词，每行一项').fill('自然可信，不夸张');
     await memory.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(memory).toBeHidden();
+    await user.getByRole('button', { name: '活动策划' }).click();
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
+      '帮我设计一套酒店周末推广内容。',
+    );
+    await user
+      .getByLabel('创作需求', { exact: true })
+      .dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(user).toHaveURL(web + '/dashboard/agent');
+    await user.getByLabel('创作需求', { exact: true }).fill('');
+    await user.getByLabel('添加图片', { exact: true }).click();
+    await expect(user.getByRole('button', { name: '从素材库选择', exact: true })).toBeVisible();
+    await user.getByLabel('添加图片', { exact: true }).press('Escape');
     for (const width of [1440, 390]) {
       await user.setViewportSize({ width, height: 1000 });
       await expect
@@ -2689,16 +2701,18 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user
       .getByLabel('创作需求', { exact: true })
       .fill('做一篇小红书文案和一张周末亲子宣传图，不写价格');
-    await user.getByRole('button', { name: /开始创作/ }).click();
+    await user.getByLabel('创作需求', { exact: true }).press('Enter');
     await expect(user.locator('.agent-artifact')).toHaveCount(2, { timeout: 30000 });
-    await expect(user.locator('.page-heading')).toContainText('已完成');
+    await expect(user.locator('.agent-task-status')).toContainText('已完成');
+    await expect(user.locator('.agent-preview')).toHaveCount(0);
     const taskUrl = user.url();
     await user.reload();
     await expect(user.locator('.agent-artifact')).toHaveCount(2);
-    const copy = user
-      .locator('.agent-artifact')
-      .filter({ has: user.getByRole('button', { name: '调整此文案', exact: true }) });
-    await copy.getByRole('button', { name: '调整此文案', exact: true }).click();
+    const copy = user.locator('.agent-artifact').filter({ hasText: '文案' });
+    await copy.getByRole('button').click();
+    await expect(user.locator('.agent-preview')).toBeVisible();
+    await user.getByRole('button', { name: '调整此文案', exact: true }).click();
+    await expect(user.locator('.agent-target')).toContainText('V1');
     const target = await user.evaluate(async () => {
       const id = new URLSearchParams(location.search).get('task');
       const t = await (await fetch('/api/v1/agent/tasks/' + id)).json();
@@ -2720,10 +2734,16 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.getByLabel('创作需求', { exact: true }).fill('只调整文案更自然，图片保持原样');
     await user.getByRole('button', { name: '发送', exact: true }).click();
     await expect(user.locator('.agent-artifact')).toHaveCount(3, { timeout: 30000 });
-    await expect(user.locator('.page-heading')).toContainText('已完成');
-    for (const width of [1440, 768, 390, 360]) {
+    await expect(user.locator('.agent-task-status')).toContainText('已完成');
+    await user.getByLabel('成果版本', { exact: true }).selectOption({ label: 'V2' });
+    await expect(user.getByRole('link', { name: '在运营策划中打开' })).toHaveAttribute(
+      'href',
+      /revision=/,
+    );
+    await expect(user.locator('.agent-turn')).toHaveCount(2);
+    for (const width of [1440, 1024, 768, 390, 320]) {
       await user.setViewportSize({ width, height: 1000 });
-      if (width < 801) await user.getByRole('button', { name: '成果', exact: true }).click();
+      await expect(user.locator('.agent-preview')).toBeVisible();
       await expect
         .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -2735,12 +2755,15 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.setViewportSize({ width: 1440, height: 1000 });
     await user.goto(taskUrl);
     await expect(user.locator('.agent-artifact')).toHaveCount(3);
-    await user.getByRole('button', { name: '新建任务', exact: true }).click();
+    await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await user.getByRole('checkbox', { name: '联网搜索', exact: true }).check();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
       data: [
         { tools: [{ name: 'web_search', arguments: { query: '杭州文旅公开活动' } }] },
-        { content: '可以参考杭州文旅公开活动安排周末推广[1]。以主办方公告为准。' },
+        {
+          content:
+            '## 周末推广建议\n\n可以参考杭州文旅公开活动安排周末推广[1]。以主办方公告为准。\n\n**执行要点**\n- 使用已确认的酒店特色\n- 不编造活动权益\n\n<script>window.agentUnsafe = true</script>\n\n[危险链接](javascript:alert(1))',
+        },
       ],
     });
     await user
@@ -2752,7 +2775,11 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       'href',
       'https://www.example.com/events',
     );
-    await expect(user.locator('.page-heading')).toContainText('已完成');
+    await expect(user.locator('.agent-task-status')).toContainText('已完成');
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).not.toBeChecked();
+    await expect(user.getByRole('heading', { name: '周末推广建议', exact: true })).toBeVisible();
+    await expect(user.locator('.agent-rich-text script')).toHaveCount(0);
+    await expect(user.locator('.agent-rich-text a[href^="javascript:"]')).toHaveCount(0);
     const searchUrl = user.url();
     for (const width of [1440, 768, 390, 360]) {
       await user.setViewportSize({ width, height: 1000 });
@@ -2766,6 +2793,12 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     }
     await user.goto(searchUrl);
     await expect(user.locator('.agent-sources a')).toHaveCount(2);
+    await user.setViewportSize({ width: 390, height: 800 });
+    await user.getByRole('button', { name: '打开导航', exact: true }).click();
+    const navigation = user.getByRole('dialog', { name: '控制台导航', exact: true });
+    await expect(navigation.getByRole('button', { name: '新建对话', exact: true })).toBeVisible();
+    await navigation.getByRole('button', { name: '关闭窗口', exact: true }).click();
+    await expect(user.getByRole('button', { name: '打开导航', exact: true })).toBeFocused();
     const ledger = await (await user.request.get(web + '/api/v1/billing/ledger')).json();
     expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
   } finally {

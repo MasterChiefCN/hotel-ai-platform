@@ -446,7 +446,14 @@ export class AgentPlatform {
             visualCreationId = r.creationId;
           }
         }
-        return { id: a.id, operation, visual, operationCreationId, visualCreationId };
+        return {
+          id: a.id,
+          runId: a.runId,
+          operation,
+          visual,
+          operationCreationId,
+          visualCreationId,
+        };
       }),
     );
     return {
@@ -457,6 +464,7 @@ export class AgentPlatform {
       sources: await this.search.sources(userId, id),
       messages: t.messages.map((m) => ({
         id: m.id,
+        runId: t.runs.find((run) => m.key.startsWith(run.id + ':'))?.id ?? null,
         role: m.role,
         content: this.open<string>(m.id, m.encryptedContent),
         createdAt: m.createdAt.toISOString(),

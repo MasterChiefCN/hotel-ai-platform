@@ -2,6 +2,15 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 const paths = {
+  plus: 'M12 5v14M5 12h14',
+  up: 'M12 20V4m-6 6 6-6 6 6',
+  down: 'M12 4v16m-6-6 6 6 6-6',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  panel: 'M3 4h18v16H3zM15 4v16',
+  globe: 'M3 12h18M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0c5 5 5 13 0 18-5-5-5-13 0-18Z',
+  copy: 'M8 8h13v13H8zM16 8V3H3v13h5',
+  stop: 'M6 6h12v12H6z',
+  edit: 'm4 16-1 5 5-1L21 7l-5-5L4 16Zm10-12 5 5',
   users:
     'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M16 3a4 4 0 0 1 0 8',
   arrow: 'M4 12h16m-6-6 6 6-6 6',

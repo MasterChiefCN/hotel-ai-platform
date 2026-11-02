@@ -37,6 +37,7 @@ export interface AgentMemoryView {
   onboardingDismissed: boolean;
 }
 export const agentStates: Record<string, string> = {
+  FOLLOWUP: '补充要求已排队',
   QUEUED: '等待处理',
   RUNNING: '执行中',
   WAITING_TOOL: '等待生成结果',
@@ -53,7 +54,13 @@ export interface AgentTaskView {
   revision: number;
   updatedAt: string;
   sources: SearchSource[];
-  messages: { id: string; role: string; content: string; createdAt: string }[];
+  messages: {
+    id: string;
+    runId: string | null;
+    role: string;
+    content: string;
+    createdAt: string;
+  }[];
   runs: {
     id: string;
     status: string;
@@ -71,6 +78,7 @@ export interface AgentTaskView {
   }[];
   artifacts: {
     id: string;
+    runId: string;
     operation: OperationRevision | null;
     visual: VisualRevisionView | null;
     operationCreationId: string | null;
