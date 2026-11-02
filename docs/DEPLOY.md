@@ -60,7 +60,7 @@ bash deploy.sh update --tag sha-完整提交SHA --dir /opt/hotel-ai
 
 对于本基线创建的新安装，升级前先下载仓库最新版 `deploy.sh` 覆盖原入口，再执行 update；可以同时通过 --web-origin / --admin-origin 修正外部入口。已有数据库密码、加密密钥、账号和数据保留，已初始化的平台不会再次开放管理员创建。
 
-更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version，并归档已有本地存储卷到 local-storage.tar.gz。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
+更新先拉取并检查镜像与端口，然后停止应用写入，使用数据库容器里的 pg_dump 创建 custom 格式备份，并用 pg_restore --list 校验；保存旧 .env、Compose 和 deployed-version，并归档已有本地存储卷到 local-storage.tar.gz。卷列表必须完整读取后再判断是否存在 storage_data，查询失败直接终止，不能被当作无文件卷跳过备份。之后执行迁移、启动与验证。成功后才提交新的 .env 和版本记录。
 
 备份保存在 backups/<UTC时间-随机后缀>/database.dump，均限制访问权限。更新期间会有短暂停机。数据库或本地文件备份失败则终止更新；应用可能已停止，请先诊断，不要删除配置或卷。
 

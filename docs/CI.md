@@ -14,7 +14,7 @@
 2. 检出、安装 Node.js 24 / pnpm 11.25.0，以 frozen lockfile 安装依赖。
 3. 初始化测试配置与随机密钥，生成 Prisma Client；检查格式、Bash 语法和 ShellCheck。
 4. 校验 Prisma 模型、ESLint 和全部应用 TypeScript。
-5. `pnpm test`：111 项配置、存储、密码/加密、健康 API、自然月边界、微信 RSA/AES/账单、整数金额、品牌邮件模板、并发客户端、图片上传进度及 CI 镜像拉取测试。
+5. `pnpm test`：116 项配置、存储、密码/加密、健康 API、自然月边界、微信 RSA/AES/账单、整数金额、品牌邮件模板、并发客户端、图片上传进度、CI 镜像拉取及部署备份测试。
 6. `pnpm test:integration`：228 项（本机无 TEST_REDIS_URL 与真实 TEST_DATABASE_URL 时 2 项跳过），执行二十四份迁移，验证 68 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种注册模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、旧工作空间/酒店接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。新增九张参考图、文本看图免预算配置、固定图片单价、十种 1K 尺寸和默认 auto、无前置估算的一键生成、完成后并发实际扣费/零费率/余额不足扣完后正常完成及次月不追扣、旧价格排队任务与追加迁移回填测试。另直接执行 Compose 身份冒烟脚本验证 API 契约，避免仅在镜像构建后才发现请求字段过时。
 7. `pnpm build`：编译 API/Worker、Next.js 和 Vite 后台。
 8. 通过 Prisma 正式迁移入口应用两份基线与追加计费、存储、公告、生成、微信、密码恢复、COS 域名、参考图 SQL 到临时 public schema；连续两次 seed，验证幂等。
@@ -75,6 +75,8 @@ verify 成功后构建并加载 server、web、admin 三个 linux/amd64 镜像�
 COS 使用模拟 SDK，不访问腾讯云；SMTP 使用本机协议，不投递外部邮箱；普通 CI 不调用真实 LLM、图片或支付渠道。文本/图片生成、实际用量计价、私有素材、超时核对、微信 Native 与交易日账单对账已实现；真实商户验收、在线退款、资金对账、供应商模型账单自动拉取、OTA、负载测试和覆盖率门槛待实现。
 
 ## CI 失败记录
+
+2026-11-02，修复 [CI run 41419440233](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/41419440233) 的安装器文件备份缺失。verify、镜像构建和 Compose 冒烟通过，更新仅生成数据库备份，随后缺失 local-storage.tar.gz 的断言失败。部署脚本以 `dc config --volumes | grep -Fxq storage_data` 判断文件卷，匹配后消费者提前关闭管道，生产者可能因 SIGPIPE 失败；在 pipefail 下整条管道为假，备份被静默跳过。改为先完整捕获卷列表，查询失败终止，再做精确匹配。新增五项直接执行实际备份函数的回归：长卷列表稳定复现原故障、真实 tar 归档还原字节、配置查询失败、归档/校验失败中止，以及无文件卷配置的数据库备份。生命周期脚本追加只记录失败行号和退出码的诊断，不输出命令或凭据；原有真实容器归档/数据库恢复及迁移失败门槛保留。
 
 2026-11-02，排查 [合并 PR #1 后的 CI](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/41387654771)：verify（含真实 PostgreSQL/Redis、浏览器）与三个镜像构建、Compose 启动及代理/Worker 冒烟均通过，失败在安装器生命周期的真实备份恢复。pg_restore 清空会话 search_path，OperationNode 的 CHECK 调用 PL/pgSQL 函数时，找不到未限定 schema 的辅助函数，返回 42883。追加迁移为三个校验函数固定 pg_catalog 与实际所属 schema 的函数局部搜索路径，不修改旧迁移、函数体或恢复失败门槛。新增两项常规集成回归：空 search_path 下回填四种节点规则，以及非法日期仍被 CHECK 拒绝；修复前复现同一错误，修复后通过。完整 Docker/pg_dump/pg_restore 链仍由原生命周期验证执行。
 

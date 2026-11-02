@@ -264,7 +264,7 @@ check_ports() {
 }
 
 backup_database() {
-  local backup timestamp
+  local backup timestamp volumes
   timestamp="$(date -u +%Y%m%dT%H%M%SZ)-$(random_hex 4)"
   backup="$DEPLOY_DIR/backups/$timestamp"
   mkdir -p "$backup"
@@ -277,7 +277,10 @@ backup_database() {
   [[ -s $backup/database.dump.partial ]] || die 'Database backup is empty.'
   dc exec -T postgres pg_restore --list < "$backup/database.dump.partial" >/dev/null
   mv -- "$backup/database.dump.partial" "$backup/database.dump"
-  if dc config --volumes | grep -Fxq storage_data; then
+  # Read the producer to completion: grep -q can cause SIGPIPE under pipefail.
+  # Query errors must abort the update, rather than silently skipping file backup.
+  volumes=$(dc config --volumes)
+  if grep -Fxq storage_data <<< "$volumes"; then
     dc run --rm -T --no-deps --entrypoint tar api -C /app/data/storage -czf - . > "$backup/local-storage.tar.gz.partial"
     dc run --rm -T --no-deps --entrypoint tar api -tzf - < "$backup/local-storage.tar.gz.partial" >/dev/null
     mv -- "$backup/local-storage.tar.gz.partial" "$backup/local-storage.tar.gz"

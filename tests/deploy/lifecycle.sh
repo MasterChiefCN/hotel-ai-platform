@@ -18,7 +18,13 @@ cleanup() {
   docker rm -f hotel-ai-port-conflict >/dev/null 2>&1 || true
   if [[ -f $CONFLICT/compose.yaml ]]; then docker compose --env-file "$CONFLICT/.env" -p hotel-ai-port-check -f "$CONFLICT/compose.yaml" down --remove-orphans; fi
 }
+on_error() {
+  local code=$?
+  printf 'Installer lifecycle failed at line %s (exit %s).\n' "$1" "$code" >&2
+  exit "$code"
+}
 trap cleanup EXIT
+trap 'on_error "$LINENO"' ERR
 
 # Only deploy.sh is present. Secrets, template and all state must be generated.
 [[ $(find "$INSTALL" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]]
