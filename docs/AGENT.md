@@ -58,7 +58,7 @@ SearchRequest 是独立搜索结算凭据，成功结果、计价、实扣、免
 
 接口新增 GET/PATCH /api/v1/admin/agent/search/settings、GET /api/v1/admin/agent/search/requests，沿用管理员会话、CSRF、限流、revision 与审计。用户沿用原任务/SSE 接口，catalog 提供 searchEnabled、提交增加 webSearch，detail 增加真实 sources。搜索配置与费用独立于模型渠道。
 
-协议依据：[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)。普通 CI 使用本机 HTTP 供应商夹具和真实 Pi 循环，不访问真实付费搜索。部署需第二十一份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表，并统一更新 API/Worker/两个前端；默认搜索未启用，管理员自行配置真实 Key 后启用。
+协议依据：[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)。普通 CI 使用本机 HTTP 供应商夹具和真实 Pi 循环，不访问真实付费搜索。部署需第二十三份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表，并统一更新 API/Worker/两个前端；默认搜索未启用，管理员自行配置真实 Key 后启用。
 
 ## 积分、容量与上限
 
@@ -70,7 +70,7 @@ SearchRequest 是独立搜索结算凭据，成功结果、计价、实扣、免
 
 ## 数据库与部署
 
-追加第二十份迁移 202611020001_agent，新增八张表，总计 64 张业务表：AgentSettings、AgentConfigVersion、AgentMemory、AgentTask、AgentRun、AgentStep、AgentMessage、AgentArtifact。包含同用户外键、唯一活跃运行、成果来源请求一致性、不可变发布/消息/成果，以及不可回退的删除/次数/停止标记。旧迁移不改写。
+追加第二十二份迁移 202611020001_agent，新增八张表，总计 64 张业务表：AgentSettings、AgentConfigVersion、AgentMemory、AgentTask、AgentRun、AgentStep、AgentMessage、AgentArtifact。包含同用户外键、唯一活跃运行、成果来源请求一致性、不可变发布/消息/成果，以及不可回退的删除/次数/停止标记。旧迁移不改写。
 
 升级须应用全部迁移，并统一更新 API、Worker、用户端和后台。默认助手未发布启用；管理员在「智能助手」选择支持工具调用的规划模型及文案/图片模型，保存并发布。
 

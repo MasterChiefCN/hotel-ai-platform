@@ -16,6 +16,8 @@ import {
   type OperationsProfile,
   type OperationOutput,
   type OperationRevision,
+  type OperationNode,
+  type OperationNodeDate,
 } from '../../../../../packages/contracts/src/operations';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { PageHeading, ErrorNotice, Skeleton, date, Icon } from '../../ui';
@@ -34,6 +36,34 @@ const empty: OperationForm = {
   values: {},
   materialIds: [],
 };
+const nodeCount = 4;
+interface MarketingNode {
+  key: string;
+  name: string;
+  when: string;
+  text: string;
+  brief: string;
+}
+/** 具体日期由后端按当前年份换算，这里只显示并取最近的几个。 */
+function nodeWhen(date: OperationNodeDate) {
+  if (date.active) return '进行中';
+  const days = date.daysFromToday;
+  return `${days === 0 ? '今天' : days + '天后'} · ${date.month}月${date.day}日`;
+}
+/** 旧版接口没有 date 字段，缺字段等于没有日期，直接不上首页而不是让它炸掉整页。 */
+function buildMarketingNodes(nodes: OperationNode[]): MarketingNode[] {
+  return nodes
+    .filter((n): n is OperationNode & { date: OperationNodeDate } => n.date != null)
+    .sort((a, b) => a.date.daysFromToday - b.date.daysFromToday)
+    .slice(0, nodeCount)
+    .map((n) => ({
+      key: n.id,
+      name: n.name,
+      when: nodeWhen(n.date),
+      text: n.description,
+      brief: n.brief ?? '',
+    }));
+}
 function previewText(raw: string) {
   return [...raw.matchAll(/"(?:title|body|narration)"\s*:\s*"((?:\\.|[^"\\])*)/g)]
     .map((m) => {
@@ -49,6 +79,7 @@ function previewText(raw: string) {
 export default function OperationsPage() {
   const { refresh, summary } = useDashboard();
   const [catalog, setCatalog] = useState<OperationsCatalog>(),
+    [rail, setRail] = useState<MarketingNode[]>(),
     [profile, setProfile] = useState<OperationsProfile>({ facts: '', revision: 0 }),
     [profileOpen, setProfileOpen] = useState(false),
     [profileFacts, setProfileFacts] = useState('');
@@ -81,8 +112,7 @@ export default function OperationsPage() {
     historySerial = useRef(0),
     lock = useRef(false),
     key = useRef(''),
-    catalogRef = useRef<OperationsCatalog>(undefined),
-    profileRef = useRef<OperationsProfile>({ facts: '', revision: 0 });
+    catalogRef = useRef<OperationsCatalog>(undefined);
   const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1);
   const template = catalog?.templates.find((t) => t.scene === scene),
     model = catalog?.models.find((m) => m.id === form.modelId),
@@ -128,7 +158,6 @@ export default function OperationsPage() {
       templateVersionId: t?.versionId ?? '',
       modelId: id,
       style: t?.defaultStyle ?? '',
-      facts: profileRef.current.facts,
       values: topic ? { topic } : {},
       materialIds: [],
       platform:
@@ -254,7 +283,6 @@ export default function OperationsPage() {
       .then(([c, p]) => {
         if (!alive.current || token !== bootstrap.current) return;
         catalogRef.current = c;
-        profileRef.current = p;
         setCatalog(c);
         setProfile(p);
         void restore(c);
@@ -274,6 +302,9 @@ export default function OperationsPage() {
       window.removeEventListener('popstate', pop);
     };
   }, []);
+  useEffect(() => {
+    if (catalog) setRail(buildMarketingNodes(catalog.nodes));
+  }, [catalog]);
   useEffect(() => {
     void loadHistory().catch((e) => {
       if (alive.current) setError(messageOf(e));
@@ -338,6 +369,7 @@ export default function OperationsPage() {
         {
           form: {
             ...form,
+            facts: profile.facts,
             templateVersionId: template.versionId,
             values: Object.fromEntries(
               template.fields
@@ -429,18 +461,16 @@ export default function OperationsPage() {
         }
       >
         <div className="operation-actions">
-          {!scene && (
-            <button
-              className="button outline"
-              disabled={busy}
-              onClick={() => {
-                setProfileFacts(profile.facts);
-                setProfileOpen(true);
-              }}
-            >
-              常用资料
-            </button>
-          )}
+          <button
+            className="button outline"
+            disabled={busy}
+            onClick={() => {
+              setProfileFacts(profile.facts);
+              setProfileOpen(true);
+            }}
+          >
+            常用资料
+          </button>
           <button
             className="button outline"
             disabled={busy || uploading}
@@ -539,19 +569,23 @@ export default function OperationsPage() {
               <section className="panel operation-nodes">
                 <h2>营销节点</h2>
                 <div>
-                  {catalog.nodes.map((n) => (
+                  {rail?.map((n) => (
                     <button
                       disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
                       className="operation-node"
-                      key={n.id}
+                      key={n.key}
                       onClick={() => {
                         start('marketing', catalog, n.name);
+                        if (n.brief) {
+                          change({ values: { topic: n.name, requirements: n.brief } });
+                          setMore(true);
+                        }
                         url('scene=marketing');
                       }}
                     >
                       <strong>{n.name}</strong>
-                      <small>{n.month === null ? '自定时间' : `${n.month}月${n.day}日`}</small>
-                      <span>{n.description}</span>
+                      <small>{n.when}</small>
+                      {n.text && <span>{n.text}</span>}
                     </button>
                   ))}
                   <button
@@ -715,28 +749,15 @@ export default function OperationsPage() {
           <div className="operation-workspace" data-view={mobileTab}>
             <section className="panel operation-settings">
               <h2>{work ? '下一版创作设置' : '创作设置'}</h2>
+              <p className="operation-settings-note">
+                {profile.facts
+                  ? '内容基于常用资料生成，资料没写的不编。'
+                  : '还没有填写常用资料，点右上角的「常用资料」补充。'}
+              </p>
               {!template ? (
                 <p>此场景已停用，仍可查看和编辑历史内容。</p>
               ) : (
                 <fieldset disabled={busy || uploading || !!running}>
-                  <label>
-                    酒店真实资料
-                    <textarea
-                      rows={3}
-                      maxLength={1600}
-                      value={form.facts}
-                      onChange={(e) => change({ facts: e.target.value })}
-                      placeholder="填写实际房型、设施与服务；也可不填。"
-                    />
-                  </label>
-                  {profile.facts && (
-                    <button
-                      className="text-button"
-                      onClick={() => change({ facts: profile.facts })}
-                    >
-                      使用常用资料
-                    </button>
-                  )}
                   {template.fields
                     .filter(
                       (f) =>
@@ -1141,11 +1162,11 @@ export default function OperationsPage() {
       {profileOpen && (
         <Modal title="常用资料" busy={busy} onClose={() => setProfileOpen(false)}>
           <h2>常用资料</h2>
-          <p>保存本账号常用的酒店真实卖点，下次创作时预填。</p>
+          <p className="muted">保存一次，之后每次创作都直接使用。</p>
           <label>
             酒店资料
             <textarea
-              rows={9}
+              rows={8}
               maxLength={1600}
               value={profileFacts}
               disabled={busy}
@@ -1153,7 +1174,7 @@ export default function OperationsPage() {
             />
           </label>
           <button
-            className="button"
+            className="button full-width"
             disabled={busy}
             onClick={() =>
               void action(async () => {
@@ -1161,7 +1182,7 @@ export default function OperationsPage() {
                   facts: profileFacts,
                   revision: profile.revision,
                 });
-                profileRef.current = p;
+                invalidate();
                 setProfile(p);
                 setProfileOpen(false);
                 setNotice('常用资料已保存');
@@ -1185,7 +1206,7 @@ export default function OperationsPage() {
             />
           </label>
           <button
-            className="button"
+            className="button full-width"
             disabled={busy || !title.trim()}
             onClick={() =>
               void action(async () => {

@@ -2377,6 +2377,14 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await profile.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(profile).toBeHidden();
     await user.screenshot({ path: testInfo.outputPath('operations-home.png'), fullPage: true });
+    const node = user.locator('.operation-node').first();
+    const nodeTitle = await node.locator('strong').innerText();
+    await expect(node.locator('small')).toHaveText(/进行中|今天|\d+天后/);
+    await node.click();
+    await expect(user.getByLabel('创作主题')).toHaveValue(nodeTitle);
+    await expect(user.getByLabel('补充要求')).not.toHaveValue('');
+    await expect(user.getByLabel('酒店真实资料', { exact: true })).toHaveCount(0);
+    await user.goto(`${web}/dashboard/operations`);
     const calls: string[] = [];
     user.on('request', (req) => {
       const path = new URL(req.url()).pathname;
@@ -2393,9 +2401,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       .filter({ hasText: '营销活动' })
       .getByRole('button', { name: '开始创作 →' })
       .click();
-    await expect(user.getByLabel('酒店真实资料')).toHaveValue(
-      '真实亲子房，含双早；没有接送和赠品。',
-    );
+    await expect(user.getByText('内容基于常用资料生成，资料没写的不编。')).toBeVisible();
     let releaseCatalog!: () => void;
     const catalogReleased = new Promise<void>((resolve) => {
       releaseCatalog = resolve;
@@ -2449,12 +2455,16 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     }
     await expect(result).toContainText('已完成');
     await expect(result.getByRole('heading', { name: '酒店营销方案', exact: true })).toBeVisible();
+    const creationId = new URL(user.url()).searchParams.get('creation')!;
+    const savedWork = await (
+      await user.request.get(`${web}/api/v1/operations/creations/${creationId}`)
+    ).json();
+    expect(savedWork.revisions[0].form.facts).toBe('真实亲子房，含双早；没有接送和赠品。');
     await expect(result.locator('.operation-stream')).toHaveCount(0);
     await expect
       .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
     await user.setViewportSize({ width: 1440, height: 1000 });
-    const creationId = new URL(user.url()).searchParams.get('creation')!;
     expect(calls).toHaveLength(1);
     const charged = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())
       .available;

@@ -1,8 +1,10 @@
 # 数据库设计
 
-联网搜索追加第二十一份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表。AgentRun 锁定搜索配置版本；搜索请求经同用户外键和触发器匹配运行/步骤及单价，单独保存成功、空结果、失败与实际扣款。配置版本、完成后的搜索凭据与正文不可改写，所有历史不可删除。搜索和模型共用账户锁、批次分配及 SETTLE 流水，SearchRequest 为搜索结算凭据，CreditReservation 保持原模型用途。网页引用只属于本人任务，详见 AGENT.md。
+运营内容更新追加 `202610310001_operations_content_config` 与 `202611010001_operation_node_rules` 两份迁移，合并后共二十三份迁移、68 张业务表。前者仅为仍停留初始版本的默认模板追加并启用新配置，已发布的自定义版本、默认模型和草稿保留；后者增加 OperationNode.rule/brief 与完整 JSON 日期约束，新增 21 个节日/区间节点，共 25 条。已有冬季节点公历日期保留，仅无日期节点转为默认冬季区间。节点按北京时间换算，不依赖服务器时区；历史作品继续原模板版本，见 OPERATIONS.md。
 
-智能助手追加第二十份迁移 202611020001_agent，增加八张 Agent 表，总计 64 张业务表。事实复用 OperationsProfile，偏好/引导按用户保存；任务、运行、步骤、消息与成果有同用户外键，成果版本匹配原请求。每用户唯一活跃运行，发布/消息/成果不可改写，删除/计数/停止不可回退。见 AGENT.md。
+联网搜索追加第二十三份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表。AgentRun 锁定搜索配置版本；搜索请求经同用户外键和触发器匹配运行/步骤及单价，单独保存成功、空结果、失败与实际扣款。配置版本、完成后的搜索凭据与正文不可改写，所有历史不可删除。搜索和模型共用账户锁、批次分配及 SETTLE 流水，SearchRequest 为搜索结算凭据，CreditReservation 保持原模型用途。网页引用只属于本人任务，详见 AGENT.md。
+
+智能助手追加第二十二份迁移 202611020001_agent，增加八张 Agent 表，总计 64 张业务表。事实复用 OperationsProfile，偏好/引导按用户保存；任务、运行、步骤、消息与成果有同用户外键，成果版本匹配原请求。每用户唯一活跃运行，发布/消息/成果不可改写，删除/计数/停止不可回退。见 AGENT.md。
 
 运营策划新增第十九份迁移 202610290001_operations，总计 56 张业务表。OperationsProfile 保存本人加密常用资料；OperationNode 管理营销节点；OperationTemplate/OperationTemplateVersion 管理草稿/发布；OperationCreation/OperationRevision 保存作品、父版本、AI/编辑来源、唯一操作与加密快照。SQL 约束场景、同用户请求/作品、父版本先后、文本模型类型、历史不可变及删除不可撤回。VisualCreation 增加可空运营来源，同用户复合外键与触发器保护归属和不可变性。旧数据与迁移不改写，见 OPERATIONS.md。
 

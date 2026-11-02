@@ -10,11 +10,15 @@ import type {
   AdminOperationTemplate,
   OperationBrief,
   OperationCreation,
+  OperationNode,
+  OperationNodeDate,
+  OperationNodeRule,
   OperationPage,
   OperationRevision,
   OperationsCatalog,
   OperationsProfile,
 } from '../../contracts/src/operations';
+import { nodeRuleSchema } from '../../contracts/src/operations';
 import {
   configSchema,
   formSchema,
@@ -25,6 +29,7 @@ import {
   compileOperationPrompt,
   baseText,
 } from './templates';
+import { nodeDateOf } from './nodes';
 function fail(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -43,6 +48,47 @@ function templateView(t: OperationTemplate, v: OperationTemplateVersion) {
     version: v.version,
     ...config,
   };
+}
+/** Prisma 把 JSON 列的 NULL 读成 DbNull，规则字段统一收成 null 或已校验的规则。 */
+function readRule(value: unknown): OperationNodeRule | null {
+  if (value === null || value === undefined || value === Prisma.DbNull || value === Prisma.JsonNull)
+    return null;
+  return nodeRuleSchema.parse(value);
+}
+function nodeView(node: {
+  id: string;
+  name: string;
+  description: string;
+  month: number | null;
+  day: number | null;
+  brief: string | null;
+  rule: unknown;
+  enabled: boolean;
+  sort: number;
+  revision: number;
+}): OperationNode {
+  const rule = readRule(node.rule);
+  return {
+    id: node.id,
+    name: node.name,
+    description: node.description,
+    month: node.month,
+    day: node.day,
+    brief: node.brief,
+    rule,
+    enabled: node.enabled,
+    sort: node.sort,
+    revision: node.revision,
+    date: safeNodeDate({ month: node.month, day: node.day, rule }),
+  };
+}
+/** 月日与规则都换不出具体日期的节点不上首页，保存时直接挡掉。 */
+function safeNodeDate(node: Parameters<typeof nodeDateOf>[0]): OperationNodeDate | null {
+  try {
+    return nodeDateOf(node);
+  } catch {
+    return null;
+  }
 }
 const snapshotSchema = z.object({
   form: formSchema,
@@ -82,7 +128,7 @@ export class Operations {
     return {
       templates: templates.map((t) => templateView(t, t.currentVersion!)),
       models: models.filter((m) => m.kind === 'text'),
-      nodes,
+      nodes: nodes.map(nodeView),
     };
   }
   async profile(userId: string): Promise<OperationsProfile> {
@@ -586,8 +632,11 @@ export class Operations {
       sections: q.config.sections,
     };
   }
-  async nodes() {
-    return this.db.operationNode.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+  async nodes(): Promise<OperationNode[]> {
+    const rows = await this.db.operationNode.findMany({
+      orderBy: [{ sort: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map(nodeView);
   }
   async saveNode(userId: string, sessionId: string, id: string, body: unknown) {
     const q = read(
@@ -598,6 +647,8 @@ export class Operations {
           description: z.string().trim().max(200),
           month: z.number().int().min(1).max(12).nullable(),
           day: z.number().int().min(1).max(31).nullable(),
+          rule: nodeRuleSchema.nullable(),
+          brief: z.string().trim().max(600).nullable(),
           enabled: z.boolean(),
           sort: z.number().int().min(0).max(1000),
         })
@@ -607,15 +658,23 @@ export class Operations {
           (q) =>
             q.month === null ||
             new Date(Date.UTC(2000, q.month - 1, q.day!)).getUTCMonth() === q.month - 1,
-        ),
+        )
+        .refine((q) => q.rule === null || q.month === null),
       body,
     );
+    if ((q.rule !== null || q.month !== null) && safeNodeDate(q) === null)
+      fail('节点日期无法换算，请检查月日或日期规则');
+    const { revision, rule, brief, ...data } = q;
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId, true);
-      const { revision, ...data } = q;
       const changed = await tx.operationNode.updateMany({
         where: { id, revision },
-        data: { ...data, revision: { increment: 1 } },
+        data: {
+          ...data,
+          brief: brief === '' ? null : brief,
+          rule: rule === null ? Prisma.DbNull : rule,
+          revision: { increment: 1 },
+        },
       });
       if (!changed.count) fail('节点不存在或已变化，请刷新', 409);
       await tx.auditLog.create({

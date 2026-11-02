@@ -991,6 +991,8 @@ model OperationNode {
   description String  @db.VarChar(200)
   month       Int?
   day         Int?
+  rule        Json?
+  brief       String? @db.VarChar(600)
   enabled     Boolean @default(true)
   sort        Int     @default(0)
   revision    Int     @default(1)
