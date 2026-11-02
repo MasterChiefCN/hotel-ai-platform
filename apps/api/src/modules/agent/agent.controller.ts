@@ -1,0 +1,160 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import {
+  CsrfGuard,
+  SessionGuard,
+  PlatformGuard,
+  type AuthRequest,
+} from '../identity/security.service';
+import { parse, uuid } from '../validation';
+import { AgentService } from './agent.service';
+
+const page = (q: unknown) =>
+  parse(z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }).strict(), q).page;
+@Controller('agent')
+@UseGuards(CsrfGuard, SessionGuard)
+export class AgentController {
+  constructor(@Inject(AgentService) readonly service: AgentService) {}
+  @Get('catalog') catalog() {
+    return this.service.platform.catalog();
+  }
+  @Get('memory') memory(@Req() req: AuthRequest) {
+    return this.service.platform.memory(req.identity.user.id);
+  }
+  @Patch('memory') async saveMemory(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.saveMemory(req.identity.user.id, req.identity.session.id, body);
+  }
+  @Get('tasks') list(@Req() req: AuthRequest, @Query() q: unknown) {
+    return this.service.platform.list(req.identity.user.id, page(q));
+  }
+  @Post('tasks') async submit(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.submit(req.identity.user.id, req.identity.session.id, body);
+  }
+  @Get('tasks/:id') detail(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.service.platform.detail(req.identity.user.id, uuid(id));
+  }
+  @Post('tasks/:id/messages') async message(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.submit(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+      uuid(id),
+    );
+  }
+  @Post('tasks/:id/stop') async stop(@Req() req: AuthRequest, @Param('id') id: string) {
+    await this.service.limit(req);
+    return this.service.platform.change(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      'stop',
+    );
+  }
+  @Patch('tasks/:id') async rename(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.change(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      'rename',
+      body,
+    );
+  }
+  @Delete('tasks/:id') async remove(@Req() req: AuthRequest, @Param('id') id: string) {
+    await this.service.limit(req);
+    return this.service.platform.change(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      'delete',
+    );
+  }
+  @Get('tasks/:id/events') async events(
+    @Req() req: AuthRequest,
+    @Param('id') raw: string,
+    @Res() res: Response,
+  ) {
+    const id = uuid(raw),
+      userId = req.identity.user.id;
+    await this.service.platform.detail(userId, id);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    let closed = false,
+      revision = 0;
+    res.on('close', () => {
+      closed = true;
+    });
+    const until = Date.now() + 25000;
+    try {
+      while (!closed && Date.now() < until) {
+        await this.service.security.authenticate(req);
+        const row = await this.service.platform.db.agentTask.findFirst({
+          where: { id, userId, deletedAt: null },
+          select: { revision: true },
+        });
+        if (!row) break;
+        if (row.revision !== revision) {
+          const value = await this.service.platform.detail(userId, id);
+          revision = value.revision;
+          res.write(`id: ${revision}\nevent: state\ndata: ${JSON.stringify(value)}\n\n`);
+        } else res.write(': heartbeat\n\n');
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      }
+    } catch {
+      if (!closed) res.write('event: expired\ndata: {}\n\n');
+    } finally {
+      res.end();
+    }
+  }
+}
+@Controller('admin/agent')
+@UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
+export class AdminAgentController {
+  constructor(@Inject(AgentService) readonly service: AgentService) {}
+  @Get('settings') settings() {
+    return this.service.platform.admin();
+  }
+  @Patch('settings') async save(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.saveSettings(req.identity.user.id, req.identity.session.id, body);
+  }
+  @Post('publish') async publish(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.saveSettings(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+      true,
+    );
+  }
+  @Get('runs') runs(@Query() q: unknown) {
+    return this.service.platform.adminRuns(page(q));
+  }
+}

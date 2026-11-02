@@ -1,0 +1,554 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Prisma, type AgentRun } from '@prisma/client';
+import { z } from 'zod';
+import { GenerationEngine } from '../../generation/src/engine';
+import { Operations } from '../../operations/src/service';
+import { VisualFactory } from '../../visual-factory/src/service';
+import { BillingError } from '../../billing/src/calendar';
+import { lockAccount } from '../../billing/src/credits';
+import { encryptSecret, decryptSecret } from '../../security/src';
+import type { AgentMemoryView, AgentTaskView } from '../../contracts/src/agent';
+import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
+
+type Tx = Prisma.TransactionClient;
+export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL', 'RECONCILIATION'];
+export function fail(message: string, status = 400): never {
+  throw new BillingError(status, message);
+}
+export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const p = schema.safeParse(body);
+  if (!p.success) fail('助手参数无效，请检查输入');
+  return p.data;
+}
+export class AgentPlatform {
+  readonly operations: Operations;
+  readonly visual: VisualFactory;
+  constructor(readonly engine: GenerationEngine) {
+    this.operations = new Operations(engine);
+    this.visual = new VisualFactory(engine);
+  }
+  get db() {
+    return this.engine.db;
+  }
+  seal(id: string, value: unknown) {
+    return encryptSecret(
+      JSON.stringify(value),
+      this.engine.env.CHANNEL_ENCRYPTION_KEY,
+      'agent:' + id + ':v1',
+    );
+  }
+  open<T>(id: string, value: string): T {
+    return JSON.parse(
+      decryptSecret(value, this.engine.env.CHANNEL_ENCRYPTION_KEY, 'agent:' + id + ':v1'),
+    ) as T;
+  }
+  async touch(tx: Tx, taskId: string) {
+    await tx.agentTask.update({
+      where: { id: taskId },
+      data: { revision: { increment: 1 }, updatedAt: new Date() },
+    });
+  }
+  async memory(userId: string, db: Tx | typeof this.db = this.db): Promise<AgentMemoryView> {
+    const [p, m] = await Promise.all([
+      db.operationsProfile.findUnique({ where: { userId } }),
+      db.agentMemory.findUnique({ where: { userId } }),
+    ]);
+    const facts = p
+      ? z
+          .string()
+          .parse(
+            JSON.parse(
+              decryptSecret(
+                p.encryptedFacts,
+                this.engine.env.CHANNEL_ENCRYPTION_KEY,
+                'operations:profile:' + userId + ':v1',
+              ),
+            ),
+          )
+      : '';
+    return {
+      facts,
+      profileRevision: p?.revision ?? 0,
+      preferences: m
+        ? z.array(z.string()).parse(this.open('memory:' + userId, m.encryptedPreferences))
+        : [],
+      revision: m?.revision ?? 0,
+      onboardingDismissed: !!facts.trim() || !!m?.onboardingDismissed,
+    };
+  }
+  async saveMemory(userId: string, sessionId: string, body: unknown, sourceRunId?: string) {
+    const q = parse(memorySchema, body);
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
+      const [p, m] = await Promise.all([
+        tx.operationsProfile.findUnique({ where: { userId } }),
+        tx.agentMemory.findUnique({ where: { userId } }),
+      ]);
+      if ((p?.revision ?? 0) !== q.profileRevision || (m?.revision ?? 0) !== q.revision)
+        fail('资料已更新，请重新读取后修改', 409);
+      if (sourceRunId) {
+        const r = await tx.agentRun.findFirst({
+          where: { id: sourceRunId, userId, stopRequested: false, task: { deletedAt: null } },
+        });
+        if (!r || r.profileRevision !== q.profileRevision || r.memoryRevision !== q.revision)
+          fail('资料已变化，请继续输入新要求', 409);
+      }
+      const encryptedFacts = encryptSecret(
+        JSON.stringify(q.facts),
+        this.engine.env.CHANNEL_ENCRYPTION_KEY,
+        'operations:profile:' + userId + ':v1',
+      );
+      // Preserve the existing facts revision on preference-only/onboarding edits.
+      const oldFacts = p
+        ? (JSON.parse(
+            decryptSecret(
+              p.encryptedFacts,
+              this.engine.env.CHANNEL_ENCRYPTION_KEY,
+              'operations:profile:' + userId + ':v1',
+            ),
+          ) as unknown)
+        : '';
+      const changed = oldFacts !== q.facts;
+      if (changed)
+        await tx.operationsProfile.upsert({
+          where: { userId },
+          create: { userId, encryptedFacts },
+          update: { encryptedFacts, revision: { increment: 1 } },
+        });
+      await tx.agentMemory.upsert({
+        where: { userId },
+        create: {
+          userId,
+          encryptedPreferences: this.seal('memory:' + userId, q.preferences),
+          onboardingDismissed: q.onboardingDismissed,
+        },
+        update: {
+          encryptedPreferences: this.seal('memory:' + userId, q.preferences),
+          onboardingDismissed: q.onboardingDismissed,
+          revision: { increment: 1 },
+        },
+      });
+      if (sourceRunId)
+        await tx.agentRun.update({
+          where: { id: sourceRunId },
+          data: {
+            memoryRevision: q.revision + 1,
+            profileRevision: changed ? (p?.revision ?? 0) + 1 : q.profileRevision,
+          },
+        });
+      // A direct user edit invalidates the active model's old memory snapshot.
+      if (!sourceRunId)
+        await tx.agentRun.updateMany({
+          where: { userId, status: { in: activeStates } },
+          data: { stopRequested: true, errorCode: 'MEMORY_CHANGED' },
+        });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'agent.memory.updated',
+          targetType: 'User',
+          targetId: userId,
+          detail: {
+            profileChanged: changed,
+            preferenceCount: q.preferences.length,
+            source: sourceRunId ? 'conversation' : 'form',
+            runId: sourceRunId ?? null,
+          },
+        },
+      });
+    });
+    return this.memory(userId);
+  }
+  async settings() {
+    return this.db.agentSettings.findUnique({ where: { id: 'default' } });
+  }
+  async published(db: Tx | typeof this.db = this.db) {
+    const s = await db.agentSettings.findUnique({ where: { id: 'default' } });
+    const v = s?.currentVersionId
+      ? await db.agentConfigVersion.findUnique({ where: { id: s.currentVersionId } })
+      : null;
+    return v ? { id: v.id, config: configSchema.parse(v.config) } : null;
+  }
+  async catalog() {
+    const [v, models] = await Promise.all([this.published(), this.engine.models()]);
+    return {
+      enabled: !!v?.config.enabled,
+      ready:
+        !!v?.config.enabled &&
+        models.some((m) => m.id === v.config.plannerModelId && m.kind === 'text'),
+      models,
+    };
+  }
+  async admin() {
+    const s = await this.settings();
+    return {
+      revision: s?.revision ?? 0,
+      draft: s ? configSchema.parse(s.draft) : defaultConfig,
+      currentVersionId: s?.currentVersionId ?? null,
+      versions: (
+        await this.db.agentConfigVersion.findMany({ orderBy: { version: 'desc' }, take: 20 })
+      ).map((v) => ({ ...v, config: configSchema.parse(v.config) })),
+      models: await this.engine.models(),
+    };
+  }
+  async saveSettings(userId: string, sessionId: string, body: unknown, publish = false) {
+    const q = parse(
+      z.object({ revision: z.number().int().min(0), config: configSchema }).strict(),
+      body,
+    );
+    const models = await this.engine.models();
+    for (const [id, kind] of [
+      [q.config.plannerModelId, 'text'],
+      [q.config.copyModelId, 'text'],
+      [q.config.imageModelId, 'image-generation'],
+    ] as const)
+      if (id && !models.some((m) => m.id === id && m.kind === kind))
+        fail('模型未启用、无路由或价格无效');
+    if (publish && q.config.enabled && !q.config.plannerModelId)
+      fail('请先选择支持工具调用的规划模型');
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      await lockAccount(tx, userId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(715022)`;
+      const s = await tx.agentSettings.findUnique({ where: { id: 'default' } });
+      if ((s?.revision ?? 0) !== q.revision) fail('助手配置已更新，请刷新', 409);
+      let versionId = s?.currentVersionId;
+      if (publish) {
+        const v = await tx.agentConfigVersion.create({
+          data: {
+            version: (await tx.agentConfigVersion.count()) + 1,
+            config: q.config as unknown as Prisma.InputJsonValue,
+          },
+        });
+        versionId = v.id;
+      }
+      await tx.agentSettings.upsert({
+        where: { id: 'default' },
+        create: {
+          draft: q.config as unknown as Prisma.InputJsonValue,
+          currentVersionId: versionId,
+        },
+        update: {
+          draft: q.config as unknown as Prisma.InputJsonValue,
+          revision: { increment: 1 },
+          currentVersionId: versionId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: publish ? 'agent.config.published' : 'agent.config.saved',
+          targetType: 'AgentSettings',
+          targetId: 'default',
+          detail: { enabled: q.config.enabled },
+        },
+      });
+    });
+    return this.admin();
+  }
+  async message(
+    tx: Tx,
+    taskId: string,
+    userId: string,
+    key: string,
+    role: string,
+    content: string,
+  ) {
+    const id = randomUUID();
+    await tx.agentMessage.upsert({
+      where: { taskId_key: { taskId, key } },
+      create: {
+        id,
+        taskId,
+        userId,
+        key,
+        role,
+        encryptedContent: this.seal(id, content.slice(0, 12000)),
+      },
+      update: {},
+    });
+    await this.touch(tx, taskId);
+  }
+  async submit(userId: string, sessionId: string, body: unknown, taskId?: string) {
+    const q = parse(submitSchema, body),
+      hash = createHash('sha256')
+        .update(JSON.stringify({ taskId: taskId ?? null, ...q }))
+        .digest('hex');
+    const id = await this.db.$transaction(
+      async (tx) => {
+        await this.engine.authorize(tx, userId, sessionId);
+        await lockAccount(tx, userId);
+        const old = await tx.agentRun.findUnique({
+          where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
+        });
+        if (old) {
+          if (old.payloadHash !== hash) fail('同一请求标识的参数不同', 409);
+          const t = await tx.agentTask.findFirst({
+            where: { id: old.taskId, userId, deletedAt: null },
+          });
+          if (!t) fail('任务已删除', 404);
+          return old.taskId;
+        }
+        const published = await this.published(tx);
+        if (!published?.config.enabled || !published.config.plannerModelId)
+          fail('智能助手尚未配置启用', 409);
+        const active = await tx.agentRun.findFirst({
+          where: { userId, status: { in: activeStates } },
+        });
+        if (active && active.taskId !== taskId) fail('已有任务正在处理，请先完成或停止', 409);
+        if (
+          taskId &&
+          !(await tx.agentTask.findFirst({ where: { id: taskId, userId, deletedAt: null } }))
+        )
+          fail('任务不存在', 404);
+        if (
+          q.targetArtifactId &&
+          !(await tx.agentArtifact.findFirst({
+            where: { id: q.targetArtifactId, userId, taskId: taskId ?? '' },
+          }))
+        )
+          fail('请选择本任务的成果', 404);
+        if (
+          (await tx.agentRun.count({
+            where: { userId, createdAt: { gt: new Date(Date.now() - 3600000) } },
+          })) >= 60
+        )
+          fail('任务过于频繁，请稍后再试', 429);
+        await this.engine.references.check(tx, userId, q.materialIds);
+        const memory = await this.memory(userId, tx),
+          tid = taskId ?? randomUUID(),
+          rid = randomUUID();
+        if (!taskId)
+          await tx.agentTask.create({ data: { id: tid, userId, title: q.message.slice(0, 60) } });
+        await tx.agentRun.create({
+          data: {
+            id: rid,
+            userId,
+            taskId: tid,
+            sessionId,
+            configVersionId: published.id,
+            idempotencyKey: q.idempotencyKey,
+            payloadHash: hash,
+            status: active ? 'FOLLOWUP' : 'QUEUED',
+            encryptedInput: this.seal(rid, q),
+            memoryRevision: memory.revision,
+            profileRevision: memory.profileRevision,
+          },
+        });
+        await this.message(tx, tid, userId, rid + ':user', 'user', q.message);
+        return tid;
+      },
+      { timeout: 10000 },
+    );
+    return this.detail(userId, id);
+  }
+  async list(userId: string, page = 1) {
+    const where = { userId, deletedAt: null };
+    const [items, total] = await Promise.all([
+      this.db.agentTask.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        skip: (page - 1) * 12,
+        take: 12,
+        include: { runs: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      }),
+      this.db.agentTask.count({ where }),
+    ]);
+    return {
+      page,
+      total,
+      items: items.map((t) => ({
+        id: t.id,
+        title: t.title,
+        updatedAt: t.updatedAt.toISOString(),
+        status: t.runs[0]?.status ?? 'SUCCEEDED',
+      })),
+    };
+  }
+  async artifact(userId: string, taskId: string, id: string) {
+    const a = await this.db.agentArtifact.findFirst({ where: { id, userId, taskId } });
+    if (!a) fail('成果不存在', 404);
+    return a;
+  }
+  async detail(userId: string, id: string): Promise<AgentTaskView> {
+    const t = await this.db.agentTask.findFirst({
+      where: { id, userId, deletedAt: null },
+      include: {
+        messages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 200 },
+        runs: {
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+          include: { steps: { orderBy: { createdAt: 'asc' } } },
+        },
+      },
+    });
+    if (!t) fail('任务不存在', 404);
+    const rows = await this.db.agentArtifact.findMany({
+      where: { taskId: id, userId },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    const artifacts = await Promise.all(
+      rows.map(async (a) => {
+        let operation = null,
+          visual = null,
+          operationCreationId = null,
+          visualCreationId = null;
+        if (a.operationRevisionId) {
+          const r = await this.db.operationRevision.findFirst({
+            where: { id: a.operationRevisionId, userId, creation: { deletedAt: null } },
+          });
+          if (r) {
+            operation = await this.operations.revision(userId, r.id);
+            operationCreationId = r.creationId;
+          }
+        }
+        if (a.visualRevisionId) {
+          const r = await this.db.visualRevision.findFirst({
+            where: { id: a.visualRevisionId, userId, creation: { deletedAt: null } },
+          });
+          if (r) {
+            const w = await this.visual.detail(userId, r.creationId);
+            visual = w.revisions.find((v) => v.id === r.id) ?? null;
+            visualCreationId = r.creationId;
+          }
+        }
+        return { id: a.id, operation, visual, operationCreationId, visualCreationId };
+      }),
+    );
+    return {
+      id: t.id,
+      title: t.title,
+      revision: t.revision,
+      updatedAt: t.updatedAt.toISOString(),
+      messages: t.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: this.open<string>(m.id, m.encryptedContent),
+        createdAt: m.createdAt.toISOString(),
+      })),
+      runs: t.runs.map((r) => ({
+        id: r.id,
+        status: r.status,
+        stopRequested: r.stopRequested,
+        errorCode: r.errorCode,
+        createdAt: r.createdAt.toISOString(),
+        steps: r.steps.map((s) => ({
+          id: s.id,
+          name: s.name,
+          status: s.status,
+          requestId: s.requestId,
+          errorCode: s.errorCode,
+          preview: s.encryptedPreview
+            ? this.open<string>(s.id + ':preview', s.encryptedPreview)
+            : '',
+        })),
+      })),
+      artifacts,
+    };
+  }
+  async change(
+    userId: string,
+    sessionId: string,
+    id: string,
+    action: 'stop' | 'delete' | 'rename',
+    body?: unknown,
+  ) {
+    const title =
+      action === 'rename'
+        ? parse(z.object({ title: z.string().trim().min(1).max(120) }).strict(), body).title
+        : null;
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
+      const t = await tx.agentTask.findFirst({ where: { id, userId, deletedAt: null } });
+      if (!t) fail('任务不存在', 404);
+      if (action !== 'rename') {
+        await tx.agentRun.updateMany({
+          where: { taskId: id, userId, status: { in: [...activeStates, 'FOLLOWUP'] } },
+          data: { stopRequested: true },
+        });
+        await tx.agentRun.updateMany({
+          where: { taskId: id, userId, status: 'FOLLOWUP' },
+          data: { status: 'STOPPED' },
+        });
+      }
+      await tx.agentTask.update({
+        where: { id },
+        data: {
+          ...(title ? { title } : {}),
+          ...(action === 'delete' ? { deletedAt: new Date() } : {}),
+          revision: { increment: 1 },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'agent.task.' + action,
+          targetType: 'AgentTask',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    return {
+      message:
+        action === 'stop'
+          ? '已停止后续步骤'
+          : action === 'delete'
+            ? '任务记录已删除'
+            : '名称已保存',
+    };
+  }
+  async guard(tx: Tx, run: AgentRun, lease: string) {
+    const r = await tx.agentRun.findFirst({
+      where: {
+        id: run.id,
+        userId: run.userId,
+        leaseToken: lease,
+        stopRequested: false,
+        task: { deletedAt: null },
+      },
+    });
+    if (!r) fail('任务已停止或执行权已变化', 409);
+    const [s, p, m] = await Promise.all([
+      this.published(tx),
+      tx.operationsProfile.findUnique({ where: { userId: r.userId } }),
+      tx.agentMemory.findUnique({ where: { userId: r.userId } }),
+    ]);
+    if (!s?.config.enabled) fail('助手已停用', 409);
+    if ((p?.revision ?? 0) !== r.profileRevision || (m?.revision ?? 0) !== r.memoryRevision)
+      fail('资料已变化，请补充新要求后继续', 409);
+    return { run: r, current: s.config };
+  }
+  async write<T>(run: AgentRun, lease: string, fn: (tx: Tx) => Promise<T>) {
+    return this.db.$transaction(
+      async (tx) => {
+        await this.engine.authorize(tx, run.userId, run.sessionId);
+        await lockAccount(tx, run.userId);
+        await this.guard(tx, run, lease);
+        return fn(tx);
+      },
+      { timeout: 10000 },
+    );
+  }
+  async adminRuns(page = 1) {
+    return this.db.agentRun.findMany({
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * 20,
+      take: 20,
+      select: {
+        id: true,
+        userId: true,
+        taskId: true,
+        status: true,
+        turnCount: true,
+        toolCount: true,
+        imageCount: true,
+        errorCode: true,
+        createdAt: true,
+      },
+    });
+  }
+}

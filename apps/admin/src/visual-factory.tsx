@@ -226,6 +226,7 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
                     预览提示词
                   </Button>
                   <Button
+                    aria-label="保存草稿"
                     onClick={() =>
                       void action(
                         async () =>

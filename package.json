@@ -38,6 +38,8 @@
     "check": "pnpm db:validate && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build"
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "1.4.0",
+    "@earendil-works/pi-ai": "1.4.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",

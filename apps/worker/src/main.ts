@@ -11,6 +11,8 @@ import { WechatTransport } from '../../../packages/payments/src/wechat';
 import { WechatEngine } from '../../../packages/payments/src/engine';
 import { WechatReconciler } from '../../../packages/payments/src/reconciliation';
 import { RecoveryMailer } from '../../../packages/mail/src/recovery';
+import { AgentPlatform } from '../../../packages/agent/src/service';
+import { AgentRunner } from '../../../packages/agent/src/runtime';
 
 const env = loadEnvironment();
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
@@ -61,6 +63,37 @@ const engine = new GenerationEngine(
   new StorageManager(database, env),
 );
 const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
+const agentRunner = new AgentRunner(new AgentPlatform(engine));
+const agentQueue = new Queue<{ runId: string }>('hotel-agent', { connection });
+const agentWorker = new Worker<{ runId: string }>(
+  'hotel-agent',
+  (job) => agentRunner.process(job.data.runId),
+  { connection, concurrency: 2, maxStalledCount: 0 },
+);
+agentWorker.on('error', () => console.error('智能助手任务处理异常'));
+agentWorker.on('failed', () => console.error('智能助手任务暂停，请检查任务状态'));
+let dispatchingAgent = false;
+const agentTimer = setInterval(() => {
+  if (dispatchingAgent) return;
+  dispatchingAgent = true;
+  void agentRunner
+    .tick(async (runId) => {
+      await agentQueue.add(
+        'run',
+        { runId },
+        {
+          jobId: runId + '-' + Math.floor(Date.now() / 5000),
+          attempts: 1,
+          removeOnComplete: 10,
+          removeOnFail: 10,
+        },
+      );
+    })
+    .catch(() => console.error('智能助手派发异常，将读取原任务状态'))
+    .finally(() => {
+      dispatchingAgent = false;
+    });
+}, 5000);
 const generationWorker = new Worker<{ requestId: string }>(
   QUEUES.generation,
   (job) => engine.execute(job.data.requestId),
@@ -139,6 +172,9 @@ async function shutdown() {
   clearInterval(referenceTimer);
   clearInterval(paymentTimer);
   clearInterval(recoveryTimer);
+  clearInterval(agentTimer);
+  await agentWorker.close();
+  await agentQueue.close();
   await generationWorker.close();
   await generationQueue.close();
   await worker.close();

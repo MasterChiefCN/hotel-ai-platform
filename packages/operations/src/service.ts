@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type OperationTemplate, type OperationTemplateVersion } from '@prisma/client';
 import { z } from 'zod';
-import { GenerationEngine } from '../../generation/src/engine';
+import { GenerationEngine, type GenerationExtension } from '../../generation/src/engine';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
+import { readOperationsProfile } from './profile';
 import type {
   AdminOperationTemplate,
   OperationBrief,
@@ -85,13 +86,7 @@ export class Operations {
     };
   }
   async profile(userId: string): Promise<OperationsProfile> {
-    const p = await this.db.operationsProfile.findUnique({ where: { userId } });
-    return p
-      ? {
-          facts: z.string().parse(this.decode('profile:' + userId, p.encryptedFacts)),
-          revision: p.revision,
-        }
-      : { facts: '', revision: 0 };
+    return readOperationsProfile(this.db, this.engine.env.CHANNEL_ENCRYPTION_KEY, userId);
   }
   async saveProfile(userId: string, sessionId: string, body: unknown) {
     const q = read(
@@ -208,7 +203,13 @@ export class Operations {
       ),
     };
   }
-  async submit(userId: string, sessionId: string, body: unknown, creationId?: string) {
+  async submit(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+    creationId?: string,
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'>,
+  ) {
     const q = read(submitSchema, body);
     if (
       !!creationId !== !!q.parentId ||
@@ -277,6 +278,7 @@ export class Operations {
           )
           .digest('hex'),
         validate: async (tx) => {
+          await agentExtension?.validate(tx);
           const occupied = await tx.operationRevision.findUnique({
             where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
           });
@@ -326,6 +328,7 @@ export class Operations {
               }),
             },
           });
+          await agentExtension?.attach(tx, requestId);
         },
       },
     );

@@ -1,4 +1,11 @@
-import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import {
+  test,
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Route,
+} from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
@@ -7,6 +14,7 @@ import { storageSize } from '../../packages/contracts/src/materials';
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
+let assistantAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 async function closePaymentResult(dialog: Locator) {
   // AntD's paused opening frame can appear stable before the zoom animation starts.
   await expect(dialog).toBeVisible();
@@ -2331,6 +2339,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('menuitem', { name: '创作模板', exact: true }).click();
+  assistantAdminState = await page.context().storageState();
   await page.getByRole('tab', { name: '运营模板', exact: true }).click();
   await expect(page.getByText('营销活动 · 运营模板', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '预览运营模板', exact: true }).click();
@@ -2532,6 +2541,180 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       .screenshot({ path: testInfo.outputPath('operations-user-failure.png'), fullPage: true })
       .catch(() => undefined);
     throw e;
+  } finally {
+    await context.close();
+  }
+});
+
+test('智能助手配置、首次资料引导、Pi文案配图任务与定向修改', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(90000);
+  // Reuse the preceding admin session instead of spending another login rate-limit slot.
+  if (assistantAdminState) {
+    await page.context().addCookies(assistantAdminState.cookies);
+    await page.goto(admin);
+  } else {
+    await page.goto(admin);
+    await page.getByLabel('用户名或邮箱').fill('platform_admin');
+    await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+    await page.getByRole('button', { name: '登录后台' }).click();
+  }
+  await page.getByRole('menuitem', { name: '智能助手', exact: true }).click();
+  const settings = (await (
+    await page.request.get(admin + '/api/v1/admin/agent/settings')
+  ).json()) as { models: { id: string; name: string; kind: string }[] };
+  const text = settings.models.find((m) => m.kind === 'text')!,
+    image = settings.models.find((m) => m.kind === 'image-generation')!;
+  // Keep this multi-step UI case within the fixture account's remaining credits.
+  const csrf = (await (await page.request.get(admin + '/api/v1/auth/csrf')).json()).csrfToken;
+  const price = await page.request.post(admin + '/api/v1/admin/models/' + image.id + '/prices', {
+    headers: { Origin: admin, 'x-csrf-token': csrf },
+    data: {
+      effectiveAt: new Date().toISOString(),
+      creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '1' },
+    },
+  });
+  expect(price.status()).toBe(201);
+  for (const label of ['规划模型', '文案模型', '图片模型']) {
+    const select = page.getByRole('combobox', { name: label, exact: true });
+    await select.focus();
+    await select.press('ArrowDown');
+    await select.press('Enter');
+  }
+  await page.getByLabel('启用智能助手').click();
+  await page.getByRole('button', { name: '发布配置', exact: true }).click();
+  await expect(page.getByText('助手配置已发布', { exact: true })).toBeVisible();
+  const published = await (await page.request.get(admin + '/api/v1/admin/agent/settings')).json();
+  expect(published.versions[0].config).toMatchObject({
+    plannerModelId: text.id,
+    copyModelId: text.id,
+    imageModelId: image.id,
+    enabled: true,
+  });
+  await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('agent-admin.png'), fullPage: true });
+  const context = await browser.newContext(),
+    user = await context.newPage();
+  try {
+    await login(user, 'billing_browser_user');
+    await expect(
+      user.getByRole('heading', { name: '你好，billing_browser_user', exact: true }),
+    ).toBeVisible();
+    await user.goto(web + '/dashboard/agent');
+    // Use the real personal API to reset this test account to its empty, first-use state.
+    await user.evaluate(async () => {
+      const m = await (await fetch('/api/v1/agent/memory')).json();
+      const c = await (await fetch('/api/v1/auth/csrf')).json();
+      const response = await fetch('/api/v1/agent/memory', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': c.csrfToken },
+        body: JSON.stringify({ ...m, facts: '', preferences: [], onboardingDismissed: false }),
+      });
+      if (!response.ok) throw new Error('memory reset failed');
+    });
+    await user.reload();
+    await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toBeVisible();
+    await user.getByRole('button', { name: '稍后填写', exact: true }).click();
+    await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
+    await user.reload();
+    await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
+    await user.getByRole('button', { name: '我的资料', exact: true }).click();
+    const memory = user.getByRole('dialog', { name: '我的资料', exact: true });
+    await memory.getByLabel('酒店名称与位置', { exact: true }).fill('示例杭州酒店，杭州');
+    await memory.getByLabel('酒店定位与特色', { exact: true }).fill('精品酒店，客房采光好');
+    await memory.getByLabel('主要客群', { exact: true }).fill('周边亲子家庭');
+    await memory.getByLabel('品牌语气、常用风格或禁用词，每行一项').fill('自然可信，不夸张');
+    await memory.getByRole('button', { name: '保存资料', exact: true }).click();
+    await expect(memory).toBeHidden();
+    for (const width of [1440, 390]) {
+      await user.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await user.screenshot({
+        path: testInfo.outputPath('agent-home-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    await user.setViewportSize({ width: 1440, height: 1000 });
+    await user.request.post('http://127.0.0.1:43401/upstream/agent', {
+      data: [
+        { tools: [{ name: 'read_profile', arguments: {} }] },
+        {
+          tools: [
+            {
+              name: 'generate_copy',
+              arguments: {
+                scene: 'xiaohongshu',
+                topic: '周末亲子推广',
+                platform: '小红书',
+                requirements: '不写价格',
+              },
+            },
+          ],
+        },
+        {
+          tools: [
+            {
+              name: 'generate_image',
+              arguments: { description: '制作一张周末亲子宣传图，不写价格', size: 'auto' },
+            },
+          ],
+        },
+        { content: '文案和配图已完成。' },
+      ],
+    });
+    await user
+      .getByLabel('创作需求', { exact: true })
+      .fill('做一篇小红书文案和一张周末亲子宣传图，不写价格');
+    await user.getByRole('button', { name: /开始创作/ }).click();
+    await expect(user.locator('.agent-artifact')).toHaveCount(2, { timeout: 30000 });
+    await expect(user.locator('.page-heading')).toContainText('已完成');
+    const taskUrl = user.url();
+    await user.reload();
+    await expect(user.locator('.agent-artifact')).toHaveCount(2);
+    const copy = user
+      .locator('.agent-artifact')
+      .filter({ has: user.getByRole('button', { name: '调整此文案', exact: true }) });
+    await copy.getByRole('button', { name: '调整此文案', exact: true }).click();
+    const target = await user.evaluate(async () => {
+      const id = new URLSearchParams(location.search).get('task');
+      const t = await (await fetch('/api/v1/agent/tasks/' + id)).json();
+      return t.artifacts.find((v: { operation: unknown }) => v.operation).id as string;
+    });
+    await user.request.post('http://127.0.0.1:43401/upstream/agent', {
+      data: [
+        {
+          tools: [
+            {
+              name: 'revise_copy',
+              arguments: { artifactId: target, instruction: '更自然，图片保持原样' },
+            },
+          ],
+        },
+        { content: '已更新文案，原图保持不变。' },
+      ],
+    });
+    await user.getByLabel('创作需求', { exact: true }).fill('只调整文案更自然，图片保持原样');
+    await user.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(user.locator('.agent-artifact')).toHaveCount(3, { timeout: 30000 });
+    await expect(user.locator('.page-heading')).toContainText('已完成');
+    for (const width of [1440, 768, 390, 360]) {
+      await user.setViewportSize({ width, height: 1000 });
+      if (width < 801) await user.getByRole('button', { name: '成果', exact: true }).click();
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await user.screenshot({
+        path: testInfo.outputPath('agent-results-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    await user.setViewportSize({ width: 1440, height: 1000 });
+    await user.goto(taskUrl);
+    await expect(user.locator('.agent-artifact')).toHaveCount(3);
   } finally {
     await context.close();
   }

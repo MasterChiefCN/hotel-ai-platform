@@ -1,0 +1,543 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import { testApplication, fixturePassword } from '../support/application';
+import { testUpstream } from '../support/upstream';
+import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
+import { encryptSecret } from '../../packages/security/src';
+import { defaultConfig } from '../../packages/agent/src/config';
+import type { AgentTaskView, AgentMemoryView } from '../../packages/contracts/src/agent';
+type Client = ReturnType<typeof request.agent>;
+describe('智能助手：Pi循环、本人资料、任务恢复与实际结算', () => {
+  let f: Awaited<ReturnType<typeof testApplication>>,
+    u: Awaited<ReturnType<typeof testUpstream>>,
+    a: AgentService,
+    admin: Client,
+    user: Client,
+    other: Client,
+    userId: string,
+    modelId: string,
+    imageId: string,
+    task: AgentTaskView;
+  async function write(c: Client, path: string, body: object = {}, method = 'post', status = 201) {
+    const csrf = (await c.get('/api/v1/auth/csrf')).body.csrfToken;
+    return (
+      method === 'patch'
+        ? c.patch('/api/v1' + path)
+        : method === 'delete'
+          ? c.delete('/api/v1' + path)
+          : c.post('/api/v1' + path)
+    )
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .send(body)
+      .expect(status);
+  }
+  async function settle(id: string) {
+    for (let i = 0; i < 15; i++) {
+      await a.runner.tick();
+      await a.platform.engine.dispatch((id) => a.platform.engine.execute(id));
+      task = await a.platform.detail(userId, id);
+      if (!['QUEUED', 'RUNNING', 'WAITING_TOOL'].includes(task.runs[0]!.status)) break;
+    }
+    return task;
+  }
+  beforeAll(async () => {
+    u = await testUpstream();
+    f = await testApplication({ transport: u.transport });
+    a = f.app.get(AgentService);
+    admin = request.agent(f.app.getHttpServer());
+    user = request.agent(f.app.getHttpServer());
+    other = request.agent(f.app.getHttpServer());
+    await write(admin, '/auth/setup', { username: 'agent_admin', password: fixturePassword });
+    userId = (
+      await write(user, '/auth/register', { username: 'agent_user', password: fixturePassword })
+    ).body.user.id;
+    await write(other, '/auth/register', { username: 'agent_other', password: fixturePassword });
+    const plan = (
+      await write(admin, '/admin/billing/plans', {
+        code: 'agent',
+        name: '助手测试',
+        enabled: true,
+        monthlyCredits: '1000',
+        priceMinor: '100',
+      })
+    ).body[0];
+    const order = (
+      await write(user, '/billing/orders', {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '100',
+      reason: '助手测试收款',
+    });
+    const providerId = randomUUID();
+    await f.database.provider.create({
+      data: {
+        id: providerId,
+        name: 'Agent上游',
+        baseUrl: 'https://api.example.com/v1',
+        enabled: true,
+        encryptedApiKey: encryptSecret(
+          u.state.key,
+          '1'.repeat(64),
+          'provider:' + providerId + ':api-key:v1',
+        ),
+      },
+    });
+    for (const kind of ['text', 'image-generation']) {
+      const pm = await f.database.providerModel.create({
+        data: {
+          providerId,
+          upstreamId: 'agent-' + kind,
+          protocol: kind === 'text' ? 'chat_completions' : 'images_generations',
+          capabilities: [kind],
+          enabled: true,
+          imageInput: 'auto',
+          maxReferenceImages: 9,
+        },
+      });
+      const m = await f.database.platformModel.create({
+        data: {
+          slug: 'agent-' + kind,
+          name: '助手' + kind,
+          kind,
+          enabled: true,
+          routes: { create: { providerModelId: pm.id, enabled: true } },
+          prices: {
+            create: {
+              version: 1,
+              effectiveAt: new Date(Date.now() - 1000),
+              creditRates:
+                kind === 'text'
+                  ? {
+                      schemaVersion: 1,
+                      kind: 'text',
+                      inputPerMillion: '10000',
+                      cachedInputPerMillion: '10000',
+                      outputPerMillion: '10000',
+                    }
+                  : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
+            },
+          },
+        },
+      });
+      if (kind === 'text') modelId = m.id;
+      else imageId = m.id;
+    }
+    await write(admin, '/admin/agent/publish', {
+      revision: 0,
+      config: {
+        ...defaultConfig,
+        enabled: true,
+        plannerModelId: modelId,
+        copyModelId: modelId,
+        imageModelId: imageId,
+      },
+    });
+  });
+  afterAll(async () => {
+    await f?.close();
+    await u?.close();
+  });
+  it('首次引导可跳过；资料共享、版本检查、非本人隔离和免费表单', async () => {
+    const m = (await user.get('/api/v1/agent/memory').expect(200)).body as AgentMemoryView;
+    expect(m.onboardingDismissed).toBe(false);
+    const n = (
+      await write(
+        user,
+        '/agent/memory',
+        {
+          ...m,
+          facts: '杭州精品酒店，有庭院',
+          preferences: ['自然可信'],
+          onboardingDismissed: true,
+        },
+        'patch',
+        200,
+      )
+    ).body;
+    expect((await user.get('/api/v1/operations/profile')).body.facts).toBe('杭州精品酒店，有庭院');
+    expect(u.state.calls).toHaveLength(0);
+    await write(user, '/agent/memory', { ...m, onboardingDismissed: true }, 'patch', 409);
+    expect((await other.get('/api/v1/agent/memory')).body.facts).toBe('');
+    expect(n.revision).toBe(1);
+    await user.get('/api/v1/admin/agent/settings').expect(403);
+  });
+  it('真实Pi执行工具循环，文案和配图复用现有作品与积分', async () => {
+    u.state.agentResponses.push(
+      { tools: [{ name: 'read_profile', arguments: {} }] },
+      {
+        tools: [
+          {
+            name: 'generate_copy',
+            arguments: {
+              scene: 'xiaohongshu',
+              topic: '周末亲子陪伴',
+              requirements: '不写价格',
+              platform: '小红书',
+            },
+          },
+        ],
+      },
+      {
+        tools: [
+          {
+            name: 'generate_image',
+            arguments: { description: '结合酒店资料制作周末亲子宣传图，不写价格', size: 'auto' },
+          },
+        ],
+      },
+      { content: '文案和配图已完成。' },
+    );
+    const body = {
+      idempotencyKey: randomUUID(),
+      message: '制作一篇小红书文案和一张周末亲子宣传图，不写价格',
+      materialIds: [],
+    };
+    task = (await write(user, '/agent/tasks', body)).body;
+    await settle(task.id);
+    expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
+    expect(task.artifacts, JSON.stringify(task.runs)).toHaveLength(2);
+    expect(task.artifacts.some((v) => v.operation)).toBe(true);
+    expect(task.artifacts.some((v) => v.visual)).toBe(true);
+    const before = u.state.calls.length;
+    await write(user, '/agent/tasks', body);
+    await a.runner.tick();
+    expect(u.state.calls).toHaveLength(before);
+    expect(await f.database.creditLedger.count({ where: { userId, kind: 'SETTLE' } })).toBe(6);
+    await other.get('/api/v1/agent/tasks/' + task.id).expect(404);
+  });
+  it('仅改文案不产生图片调用；定向版本追加', async () => {
+    const target = task.artifacts.find((v) => v.operation)!;
+    const calls = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
+    u.state.agentResponses.push(
+      {
+        tools: [
+          {
+            name: 'revise_copy',
+            arguments: { artifactId: target.id, instruction: '语言更自然，图片保持原样' },
+          },
+        ],
+      },
+      { content: '已更新文案，图片保持原样。' },
+    );
+    await write(user, '/agent/tasks/' + task.id + '/messages', {
+      idempotencyKey: randomUUID(),
+      message: '只把文案改得更自然，图片保持原样',
+      targetArtifactId: target.id,
+    });
+    await settle(task.id);
+    expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
+    expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(calls);
+    expect(task.artifacts.find((v) => v.operation?.sequence === 2)).toBeTruthy();
+    const planning = u.state.calls
+      .filter((c) => Array.isArray((c.body as { tools?: unknown })?.tools))
+      .at(-1)!;
+    expect(JSON.stringify(planning.body)).toContain('一张周末亲子宣传图，不写价格');
+  });
+  it('删除记忆后新任务不注入旧资料；清空不删除已有成果', async () => {
+    const m = (await user.get('/api/v1/agent/memory')).body;
+    await write(user, '/agent/memory', { ...m, facts: '', preferences: [] }, 'patch', 200);
+    const t = (await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '你好' }))
+      .body as AgentTaskView;
+    await settle(t.id);
+    const call = u.state.calls
+      .filter((c) => Array.isArray((c.body as { tools?: unknown })?.tools))
+      .at(-1)!;
+    expect(JSON.stringify(call.body)).not.toContain('杭州精品酒店');
+    expect(await f.database.agentArtifact.count()).toBe(3);
+  });
+  it('自然语言资料与偏好复用同一规划轮；临时风格不进入记忆', async () => {
+    const m = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    u.state.agentResponses.push(
+      {
+        tools: [
+          {
+            name: 'update_profile',
+            arguments: {
+              sourceQuote: '我们是一家杭州的精品酒店',
+              mode: 'append',
+              revision: m.profileRevision,
+            },
+          },
+          {
+            name: 'update_preferences',
+            arguments: {
+              sourceQuote: '以后都用自然口吻',
+              mode: 'append',
+              revision: m.revision + 1,
+            },
+          },
+        ],
+      },
+      { content: '已记入酒店资料，后续创作会参考。' },
+    );
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '我们是一家杭州的精品酒店，以后都用自然口吻',
+      })
+    ).body as AgentTaskView;
+    await settle(t.id);
+    expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
+    const saved = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    expect(saved.facts).toContain('我们是一家杭州的精品酒店');
+    expect(saved.preferences).toContain('以后都用自然口吻');
+    u.state.agentResponses.push(
+      {
+        tools: [
+          {
+            name: 'update_preferences',
+            arguments: { sourceQuote: '活泼口吻', mode: 'append', revision: saved.revision },
+          },
+        ],
+      },
+      { content: '本次要求仅用于当前任务。' },
+    );
+    const temp = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '我们这次用活泼口吻',
+      })
+    ).body as AgentTaskView;
+    await settle(temp.id);
+    expect((await user.get('/api/v1/agent/memory')).body.preferences).toEqual(saved.preferences);
+    u.state.agentResponses.push(
+      {
+        tools: [
+          {
+            name: 'update_profile',
+            arguments: { sourceQuote: '海边酒店', mode: 'append', revision: saved.profileRevision },
+          },
+        ],
+      },
+      { content: '案例信息仅用于本次任务。' },
+    );
+    const hypothetical = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '假设这是一家海边酒店，给客户案例使用',
+      })
+    ).body as AgentTaskView;
+    await settle(hypothetical.id);
+    expect((await user.get('/api/v1/agent/memory')).body.facts).toEqual(saved.facts);
+  });
+  it('局部改酒店资料与偏好时保留其他事实和偏好', async () => {
+    const m = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    const initial = (
+      await write(
+        user,
+        '/agent/memory',
+        {
+          ...m,
+          facts: m.facts + '\n共有40间客房，提供早餐',
+          preferences: [...m.preferences, '不使用夸张广告词'],
+        },
+        'patch',
+        200,
+      )
+    ).body as AgentMemoryView;
+    u.state.agentResponses.push(
+      {
+        tools: [
+          {
+            name: 'update_profile',
+            arguments: {
+              sourceQuote: '50间客房',
+              previousText: '40间客房',
+              mode: 'edit',
+              revision: initial.profileRevision,
+            },
+          },
+          {
+            name: 'update_preferences',
+            arguments: {
+              sourceQuote: '以后都用简洁口吻',
+              value: '以后都用自然口吻',
+              mode: 'replace',
+              revision: initial.revision + 1,
+            },
+          },
+        ],
+      },
+      { content: '已更新客房数量和口吻偏好。' },
+    );
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '把客房数量修改为50间客房，以后都用简洁口吻，替换原来的自然口吻',
+      })
+    ).body as AgentTaskView;
+    await settle(t.id);
+    const saved = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
+    expect(saved.facts).toContain('杭州的精品酒店');
+    expect(saved.facts).toContain('50间客房，提供早餐');
+    expect(saved.facts).not.toContain('40间客房');
+    expect(saved.preferences).toEqual(['以后都用简洁口吻', '不使用夸张广告词']);
+  });
+  it('进程在落库回复前中断后沿原规划请求恢复，不重复调用或扣费', async () => {
+    u.state.agentResponses.push(
+      { tools: [{ name: 'read_profile', arguments: {} }] },
+      { content: '已读取酒店资料。' },
+    );
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '查看我的酒店资料',
+      })
+    ).body as AgentTaskView;
+    await a.runner.process(t.runs[0]!.id);
+    const before = u.state.calls.length;
+    await f.database.agentRun.update({
+      where: { id: t.runs[0]!.id },
+      data: { encryptedContext: null },
+    });
+    await a.runner.process(t.runs[0]!.id);
+    expect(u.state.calls).toHaveLength(before);
+    await settle(t.id);
+    expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
+    expect(u.state.calls).toHaveLength(before + 1);
+  });
+  it('停止排队任务不调模型；数据库阻止换用户及修改历史', async () => {
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '不要执行的测试任务',
+      })
+    ).body as AgentTaskView;
+    const before = u.state.calls.length;
+    await write(user, '/agent/tasks/' + t.id + '/stop');
+    await settle(t.id);
+    expect(task.runs[0]!.status).toBe('STOPPED');
+    expect(u.state.calls).toHaveLength(before);
+    await expect(
+      f.database.agentTask.update({ where: { id: t.id }, data: { userId: randomUUID() } }),
+    ).rejects.toThrow();
+    const version = await f.database.agentConfigVersion.findFirstOrThrow();
+    await expect(
+      f.database.agentConfigVersion.update({ where: { id: version.id }, data: { config: {} } }),
+    ).rejects.toThrow();
+  });
+  it('并发Worker只执行一次规划；撤销会话后不启动排队步骤', async () => {
+    await user
+      .post('/api/v1/agent/tasks')
+      .set('Origin', 'http://localhost:3000')
+      .send({ message: '无凭证' })
+      .expect(403);
+    u.state.agentResponses.push({ content: '你好，请描述创作需求。' });
+    const t = (
+      await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '并发调度测试' })
+    ).body as AgentTaskView;
+    const before = u.state.calls.length;
+    await Promise.all([a.runner.process(t.runs[0]!.id), a.runner.process(t.runs[0]!.id)]);
+    expect(u.state.calls).toHaveLength(before + 1);
+    const expired = (
+      await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '撤销会话测试' })
+    ).body as AgentTaskView;
+    await f.database.session.update({
+      where: {
+        id: (await f.database.agentRun.findUniqueOrThrow({ where: { id: expired.runs[0]!.id } }))
+          .sessionId,
+      },
+      data: { revokedAt: new Date() },
+    });
+    await a.runner.tick();
+    expect(u.state.calls).toHaveLength(before + 1);
+    await write(
+      user,
+      '/auth/login',
+      { identifier: 'agent_user', password: fixturePassword },
+      'post',
+      200,
+    );
+  });
+  it('剩余一分时规划实际费用封顶扣除，余额归零不再启动生图', async () => {
+    const plan = (
+      await write(admin, '/admin/billing/plans', {
+        code: 'agent-one',
+        name: '一分测试',
+        enabled: true,
+        monthlyCredits: '1',
+        priceMinor: '100',
+      })
+    ).body.find((p: { code: string }) => p.code === 'agent-one');
+    const order = (
+      await write(other, '/billing/orders', {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptCalendarMonth: true,
+      })
+    ).body;
+    await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '100',
+      reason: '低余额测试',
+    });
+    await f.database.modelPriceVersion.create({
+      data: {
+        platformModelId: modelId,
+        version: 2,
+        effectiveAt: new Date(Date.now() - 1000),
+        creditRates: {
+          schemaVersion: 1,
+          kind: 'text',
+          inputPerMillion: '200000',
+          cachedInputPerMillion: '200000',
+          outputPerMillion: '200000',
+        },
+      },
+    });
+    u.state.agentResponses.push({
+      tools: [{ name: 'generate_image', arguments: { description: '一张宣传图', size: 'auto' } }],
+    });
+    const t = (
+      await write(other, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '生成一张宣传图片',
+      })
+    ).body as AgentTaskView;
+    const before = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
+    await a.runner.tick();
+    const balance = (await other.get('/api/v1/billing/summary')).body;
+    expect(balance.available).toBe('0');
+    expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(before);
+    const planner = await f.database.agentStep.findFirstOrThrow({
+      where: { runId: t.runs[0]!.id, name: 'planner' },
+    });
+    const reservation = await f.database.creditReservation.findUniqueOrThrow({
+      where: { requestId: planner.requestId! },
+    });
+    expect(reservation.amount).toBeGreaterThan(1n);
+    expect(reservation.settled).toBe(1n);
+    await write(other, '/agent/tasks/' + t.id + '/stop');
+    await a.runner.tick();
+  });
+  it('缺失用量进入原请求核对，多次派发不重新调用上游', async () => {
+    u.state.missingUsage = true;
+    u.state.agentResponses.push({
+      tools: [{ name: 'generate_image', arguments: { description: '不应执行的图', size: 'auto' } }],
+    });
+    const t = (
+      await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '制作一张图片' })
+    ).body as AgentTaskView;
+    await a.runner.process(t.runs[0]!.id);
+    u.state.missingUsage = false;
+    const before = u.state.calls.length;
+    await a.runner.tick();
+    await a.runner.tick();
+    const current = await a.platform.detail(userId, t.id);
+    expect(current.runs[0]!.status).toBe('RECONCILIATION');
+    expect(u.state.calls).toHaveLength(before);
+    expect(current.artifacts).toHaveLength(0);
+    const step = await f.database.agentStep.findFirstOrThrow({
+      where: { runId: t.runs[0]!.id, name: 'planner' },
+    });
+    expect(
+      (await f.database.aiRequest.findUniqueOrThrow({ where: { id: step.requestId! } })).status,
+    ).toBe('UNKNOWN');
+  });
+});

@@ -18,6 +18,7 @@
 - [素材库、个人容量与图片复用](docs/MATERIALS.md)
 - [视图工厂、场景模板与版本创作](docs/VISUAL-FACTORY.md)
 - [运营策划、文案与方案版本](docs/OPERATIONS.md)
+- [智能助手、酒店记忆与跨模块任务](docs/AGENT.md)
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
 - [用户端页面与订阅交互](docs/USER-UI.md)
