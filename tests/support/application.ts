@@ -16,6 +16,7 @@ import { WechatTransport } from '../../packages/payments/src/wechat';
 import { RecoveryMailer } from '../../packages/mail/src/recovery';
 import { WechatLoginTransport } from '../../apps/api/src/modules/identity/wechat.transport';
 import { readTestMail } from './mailbox';
+import { TavilyTransport } from '../../packages/agent/src/search-transport';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
@@ -27,6 +28,7 @@ export async function testApplication(
     storageProbe?: CosConnectionProbe;
     wechatTransport?: WechatTransport;
     wechatLoginTransport?: WechatLoginTransport;
+    searchTransport?: TavilyTransport;
   } = {},
 ) {
   const db = await testDatabase();
@@ -74,6 +76,8 @@ export async function testApplication(
   });
   const builder = Test.createTestingModule({ imports: [AppModule] });
   if (options.transport) builder.overrideProvider(OpenAiTransport).useValue(options.transport);
+  if (options.searchTransport)
+    builder.overrideProvider(TavilyTransport).useValue(options.searchTransport);
   if (options.wechatTransport)
     builder.overrideProvider(WechatTransport).useValue(options.wechatTransport);
   if (options.wechatLoginTransport)

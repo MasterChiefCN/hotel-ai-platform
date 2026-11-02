@@ -379,3 +379,52 @@
     min-height: 44px;
   }
 }
+.agent-search-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  white-space: nowrap;
+  min-height: 36px;
+  cursor: pointer;
+}
+.agent-search-toggle input {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.agent-citation {
+  font-size: 0.85em;
+  margin-inline: 2px;
+  color: var(--accent);
+}
+.agent-sources {
+  margin: 24px 0;
+  border-top: 1px solid var(--border, #e5e5e2);
+  padding-top: 16px;
+}
+.agent-sources summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.agent-sources ol {
+  list-style: none;
+  padding: 0;
+}
+.agent-sources li {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.agent-sources small {
+  display: block;
+  color: var(--muted, #797975);
+  margin-top: 4px;
+}
+.agent-sources a {
+  color: var(--accent);
+}

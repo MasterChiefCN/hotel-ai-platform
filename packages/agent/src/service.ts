@@ -9,6 +9,8 @@ import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
 import type { AgentMemoryView, AgentTaskView } from '../../contracts/src/agent';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
+import { AgentSearch } from './search';
+import { TavilyTransport } from './search-transport';
 
 type Tx = Prisma.TransactionClient;
 export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL', 'RECONCILIATION'];
@@ -23,9 +25,14 @@ export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 export class AgentPlatform {
   readonly operations: Operations;
   readonly visual: VisualFactory;
-  constructor(readonly engine: GenerationEngine) {
+  readonly search: AgentSearch;
+  constructor(
+    readonly engine: GenerationEngine,
+    searchTransport?: TavilyTransport,
+  ) {
     this.operations = new Operations(engine);
     this.visual = new VisualFactory(engine);
+    this.search = new AgentSearch(this, searchTransport);
   }
   get db() {
     return this.engine.db;
@@ -171,9 +178,18 @@ export class AgentPlatform {
     return v ? { id: v.id, config: configSchema.parse(v.config) } : null;
   }
   async catalog() {
-    const [v, models] = await Promise.all([this.published(), this.engine.models()]);
+    const [v, models, search] = await Promise.all([
+      this.published(),
+      this.engine.models(),
+      this.search.current(),
+    ]);
     return {
       enabled: !!v?.config.enabled,
+      searchEnabled:
+        !!v?.config.enabled &&
+        !!v.config.tools.includes('web_search') &&
+        !!search?.config.enabled &&
+        !!search.version.encryptedApiKey,
       ready:
         !!v?.config.enabled &&
         models.some((m) => m.id === v.config.plannerModelId && m.kind === 'text'),
@@ -272,8 +288,15 @@ export class AgentPlatform {
   }
   async submit(userId: string, sessionId: string, body: unknown, taskId?: string) {
     const q = parse(submitSchema, body),
+      { webSearch, ...legacyPayload } = q,
       hash = createHash('sha256')
-        .update(JSON.stringify({ taskId: taskId ?? null, ...q }))
+        .update(
+          JSON.stringify({
+            taskId: taskId ?? null,
+            ...legacyPayload,
+            ...(webSearch ? { webSearch: true } : {}),
+          }),
+        )
         .digest('hex');
     const id = await this.db.$transaction(
       async (tx) => {
@@ -293,6 +316,14 @@ export class AgentPlatform {
         const published = await this.published(tx);
         if (!published?.config.enabled || !published.config.plannerModelId)
           fail('智能助手尚未配置启用', 409);
+        const search = q.webSearch ? await this.search.current(tx) : null;
+        if (
+          q.webSearch &&
+          (!published.config.tools.includes('web_search') ||
+            !search?.config.enabled ||
+            !search.version.encryptedApiKey)
+        )
+          fail('联网搜索尚未启用', 409);
         const active = await tx.agentRun.findFirst({
           where: { userId, status: { in: activeStates } },
         });
@@ -328,6 +359,7 @@ export class AgentPlatform {
             taskId: tid,
             sessionId,
             configVersionId: published.id,
+            searchVersionId: search?.version.id,
             idempotencyKey: q.idempotencyKey,
             payloadHash: hash,
             status: active ? 'FOLLOWUP' : 'QUEUED',
@@ -422,6 +454,7 @@ export class AgentPlatform {
       title: t.title,
       revision: t.revision,
       updatedAt: t.updatedAt.toISOString(),
+      sources: await this.search.sources(userId, id),
       messages: t.messages.map((m) => ({
         id: m.id,
         role: m.role,

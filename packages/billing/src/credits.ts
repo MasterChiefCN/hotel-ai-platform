@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
 type Tx = Prisma.TransactionClient;
 
@@ -48,38 +49,85 @@ export class Credits {
         throw new BillingError(409, '重复结算金额不一致');
       return existing;
     }
-    const now = new Date();
-    // 不扣下一周期积分，不动旧任务冻结，也不复活已到期的月度余额。
-    const grants = await tx.creditGrant.findMany({
-      where: {
-        userId,
-        validFrom: { lte: request.createdAt },
-        expiresAt: { gt: now },
-        remaining: { gt: 0 },
-      },
-      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
-    });
-    const available = grants.reduce((sum, grant) => sum + grant.remaining - grant.held, 0n);
-    const charged = actual < available ? actual : available;
-    const receipt = await tx.creditReservation.create({
+    const id = randomUUID();
+    const charged = await this.allocatePostpaid(
+      tx,
+      userId,
+      requestId,
+      request.createdAt,
+      actual,
+      'charge:' + id,
+      '模型生成完成后按实际用量扣费',
+    );
+    return tx.creditReservation.create({
       data: {
+        id,
         userId,
         requestId,
         billingMode: 'POSTPAID',
         status: 'SETTLED',
         amount: actual,
         settled: charged,
-        resolvedAt: now,
+        resolvedAt: new Date(),
       },
     });
+  }
+  async chargeSearch(userId: string, requestId: string, transaction: Tx) {
+    const tx = transaction;
+    await lockAccount(tx, userId);
+    const r = await tx.searchRequest.findFirst({ where: { id: requestId, userId } });
+    if (!r) throw new BillingError(404, '搜索请求不存在');
+    if (r.status === 'SUCCEEDED') return r;
+    if (r.status !== 'RUNNING' || !r.encryptedResult)
+      throw new BillingError(409, '搜索结果尚未保存');
+    const settled = await this.allocatePostpaid(
+      tx,
+      userId,
+      r.id,
+      r.createdAt,
+      r.unitCredits,
+      'search:' + r.id,
+      '联网搜索 · 成功调用 1 次',
+    );
+    return tx.searchRequest.update({
+      where: { id: r.id },
+      data: {
+        status: 'SUCCEEDED',
+        amount: r.unitCredits,
+        settled,
+        completedAt: new Date(),
+      },
+    });
+  }
+  // The allocation/ledger rules are shared by model and search billing.
+  private async allocatePostpaid(
+    tx: Tx,
+    userId: string,
+    requestId: string,
+    createdAt: Date,
+    actual: bigint,
+    key: string,
+    reason: string,
+  ) {
+    const grants = await tx.creditGrant.findMany({
+      where: {
+        userId,
+        validFrom: { lte: createdAt },
+        expiresAt: { gt: new Date() },
+        remaining: { gt: 0 },
+      },
+      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+    });
+    const available = grants.reduce((sum, grant) => sum + grant.remaining - grant.held, 0n);
+    const charged = actual < available ? actual : available;
     let needed = charged;
     for (const grant of grants) {
       if (needed === 0n) break;
-      const charged = grant.remaining - grant.held < needed ? grant.remaining - grant.held : needed;
-      if (!charged) continue;
+      const part = grant.remaining - grant.held < needed ? grant.remaining - grant.held : needed;
+      if (!part) continue;
       await tx.creditGrant.update({
         where: { id: grant.id },
-        data: { remaining: { decrement: charged } },
+        data: { remaining: { decrement: part } },
       });
       await tx.creditLedger.create({
         data: {
@@ -87,15 +135,15 @@ export class Credits {
           grantId: grant.id,
           requestId,
           kind: 'SETTLE',
-          deltaRemaining: -charged,
+          deltaRemaining: -part,
           deltaHeld: 0n,
-          operationKey: `charge:${receipt.id}:${grant.id}`,
-          reason: '模型生成完成后按实际用量扣费',
+          operationKey: key + ':' + grant.id,
+          reason,
         },
       });
-      needed -= charged;
+      needed -= part;
     }
-    return receipt;
+    return charged;
   }
   async reserve(
     userId: string,

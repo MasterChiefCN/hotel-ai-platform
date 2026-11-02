@@ -141,6 +141,35 @@ export class AdminAgentController {
   @Get('settings') settings() {
     return this.service.platform.admin();
   }
+  @Get('search/settings') searchSettings() {
+    return this.service.platform.search.settings();
+  }
+  @Get('search/requests') async searchRequests(@Query() q: unknown) {
+    const items = await this.service.platform.db.searchRequest.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+      skip: (page(q) - 1) * 20,
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        unitCredits: true,
+        amount: true,
+        settled: true,
+        createdAt: true,
+      },
+    });
+    return items.map((r) => ({
+      ...r,
+      unitCredits: r.unitCredits.toString(),
+      amount: r.amount.toString(),
+      settled: r.settled.toString(),
+    }));
+  }
+  @Patch('search/settings') async saveSearch(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.search.save(req.identity.user.id, req.identity.session.id, body);
+  }
   @Patch('settings') async save(@Req() req: AuthRequest, @Body() body: unknown) {
     await this.service.limit(req);
     return this.service.platform.saveSettings(req.identity.user.id, req.identity.session.id, body);

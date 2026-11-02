@@ -13,6 +13,8 @@ export const agentTools = [
   'get_job_result',
   'update_profile',
   'update_preferences',
+  'web_search',
+  'read_webpage',
 ] as const;
 export type AgentToolName = (typeof agentTools)[number];
 export interface AgentConfig {
@@ -50,6 +52,7 @@ export interface AgentTaskView {
   title: string;
   revision: number;
   updatedAt: string;
+  sources: SearchSource[];
   messages: { id: string; role: string; content: string; createdAt: string }[];
   runs: {
     id: string;
@@ -74,8 +77,28 @@ export interface AgentTaskView {
     visualCreationId: string | null;
   }[];
 }
+export interface SearchSource {
+  id: string;
+  number: number;
+  title: string;
+  url: string;
+  publishedAt: string | null;
+  retrievedAt: string;
+}
+export interface SearchConfig {
+  enabled: boolean;
+  creditsPerSearch: string;
+  maxSearches: number;
+  maxPages: number;
+}
+export interface SearchSettingsView {
+  revision: number;
+  config: SearchConfig;
+  hasApiKey: boolean;
+}
 export interface AgentCatalog {
   enabled: boolean;
   ready: boolean;
+  searchEnabled: boolean;
   models: GenerationModel[];
 }

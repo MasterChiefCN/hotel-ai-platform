@@ -1,5 +1,7 @@
 # 数据库设计
 
+联网搜索追加第二十一份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表。AgentRun 锁定搜索配置版本；搜索请求经同用户外键和触发器匹配运行/步骤及单价，单独保存成功、空结果、失败与实际扣款。配置版本、完成后的搜索凭据与正文不可改写，所有历史不可删除。搜索和模型共用账户锁、批次分配及 SETTLE 流水，SearchRequest 为搜索结算凭据，CreditReservation 保持原模型用途。网页引用只属于本人任务，详见 AGENT.md。
+
 智能助手追加第二十份迁移 202611020001_agent，增加八张 Agent 表，总计 64 张业务表。事实复用 OperationsProfile，偏好/引导按用户保存；任务、运行、步骤、消息与成果有同用户外键，成果版本匹配原请求。每用户唯一活跃运行，发布/消息/成果不可改写，删除/计数/停止不可回退。见 AGENT.md。
 
 运营策划新增第十九份迁移 202610290001_operations，总计 56 张业务表。OperationsProfile 保存本人加密常用资料；OperationNode 管理营销节点；OperationTemplate/OperationTemplateVersion 管理草稿/发布；OperationCreation/OperationRevision 保存作品、父版本、AI/编辑来源、唯一操作与加密快照。SQL 约束场景、同用户请求/作品、父版本先后、文本模型类型、历史不可变及删除不可撤回。VisualCreation 增加可空运营来源，同用户复合外键与触发器保护归属和不可变性。旧数据与迁移不改写，见 OPERATIONS.md。
@@ -22,6 +24,7 @@
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                            |
 | 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement                           |
 | 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation           |
+| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                     |
 
 ```mermaid
 erDiagram
@@ -54,7 +57,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。新增视图工厂后共 50 张表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
+User 是业务数据和计费归属边界。当前共 68 张业务表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 

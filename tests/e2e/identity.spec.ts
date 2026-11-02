@@ -2595,6 +2595,16 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   });
   await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('agent-admin.png'), fullPage: true });
+  await page.getByRole('tab', { name: '联网搜索', exact: true }).click();
+  const searchFixture = (await (await page.request.get('http://127.0.0.1:43401')).json())
+    .searchFixture;
+  await page.getByLabel('Tavily API Key', { exact: true }).fill(searchFixture.apiKey);
+  await page.getByRole('switch', { name: '启用联网搜索', exact: true }).click();
+  await page.getByLabel('每次搜索积分', { exact: true }).fill('1');
+  await page.getByRole('button', { name: '保存联网搜索配置', exact: true }).click();
+  await expect(page.getByText('联网搜索配置已保存', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Tavily API Key', { exact: true })).toHaveValue('');
+  await page.screenshot({ path: testInfo.outputPath('agent-search-settings.png'), fullPage: true });
   const context = await browser.newContext(),
     user = await context.newPage();
   try {
@@ -2715,6 +2725,39 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.setViewportSize({ width: 1440, height: 1000 });
     await user.goto(taskUrl);
     await expect(user.locator('.agent-artifact')).toHaveCount(3);
+    await user.getByRole('button', { name: '新建任务', exact: true }).click();
+    await user.getByRole('checkbox', { name: '联网搜索', exact: true }).check();
+    await user.request.post('http://127.0.0.1:43401/upstream/agent', {
+      data: [
+        { tools: [{ name: 'web_search', arguments: { query: '杭州文旅公开活动' } }] },
+        { content: '可以参考杭州文旅公开活动安排周末推广[1]。以主办方公告为准。' },
+      ],
+    });
+    await user
+      .getByLabel('创作需求', { exact: true })
+      .fill('搜索杭州近期文旅活动，给我一个周末推广建议');
+    await user.getByRole('button', { name: /开始创作/ }).click();
+    await expect(user.locator('.agent-sources a')).toHaveCount(2, { timeout: 30000 });
+    await expect(user.locator('.agent-citation')).toHaveAttribute(
+      'href',
+      'https://www.example.com/events',
+    );
+    await expect(user.locator('.page-heading')).toContainText('已完成');
+    const searchUrl = user.url();
+    for (const width of [1440, 768, 390, 360]) {
+      await user.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await user.screenshot({
+        path: testInfo.outputPath('agent-search-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    await user.goto(searchUrl);
+    await expect(user.locator('.agent-sources a')).toHaveCount(2);
+    const ledger = await (await user.request.get(web + '/api/v1/billing/ledger')).json();
+    expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
   } finally {
     await context.close();
   }

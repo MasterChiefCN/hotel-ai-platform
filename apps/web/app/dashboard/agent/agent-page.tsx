@@ -8,6 +8,7 @@ import {
   type AgentCatalog,
   type AgentMemoryView,
   type AgentTaskView,
+  type SearchSource,
 } from '../../../../../packages/contracts/src/agent';
 import { operationText } from '../../../../../packages/contracts/src/operations';
 import { PageHeading, ErrorNotice, Skeleton, date, Icon } from '../../ui';
@@ -33,7 +34,34 @@ const labels: Record<string, string> = {
   get_job_result: '查询生成结果',
   update_profile: '更新酒店资料',
   update_preferences: '更新创作偏好',
+  web_search: '联网搜索',
+  read_webpage: '阅读网页',
 };
+function CitedText({ text, sources }: { text: string; sources: SearchSource[] }) {
+  return (
+    <>
+      {text.split(/(\[\d{1,4}\])/g).map((part, i) => {
+        const n = /^\[(\d+)\]$/.exec(part),
+          source = n ? sources.find((s) => s.number === Number(n[1])) : undefined;
+        return source ? (
+          <a
+            key={i}
+            className="agent-citation"
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={source.title}
+            aria-label={'来源 ' + source.number + '：' + source.title}
+          >
+            {part}
+          </a>
+        ) : (
+          part
+        );
+      })}
+    </>
+  );
+}
 function readable(raw: string) {
   if (!raw.startsWith('{')) return raw;
   return [...raw.matchAll(/"(?:title|body|narration)"\s*:\s*"((?:\\.|[^"\\])*)/g)]
@@ -173,6 +201,7 @@ export default function AgentPage() {
     [showHistory, setShowHistory] = useState(false),
     [page, setPage] = useState(1),
     [message, setMessage] = useState(''),
+    [webSearch, setWebSearch] = useState(false),
     [refs, setRefs] = useState<SelectedReference[]>([]),
     [uploading, setUploading] = useState(false),
     [busy, setBusy] = useState(false),
@@ -282,6 +311,7 @@ export default function AgentPage() {
       const body = {
           message: message.trim(),
           materialIds: refs.map((r) => r.id),
+          webSearch: webSearch && !!catalog?.searchEnabled,
           ...(target ? { targetArtifactId: target } : {}),
         },
         fingerprint = JSON.stringify({ taskId, ...body });
@@ -392,6 +422,17 @@ export default function AgentPage() {
         onBusyChange={setUploading}
       />
       <div className="agent-actions">
+        {catalog?.searchEnabled && (
+          <label className="agent-search-toggle">
+            <input
+              type="checkbox"
+              checked={webSearch}
+              onChange={(e) => setWebSearch(e.target.checked)}
+              disabled={busy}
+            />
+            联网搜索
+          </label>
+        )}
         <button type="button" className="text-button" onClick={() => setEditor(true)}>
           我的资料
         </button>
@@ -528,7 +569,9 @@ export default function AgentPage() {
                       )}
                     </span>
                     <div>
-                      <p>{m.content}</p>
+                      <p>
+                        <CitedText text={m.content} sources={task.sources} />
+                      </p>
                       <small>{date(m.createdAt)}</small>
                     </div>
                   </div>
@@ -558,6 +601,25 @@ export default function AgentPage() {
                 </ol>
               )}
               {run?.errorCode && <p className="agent-info">{statusMessage(run.errorCode)}</p>}
+              {task.sources.length > 0 && (
+                <details className="agent-sources" open>
+                  <summary>参考来源 · {task.sources.length}</summary>
+                  <ol>
+                    {task.sources.map((s) => (
+                      <li key={s.id} id={'source-' + s.number}>
+                        <a href={s.url} target="_blank" rel="noopener noreferrer">
+                          [{s.number}] {s.title} ↗
+                        </a>
+                        <small>
+                          {new URL(s.url).hostname}
+                          {s.publishedAt ? ' · 发布于 ' + date(s.publishedAt) : ''} · 检索于{' '}
+                          {date(s.retrievedAt)}
+                        </small>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
               {composer}
             </section>
             <section
@@ -606,7 +668,9 @@ export default function AgentPage() {
                         {a.operation.output?.sections.map((s, i) => (
                           <section key={i}>
                             <strong>{s.heading}</strong>
-                            <p>{s.body}</p>
+                            <p>
+                              <CitedText text={s.body} sources={task.sources} />
+                            </p>
                           </section>
                         ))}
                         {!a.operation.output && <pre>{a.operation.rawText}</pre>}

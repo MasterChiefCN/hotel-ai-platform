@@ -17,6 +17,7 @@ import {
 import { api, messageOf } from '../../../packages/client/src';
 import { agentTools, agentStates, type AgentConfig } from '../../../packages/contracts/src/agent';
 import type { GenerationModel } from '../../../packages/contracts/src/generation';
+import AgentSearchSettings from './agent-search';
 type Settings = {
   revision: number;
   draft: AgentConfig;
@@ -46,6 +47,8 @@ const names: Record<string, string> = {
   get_job_result: '查询原请求',
   update_profile: '更新酒店资料',
   update_preferences: '更新创作偏好',
+  web_search: '联网搜索',
+  read_webpage: '阅读网页',
 };
 export default function AgentAdmin() {
   const [data, setData] = useState<Settings>(),
@@ -118,6 +121,7 @@ export default function AgentAdmin() {
       {error && <Alert type="error" showIcon message={error} />}{' '}
       {notice && <Alert type="success" showIcon message={notice} />}
       <Tabs
+        defaultActiveKey="settings"
         items={[
           {
             key: 'settings',
@@ -209,6 +213,7 @@ export default function AgentAdmin() {
               </Card>
             ),
           },
+          { key: 'search', label: '联网搜索', children: <AgentSearchSettings /> },
           {
             key: 'runs',
             label: '运行记录',

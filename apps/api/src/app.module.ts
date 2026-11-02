@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AgentController, AdminAgentController } from './modules/agent/agent.controller';
 import { AgentService } from './modules/agent/agent.service';
+import { TavilyTransport } from '../../../packages/agent/src/search-transport';
 import {
   OperationsController,
   AdminOperationsController,
@@ -96,6 +97,7 @@ import {
     AdminAnnouncementsController,
   ],
   providers: [
+    TavilyTransport,
     AgentService,
     OperationsService,
     VisualFactoryService,

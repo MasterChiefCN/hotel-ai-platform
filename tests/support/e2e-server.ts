@@ -7,10 +7,12 @@ import { testWechat, tradeBill } from './wechat';
 import { testWechatLogin } from './wechat-login';
 import { operationFixture } from './operations';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
+import { testSearch } from './search';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
   const upstream = await testUpstream();
+  const search = await testSearch();
   upstream.state.models.push(
     ...Array.from(
       { length: 12 },
@@ -24,6 +26,7 @@ async function main() {
     webOrigin: 'http://127.0.0.1:3000',
     adminOrigin: 'http://127.0.0.1:3001',
     transport: upstream.transport,
+    searchTransport: search.transport,
     wechatTransport: wechat.transport,
     wechatLoginTransport: wechatLogin.transport,
     storageProbe: {
@@ -172,6 +175,7 @@ async function main() {
         smtpConfig: fixture.smtpConfig,
         localDownload,
         channelFixture: { baseUrl: 'https://api.example.com', apiKey: upstream.state.key },
+        searchFixture: { apiKey: search.state.key },
         wechatFixture: { configuration: wechat.fields, credentials: wechat.credentials },
         wechatLoginFixture: wechatLogin.fields,
       }),
@@ -185,6 +189,7 @@ async function main() {
     mailbox.close();
     await fixture.close();
     await upstream.close();
+    await search.close();
     process.exit(0);
   };
   process.on('SIGINT', close);
