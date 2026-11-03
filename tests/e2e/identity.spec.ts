@@ -15,6 +15,12 @@ test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
 let assistantAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+async function expectTextFocus(field: Locator) {
+  await field.focus();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveCSS('outline-style', 'none');
+  await expect(field).toHaveCSS('box-shadow', 'none');
+}
 async function closePaymentResult(dialog: Locator) {
   // AntD's paused opening frame can appear stable before the zoom animation starts.
   await expect(dialog).toBeVisible();
@@ -113,6 +119,7 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await expect(page.getByRole('heading', { name: '欢迎使用智宿AI' })).toBeVisible();
   await expect(page.getByLabel('一次性安装码')).toHaveCount(0);
   await page.getByLabel('用户名', { exact: true }).fill('platform_admin');
+  await expectTextFocus(page.getByLabel('用户名', { exact: true }));
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '创建管理员并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，platform_admin' })).toBeVisible();
@@ -138,7 +145,9 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
 test('管理员权限与状态调整直接执行，无重复密码输入或确认弹窗', async ({ page }) => {
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await expectTextFocus(page.getByLabel('用户名或邮箱'));
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await expectTextFocus(page.getByLabel('密码', { exact: true }));
   await page.getByRole('button', { name: '登录后台' }).click();
   const row = page.getByRole('row').filter({ hasText: 'regular_user' });
   for (const [button, result] of [
@@ -165,6 +174,7 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
   const dialog = page.getByRole('dialog', { name: '新建公告' });
   await dialog.getByLabel('标题').fill('平台公告浏览器验证');
   await dialog.getByLabel('正文（纯文本）').fill('平台通知已发布。');
+  await expectTextFocus(dialog.getByLabel('正文（纯文本）'));
   await dialog.getByRole('switch', { name: '发布' }).click();
   await dialog.getByRole('button', { name: '保存公告' }).click();
   await expect(dialog).toBeHidden();
@@ -2643,6 +2653,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     const memory = user.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
     await expect(memory).toContainText('仅在智能助手中使用');
+    await expectTextFocus(memory.getByLabel('酒店名称与位置', { exact: true }));
     await memory.getByLabel('酒店名称与位置', { exact: true }).fill('示例杭州酒店，杭州');
     await memory.getByLabel('酒店定位与特色', { exact: true }).fill('精品酒店，客房采光好');
     await memory.getByLabel('主要客群', { exact: true }).fill('周边亲子家庭');
@@ -2661,8 +2672,23 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.getByLabel('添加图片', { exact: true }).click();
     await expect(user.getByRole('button', { name: '从素材库选择', exact: true })).toBeVisible();
     await user.getByLabel('添加图片', { exact: true }).press('Escape');
-    for (const width of [1440, 390]) {
+    const expectComposerAlignment = async () => {
+      const controls = [
+        user.getByLabel('添加图片', { exact: true }),
+        user.locator('.agent-search-toggle'),
+        user.locator('.agent-send'),
+      ];
+      const boxes = await Promise.all(controls.map((control) => control.boundingBox()));
+      expect(boxes.every(Boolean)).toBe(true);
+      const centers = boxes.map((box) => box!.y + box!.height / 2);
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+      expect(new Set(boxes.map((box) => box!.height)).size).toBe(1);
+    };
+    for (const width of [1440, 768, 390, 320]) {
       await user.setViewportSize({ width, height: 1000 });
+      await expectTextFocus(user.getByLabel('创作需求', { exact: true }));
+      await expect(user.locator('.agent-composer')).toHaveCSS('border-color', 'rgb(114, 114, 114)');
+      await expectComposerAlignment();
       await expect
         .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -2839,26 +2865,50 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user
       .getByLabel('创作需求', { exact: true })
       .fill('搜索杭州近期文旅活动，给我一个周末推广建议');
+    const searchSubmission = user.waitForRequest(
+      (request) => request.url().endsWith('/api/v1/agent/tasks') && request.method() === 'POST',
+    );
     await user.getByRole('button', { name: /开始创作/ }).click();
+    expect((await searchSubmission).postDataJSON().webSearch).toBe(true);
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await expect(user.locator('.agent-sources a')).toHaveCount(2, { timeout: 30000 });
     await expect(user.locator('.agent-citation')).toHaveAttribute(
       'href',
       'https://www.example.com/events',
     );
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
-    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).not.toBeChecked();
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await expect(user.getByRole('heading', { name: '周末推广建议', exact: true })).toBeVisible();
     await expect(user.locator('.agent-rich-text script')).toHaveCount(0);
     await expect(user.locator('.agent-rich-text a[href^="javascript:"]')).toHaveCount(0);
     const searchUrl = user.url();
     for (const width of [1440, 768, 390, 360]) {
       await user.setViewportSize({ width, height: 1000 });
+      await expectComposerAlignment();
       await expect
         .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
       await user.screenshot({
         path: testInfo.outputPath('agent-search-' + width + '.png'),
         fullPage: true,
+      });
+    }
+    // The next message keeps the explicit search choice; turning it off changes the actual request.
+    for (const enabled of [true, false]) {
+      if (!enabled) await user.getByRole('checkbox', { name: '联网搜索', exact: true }).uncheck();
+      await user.request.post('http://127.0.0.1:43401/upstream/agent', {
+        data: [{ content: enabled ? '继续参考已查到的资料。' : '仅使用已提供的资料。' }],
+      });
+      await user.getByLabel('创作需求', { exact: true }).fill('再补充一条建议');
+      const followup = user.waitForRequest(
+        (request) => request.url().endsWith('/messages') && request.method() === 'POST',
+      );
+      await user.getByRole('button', { name: '发送', exact: true }).click();
+      expect((await followup).postDataJSON().webSearch).toBe(enabled);
+      await expect(user.locator('.agent-turn')).toHaveCount(enabled ? 2 : 3);
+      await expect(user.locator('.agent-task-status')).toContainText('已完成');
+      await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked({
+        checked: enabled,
       });
     }
     await user.goto(searchUrl);

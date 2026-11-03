@@ -42,6 +42,10 @@ select {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='file'])):focus,
+textarea:focus {
+  outline: none;
+}
 .ui-icon {
   display: inline-block;
   flex-shrink: 0;
@@ -103,7 +107,7 @@ select {
   margin-right: 8px;
 }
 .nav-search.ant-input-affix-wrapper-focused {
-  border-color: var(--accent);
+  border-color: var(--muted);
   background: white;
 }
 .sidebar-content nav {

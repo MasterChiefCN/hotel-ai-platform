@@ -364,7 +364,6 @@ export default function AgentWorkspace() {
       setMessage('');
       setRefs([]);
       setTarget('');
-      setWebSearch(false);
       requestKey.current = '';
       pendingBody.current = '';
       if (wasRunning) setNotice('补充要求已排队，将在当前步骤结束后处理');

@@ -27,6 +27,18 @@ export const adminTheme: ThemeConfig = {
     boxShadowSecondary: '0 12px 40px rgba(23,23,23,0.12)',
   },
   components: {
+    Input: {
+      activeBorderColor: '#727272',
+      activeShadow: 'none',
+      errorActiveShadow: 'none',
+      warningActiveShadow: 'none',
+    },
+    InputNumber: {
+      activeBorderColor: '#727272',
+      activeShadow: 'none',
+      errorActiveShadow: 'none',
+      warningActiveShadow: 'none',
+    },
     Button: { primaryShadow: 'none', defaultShadow: 'none', fontWeight: 500, paddingInline: 16 },
     Card: { headerFontSize: 18, bodyPadding: 24, headerHeight: 68 },
     Table: {
