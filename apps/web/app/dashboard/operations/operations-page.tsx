@@ -19,7 +19,10 @@ import {
   type OperationNode,
   type OperationNodeDate,
 } from '../../../../../packages/contracts/src/operations';
-import { generationStatus } from '../../../../../packages/contracts/src/generation';
+import {
+  generationStatus,
+  generationFailureMessage,
+} from '../../../../../packages/contracts/src/generation';
 import { PageHeading, ErrorNotice, Skeleton, date, Icon } from '../../ui';
 import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
@@ -400,6 +403,27 @@ export default function OperationsPage() {
     } catch {
       setError('复制失败，请选中文字复制');
     }
+  }
+  function retryGeneration() {
+    if (!work || !revision || revision.generation?.status !== 'FAILED') return;
+    const source = revision;
+    const creationId = work.id;
+    void action(async () => {
+      key.current ||= crypto.randomUUID();
+      const r = await api<{
+        creationId: string;
+        revisionId: string;
+        generation: { id: string; status: string };
+      }>('/operations/creations/' + creationId + '/retry', 'POST', {
+        revisionId: source.id,
+        idempotencyKey: key.current,
+      });
+      await open(r.creationId, r.revisionId);
+      if (r.generation.status === 'PENDING') await follow(r.generation.id);
+      if (!alive.current) return;
+      await open(r.creationId, r.revisionId);
+      await refresh();
+    });
   }
   function download(markdown: boolean) {
     if (!revision) return;
@@ -1050,6 +1074,13 @@ export default function OperationsPage() {
                     <div role="status" className="operation-stream">
                       <p>正在生成内容…</p>
                       <pre>{previewText(partial)}</pre>
+                    </div>
+                  ) : revision.generation?.status === 'FAILED' ? (
+                    <div role="status">
+                      <p>{generationFailureMessage(revision.generation.errorCode)}</p>
+                      <button disabled={busy || uploading} onClick={retryGeneration}>
+                        重试生成
+                      </button>
                     </div>
                   ) : revision.formatError ? (
                     <div>

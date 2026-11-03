@@ -249,6 +249,86 @@ export class Operations {
       ),
     };
   }
+  async retry(userId: string, sessionId: string, creationId: string, body: unknown) {
+    const q = read(z.object({ revisionId: z.uuid(), idempotencyKey: z.uuid() }).strict(), body);
+    const source = await this.db.operationRevision.findFirst({
+      where: {
+        id: q.revisionId,
+        creationId,
+        userId,
+        creation: { deletedAt: null },
+      },
+    });
+    if (!source?.requestId) fail('失败版本不存在', 404);
+    const rid = randomUUID();
+    const generation = await this.engine.retryFailed(
+      userId,
+      sessionId,
+      source.requestId,
+      q.idempotencyKey,
+      {
+        kind: 'text',
+        fingerprint: 'retry:operations:' + source.id,
+        validate: async (tx) => {
+          const version = await tx.operationTemplateVersion.findUniqueOrThrow({
+            where: { id: source.templateVersionId },
+          });
+          await tx.$queryRaw`SELECT id FROM "OperationTemplate" WHERE id=${version.templateId}::uuid FOR SHARE`;
+          const head = await tx.operationTemplate.findUniqueOrThrow({
+            where: { id: version.templateId },
+          });
+          if (!head.enabled || head.currentVersionId !== source.templateVersionId)
+            fail('模板已更新或停用，请重新选择创作设置', 409);
+
+          if (
+            !(await tx.operationRevision.count({
+              where: { id: source.id, userId, creationId, creation: { deletedAt: null } },
+            }))
+          )
+            fail('创作已删除', 404);
+        },
+        attach: async (tx, requestId) => {
+          const sequence =
+            (await tx.operationRevision.count({ where: { creationId, userId } })) + 1;
+          await tx.operationRevision.create({
+            data: {
+              id: rid,
+              userId,
+              creationId,
+              parentId: source.id,
+              templateVersionId: source.templateVersionId,
+              requestId,
+              sequence,
+              idempotencyKey: q.idempotencyKey,
+              source: 'AI',
+              action: source.action,
+              encryptedSnapshot: this.encode(
+                rid,
+                snapshotSchema.parse(this.decode(source.id, source.encryptedSnapshot)),
+              ),
+            },
+          });
+          await tx.operationCreation.update({
+            where: { id: creationId },
+            data: { updatedAt: new Date() },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId: userId,
+              action: 'operations.retried',
+              targetType: 'AiRequest',
+              targetId: requestId,
+              detail: { sourceRequestId: source.requestId, sourceRevisionId: source.id },
+            },
+          });
+        },
+      },
+    );
+    const revision = await this.db.operationRevision.findUniqueOrThrow({
+      where: { requestId: generation.id },
+    });
+    return { creationId, revisionId: revision.id, generation };
+  }
   async submit(
     userId: string,
     sessionId: string,

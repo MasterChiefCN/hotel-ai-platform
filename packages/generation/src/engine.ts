@@ -382,7 +382,7 @@ export class GenerationEngine {
       createdAt: r.createdAt.toISOString(),
       completedAt: r.completedAt?.toISOString() ?? null,
       reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
-      charged: r.reservation?.settled.toString() ?? '0',
+      charged: ((r.reservation?.settled ?? 0n) - r.failureRefundedCredits).toString(),
       text: r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null,
       assets: outputs.map((m) => {
         const f = m.files.find((f) => f.role === 'ORIGINAL')!;
@@ -405,6 +405,34 @@ export class GenerationEngine {
           }
         : null,
     };
+  }
+  async retryFailed(
+    userId: string,
+    sessionId: string,
+    sourceId: string,
+    idempotencyKey: string,
+    extension: GenerationExtension,
+  ) {
+    const source = await this.db.aiRequest.findFirst({
+      where: { id: sourceId, userId, status: 'FAILED' },
+    });
+    if (!source?.encryptedInput) invalid('只有已失败的请求可以重试', 409);
+    const input = JSON.parse(this.decrypt(sourceId, source.encryptedInput, 'input')) as Input;
+    return this.create(
+      userId,
+      sessionId,
+      {
+        modelId: input.modelId,
+        prompt: input.prompt,
+        materialIds: input.referenceIds ?? [],
+        maxOutputTokens: input.maxOutputTokens,
+        size: input.size,
+        quality: input.quality,
+        idempotencyKey,
+      },
+      false,
+      { ...extension, fingerprint: extension.fingerprint + ':retry:' + sourceId },
+    );
   }
   async history(userId: string, page: number) {
     const where = { userId };
@@ -440,6 +468,7 @@ export class GenerationEngine {
       imageCount: number | undefined,
       upstreamId: string | undefined;
     const started = Date.now();
+    let completedResult: Parameters<GenerationEngine['finish']>[1] | undefined;
     let claimed = false;
     try {
       claimed = await this.db.$transaction(async (tx) => {
@@ -652,14 +681,15 @@ export class GenerationEngine {
         )
           throw new UpstreamError('MISSING_USAGE_OR_RESULT');
         if (conversation) text = JSON.stringify({ content: text, toolCalls });
-        await this.finish(id, {
+        completedResult = {
           status: 'SUCCEEDED',
           actual: textCharge(rates, usage),
           text,
           usage,
           upstreamId,
           latency: Date.now() - started,
-        });
+        };
+        await this.finish(id, completedResult);
       } else {
         sent = true;
         const response = z
@@ -715,40 +745,73 @@ export class GenerationEngine {
         imageCount = 1;
         imageType(bytes);
         const output = await this.materials.stageGeneration(original.userId, id, bytes);
-        await this.finish(id, {
+        completedResult = {
           status: 'SUCCEEDED',
           actual: imageCharge(rates, input, imageCount),
           imageCount,
           latency: Date.now() - started,
           materialId: output.id,
           asset: output.asset,
-        });
+        };
+        await this.finish(id, completedResult);
       }
     } catch (error) {
       if (!claimed) throw error;
+      // A lost database acknowledgement can follow a committed settlement.
+      const current = await this.db.aiRequest.findUniqueOrThrow({ where: { id } });
+      if (!['RUNNING', 'UNKNOWN'].includes(current.status)) return;
+      if (completedResult) {
+        try {
+          await this.finish(id, completedResult);
+          return;
+        } catch {
+          /* Recover below. */
+        }
+      }
+      if (imageCount) {
+        try {
+          const output = await this.materials.recoverGeneration(original.userId, id);
+          if (output) {
+            const rates = creditRatesSchema.parse(original.priceVersion.creditRates);
+            if (rates.kind !== 'image-generation')
+              throw new Error('INVALID_IMAGE_PRICE', { cause: error });
+            await this.finish(id, {
+              status: 'SUCCEEDED',
+              actual: imageCharge(rates, input, 1),
+              imageCount: 1,
+              latency: Date.now() - started,
+              materialId: output.id,
+              asset: output.asset,
+            });
+            return;
+          }
+        } catch {
+          /* An unavailable original is a failed delivery, not a user debt. */
+        }
+      }
       const code =
         error instanceof UpstreamError
           ? error.code
           : error instanceof BillingError
             ? 'PRECONDITION_CHANGED'
             : 'INVALID_RESPONSE_OR_STORAGE';
-      const rejected = !sent || /^(HTTP_(400|401|403|404|422|429))$/.test(code);
       await this.finish(id, {
-        status: rejected ? 'FAILED' : 'UNKNOWN',
-        ...(rejected ? { actual: 0n } : {}),
+        status: 'FAILED',
+        actual: 0n,
         text,
         usage,
         imageCount,
         upstreamId,
         latency: Date.now() - started,
         code,
+        providerOutcomeUnknown: sent,
       });
     }
   }
   private async finish(
     id: string,
     result: {
-      status: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN';
+      status: 'SUCCEEDED' | 'FAILED';
       actual?: bigint;
       text?: string;
       usage?: Usage;
@@ -765,6 +828,8 @@ export class GenerationEngine {
         contentType: string;
         sizeBytes: bigint;
       };
+      providerOutcomeUnknown?: boolean;
+      expiredAt?: Date;
     },
   ) {
     const request = await this.db.aiRequest.findUniqueOrThrow({ where: { id } });
@@ -775,9 +840,21 @@ export class GenerationEngine {
           where: { id },
           include: { reservation: true, priceVersion: true, attempts: true, job: true },
         });
-        if (current.status !== 'RUNNING') throw new BillingError(409, '请求已经完成或等待核对');
+        if (
+          !['RUNNING', 'UNKNOWN'].includes(current.status) &&
+          !(current.status === 'PENDING' && result.expiredAt)
+        )
+          return;
+        if (
+          result.expiredAt &&
+          ((current.status === 'RUNNING' &&
+            (!current.leaseExpiresAt || current.leaseExpiresAt > result.expiredAt)) ||
+            (current.status === 'PENDING' &&
+              current.createdAt.getTime() + 600000 > result.expiredAt.getTime()))
+        )
+          return;
         const a = current.attempts[0]!;
-        let status = result.status;
+        const status = result.status;
         let code = result.code;
         let charged: bigint | undefined;
         if (
@@ -785,11 +862,14 @@ export class GenerationEngine {
           result.actual !== undefined &&
           result.actual > current.reservation.amount
         ) {
-          status = 'UNKNOWN';
-          code = 'BUDGET_EXCEEDED';
+          // Old reserved requests cannot charge beyond their original hold.
+          result.actual = 0n;
+          code = 'USAGE_WAIVED';
         }
-        if (status !== 'UNKNOWN') {
-          if (current.reservation?.billingMode === 'RESERVED')
+        {
+          if (current.reservation && ['SETTLED', 'RELEASED'].includes(current.reservation.status))
+            charged = current.reservation.settled;
+          else if (current.reservation?.billingMode === 'RESERVED')
             charged = (
               await this.credits.settle(
                 request.userId,
@@ -805,16 +885,11 @@ export class GenerationEngine {
                 .settled;
             } catch (error) {
               if (!(error instanceof BillingError) || error.status !== 400) throw error;
-              status = 'UNKNOWN';
-              code = 'INVALID_ACTUAL_CREDITS';
+              charged = (await this.credits.charge(request.userId, id, 0n, tx)).settled;
+              code = 'USAGE_WAIVED';
             }
           }
         }
-        if (status === 'UNKNOWN' && current.reservation?.billingMode === 'RESERVED')
-          await tx.creditReservation.update({
-            where: { requestId: id },
-            data: { status: 'RECONCILIATION' },
-          });
         const encryptedResult = result.text ? this.encrypt(id, result.text, 'result') : undefined;
         await tx.aiRequest.update({
           where: { id },
@@ -826,48 +901,60 @@ export class GenerationEngine {
             completedAt: new Date(),
           },
         });
+        if (status === 'FAILED') {
+          const refunded = await this.credits.refundFailure(tx, request.userId, id);
+          await tx.aiRequest.update({
+            where: { id },
+            data: {
+              failureHandledAt: new Date(),
+              failureRefundedCredits: refunded,
+            },
+          });
+        }
         if (result.materialId) await this.materials.finishGeneration(tx, id, result.materialId);
         else if (status === 'FAILED') await this.materials.finishGeneration(tx, id);
-        else if (status === 'UNKNOWN')
-          await this.materials.finishGeneration(tx, id, undefined, true);
-        await tx.aiAttempt.update({
-          where: { id: a.id },
-          data: {
-            status,
-            errorCode: code ?? null,
-            latencyMs: result.latency,
-            upstreamRequestId: result.upstreamId,
-          },
-        });
-        await tx.usageRecord.create({
-          data: {
-            userId: request.userId,
-            attemptId: a.id,
-            inputTokens: result.usage?.input,
-            cachedInputTokens: result.usage?.cached,
-            outputTokens: result.usage?.output,
-            imageCount: result.imageCount,
-            usageSource: result.usage || result.imageCount ? 'upstream' : 'unknown',
-            priceSnapshot: {
-              priceVersionId: current.priceVersionId,
-              creditRates: current.priceVersion.creditRates,
-              route: a.routeSnapshot,
-              providerCost: null,
+        if (a)
+          await tx.aiAttempt.update({
+            where: { id: a.id },
+            data: {
+              status,
+              errorCode: code ?? null,
+              latencyMs: result.latency,
+              upstreamRequestId: result.upstreamId,
             },
-            rawUsage: result.usage
-              ? {
-                  inputTokens: result.usage.input.toString(),
-                  cachedInputTokens: result.usage.cached.toString(),
-                  outputTokens: result.usage.output.toString(),
-                }
-              : Prisma.JsonNull,
-          },
-        });
+          });
+        if (a && !(await tx.usageRecord.findUnique({ where: { attemptId: a.id } })))
+          await tx.usageRecord.create({
+            data: {
+              userId: request.userId,
+              attemptId: a.id,
+              inputTokens: result.usage?.input,
+              cachedInputTokens: result.usage?.cached,
+              outputTokens: result.usage?.output,
+              imageCount: result.imageCount,
+              usageSource: result.usage || result.imageCount ? 'upstream' : 'unknown',
+              priceSnapshot: {
+                priceVersionId: current.priceVersionId,
+                creditRates: current.priceVersion.creditRates,
+                route: a.routeSnapshot,
+                providerCost: null,
+              },
+              rawUsage: result.usage
+                ? {
+                    inputTokens: result.usage.input.toString(),
+                    cachedInputTokens: result.usage.cached.toString(),
+                    outputTokens: result.usage.output.toString(),
+                  }
+                : Prisma.JsonNull,
+            },
+          });
         if (current.job) {
           await tx.generationJob.update({ where: { id: current.job.id }, data: { status } });
           if (result.asset)
-            await tx.asset.create({
-              data: {
+            await tx.asset.upsert({
+              where: { id: result.materialId },
+              update: {},
+              create: {
                 id: result.materialId,
                 ...result.asset,
                 userId: request.userId,
@@ -884,11 +971,16 @@ export class GenerationEngine {
             detail: {
               status,
               code: code ?? null,
-              actualCredits: status === 'UNKNOWN' ? null : (result.actual ?? 0n).toString(),
+              actualCredits:
+                status === 'FAILED' && result.providerOutcomeUnknown
+                  ? null
+                  : (result.actual ?? 0n).toString(),
               chargedCredits: charged?.toString() ?? null,
               waivedCredits:
                 charged === undefined ? null : ((result.actual ?? 0n) - charged).toString(),
               upstreamRequestId: result.upstreamId ?? null,
+              providerOutcomeUnknown: result.providerOutcomeUnknown ?? false,
+              failurePolicy: status === 'FAILED' ? 'PLATFORM_ABSORBS_COST' : null,
             },
           },
         });
@@ -922,50 +1014,84 @@ export class GenerationEngine {
       },
       take: 100,
     });
-    for (const r of stale)
-      await this.db.$transaction(async (tx) => {
-        await lockAccount(tx, r.userId);
-        const changed = await tx.aiRequest.updateMany({
-          where: {
-            id: r.id,
-            status: r.status,
-            ...(r.status === 'RUNNING' ? { leaseExpiresAt: { lte: now } } : {}),
-          },
-          data: {
-            status: r.status === 'RUNNING' ? 'UNKNOWN' : 'FAILED',
-            leaseExpiresAt: null,
-            completedAt: now,
-            errorCode: r.status === 'RUNNING' ? 'PROCESS_INTERRUPTED' : 'QUEUE_EXPIRED',
-          },
+    for (const r of stale) {
+      try {
+        const output =
+          r.status === 'RUNNING'
+            ? await this.materials.recoverGeneration(r.userId, r.id).catch(() => null)
+            : null;
+        await this.finish(r.id, {
+          status: output ? 'SUCCEEDED' : 'FAILED',
+          actual: 0n,
+          code: output
+            ? 'RECOVERED_RESULT_NO_CHARGE'
+            : r.status === 'RUNNING'
+              ? 'PROCESS_INTERRUPTED'
+              : 'QUEUE_EXPIRED',
+          latency: 0,
+          expiredAt: now,
+          providerOutcomeUnknown: r.status === 'RUNNING',
+          ...(output ? { materialId: output.id, asset: output.asset, imageCount: 1 } : {}),
         });
-        if (!changed.count) return;
-        await this.materials.finishGeneration(tx, r.id, undefined, r.status === 'RUNNING');
-        if (r.status === 'RUNNING')
-          await tx.creditReservation.updateMany({
-            where: { requestId: r.id, status: 'HELD' },
-            data: { status: 'RECONCILIATION' },
+      } catch {
+        /* A database outage is retried by maintenance, never by the model. */
+      }
+    }
+    await this.resolveFailures();
+  }
+  async resolveFailures(userId?: string) {
+    const requests = await this.db.aiRequest.findMany({
+      where: {
+        ...(userId ? { userId } : {}),
+        OR: [{ status: 'UNKNOWN' }, { status: 'FAILED', failureHandledAt: null }],
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+    });
+    for (const r of requests) {
+      try {
+        if (r.status === 'UNKNOWN') {
+          const output = await this.materials.recoverGeneration(r.userId, r.id).catch(() => null);
+          await this.finish(r.id, {
+            status: output ? 'SUCCEEDED' : 'FAILED',
+            actual: 0n,
+            latency: 0,
+            code: output ? 'RECOVERED_RESULT_NO_CHARGE' : (r.errorCode ?? 'GENERATION_FAILED'),
+            providerOutcomeUnknown: true,
+            ...(output ? { materialId: output.id, asset: output.asset, imageCount: 1 } : {}),
           });
-        else {
-          const old = await tx.creditReservation.findUnique({ where: { requestId: r.id } });
-          if (old?.billingMode === 'RESERVED')
-            await this.credits.settle(r.userId, r.id, 0n, () => now, tx);
-          else await this.credits.charge(r.userId, r.id, 0n, tx);
-        }
-        const status = r.status === 'RUNNING' ? 'UNKNOWN' : 'FAILED';
-        await tx.aiAttempt.updateMany({
-          where: { requestId: r.id },
-          data: { status, errorCode: 'PROCESS_INTERRUPTED' },
-        });
-        await tx.generationJob.updateMany({ where: { requestId: r.id }, data: { status } });
-        await tx.auditLog.create({
-          data: {
-            action: 'generation.recovered',
-            targetType: 'AiRequest',
-            targetId: r.id,
-            detail: { status },
-          },
-        });
-      });
+        } else
+          await this.db.$transaction(async (tx) => {
+            await lockAccount(tx, r.userId);
+            const current = await tx.aiRequest.findUniqueOrThrow({
+              where: { id: r.id },
+              include: { reservation: true },
+            });
+            if (current.status !== 'FAILED' || current.failureHandledAt) return;
+            if (
+              current.reservation?.billingMode === 'RESERVED' &&
+              ['HELD', 'RECONCILIATION'].includes(current.reservation.status)
+            )
+              await this.credits.settle(r.userId, r.id, 0n, () => new Date(), tx);
+            const refunded = await this.credits.refundFailure(tx, r.userId, r.id);
+            await tx.aiRequest.update({
+              where: { id: r.id },
+              data: { failureHandledAt: new Date(), failureRefundedCredits: refunded },
+            });
+            await this.materials.finishGeneration(tx, r.id);
+            await tx.auditLog.create({
+              data: {
+                action: 'generation.failure_resolved',
+                targetType: 'AiRequest',
+                targetId: r.id,
+                detail: { refundedCredits: refunded.toString(), policy: 'PLATFORM_ABSORBS_COST' },
+              },
+            });
+          });
+      } catch {
+        /* Retry local settlement later; never repeat a model invocation. */
+      }
+    }
   }
   async reconcile(
     userId: string,
@@ -975,6 +1101,7 @@ export class GenerationEngine {
     reason: string,
     outcome: 'succeeded' | 'failed',
   ) {
+    if (outcome === 'failed' && actual !== 0n) invalid('失败调用不收取积分');
     return this.db.$transaction(
       async (tx) => {
         await this.authorize(tx, userId, sessionId, true);

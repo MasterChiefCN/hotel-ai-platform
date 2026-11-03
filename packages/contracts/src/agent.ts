@@ -47,7 +47,7 @@ export const agentStates: Record<string, string> = {
   STOPPED: '已停止',
   PARTIAL: '部分完成',
   SUCCEEDED: '已完成',
-  FAILED: '未完成',
+  FAILED: '执行失败',
 };
 export interface AgentTaskView {
   id: string;

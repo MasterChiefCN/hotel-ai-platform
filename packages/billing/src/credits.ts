@@ -35,6 +35,44 @@ export async function expireCredits(tx: Tx, userId: string, now: Date) {
 // API/Worker 共用；可加入调用状态事务，网络调用必须位于事务之外。
 export class Credits {
   constructor(private readonly db: PrismaClient) {}
+  // Compensate the original grants; never edit settled receipts or immutable ledger rows.
+  async refundFailure(tx: Tx, userId: string, requestId: string) {
+    await lockAccount(tx, userId);
+    if (!(await tx.aiRequest.count({ where: { id: requestId, userId, status: 'FAILED' } })))
+      throw new BillingError(409, '只允许退回失败调用的积分');
+    const entries = await tx.creditLedger.findMany({
+      where: { userId, requestId, kind: 'SETTLE' },
+    });
+    let refunded = 0n;
+    for (const entry of entries) {
+      const key = 'generation-failure-refund:' + entry.id;
+      const old = await tx.creditLedger.findUnique({ where: { operationKey: key } });
+      if (old) {
+        refunded += old.deltaRemaining;
+        continue;
+      }
+      const amount = -entry.deltaRemaining;
+      await tx.creditGrant.update({
+        where: { id: entry.grantId },
+        data: { remaining: { increment: amount } },
+      });
+      await tx.creditLedger.create({
+        data: {
+          userId,
+          requestId,
+          grantId: entry.grantId,
+          kind: 'ADJUST',
+          deltaRemaining: amount,
+          deltaHeld: 0n,
+          operationKey: key,
+          reason: '生成失败，退回本次调用已扣积分',
+        },
+      });
+      refunded += amount;
+    }
+    await expireCredits(tx, userId, new Date());
+    return refunded;
+  }
   // 无前置估算或冻结。实际扣款封顶于可用余额，差额免收、不形成欠款。
   async charge(userId: string, requestId: string, actual: bigint, transaction: Tx) {
     if (actual < 0n || actual > 9223372036854775807n)

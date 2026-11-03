@@ -555,7 +555,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   }
 });
 
-test('文本和图片生成、私有下载及渠道中的超时核对', async ({ page, browser }, testInfo) => {
+test('文本和图片生成、私有下载及失败免收重试', async ({ page, browser }, testInfo) => {
   test.setTimeout(60000);
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
@@ -715,85 +715,61 @@ test('文本和图片生成、私有下载及渠道中的超时核对', async ({
         response.url() === `${web}/api/v1/operations/creations` &&
         response.request().method() === 'POST',
     );
-    let unknownId: string;
+    let failedId: string;
     expect(
       (await subscriber.request.post('http://127.0.0.1:43401/upstream/missing-usage')).ok(),
     ).toBe(true);
     try {
       await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
-      unknownId = (await (await created).json()).generation.id;
-      await expect(subscriber.getByRole('region', { name: '内容结果' })).toContainText('等待核对');
+      failedId = (await (await created).json()).generation.id;
+      await expect(subscriber.getByRole('region', { name: '内容结果' })).toContainText(
+        '本次失败调用不收积分',
+      );
+      await expect(subscriber.getByRole('button', { name: '重试生成', exact: true })).toBeEnabled();
+      await subscriber.screenshot({
+        path: testInfo.outputPath('generation-failed-mobile.png'),
+        fullPage: true,
+      });
     } finally {
       expect(
         (await subscriber.request.delete('http://127.0.0.1:43401/upstream/missing-usage')).ok(),
       ).toBe(true);
     }
-    await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
-    await page.getByRole('tab', { name: '超时核对', exact: true }).click();
-    const pending = page.getByRole('region', { name: '超时核对', exact: true });
-    const row = pending.getByRole('row').filter({ hasText: unknownId });
-    await expect(row).toContainText('billing_browser_user');
-    await expect(row).toContainText('chat_fixture');
-    await expect(row).toContainText('按核实用量扣费');
-    await expect(pending).not.toContainText('核对缺失用量的酒店营销方案');
-    const refreshed = page.waitForResponse(
-      (response) =>
-        response.url().startsWith(`${admin}/api/v1/admin/generations/reconciliation?`) &&
-        response.request().method() === 'GET',
+    expect(
+      await (await subscriber.request.get(`${web}/api/v1/generations/${failedId}`)).json(),
+    ).toMatchObject({ status: 'FAILED', charged: '0' });
+    const beforeRetry = await (
+      await subscriber.request.get(`${web}/api/v1/billing/summary`)
+    ).json();
+    expect(beforeRetry.available).toBe('49');
+    const retried = subscriber.waitForResponse(
+      (r) => r.url().endsWith('/retry') && r.request().method() === 'POST',
     );
-    await pending.getByRole('button', { name: '刷新待核对请求', exact: true }).click();
-    expect((await refreshed).ok()).toBe(true);
-    await expect(row.getByRole('button', { name: '登记核对结果' })).toBeEnabled();
-    await page.screenshot({
-      path: testInfo.outputPath('channel-generation-reconciliation.png'),
+    await subscriber.getByRole('button', { name: '重试生成', exact: true }).click();
+    const retry = await (await retried).json();
+    expect(retry.generation.id).not.toBe(failedId);
+    await expect(subscriber.getByRole('region', { name: '内容结果' })).toContainText(
+      '酒店营销方案',
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await (
+              await subscriber.request.get(`${web}/api/v1/generations/${retry.generation.id}`)
+            ).json()
+          ).status,
+      )
+      .toBe('SUCCEEDED');
+    await subscriber.screenshot({
+      path: testInfo.outputPath('failed-generation-retry-mobile.png'),
       fullPage: true,
     });
-    for (const width of [360, 390, 768, 1440]) {
-      await page.setViewportSize({ width, height: 1000 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      );
-      if (width === 390)
-        await page.screenshot({
-          path: testInfo.outputPath('channel-reconciliation-list-mobile.png'),
-          fullPage: true,
-        });
-    }
-    await row.getByRole('button', { name: '登记核对结果' }).click();
-    const proof = page.getByRole('dialog', { name: '登记核对结果', exact: true });
-    await expect(proof.getByLabel(/密码/)).toHaveCount(0);
-    await expect(proof).not.toContainText('最多结算 0');
-    await proof.getByLabel('核实后的生成结果', { exact: true }).press('ArrowDown');
-    await page.getByText('已核实生成完成且结果可用', { exact: true }).click();
-    await proof.getByLabel('已核实消费积分', { exact: true }).fill('2');
-    await proof
-      .getByLabel('核对依据和备注', { exact: true })
-      .fill('已查询模拟上游账单，核实实际消费为二积分');
-    for (const width of [360, 390, 768, 1440]) {
-      await page.setViewportSize({ width, height: 1000 });
-      await expect
-        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
-        .toBeLessThanOrEqual(width);
-      if (width === 390)
-        await page.screenshot({ path: testInfo.outputPath('channel-reconciliation-mobile.png') });
-    }
-    const reconciled = page.waitForResponse(
-      (response) =>
-        response.url() === `${admin}/api/v1/admin/generations/${unknownId}/reconcile` &&
-        response.request().method() === 'POST',
+    await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
+    await page.getByRole('tab', { name: '超时核对', exact: true }).click();
+    await expect(page.getByRole('region', { name: '超时核对', exact: true })).toContainText(
+      '暂无待核对请求',
     );
-    await proof.getByRole('button', { name: '保存核对结果', exact: true }).click();
-    expect((await reconciled).status()).toBe(201);
-    await expect(proof).toBeHidden();
-    await expect(row).toHaveCount(0);
-    await expect(pending).toContainText('暂无待核对请求');
-    const resolved = await (
-      await subscriber.request.get(`${web}/api/v1/generations/${unknownId}`)
-    ).json();
-    expect(resolved).toMatchObject({ status: 'SUCCEEDED', charged: '2' });
-    expect(
-      (await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json()).available,
-    ).toBe('47');
     expect(
       (await (await page.request.get(`${admin}/api/v1/billing/summary`)).json()).available,
     ).toBe('100');
@@ -2999,6 +2975,38 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(user.locator('.agent-artifact')).toHaveCount(3);
     const ledger = await (await user.request.get(web + '/api/v1/billing/ledger')).json();
     expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
+    await user.getByRole('button', { name: '新建对话', exact: true }).click();
+    await user.request.post('http://127.0.0.1:43401/upstream/agent', {
+      data: [{ content: '未完整返回的回复' }],
+    });
+    await user.request.post('http://127.0.0.1:43401/upstream/missing-usage');
+    try {
+      await user.getByLabel('创作需求', { exact: true }).fill('验证失败后可立即重试');
+      await user.getByRole('button', { name: '开始创作', exact: true }).click();
+      await expect(user.locator('.agent-task-status')).toContainText('执行失败');
+      await expect(user.getByRole('button', { name: '重试失败步骤', exact: true })).toBeEnabled();
+      await expect(user.locator('.agent-turn')).toContainText('本次失败调用不收积分');
+      await expect(user.getByRole('button', { name: '停止任务', exact: true })).toHaveCount(0);
+      for (const width of [390, 1440]) {
+        await user.setViewportSize({ width, height: 1000 });
+        expect(await user.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        await user.screenshot({
+          path: testInfo.outputPath('agent-failed-retry-' + width + '.png'),
+          fullPage: true,
+        });
+      }
+    } finally {
+      await user.request.delete('http://127.0.0.1:43401/upstream/missing-usage');
+    }
+    await user.request.post('http://127.0.0.1:43401/upstream/agent', {
+      data: [{ content: '重试后已恢复，可以继续创作。' }],
+    });
+    await user.getByRole('button', { name: '重试失败步骤', exact: true }).click();
+    await expect(user.locator('.agent-task-status')).toContainText('已完成');
+    await expect(user.locator('.agent-turn')).toHaveCount(2);
+    await expect(user.locator('.agent-turn').last()).toContainText('重试后已恢复');
   } finally {
     await context.close();
   }

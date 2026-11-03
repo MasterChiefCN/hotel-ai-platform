@@ -327,6 +327,42 @@ export default function FactoryPage() {
       if (alive.current) setBusy(false);
     }
   }
+  async function retryGeneration() {
+    if (
+      !work ||
+      !revision ||
+      revision.generation.status !== 'FAILED' ||
+      submitLock.current ||
+      busy ||
+      uploading
+    )
+      return;
+    submitLock.current = true;
+    setBusy(true);
+    setError('');
+    submitKey.current ||= crypto.randomUUID();
+    const version = serial.current;
+    try {
+      const r = await api<{ creationId: string; revisionId: string }>(
+        '/visual-factory/creations/' + work.id + '/retry',
+        'POST',
+        {
+          revisionId: revision.id,
+          idempotencyKey: submitKey.current,
+        },
+      );
+      if (alive.current && version === serial.current) {
+        submitKey.current = '';
+        await open(r.creationId, r.revisionId);
+        void refresh();
+      }
+    } catch (e) {
+      if (alive.current && version === serial.current) setError(messageOf(e));
+    } finally {
+      submitLock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   async function rename() {
     if (!work || submitLock.current) return;
     setBusy(true);
@@ -736,6 +772,7 @@ export default function FactoryPage() {
                 <VisualResult
                   revision={revision}
                   onRefine={() => void refine()}
+                  onRetry={() => void retryGeneration()}
                   disabled={busy || uploading || !!active}
                 />
                 {work && (

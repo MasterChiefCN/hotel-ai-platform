@@ -1,5 +1,7 @@
 # 数据库设计
 
+第二十七份追加迁移 `202611030002_generation_failure_policy` 增加 AiRequest.failureHandledAt/failureRefundedCredits，记录失败免收及补偿，约束非负、仅失败可关闭且不可复活；原结算凭据、账本及用量不改写。AgentRun.retryStepId 以同用户外键关联原失败步骤，校验同任务/工具范围且不可改写；活跃唯一索引去掉 RECONCILIATION。表数仍为 68，旧请求由更新后 Worker 分批收敛。先停止旧 API/Worker、应用迁移，再统一更新服务端和两端。
+
 第二十六份追加迁移 `202611030001_agent_logo` 为 AgentMemory 增加可空 logoMaterialId，并以 (logoMaterialId,userId) 复合外键关联 Material(id,userId)，阻止跨账号引用，删除/更新源身份受 RESTRICT 保护。仅引用现有文件，不新增表，已有记忆/历史不回填或改写。Logo 更换沿用记忆 revision 及当前账号/素材锁，活跃请求通过 RequestMaterial 保护源文件，解除关联不删文件。当前共二十六份迁移、68 张表，部署前先停旧 API/Worker。
 
 第二十五份追加迁移 `202611020004_agent_memory_scope` 给 AgentMemory 增加 encryptedFacts 与非负 profileRevision，保留事实密文的原认证加密用途。已有助手记忆账号的 OperationsProfile 密文与版本迁入助手并移除旧共享行，防止独立运营再次预填；其余账号的运营资料保留。偏好、记忆版本、引导及旧作品/请求/账本不变，总表数仍为 68。Agent 与运营分别保存资料，仅助手内部工具显式携带记忆上下文；升级先停旧 API/Worker，再迁移并统一更新。详见 AGENT.md。

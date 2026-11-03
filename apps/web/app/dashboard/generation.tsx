@@ -4,6 +4,7 @@ import { api, messageOf } from '../../../../packages/client/src';
 import { streamGeneration } from '../../../../packages/client/src/generation';
 import {
   generationStatus,
+  generationFailureMessage,
   type GenerationModel,
   type GenerationView,
   type AssetDownloadView,
@@ -293,7 +294,11 @@ export default function Generation({ image = false }: { image?: boolean }) {
               结果或费用需要核对。请联系管理员并提供请求编号；查询原请求不会再次扣费。
             </p>
           )}
-          {current.errorCode && <p>状态代码：{current.errorCode}</p>}
+          {current.status === 'FAILED' ? (
+            <p role="status">{generationFailureMessage(current.errorCode)}</p>
+          ) : (
+            current.errorCode && <p>状态代码：{current.errorCode}</p>
+          )}
           {(current.references ?? []).map((ref, index) => (
             <p key={ref.id}>
               参考图 {index + 1} · {ref.width} × {ref.height} ·{' '}

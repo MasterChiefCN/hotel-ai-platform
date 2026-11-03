@@ -209,13 +209,15 @@ export class BillingService {
       const next = subscription?.periods.find((p) => p.startsAt > now);
       const frozen = await tx.creditGrant.aggregate({ where: { userId }, _sum: { held: true } });
       const end = monthEnd(now);
-      const settled = await tx.creditLedger.aggregate({
-        where: { userId, kind: 'SETTLE', createdAt: { gte: monthStart(now), lt: end } },
-        _sum: { deltaRemaining: true },
-      });
+      const [settled] = await tx.$queryRaw<{ used: bigint }[]>`
+        SELECT (-COALESCE(SUM(l."deltaRemaining"),0))::bigint AS used
+        FROM "CreditLedger" l LEFT JOIN "AiRequest" r ON r.id=l."requestId"
+        WHERE l."userId"=${userId}::uuid AND l.kind='SETTLE'
+          AND l."createdAt">=${monthStart(now)} AND l."createdAt"<${end}
+          AND r."failureHandledAt" IS NULL`;
       return {
         available: grants.reduce((sum, g) => sum + g.remaining - g.held, 0n).toString(),
-        monthUsed: (-(settled._sum.deltaRemaining ?? 0n)).toString(),
+        monthUsed: (settled?.used ?? 0n).toString(),
         held: (frozen._sum.held ?? 0n).toString(),
         nextResetAt: monthEnd(now),
         subscription:
