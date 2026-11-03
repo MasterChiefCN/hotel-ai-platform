@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
@@ -23,7 +23,10 @@ export default function VisualResult({
   const [error, setError] = useState(''),
     [reload, setReload] = useState(0),
     [split, setSplit] = useState(50),
-    [aligned, setAligned] = useState(false);
+    [ratio, setRatio] = useState(''),
+    [zoom, setZoom] = useState(false),
+    [elapsed, setElapsed] = useState(0);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const asset = revision?.generation.assets.find((a) => a.available !== false);
   const reference = revision?.generation.references[0];
   useEffect(() => {
@@ -31,7 +34,8 @@ export default function VisualResult({
     setResult('');
     setOriginal('');
     setError('');
-    setAligned(false);
+    setRatio('');
+    setZoom(false);
     setMode('current');
     async function load(id: string) {
       const [m, d] = await Promise.all([
@@ -46,7 +50,9 @@ export default function VisualResult({
       const b = reference?.available ? await load(reference.id) : null;
       if (alive && b) setOriginal(b.url);
       if (alive && a?.m.width && a.m.height && b?.m.width && b.m.height)
-        setAligned(Math.abs(a.m.width / a.m.height - b.m.width / b.m.height) < 0.01);
+        setRatio(
+          Math.abs(a.m.width / a.m.height - b.m.width / b.m.height) < 0.01 ? 'same' : 'different',
+        );
     })().catch((e) => {
       if (alive) setError(messageOf(e));
     });
@@ -55,6 +61,28 @@ export default function VisualResult({
     };
   }, [asset?.id, reference?.id, reference?.available, reload]);
   const status = revision?.generation.status;
+  const waiting = status === 'PENDING' || status === 'RUNNING';
+  const shown = mode === 'original' ? original : result;
+  const waited =
+    elapsed < 60 ? elapsed + ' 秒' : Math.floor(elapsed / 60) + ' 分 ' + (elapsed % 60) + ' 秒';
+  useEffect(() => {
+    const created = revision?.generation.createdAt;
+    if (!created || !waiting) return;
+    const from = Date.parse(created);
+    const tick = () => setElapsed(Math.max(0, Math.round((Date.now() - from) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [revision?.generation.createdAt, waiting]);
+  useEffect(() => {
+    if (!zoom) return;
+    closeRef.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoom(false);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [zoom]);
   return (
     <section className="panel vf-result" aria-label="生成结果">
       <div className="vf-section-heading">
@@ -64,11 +92,15 @@ export default function VisualResult({
         )}
       </div>
       {error && <ErrorNotice message={error} retry={() => setReload((v) => v + 1)} />}
-      {status === 'PENDING' || status === 'RUNNING' ? (
+      {waiting ? (
         <div className="vf-result-empty" role="status">
           <span className="vf-spinner" />
-          <h3>{generationStatus[status]}</h3>
-          <p>完成后图片将显示在这里，离开页面也可从创作记录找回。</p>
+          <h3>
+            {generationStatus[status]}
+            <span aria-hidden="true"> · 已等待 {waited}</span>
+          </h3>
+          <p>正在生成，好了会自动显示在这里，不用刷新页面。</p>
+          <p>也可以先去忙别的：这张图会存进创作记录，本页的积分余额结算后会自动更新。</p>
         </div>
       ) : status === 'UNKNOWN' ? (
         <div className="vf-result-empty" role="status">
@@ -107,7 +139,7 @@ export default function VisualResult({
                 参考原图
               </button>
             )}
-            {original && aligned && (
+            {original && (
               <button
                 className="text-link"
                 aria-pressed={mode === 'split'}
@@ -118,12 +150,19 @@ export default function VisualResult({
             )}
           </div>
           <div className="vf-image-stage">
-            <img
-              className="vf-output-image"
-              src={mode === 'original' ? original : result}
-              alt={mode === 'original' ? '参考原图' : '本次生成的图片'}
-              referrerPolicy="no-referrer"
-            />
+            <button
+              type="button"
+              className="vf-zoom-trigger"
+              onClick={() => setZoom(true)}
+              aria-label="放大查看图片"
+            >
+              <img
+                className="vf-output-image"
+                src={shown}
+                alt={mode === 'original' ? '参考原图' : '本次生成的图片'}
+                referrerPolicy="no-referrer"
+              />
+            </button>
             {mode === 'split' && (
               <div
                 className="vf-split-overlay"
@@ -132,7 +171,15 @@ export default function VisualResult({
                 <img src={original} alt="" referrerPolicy="no-referrer" />
               </div>
             )}
+            {mode === 'split' && (
+              <span className="vf-split-line" style={{ left: split + '%' }} aria-hidden="true" />
+            )}
           </div>
+          {mode === 'split' && ratio === 'different' && (
+            <p className="muted">
+              两张图比例不同，参考图按比例居中缩放显示；滑块适合看整体效果，不适合逐处对照。
+            </p>
+          )}
           {mode === 'split' && (
             <label className="vf-range-label">
               拖动对比原图与当前版本
@@ -145,6 +192,30 @@ export default function VisualResult({
                 onChange={(e) => setSplit(Number(e.target.value))}
               />
             </label>
+          )}
+          {zoom && (
+            <div
+              className="vf-zoom"
+              role="dialog"
+              aria-modal="true"
+              aria-label="图片大图"
+              onClick={() => setZoom(false)}
+            >
+              <img
+                src={shown}
+                alt="图片大图"
+                referrerPolicy="no-referrer"
+                onClick={(e) => e.stopPropagation()}
+              />
+              <button
+                type="button"
+                className="vf-zoom-close"
+                ref={closeRef}
+                onClick={() => setZoom(false)}
+              >
+                关闭
+              </button>
+            </div>
           )}
           <div className="vf-result-actions">
             <button disabled={disabled} onClick={onRefine}>
