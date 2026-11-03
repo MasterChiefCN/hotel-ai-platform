@@ -2658,6 +2658,63 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await memory.getByLabel('酒店定位与特色', { exact: true }).fill('精品酒店，客房采光好');
     await memory.getByLabel('主要客群', { exact: true }).fill('周边亲子家庭');
     await memory.getByLabel('品牌语气、常用风格或禁用词，每行一项').fill('自然可信，不夸张');
+    const hotelLogo = await sharp(randomBytes(256 * 256 * 3), {
+      raw: { width: 256, height: 256, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    await uploadWithVisibleProgress(
+      user,
+      () =>
+        memory
+          .getByLabel('上传酒店 Logo', { exact: true })
+          .setInputFiles({ name: 'hotel-logo.png', mimeType: 'image/png', buffer: hotelLogo }),
+      async () => {
+        await expect(memory.getByRole('status').filter({ hasText: '正在上传图片' })).toBeVisible();
+        await expect(memory.getByRole('button', { name: '保存资料', exact: true })).toBeDisabled();
+      },
+    );
+    await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).toBeVisible();
+    for (const width of [390, 1440]) {
+      await user.setViewportSize({ width, height: 1000 });
+      await expect(memory).toBeVisible();
+      await memory.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await expect(
+        memory.getByRole('heading', { name: '酒店资料与偏好', exact: true }),
+      ).toBeVisible();
+      await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).toBeVisible();
+      expect(await memory.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await user.screenshot({ path: testInfo.outputPath('agent-logo-editor-' + width + '.png') });
+    }
+    await memory.getByRole('button', { name: '保存资料', exact: true }).click();
+    await expect(memory).toBeHidden();
+    await expect(user.locator('.agent-reference-limit')).toContainText('Logo');
+    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).toBeVisible();
+    const firstLogoUrl = await memory
+      .getByRole('img', { name: '酒店 Logo 1', exact: true })
+      .getAttribute('src');
+    await memory
+      .getByLabel('上传酒店 Logo', { exact: true })
+      .setInputFiles({ name: 'replacement-logo.png', mimeType: 'image/png', buffer: hotelLogo });
+    await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).not.toHaveAttribute(
+      'src',
+      firstLogoUrl!,
+    );
+    await memory.getByRole('button', { name: '从素材库选择', exact: true }).click();
+    const logos = user.getByRole('dialog', { name: '从素材库选择', exact: true });
+    await expect(logos).toContainText('选择酒店 Logo');
+    await logos.locator('.material-card:not(.selected) .material-cover').first().click();
+    await expect(logos.locator('.material-card.selected')).toHaveCount(1);
+    await logos.getByRole('button', { name: '使用此 Logo', exact: true }).click();
+    await expect(logos).toBeHidden();
+    await memory.getByRole('button', { name: '保存资料', exact: true }).click();
+    await expect(memory).toBeHidden();
+    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).toBeVisible();
+    await memory.getByRole('button', { name: '移除酒店 Logo 1', exact: true }).click();
     await memory.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(memory).toBeHidden();
     await user.getByRole('button', { name: '活动策划' }).click();

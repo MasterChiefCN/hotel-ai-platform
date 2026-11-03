@@ -1171,6 +1171,23 @@
   white-space: nowrap;
   font-size: 12px;
 }
+.agent-logo-editor {
+  margin: 24px 0;
+}
+.agent-logo-editor .reference-thumbnails img {
+  object-fit: contain;
+  background: #f5f5f2;
+}
+.agent-logo-editor .reference-count {
+  margin-left: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.agent-reference-limit {
+  margin: 8px 8px 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
 .agent-conversation-heading {
   display: flex;
   align-items: center;

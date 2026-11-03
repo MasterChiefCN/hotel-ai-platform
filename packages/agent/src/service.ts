@@ -73,12 +73,13 @@ export class AgentPlatform {
       : '';
     return {
       facts,
+      logoMaterialId: m?.logoMaterialId ?? null,
       profileRevision: m?.profileRevision ?? 0,
       preferences: m
         ? z.array(z.string()).parse(this.open('memory:' + userId, m.encryptedPreferences))
         : [],
       revision: m?.revision ?? 0,
-      onboardingDismissed: !!facts.trim() || !!m?.onboardingDismissed,
+      onboardingDismissed: !!facts.trim() || !!m?.logoMaterialId || !!m?.onboardingDismissed,
     };
   }
   async saveMemory(userId: string, sessionId: string, body: unknown, sourceRunId?: string) {
@@ -89,6 +90,11 @@ export class AgentPlatform {
       const m = await this.memory(userId, tx);
       if (m.profileRevision !== q.profileRevision || m.revision !== q.revision)
         fail('资料已更新，请重新读取后修改', 409);
+      if (q.logoMaterialId && q.logoMaterialId !== m.logoMaterialId) {
+        // Serialize selection with deletion; a saved Logo is a reference, not a new file.
+        await this.engine.materials.lock(tx, userId);
+        await this.engine.materials.check(tx, userId, [q.logoMaterialId]);
+      }
       if (sourceRunId) {
         const r = await tx.agentRun.findFirst({
           where: { id: sourceRunId, userId, stopRequested: false, task: { deletedAt: null } },
@@ -108,6 +114,7 @@ export class AgentPlatform {
         where: { userId },
         create: {
           userId,
+          logoMaterialId: q.logoMaterialId,
           encryptedFacts,
           profileRevision,
           encryptedPreferences: this.seal('memory:' + userId, q.preferences),
@@ -115,6 +122,7 @@ export class AgentPlatform {
         },
         update: {
           encryptedFacts,
+          logoMaterialId: q.logoMaterialId,
           profileRevision,
           encryptedPreferences: this.seal('memory:' + userId, q.preferences),
           onboardingDismissed: q.onboardingDismissed,
@@ -143,6 +151,7 @@ export class AgentPlatform {
           targetId: userId,
           detail: {
             profileChanged: changed,
+            logoChanged: m.logoMaterialId !== q.logoMaterialId,
             preferenceCount: q.preferences.length,
             source: sourceRunId ? 'conversation' : 'form',
             runId: sourceRunId ?? null,
@@ -170,6 +179,10 @@ export class AgentPlatform {
     ]);
     return {
       enabled: !!v?.config.enabled,
+      plannerReferenceLimit:
+        models.find((m) => m.id === v?.config.plannerModelId)?.maxReferenceImages ?? 0,
+      imageReferenceLimit:
+        models.find((m) => m.id === v?.config.imageModelId)?.maxReferenceImages ?? null,
       searchEnabled:
         !!v?.config.enabled &&
         !!v.config.tools.includes('web_search') &&

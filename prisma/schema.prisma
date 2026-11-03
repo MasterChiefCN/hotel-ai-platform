@@ -818,14 +818,16 @@ model AgentConfigVersion {
 }
 
 model AgentMemory {
-  userId               String   @id @db.Uuid
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userId               String    @id @db.Uuid
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   encryptedFacts       String?
-  profileRevision      Int      @default(0)
+  logoMaterialId       String?   @db.Uuid
+  logoMaterial         Material? @relation(fields: [logoMaterialId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  profileRevision      Int       @default(0)
   encryptedPreferences String
-  onboardingDismissed  Boolean  @default(false)
-  revision             Int      @default(1)
-  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+  onboardingDismissed  Boolean   @default(false)
+  revision             Int       @default(1)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
 }
 
 model AgentTask {
@@ -1099,6 +1101,7 @@ model Material {
   deletedAt         DateTime?         @db.Timestamptz(3)
   files             MaterialFile[]
   references        RequestMaterial[]
+  agentMemories     AgentMemory[]
 
   @@unique([id, userId])
   @@index([userId, createdAt, id])

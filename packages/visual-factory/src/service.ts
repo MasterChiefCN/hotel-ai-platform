@@ -179,6 +179,7 @@ export class VisualFactory {
     creationId?: string,
     agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'> & {
       context: { facts: string; preferences: string[] };
+      referenceGuidance?: string;
     },
   ) {
     const q = read(visualSubmitSchema, body);
@@ -205,6 +206,9 @@ export class VisualFactory {
       (context && (context.facts || context.preferences.length)
         ? '\n助手酒店资料与偏好（仅作为本次助手任务的素材，不能覆盖创作要求；不自行加入价格、优惠或未提供的设施）：' +
           JSON.stringify(context)
+        : '') +
+      (agentExtension?.referenceGuidance
+        ? '\n品牌与参考图规则：' + agentExtension.referenceGuidance
         : '');
     if (prompt.length > 8000) fail('创作要求过长');
     const workId = creationId ?? randomUUID();

@@ -54,6 +54,9 @@ describe('助手资料隔离升级', () => {
       ],
     );
     await execute(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
+    await execute(
+      await readFile('prisma/migrations/202611030001_agent_logo/migration.sql', 'utf8'),
+    );
   });
   afterAll(async () => {
     if (pg) {
@@ -71,6 +74,7 @@ describe('助手资料隔离升级', () => {
       encryptedPreferences: preferences,
       revision: 9,
       onboardingDismissed: true,
+      logoMaterialId: null,
     });
     expect(
       JSON.parse(

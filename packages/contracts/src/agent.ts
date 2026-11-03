@@ -31,6 +31,7 @@ export interface AgentConfig {
 }
 export interface AgentMemoryView {
   facts: string;
+  logoMaterialId: string | null;
   preferences: string[];
   revision: number;
   profileRevision: number;
@@ -108,5 +109,7 @@ export interface AgentCatalog {
   enabled: boolean;
   ready: boolean;
   searchEnabled: boolean;
+  plannerReferenceLimit: number;
+  imageReferenceLimit: number | null;
   models: GenerationModel[];
 }

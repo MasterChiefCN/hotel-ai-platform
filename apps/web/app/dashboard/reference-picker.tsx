@@ -27,6 +27,8 @@ export default function ReferencePicker({
   onBusyChange,
   compact = false,
   composer = false,
+  label = '参考图片',
+  replaceSingle = false,
 }: {
   value: SelectedReference[];
   onChange(value: SelectedReference[]): void;
@@ -35,6 +37,8 @@ export default function ReferencePicker({
   onBusyChange(busy: boolean): void;
   compact?: boolean;
   composer?: boolean;
+  label?: string;
+  replaceSingle?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SelectedReference[]>([]);
@@ -86,7 +90,7 @@ export default function ReferencePicker({
   async function upload(files: FileList) {
     if (disabled || lock.current || !files.length) return;
     const queue = Array.from(files);
-    const selected = open ? draft : value;
+    const selected = replaceSingle && maximum === 1 ? [] : open ? draft : value;
     if (selected.length + files.length > maximum) {
       setError(`此模型最多支持 ${maximum} 张参考图`);
       return;
@@ -130,6 +134,11 @@ export default function ReferencePicker({
       return;
     }
     if (draft.length >= maximum) {
+      if (replaceSingle && maximum === 1) {
+        setDraft([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
+        setError('');
+        return;
+      }
       setError(`此模型最多支持 ${maximum} 张参考图`);
       return;
     }
@@ -148,10 +157,12 @@ export default function ReferencePicker({
       ref={fileRef}
       hidden={(compact || composer) && !open}
       type="file"
-      aria-label="上传参考图"
+      aria-label={label === '参考图片' ? '上传参考图' : '上传' + label}
       accept="image/jpeg,image/png,image/webp"
-      multiple
-      disabled={disabled || uploading || (open ? draft.length : value.length) >= maximum}
+      multiple={!replaceSingle}
+      disabled={
+        disabled || uploading || (!replaceSingle && (open ? draft.length : value.length) >= maximum)
+      }
       onChange={(e) => {
         if (e.target.files?.length) void upload(e.target.files);
         e.target.value = '';
@@ -204,7 +215,7 @@ export default function ReferencePicker({
         <legend className={composer ? 'sr-only' : undefined}>
           {compact ? (
             <>
-              <span>参考图片</span>
+              <span>{label}</span>
               <span className="reference-count">
                 {value.length} / {maximum}
               </span>
@@ -252,10 +263,10 @@ export default function ReferencePicker({
                 <button
                   type="button"
                   className="outline"
-                  disabled={value.length >= maximum}
+                  disabled={!replaceSingle && value.length >= maximum}
                   onClick={() => fileRef.current?.click()}
                 >
-                  上传图片
+                  {replaceSingle && value.length ? '更换图片' : '上传图片'}
                 </button>
                 {!open && fileInput}
               </>
@@ -281,7 +292,11 @@ export default function ReferencePicker({
           {value.map((r, i) => (
             <figure key={r.id}>
               {r.previewUrl && (
-                <img src={r.previewUrl} alt={`参考图 ${i + 1}`} referrerPolicy="no-referrer" />
+                <img
+                  src={r.previewUrl}
+                  alt={`${label === '参考图片' ? '参考图' : label} ${i + 1}`}
+                  referrerPolicy="no-referrer"
+                />
               )}
               <figcaption>
                 {r.width} × {r.height}
@@ -289,7 +304,7 @@ export default function ReferencePicker({
               <button
                 type="button"
                 className="text-link"
-                aria-label={`移除参考图 ${i + 1}`}
+                aria-label={`移除${label === '参考图片' ? '参考图' : label} ${i + 1}`}
                 onClick={() => onChange(value.filter((m) => m.id !== r.id))}
               >
                 移除
@@ -308,7 +323,9 @@ export default function ReferencePicker({
           >
             <h2>从素材库选择</h2>
             <p className="muted">
-              选择图片作为本次生成的参考图。
+              {label === '参考图片'
+                ? '选择图片作为本次生成的参考图。'
+                : '选择酒店 Logo，保留原图用于助手品牌创作。'}
               {summary && ` ${storageSize(summary.usedBytes)} / ${storageSize(summary.quotaBytes)}`}
             </p>
             <div className="material-toolbar">
@@ -452,7 +469,11 @@ export default function ReferencePicker({
                   setOpen(false);
                 }}
               >
-                添加到参考图（{draft.length}）
+                {label === '参考图片'
+                  ? `添加到参考图（${draft.length}）`
+                  : draft.length
+                    ? '使用此 Logo'
+                    : '不使用 Logo'}
               </button>
             </footer>
           </Modal>,

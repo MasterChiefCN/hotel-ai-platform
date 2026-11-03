@@ -61,6 +61,31 @@ describe('PostgreSQL 数据完整性', () => {
       query('UPDATE "User" SET "platformRole" = \'OWNER\' WHERE id=$1', [userA]),
     ).rejects.toThrow();
   });
+  it('助手Logo复合外键阻止跨用户或不存在的素材引用，允许解除关联而保留原文件', async () => {
+    const id = randomUUID();
+    await query(`INSERT INTO "Material" (id,"userId",source,name) VALUES ($1,$2,'UPLOAD','Logo')`, [
+      id,
+      userA,
+    ]);
+    await query(
+      `INSERT INTO "AgentMemory" ("userId","encryptedPreferences","updatedAt","logoMaterialId") VALUES ($1,'ciphertext',now(),$2)`,
+      [userA, id],
+    );
+    await expect(
+      query(
+        `INSERT INTO "AgentMemory" ("userId","encryptedPreferences","updatedAt","logoMaterialId") VALUES ($1,'ciphertext',now(),$2)`,
+        [userB, id],
+      ),
+    ).rejects.toThrow('AgentMemory_logoMaterialId_userId_fkey');
+    await expect(
+      query(`UPDATE "AgentMemory" SET "logoMaterialId"=$1 WHERE "userId"=$2`, [
+        randomUUID(),
+        userA,
+      ]),
+    ).rejects.toThrow('AgentMemory_logoMaterialId_userId_fkey');
+    await query(`UPDATE "AgentMemory" SET "logoMaterialId"=NULL WHERE "userId"=$1`, [userA]);
+    expect((await query(`SELECT id FROM "Material" WHERE id=$1`, [id])).rows).toHaveLength(1);
+  });
   it('发放来源幂等，拒绝重复发放', async () => {
     await expect(
       query(

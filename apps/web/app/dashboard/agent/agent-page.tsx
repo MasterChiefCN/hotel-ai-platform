@@ -151,6 +151,17 @@ export default function AgentWorkspace() {
     running = !!run && active.includes(run.status);
   const groups = artifactGroups(task?.artifacts ?? []),
     selectedTarget = task?.artifacts.find((a) => a.id === target);
+  const imageSlots =
+    catalog?.imageReferenceLimit == null
+      ? 9
+      : Math.max(
+          0,
+          catalog.imageReferenceLimit -
+            (memory?.logoMaterialId ? 1 : 0) -
+            (selectedTarget?.visual ? 1 : 0),
+        );
+  // Copy tasks retain the planner's full image capability, independently of the image tool.
+  const referenceLimit = Math.min(9, catalog?.plannerReferenceLimit ?? 0);
 
   const loadHistory = useCallback(async (p: number) => {
     const serial = ++historySerial.current;
@@ -794,7 +805,7 @@ export default function AgentWorkspace() {
                   composer
                   value={refs}
                   onChange={setRefs}
-                  maximum={9}
+                  maximum={referenceLimit}
                   disabled={busy}
                   onBusyChange={setUploading}
                 />
@@ -842,9 +853,15 @@ export default function AgentWorkspace() {
                 </div>
               </div>
             </div>
+            {(memory?.logoMaterialId || selectedTarget?.visual) && (
+              <p className="agent-reference-limit muted">
+                图片创作最多可用 {imageSlots} 张其他参考图。酒店
+                Logo、调整基准图各占一个参考图位置。
+              </p>
+            )}
             <div className="agent-composer-caption">
               <span>
-                {memory?.facts || memory?.preferences.length ? (
+                {memory?.facts || memory?.preferences.length || memory?.logoMaterialId ? (
                   <>
                     <Icon name="check" size={13} />
                     已使用酒店资料与偏好
