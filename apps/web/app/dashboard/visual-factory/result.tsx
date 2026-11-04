@@ -5,16 +5,21 @@ import { api, messageOf } from '../../../../../packages/client/src';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
 import type { VisualRevisionView } from '../../../../../packages/contracts/src/visual-factory';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
-import { generationStatus } from '../../../../../packages/contracts/src/generation';
+import {
+  generationStatus,
+  generationFailureMessage,
+} from '../../../../../packages/contracts/src/generation';
 import { BrandMark, ErrorNotice } from '../../ui';
 
 export default function VisualResult({
   revision,
   onRefine,
+  onRetry,
   disabled,
 }: {
   revision?: VisualRevisionView;
   onRefine(): void;
+  onRetry(): void;
   disabled: boolean;
 }) {
   const [result, setResult] = useState(''),
@@ -110,9 +115,11 @@ export default function VisualResult({
         </div>
       ) : status === 'FAILED' ? (
         <div className="vf-result-empty">
-          <h3>本次生成未完成</h3>
-          <p>请检查模型与创作设置，可使用此设置新建创作。</p>
-          <small>{revision?.generation.errorCode}</small>
+          <h3>生成失败</h3>
+          <p>{generationFailureMessage(revision?.generation.errorCode ?? null)}</p>
+          <button disabled={disabled} onClick={onRetry}>
+            重试生成
+          </button>
         </div>
       ) : revision && !asset ? (
         <div className="vf-result-empty">

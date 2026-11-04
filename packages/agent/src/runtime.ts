@@ -96,6 +96,26 @@ export class AgentRunner {
     await pending;
   }
   async tick(enqueue?: (id: string) => Promise<void>) {
+    // Legacy reconciliation and detached stopped work never occupy the active slot.
+    const detached = await this.p.db.agentRun.findMany({
+      where: {
+        OR: [
+          { status: 'RECONCILIATION' },
+          {
+            status: 'STOPPED',
+            steps: {
+              some: {
+                status: { in: ['WAITING', 'RECONCILIATION'] },
+                requestId: { not: null },
+              },
+            },
+          },
+        ],
+      },
+      take: 20,
+      select: { id: true },
+    });
+    for (const r of detached) await this.process(r.id);
     const queued = await this.p.db.agentRun.findMany({
       where: {
         status: { in: activeStates },
@@ -577,7 +597,7 @@ export class AgentRunner {
     const claim = await this.p.db.agentRun.updateMany({
       where: {
         id,
-        status: { in: activeStates },
+        status: { in: [...activeStates, 'RECONCILIATION', 'STOPPED'] },
         OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }],
       },
       data: { leaseToken: lease, leaseExpiresAt: new Date(Date.now() + 960000) },
@@ -595,14 +615,25 @@ export class AgentRunner {
     const close = async (status: string, errorCode?: string) => {
       await this.p.db.$transaction(async (tx) => {
         await lockAccount(tx, run.userId);
+        const latest = await tx.agentRun.findUniqueOrThrow({ where: { id } });
         const changed = await tx.agentRun.updateMany({
           where: { id, leaseToken: lease },
-          data: { status, errorCode, leaseToken: null, leaseExpiresAt: null },
+          data: {
+            status: latest.stopRequested ? 'STOPPED' : status,
+            errorCode,
+            leaseToken: null,
+            leaseExpiresAt: null,
+          },
         });
         if (changed.count) await this.p.touch(tx, run.taskId);
       });
     };
+    const closeFailure = async (code?: string) => {
+      const artifacts = await this.p.db.agentArtifact.count({ where: { runId: id } });
+      await close(artifacts ? 'PARTIAL' : 'FAILED', code ?? 'GENERATION_FAILED');
+    };
     try {
+      await this.p.engine.resolveFailures(run.userId);
       // Reconcile dispatched work even when the task was stopped or deleted.
       await this.p.search.recover(run, lease);
       const pending = await this.p.db.agentStep.findMany({
@@ -623,6 +654,17 @@ export class AgentRunner {
             (await this.p.engine.view(s.requestId!, run.userId)).status === 'UNKNOWN';
         }
       }
+      const failedStep = await this.p.db.agentStep.findFirst({
+        where: { runId: id, status: 'FAILED', requestId: { not: null } },
+      });
+      if (failedStep) {
+        await closeFailure(failedStep.errorCode ?? undefined);
+        return;
+      }
+      if (run.status === 'RECONCILIATION' && !pending.length) {
+        await closeFailure('GENERATION_FAILED');
+        return;
+      }
       if (waiting) {
         await close(waitingReconciliation ? 'RECONCILIATION' : 'WAITING_TOOL');
         return;
@@ -636,6 +678,25 @@ export class AgentRunner {
         return;
       }
       await this.p.write(run, lease, async () => {});
+      if (run.retryStepId) {
+        const source = await this.p.db.agentStep.findFirstOrThrow({
+          where: { id: run.retryStepId, userId: run.userId },
+        });
+        const out = await this.tool(
+          run,
+          lease,
+          config,
+          'retry:' + source.id,
+          source.name as AgentToolName,
+          this.p.open(source.id, source.encryptedInput),
+        );
+        if (out && typeof out === 'object' && 'status' in out && out.status === 'WAITING')
+          await close('WAITING_TOOL');
+        else if (out && typeof out === 'object' && 'status' in out && out.status === 'FAILED')
+          await closeFailure();
+        else await close('SUCCEEDED');
+        return;
+      }
       const q = inputOf(this.p, run),
         [core, ai] = await (modules ??= loadPi());
       const memory = await this.p.memory(run.userId),
@@ -905,6 +966,7 @@ export class AgentRunner {
           });
           const result = await this.p.engine.view(request.id, run.userId);
           if (result.status !== 'SUCCEEDED') {
+            await this.finishJob(run, lease, { ...step, requestId: request.id });
             waitingReconciliation = result.status === 'UNKNOWN';
             throw new Error(result.status === 'UNKNOWN' ? '等待原请求核对' : '规划未完成');
           }
@@ -949,6 +1011,12 @@ export class AgentRunner {
         finishTurn: async () => ({ action: 'end' }),
         beforeToolCall: async () => {
           await this.p.write(run, lease, async () => {});
+          if (
+            await this.p.db.agentStep.count({
+              where: { runId: id, status: 'FAILED', requestId: { not: null } },
+            })
+          )
+            throw new Error('生成失败，请由用户选择是否重试');
           return undefined;
         },
       });
@@ -985,7 +1053,11 @@ export class AgentRunner {
         return;
       }
       if (agent.state.errorMessage) {
-        await close('PARTIAL', agent.state.errorMessage.slice(0, 100));
+        const s = await this.p.db.agentStep.findFirst({
+          where: { runId: id, status: 'FAILED', requestId: { not: null } },
+        });
+        if (s) await closeFailure(s.errorCode ?? undefined);
+        else await close('PARTIAL', agent.state.errorMessage.slice(0, 100));
         return;
       }
       if (waiting) {
@@ -997,9 +1069,14 @@ export class AgentRunner {
       failed ||= (await this.p.db.agentStep.count({ where: { runId: id, status: 'FAILED' } })) > 0;
       failed ||= agent.state.messages.some((m) => m.role === 'toolResult' && m.isError);
       const needsInput = /[?？]\s*$|请(?:补充|提供|告诉|选择)/.test(assistantText);
-      await close(
-        more ? 'RUNNING' : failed ? 'PARTIAL' : needsInput ? 'WAITING_INPUT' : 'SUCCEEDED',
-      );
+      const failedModel = await this.p.db.agentStep.findFirst({
+        where: { runId: id, status: 'FAILED', requestId: { not: null } },
+      });
+      if (failedModel) await closeFailure(failedModel.errorCode ?? undefined);
+      else
+        await close(
+          more ? 'RUNNING' : failed ? 'PARTIAL' : needsInput ? 'WAITING_INPUT' : 'SUCCEEDED',
+        );
     } catch (e) {
       const current = await this.p.db.agentRun.findUnique({
         where: { id },

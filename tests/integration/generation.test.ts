@@ -8,6 +8,7 @@ import { encryptSecret } from '../../packages/security/src';
 import type { GenerationView } from '../../packages/contracts/src/generation';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import Redis from 'ioredis';
+import { UpstreamError } from '../../packages/providers/src/transport';
 import { monthEnd } from '../../packages/billing/src/calendar';
 type Agent = ReturnType<typeof request.agent>;
 describe('文本/图片网关、完成后结算、任务及私有素材（真实 API/数据库/上游）', () => {
@@ -371,7 +372,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     await engine.execute(view.id);
     expect(upstream.state.calls.length - count).toBe(1);
   });
-  it('缺失用量、坏缓存用量和截断 SSE 不猜测费用，查询与重试不会重新调用', async () => {
+  it('缺失用量、坏缓存用量和截断 SSE 失败免收；查询不重新调用', async () => {
     for (const flag of ['missingUsage', 'invalidUsage', 'truncatedStream'] as const) {
       const { view } = await create();
       upstream.state[flag] = true;
@@ -380,16 +381,17 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       } finally {
         upstream.state[flag] = false;
       }
-      expect((await engine.view(view.id, userId)).status).toBe('UNKNOWN');
+      expect((await engine.view(view.id, userId)).status).toBe('FAILED');
       expect(
-        await f.database.creditReservation.findUnique({ where: { requestId: view.id } }),
-      ).toBeNull();
+        (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: view.id } }))
+          .settled,
+      ).toBe(0n);
       const count = upstream.state.calls.length;
       await engine.execute(view.id);
       expect(upstream.state.calls).toHaveLength(count);
     }
   });
-  it('缺失用量仍需核对，管理员核对校验权限并只结算一次', async () => {
+  it('失败免收且管理员不能事后追扣，历史 UNKNOWN 自动结束并释放旧冻结', async () => {
     const { view } = await create();
     upstream.state.missingUsage = true;
     try {
@@ -397,31 +399,34 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     } finally {
       upstream.state.missingUsage = false;
     }
-    expect(await engine.view(view.id, userId)).toMatchObject({
-      status: 'UNKNOWN',
-      errorCode: 'MISSING_USAGE_OR_RESULT',
+    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0' });
+    const proof = { actualCredits: '17', reason: '不能追扣失败请求', outcome: 'failed' };
+    await mutate(user, `/admin/generations/${view.id}/reconcile`, proof, 403);
+    await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof, 400);
+    const legacy = await create();
+    await engine.credits.reserve(userId, legacy.view.id, 10n);
+    await f.database.aiRequest.update({
+      where: { id: legacy.view.id },
+      data: { status: 'UNKNOWN', errorCode: 'TIMEOUT' },
+    });
+    const before = upstream.state.calls.length;
+    await engine.resolveFailures(userId);
+    await engine.resolveFailures(userId);
+    expect(await engine.view(legacy.view.id, userId)).toMatchObject({
+      status: 'FAILED',
       charged: '0',
     });
-    const proof = {
-      actualCredits: '17',
-      reason: '已查询上游账单并核对实际消费',
-      outcome: 'succeeded',
-    };
-    await mutate(user, `/admin/generations/${view.id}/reconcile`, proof, 403);
-    await mutate(
-      admin,
-      `/admin/generations/${view.id}/reconcile`,
-      { ...proof, actualCredits: '100000000000000000000' },
-      400,
-    );
-    await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof);
-    await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof, 409);
-    expect((await engine.view(view.id, userId)).charged).toBe('17');
     expect(
-      await f.database.auditLog.count({
-        where: { action: 'generation.reconciled', targetId: view.id },
-      }),
-    ).toBe(1);
+      (
+        await f.database.creditReservation.findUniqueOrThrow({
+          where: { requestId: legacy.view.id },
+        })
+      ).status,
+    ).toBe('RELEASED');
+    expect(upstream.state.calls).toHaveLength(before);
+    await expect(
+      f.database.aiRequest.update({ where: { id: legacy.view.id }, data: { status: 'RUNNING' } }),
+    ).rejects.toThrow();
   });
   it('排队后会话吊销或渠道配置变化阻止调用且不扣费', async () => {
     const { view } = await create();
@@ -448,7 +453,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect((await engine.view(next.view.id, userId)).status).toBe('FAILED');
     expect(upstream.state.calls).toHaveLength(count);
   });
-  it('进程中断等待核对，未执行的过期请求不扣费且不调用上游', async () => {
+  it('进程中断和排队过期自动失败免收，且不调用上游', async () => {
     const pending = await create();
     const running = await create();
     await f.database.aiRequest.update({
@@ -458,7 +463,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const count = upstream.state.calls.length;
     await engine.recover(new Date(Date.now() + 601000));
     expect((await engine.view(pending.view.id, userId)).status).toBe('FAILED');
-    expect((await engine.view(running.view.id, userId)).status).toBe('UNKNOWN');
+    expect((await engine.view(running.view.id, userId)).status).toBe('FAILED');
     expect(
       (
         await f.database.creditReservation.findUniqueOrThrow({
@@ -499,7 +504,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     await stranger.get('/api/v1/admin/generations/reconciliation').expect(403);
     const list = (await admin.get('/api/v1/admin/generations/reconciliation').expect(200)).body;
     expect(JSON.stringify(list)).not.toContain('酒店营销方案');
-    expect(list.items.length).toBeGreaterThan(0);
+    expect(list.items).toHaveLength(0);
     for (const item of list.items) {
       expect(item.billingMode).toBe('POSTPAID');
       expect(item.reserved).toBe('0');
@@ -507,14 +512,14 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       expect(item).not.toHaveProperty('text');
     }
   });
-  it('图片存储故障等待核对，COS 素材沿原存储位置签名且先检查归属', async () => {
+  it('图片存储故障失败免收，COS 素材沿原存储位置签名且先检查归属', async () => {
     const broken = await create(user, imageId);
     const fail = vi
       .spyOn(f.storage, 'forWrite')
       .mockRejectedValueOnce(new Error('storage unavailable'));
     await engine.execute(broken.view.id);
     fail.mockRestore();
-    expect((await engine.view(broken.view.id, userId)).status).toBe('UNKNOWN');
+    expect((await engine.view(broken.view.id, userId)).status).toBe('FAILED');
     const bytes = new Map<string, Buffer>();
     const store = {
       publicDownloads: false,
@@ -556,7 +561,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       original.mockRestore();
     }
   });
-  it('真实上游超时不猜测费用、不自动重试，核对无费用才结束', async () => {
+  it('真实上游超时立即失败免收、不自动重试、不能事后追扣', async () => {
     await f.database.provider.update({ where: { id: providerId }, data: { timeoutMs: 1000 } });
     const r = await create();
     let release!: () => void;
@@ -571,28 +576,94 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       upstream.state.hold = null;
       await f.database.provider.update({ where: { id: providerId }, data: { timeoutMs: 60000 } });
     }
-    expect((await engine.view(r.view.id, userId)).status).toBe('UNKNOWN');
+    expect((await engine.view(r.view.id, userId)).status).toBe('FAILED');
     await engine.execute(r.view.id);
     expect(upstream.state.calls.length - count).toBe(1);
     await mutate(
       admin,
       `/admin/generations/${r.view.id}/reconcile`,
       {
-        actualCredits: '0',
-        reason: '没有完整结果不能确认成功',
-        outcome: 'succeeded',
+        actualCredits: '2',
+        reason: '失败不能追扣',
+        outcome: 'failed',
       },
       400,
     );
-    await mutate(admin, `/admin/generations/${r.view.id}/reconcile`, {
-      actualCredits: '0',
-      reason: '上游账单确认未发生消费',
-      outcome: 'failed',
-    });
     expect(
       (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: r.view.id } }))
         .status,
     ).toBe('SETTLED');
+  });
+  it('网络、超时与 5xx 失败免收，旧 key 不重发，新请求可正常生成', async () => {
+    const before = (await user.get('/api/v1/billing/summary')).body.available;
+    for (const code of [
+      'NETWORK_ERROR',
+      'TIMEOUT',
+      'HTTP_500',
+      'HTTP_502',
+      'HTTP_503',
+      'INVALID_RESPONSE',
+    ]) {
+      const r = await create(user, imageId);
+      const call = vi
+        .spyOn(engine.transport, 'json')
+        .mockRejectedValueOnce(new UpstreamError(code));
+      await engine.execute(r.view.id);
+      expect(await engine.view(r.view.id, userId)).toMatchObject({
+        status: 'FAILED',
+        charged: '0',
+        errorCode: code,
+      });
+      await engine.execute(r.view.id);
+      expect(call).toHaveBeenCalledTimes(1);
+      call.mockRestore();
+      expect(
+        (await f.database.storageReservation.findUniqueOrThrow({ where: { requestId: r.view.id } }))
+          .state,
+      ).toBe('RELEASED');
+    }
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe(before);
+    const next = await create(user, imageId);
+    await engine.execute(next.view.id);
+    expect((await engine.view(next.view.id, userId)).status).toBe('SUCCEEDED');
+  });
+  it('旧失败扣款通过补偿退回，账本和原结算凭据不改写，重复维护不重复退款', async () => {
+    const before = (await user.get('/api/v1/billing/summary')).body;
+    const r = await create();
+    await engine.execute(r.view.id);
+    const receipt = await f.database.creditReservation.findUniqueOrThrow({
+      where: { requestId: r.view.id },
+    });
+    await f.database.aiRequest.update({ where: { id: r.view.id }, data: { status: 'FAILED' } });
+    await Promise.all([engine.resolveFailures(userId), engine.resolveFailures(userId)]);
+    expect(await engine.view(r.view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0' });
+    expect(
+      await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: r.view.id } }),
+    ).toEqual(receipt);
+    expect(
+      await f.database.creditLedger.count({ where: { requestId: r.view.id, kind: 'ADJUST' } }),
+    ).toBe(1);
+    const after = (await user.get('/api/v1/billing/summary')).body;
+    expect(after.available).toBe(before.available);
+    expect(after.monthUsed).toBe(before.monthUsed);
+  });
+  it('写入原图后丢失保存应答，恢复原图及缩略图且不重调模型', async () => {
+    const r = await create(user, imageId);
+    const put = f.storage.local.put.bind(f.storage.local);
+    const ack = vi.spyOn(f.storage.local, 'put').mockImplementationOnce(async (...args) => {
+      await put(...args);
+      throw new Error('lost write acknowledgement');
+    });
+    const calls = upstream.state.calls.length;
+    try {
+      await engine.execute(r.view.id);
+    } finally {
+      ack.mockRestore();
+    }
+    const result = await engine.view(r.view.id, userId);
+    expect(result).toMatchObject({ status: 'SUCCEEDED', charged: '5' });
+    expect(result.assets[0]?.available).toBe(true);
+    expect(upstream.state.calls.length - calls).toBe(1);
   });
   it('只有一积分仍可完成文本生成并扣完余额；价格由服务端在创建时锁定', async () => {
     const plans = (

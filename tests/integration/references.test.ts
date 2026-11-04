@@ -3,7 +3,7 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
-import { testUpstream } from '../support/upstream';
+import { testUpstream, fixturePng } from '../support/upstream';
 import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
 import { encryptSecret } from '../../packages/security/src';
 import type { ReferenceView } from '../../packages/contracts/src/references';
@@ -790,7 +790,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     );
     expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
   });
-  it('存储写入中断保留原图并补齐缩略图，不重调模型；未知结果经核对结算，容量可校准', async () => {
+  it('缩略图持续写入失败时结束免收，残片删除确认后释放容量，不重调模型', async () => {
     const image = await create([], imageId);
     const original = f.storage.local.put.bind(f.storage.local);
     const put = vi.spyOn(f.storage.local, 'put').mockImplementation(async (key, ...args) => {
@@ -800,19 +800,16 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     const calls = upstream.state.calls.length;
     await engine.execute(image.view.id);
     put.mockRestore();
-    expect((await engine.view(image.view.id, userId)).status).toBe('UNKNOWN');
+    expect(await engine.view(image.view.id, userId)).toMatchObject({
+      status: 'FAILED',
+      charged: '0',
+    });
     expect((await engine.materials.summary(userId)).reservedBytes).toBe('17039360');
     await engine.materials.maintain(new Date(Date.now() + 301000));
     expect(upstream.state.calls.length - calls).toBe(1);
     const output = (await engine.view(image.view.id, userId)).assets[0]!;
-    expect(output.available).toBe(true);
+    expect(output.available).toBe(false);
     expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
-    await write(admin, `/admin/generations/${image.view.id}/reconcile`, {
-      actualCredits: '5',
-      outcome: 'succeeded',
-      reason: '核对原上游请求与恢复的图片文件',
-    });
-    expect((await engine.view(image.view.id, userId)).charged).toBe('5');
     const correct = await engine.materials.summary(userId);
     await f.database.storageAccount.update({
       where: { userId },
@@ -833,7 +830,18 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       if (key.endsWith('/thumbnail.webp')) throw new Error('transient');
       return writeFile(key, ...args);
     });
-    await engine.execute(image.view.id);
+    // Simulate an existing pre-upgrade UNKNOWN with a registered original file.
+    await f.database.aiRequest.update({
+      where: { id: image.view.id },
+      data: { status: 'RUNNING' },
+    });
+    await expect(
+      engine.materials.stageGeneration(userId, image.view.id, Buffer.from(fixturePng, 'base64')),
+    ).rejects.toThrow();
+    await f.database.aiRequest.update({
+      where: { id: image.view.id },
+      data: { status: 'UNKNOWN' },
+    });
     put.mockRestore();
     const output = (await engine.view(image.view.id, userId)).assets[0]!;
     let entered!: () => void, release!: () => void;
@@ -855,7 +863,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       await reading;
       await write(user, `/materials/${output.id}`, {}, 409, 'delete');
       await write(admin, `/admin/generations/${image.view.id}/reconcile`, {
-        actualCredits: '5',
+        actualCredits: '0',
         outcome: 'failed',
         reason: '核对失败结果并结束原上游请求',
       });
@@ -876,7 +884,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     expect((await engine.materials.summary(userId)).reservedBytes).toBe('0');
     expect((await engine.materials.detail(userId, output.id)).state).toBe('DELETED');
   });
-  it('上游结果未知时继续保护输入素材，完成核对后才允许删除', async () => {
+  it('失败免收后解除输入素材保护，无需管理员核对即可删除', async () => {
     const ref = (await upload()).body as ReferenceView;
     const { view } = await create([ref.id]);
     upstream.state.missingUsage = true;
@@ -885,13 +893,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     } finally {
       upstream.state.missingUsage = false;
     }
-    expect((await engine.view(view.id, userId)).status).toBe('UNKNOWN');
-    await write(user, `/materials/${ref.id}`, {}, 409, 'delete');
-    await write(admin, `/admin/generations/${view.id}/reconcile`, {
-      actualCredits: '17',
-      outcome: 'succeeded',
-      reason: '核对上游请求已结束并确认实际用量',
-    });
+    expect((await engine.view(view.id, userId)).status).toBe('FAILED');
     await write(user, `/materials/${ref.id}`, {}, 200, 'delete');
     await engine.materials.cleanup();
     expect((await engine.materials.detail(userId, ref.id)).state).toBe('DELETED');

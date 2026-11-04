@@ -33,6 +33,19 @@ export class VisualFactoryController {
   @Post('creations') create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.submit(req, body);
   }
+  @Post('creations/:id/retry') async retry(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.security.limit('generation-create', req.identity.user.id, 60, 3600);
+    return this.service.factory.retry(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Get('creations/:id') detail(@Req() req: AuthRequest, @Param('id') id: string) {
     return this.service.factory.detail(req.identity.user.id, uuid(id));
   }

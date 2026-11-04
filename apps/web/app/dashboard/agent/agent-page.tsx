@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
+import { generationFailureMessage } from '../../../../../packages/contracts/src/generation';
 import {
   agentStates,
   type AgentCatalog,
@@ -27,7 +28,7 @@ type TaskPage = {
   items: { id: string; title: string; updatedAt: string; status: string }[];
 };
 type Run = AgentTaskView['runs'][number];
-const active = ['QUEUED', 'RUNNING', 'WAITING_TOOL', 'RECONCILIATION'];
+const active = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
 const labels: Record<string, string> = {
   planner: '整理需求',
   read_profile: '读取酒店资料',
@@ -45,7 +46,7 @@ const labels: Record<string, string> = {
 };
 function statusMessage(value: string) {
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
-  return /^[A-Z][A-Z_]+$/.test(value) ? '此步骤未完成，请查看原请求状态或补充要求。' : value;
+  return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
 }
 function readable(raw: string) {
   if (!raw.startsWith('{')) return raw;
@@ -386,6 +387,36 @@ export default function AgentWorkspace() {
       if (alive.current) setBusy(false);
     }
   }
+  async function retryRun(r: Run) {
+    if (lock.current || !task || uploading || running) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    const id = task.id;
+    const fingerprint = 'retry:' + id + ':' + r.id;
+    if (pendingBody.current !== fingerprint) {
+      pendingBody.current = fingerprint;
+      requestKey.current = crypto.randomUUID();
+    }
+    try {
+      const next = await api<AgentTaskView>('/agent/tasks/' + id + '/retry', 'POST', {
+        runId: r.id,
+        idempotencyKey: requestKey.current,
+      });
+      if (alive.current && currentTaskId.current === id) {
+        setTask((old) => (!old || next.revision >= old.revision ? next : old));
+        follow.current = true;
+        requestKey.current = '';
+        pendingBody.current = '';
+        void refresh();
+      }
+    } catch (e) {
+      if (alive.current && currentTaskId.current === id) setError(messageOf(e));
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   async function change(action: 'stop' | 'delete' | 'rename') {
     if (!task || lock.current || uploading) return;
     const id = task.id;
@@ -691,6 +722,16 @@ export default function AgentWorkspace() {
                             </div>
                           ))}
                         {r.errorCode && <p className="agent-info">{statusMessage(r.errorCode)}</p>}
+                        {['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
+                          r.steps.some((s) => s.status === 'FAILED' && s.requestId) && (
+                            <button
+                              className="outline button"
+                              disabled={busy || uploading || running}
+                              onClick={() => void retryRun(r)}
+                            >
+                              重试失败步骤
+                            </button>
+                          )}
                         {r.steps
                           .filter(
                             (s) =>

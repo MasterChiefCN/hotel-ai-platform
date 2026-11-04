@@ -39,6 +39,19 @@ export class OperationsController {
   @Post('creations') submit(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.submit(req, body);
   }
+  @Post('creations/:id/retry') async retry(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.operations.retry(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Get('creations/:id') detail(@Req() req: AuthRequest, @Param('id') id: string) {
     return this.service.operations.detail(req.identity.user.id, uuid(id));
   }

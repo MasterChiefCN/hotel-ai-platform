@@ -422,7 +422,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       3,
     );
   });
-  it('缺少容量拒绝前不留下作品；UNKNOWN 保持原请求、不自动再次调用', async () => {
+  it('缺少容量拒绝前不留下作品；失败保留原请求、不自动再次调用', async () => {
     await f.database.storageAccount.update({ where: { userId }, data: { quotaOverride: 1n } });
     const before = await f.database.visualCreation.count();
     await write(user, '/visual-factory/creations', input('free-general'), 413);
@@ -436,11 +436,27 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     upstream.state.invalid = true;
     await engine.execute(r.generation.id);
     upstream.state.invalid = false;
-    expect((await work(r.creationId)).revisions[0]!.generation.status).toBe('UNKNOWN');
+    expect((await work(r.creationId)).revisions[0]!.generation.status).toBe('FAILED');
     const calls = upstream.state.calls.length;
     await write(user, '/visual-factory/creations', b);
     await engine.execute(r.generation.id);
     expect(upstream.state.calls).toHaveLength(calls);
+    const retryBody = { revisionId: r.revisionId, idempotencyKey: randomUUID() };
+    const retry = (
+      await write(user, '/visual-factory/creations/' + r.creationId + '/retry', retryBody)
+    ).body;
+    const duplicate = (
+      await write(user, '/visual-factory/creations/' + r.creationId + '/retry', retryBody)
+    ).body;
+    expect(duplicate.generation.id).toBe(retry.generation.id);
+    expect(retry.generation.id).not.toBe(r.generation.id);
+    await engine.execute(retry.generation.id);
+    const retried = await work(r.creationId);
+    expect(retried.revisions).toHaveLength(2);
+    expect(retried.revisions[0]!.generation.charged).toBe('0');
+    expect(retried.revisions[1]!.generation.status).toBe('SUCCEEDED');
+    expect(retried.revisions[1]!.form).toEqual(retried.revisions[0]!.form);
+    expect(upstream.state.calls.at(-1)!.body).toEqual(upstream.state.calls[calls - 1]!.body);
   });
   it('创作可重命名，不创建额外请求、素材或积分流水', async () => {
     const a = (await write(user, '/visual-factory/creations', input('free-general'))).body;

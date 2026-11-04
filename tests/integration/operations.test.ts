@@ -429,7 +429,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       'patch',
     );
   });
-  it('排版失败保留原文与真实费用，缺失用量进入核对，不假装成功或自动重试', async () => {
+  it('排版失败保留原文与真实费用，缺失用量失败免收，不假装成功或自动重试', async () => {
     upstream.state.operationResponse = '非 JSON 原文 <script>alert(1)</script>';
     const malformed = (await write(user, '/operations/creations', input('free'))).body;
     try {
@@ -449,7 +449,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       upstream.state.missingUsage = false;
     }
     const u = (await detail(unknown.creationId)).revisions[0]!;
-    expect(u.generation?.status).toBe('UNKNOWN');
+    expect(u.generation?.status).toBe('FAILED');
     expect(u.output).toBeNull();
     await write(
       user,
@@ -458,6 +458,19 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       409,
     );
     await user.get('/api/v1/operations/revisions/' + u.id + '/brief').expect(409);
+    const retryBody = { revisionId: u.id, idempotencyKey: randomUUID() };
+    const retry = (
+      await write(user, '/operations/creations/' + unknown.creationId + '/retry', retryBody)
+    ).body;
+    const duplicate = (
+      await write(user, '/operations/creations/' + unknown.creationId + '/retry', retryBody)
+    ).body;
+    expect(duplicate.generation.id).toBe(retry.generation.id);
+    await engine.execute(retry.generation.id);
+    const retried = (await detail(unknown.creationId)).revisions;
+    expect(retried[1]!.generation?.status).toBe('SUCCEEDED');
+    expect(retried[0]!.generation?.charged).toBe('0');
+    expect(retried[1]!.form).toEqual(u.form);
   });
   it('配图跳转仅返回预填资料，显式生图保存来源；来源归属和数据库约束生效', async () => {
     const first = works.get('marketing')!,

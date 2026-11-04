@@ -11,9 +11,10 @@ import type { AgentMemoryView, AgentTaskView } from '../../contracts/src/agent';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
 import { AgentSearch } from './search';
 import { TavilyTransport } from './search-transport';
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
 
 type Tx = Prisma.TransactionClient;
-export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL', 'RECONCILIATION'];
+export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
 export function fail(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -284,7 +285,48 @@ export class AgentPlatform {
     });
     await this.touch(tx, taskId);
   }
-  async submit(userId: string, sessionId: string, body: unknown, taskId?: string) {
+  async retry(userId: string, sessionId: string, taskId: string, body: unknown) {
+    const q = parse(
+      z.object({ runId: z.uuid(), idempotencyKey: submitSchema.shape.idempotencyKey }).strict(),
+      body,
+    );
+    const source = await this.db.agentRun.findFirst({
+      where: {
+        id: q.runId,
+        userId,
+        taskId,
+        task: { deletedAt: null },
+        status: { in: ['FAILED', 'PARTIAL', 'STOPPED'] },
+      },
+      include: {
+        steps: {
+          where: { status: 'FAILED', requestId: { not: null } },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+    if (!source || !source.steps.length) fail('没有可重试的失败调用', 409);
+    const step = source.steps[0]!;
+    if ((await this.engine.view(step.requestId!, userId)).status !== 'FAILED')
+      fail('原请求尚未失败', 409);
+    const input = submitSchema.parse(this.open(source.id, source.encryptedInput));
+    return this.submit(
+      userId,
+      sessionId,
+      { ...input, idempotencyKey: q.idempotencyKey },
+      taskId,
+      step.name === 'planner' ? undefined : step.id,
+      source.id,
+    );
+  }
+  async submit(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+    taskId?: string,
+    retryStepId?: string,
+    retryRunId?: string,
+  ) {
     const q = parse(submitSchema, body),
       { webSearch, ...legacyPayload } = q,
       hash = createHash('sha256')
@@ -293,6 +335,8 @@ export class AgentPlatform {
             taskId: taskId ?? null,
             ...legacyPayload,
             ...(webSearch ? { webSearch: true } : {}),
+            ...(retryStepId ? { retryStepId } : {}),
+            ...(retryRunId ? { retryRunId } : {}),
           }),
         )
         .digest('hex');
@@ -325,6 +369,7 @@ export class AgentPlatform {
         const active = await tx.agentRun.findFirst({
           where: { userId, status: { in: activeStates } },
         });
+        if (active && retryRunId) fail('已有任务正在处理，请等待当前任务结束', 409);
         if (active && active.taskId !== taskId) fail('已有任务正在处理，请先完成或停止', 409);
         if (
           taskId &&
@@ -348,6 +393,31 @@ export class AgentPlatform {
         const memory = await this.memory(userId, tx),
           tid = taskId ?? randomUUID(),
           rid = randomUUID();
+        let inheritedContext: string | undefined;
+        if (retryRunId && !retryStepId) {
+          const source = await tx.agentRun.findFirstOrThrow({
+            where: { id: retryRunId, userId, taskId: tid },
+          });
+          if (
+            source.memoryRevision !== memory.revision ||
+            source.profileRevision !== memory.profileRevision
+          )
+            fail('资料已更新，请发送新的要求继续', 409);
+          if (source.encryptedContext) {
+            const messages = this.open<AgentMessage[]>(
+              source.id + ':context',
+              source.encryptedContext,
+            );
+            const last = messages.at(-1);
+            if (last?.role === 'assistant' && last.stopReason === 'error') messages.pop();
+            inheritedContext = this.seal(rid + ':context', messages);
+          } else if (
+            await tx.agentStep.count({
+              where: { runId: source.id, status: 'SUCCEEDED', name: { not: 'planner' } },
+            })
+          )
+            fail('无法恢复原规划上下文，请发送新的要求继续', 409);
+        }
         if (!taskId)
           await tx.agentTask.create({ data: { id: tid, userId, title: q.message.slice(0, 60) } });
         await tx.agentRun.create({
@@ -364,9 +434,21 @@ export class AgentPlatform {
             encryptedInput: this.seal(rid, q),
             memoryRevision: memory.revision,
             profileRevision: memory.profileRevision,
+            retryStepId,
+            encryptedContext: inheritedContext,
           },
         });
         await this.message(tx, tid, userId, rid + ':user', 'user', q.message);
+        if (retryRunId)
+          await tx.auditLog.create({
+            data: {
+              actorId: userId,
+              action: 'agent.retried',
+              targetType: 'AgentRun',
+              targetId: rid,
+              detail: { sourceRunId: retryRunId, sourceStepId: retryStepId ?? null },
+            },
+          });
         return tid;
       },
       { timeout: 10000 },
@@ -505,8 +587,12 @@ export class AgentPlatform {
       if (!t) fail('任务不存在', 404);
       if (action !== 'rename') {
         await tx.agentRun.updateMany({
-          where: { taskId: id, userId, status: { in: [...activeStates, 'FOLLOWUP'] } },
-          data: { stopRequested: true },
+          where: {
+            taskId: id,
+            userId,
+            status: { in: [...activeStates, 'FOLLOWUP', 'RECONCILIATION'] },
+          },
+          data: { stopRequested: true, status: 'STOPPED' },
         });
         await tx.agentRun.updateMany({
           where: { taskId: id, userId, status: 'FOLLOWUP' },

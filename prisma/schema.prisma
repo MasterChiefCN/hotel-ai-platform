@@ -454,6 +454,8 @@ model AiRequest {
   errorCode              String?            @db.VarChar(80)
   leaseExpiresAt         DateTime?          @db.Timestamptz(3)
   completedAt            DateTime?          @db.Timestamptz(3)
+  failureHandledAt       DateTime?          @db.Timestamptz(3)
+  failureRefundedCredits BigInt             @default(0)
   // 仅隐藏视图工厂的历史请求入口，不删除任务、素材或账务。
   visualHistoryDeletedAt DateTime?          @db.Timestamptz(3)
   createdAt              DateTime           @default(now()) @db.Timestamptz(3)
@@ -470,6 +472,7 @@ model AiRequest {
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
   @@index([status, leaseExpiresAt])
+  @@index([status, failureHandledAt])
   @@index([userId, createdAt])
 }
 
@@ -847,6 +850,8 @@ model AgentTask {
 }
 
 model AgentRun {
+  retryStepId      String?              @db.Uuid
+  retryStep        AgentStep?           @relation("AgentRetry", fields: [retryStepId, userId], references: [id, userId], onDelete: Restrict)
   id               String               @id @default(uuid()) @db.Uuid
   taskId           String               @db.Uuid
   userId           String               @db.Uuid
@@ -880,6 +885,7 @@ model AgentRun {
 }
 
 model AgentStep {
+  retries          AgentRun[]     @relation("AgentRetry")
   id               String         @id @default(uuid()) @db.Uuid
   runId            String         @db.Uuid
   userId           String         @db.Uuid

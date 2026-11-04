@@ -117,6 +117,7 @@ export class Materials {
         where: { id: materialId },
         include: filesInclude,
       });
+      if (material.state === 'READY') return;
       await this.publish(tx, material, hold.operation);
     } else {
       const staged = await tx.material.findFirst({ where: { requestId } });
@@ -312,6 +313,38 @@ export class Materials {
         storageDriver: location.driver,
         bucket: location.bucket,
         region: location.region,
+        objectKey: original.objectKey,
+        contentType: original.contentType,
+        sizeBytes: original.sizeBytes,
+      },
+    };
+  }
+  // Recover only registered bytes; never call the model again or invent a missing result.
+  async recoverGeneration(userId: string, requestId: string) {
+    const material = await this.db.material.findFirst({
+      where: { userId, requestId, state: { in: ['UPLOADING', 'READY'] } },
+      include: filesInclude,
+    });
+    if (!material) return null;
+    const original = material.files.find((f) => f.role === 'ORIGINAL')!;
+    const store = await this.storage.forAsset(original);
+    if (!store.get) return null;
+    const bytes = await store.get(original.objectKey, MATERIAL_IMAGE_MAX_BYTES);
+    if (BigInt(bytes.length) !== original.sizeBytes || original.sha256 !== digest(bytes))
+      return null;
+    const image = await inspectImage(bytes);
+    for (const file of material.files.filter(
+      (f) => f.role === 'THUMBNAIL' && f.state === 'PENDING',
+    )) {
+      if (file.sha256 !== digest(image.thumbnail)) return null;
+      await (await this.storage.forAsset(file)).put(file.objectKey, image.thumbnail, 'image/webp');
+    }
+    return {
+      id: material.id,
+      asset: {
+        storageDriver: original.storageDriver,
+        bucket: original.bucket,
+        region: original.region,
         objectKey: original.objectKey,
         contentType: original.contentType,
         sizeBytes: original.sizeBytes,

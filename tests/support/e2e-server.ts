@@ -118,7 +118,7 @@ async function main() {
       res.end('{}');
       return;
     }
-    // 仅限隔离的浏览器测试服务：让模拟上游省略用量，走真实 UNKNOWN/人工核对链路。
+    // 仅限隔离的浏览器测试服务：让模拟上游省略用量，验证失败免收与主动重试。
     if (req.url === '/upstream/missing-usage' && ['POST', 'DELETE'].includes(req.method ?? '')) {
       upstream.state.missingUsage = req.method === 'POST';
       res.end('{}');

@@ -589,6 +589,103 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       200,
     );
   });
+  it('图片失败释放账号，只重试失败步骤并保留已成功规划，双击幂等且不能越权', async () => {
+    u.state.agentResponses.push({
+      tools: [{ name: 'generate_image', arguments: { description: '重试配图测试', size: 'auto' } }],
+    });
+    const original = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '制作一张宣传配图',
+      })
+    ).body as AgentTaskView;
+    await a.runner.process(original.runs[0]!.id);
+    u.state.status = 503;
+    try {
+      await a.platform.engine.dispatch((id) => a.platform.engine.execute(id));
+    } finally {
+      u.state.status = 200;
+    }
+    await a.runner.process(original.runs[0]!.id);
+    const failed = await a.platform.detail(userId, original.id);
+    expect(failed.runs[0]!.status).toBe('FAILED');
+    const before = u.state.calls.length;
+    const newTask = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '现在可以继续新建任务',
+      })
+    ).body as AgentTaskView;
+    await write(user, '/agent/tasks/' + newTask.id + '/stop');
+    const body = { runId: original.runs[0]!.id, idempotencyKey: randomUUID() };
+    await write(other, '/agent/tasks/' + original.id + '/retry', body, 'post', 409);
+    const retry = (await write(user, '/agent/tasks/' + original.id + '/retry', body))
+      .body as AgentTaskView;
+    const duplicate = (await write(user, '/agent/tasks/' + original.id + '/retry', body))
+      .body as AgentTaskView;
+    expect(duplicate.runs.map((r) => r.id)).toEqual(retry.runs.map((r) => r.id));
+    await settle(original.id);
+    expect(task.runs[0]!.status).toBe('SUCCEEDED');
+    expect(task.artifacts).toHaveLength(1);
+    expect(u.state.calls.slice(before).map((c) => c.endpoint)).toEqual(['images/generations']);
+    expect(task.runs[1]!.steps.find((s) => s.name === 'planner')?.status).toBe('SUCCEEDED');
+    const pointer = await f.database.agentRun.findUniqueOrThrow({
+      where: { id: task.runs[0]!.id },
+    });
+    expect(pointer.retryStepId).toBeTruthy();
+    await expect(
+      f.database.agentRun.update({ where: { id: pointer.id }, data: { retryStepId: null } }),
+    ).rejects.toThrow();
+  });
+  it('后续规划失败重试恢复原对话上下文，不重新执行已完成工具；旧核对状态不锁账号', async () => {
+    u.state.agentResponses.push({ tools: [{ name: 'read_profile', arguments: {} }] });
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '读取酒店资料后给我建议',
+      })
+    ).body as AgentTaskView;
+    await a.runner.process(t.runs[0]!.id);
+    u.state.missingUsage = true;
+    try {
+      await a.runner.process(t.runs[0]!.id);
+    } finally {
+      u.state.missingUsage = false;
+    }
+    const failed = await a.platform.detail(userId, t.id);
+    expect(failed.runs[0]!.status).toBe('FAILED');
+    u.state.agentResponses.push({ content: '基于刚才已读取的资料继续回答。' });
+    const next = (
+      await write(user, '/agent/tasks/' + t.id + '/retry', {
+        runId: t.runs[0]!.id,
+        idempotencyKey: randomUUID(),
+      })
+    ).body as AgentTaskView;
+    const calls = u.state.calls.length;
+    await a.runner.process(next.runs[0]!.id);
+    const complete = await a.platform.detail(userId, t.id);
+    expect(complete.runs[0]!.status).toBe('SUCCEEDED');
+    expect(complete.runs[0]!.steps.map((s) => s.name)).toEqual(['planner']);
+    expect(u.state.calls.length - calls).toBe(1);
+    const legacy = (
+      await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '旧核对记录' })
+    ).body as AgentTaskView;
+    await f.database.agentRun.update({
+      where: { id: legacy.runs[0]!.id },
+      data: { status: 'RECONCILIATION' },
+    });
+    const fresh = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '旧记录不影响新任务',
+      })
+    ).body as AgentTaskView;
+    await write(user, '/agent/tasks/' + fresh.id + '/stop');
+    const count = u.state.calls.length;
+    await a.runner.tick();
+    expect((await a.platform.detail(userId, legacy.id)).runs[0]!.status).toBe('FAILED');
+    expect(u.state.calls).toHaveLength(count);
+  });
   it('剩余一分时规划实际费用封顶扣除，余额归零不再启动生图', async () => {
     const plan = (
       await write(admin, '/admin/billing/plans', {
@@ -649,7 +746,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     await write(other, '/agent/tasks/' + t.id + '/stop');
     await a.runner.tick();
   });
-  it('缺失用量进入原请求核对，多次派发不重新调用上游', async () => {
+  it('缺失用量失败免收并释放账号，多次派发不重新调用上游', async () => {
     u.state.missingUsage = true;
     u.state.agentResponses.push({
       tools: [{ name: 'generate_image', arguments: { description: '不应执行的图', size: 'auto' } }],
@@ -663,7 +760,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     await a.runner.tick();
     await a.runner.tick();
     const current = await a.platform.detail(userId, t.id);
-    expect(current.runs[0]!.status).toBe('RECONCILIATION');
+    expect(current.runs[0]!.status, JSON.stringify(current.runs)).toBe('FAILED');
     expect(u.state.calls).toHaveLength(before);
     expect(current.artifacts).toHaveLength(0);
     const step = await f.database.agentStep.findFirstOrThrow({
@@ -671,6 +768,6 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     });
     expect(
       (await f.database.aiRequest.findUniqueOrThrow({ where: { id: step.requestId! } })).status,
-    ).toBe('UNKNOWN');
+    ).toBe('FAILED');
   });
 });

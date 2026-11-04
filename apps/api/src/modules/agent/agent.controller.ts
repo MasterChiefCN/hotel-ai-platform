@@ -71,6 +71,19 @@ export class AgentController {
       'stop',
     );
   }
+  @Post('tasks/:id/retry') async retry(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.retry(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Patch('tasks/:id') async rename(
     @Req() req: AuthRequest,
     @Param('id') id: string,

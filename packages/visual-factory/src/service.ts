@@ -172,6 +172,79 @@ export class VisualFactory {
       ),
     };
   }
+  async retry(userId: string, sessionId: string, creationId: string, body: unknown) {
+    const q = read(z.object({ revisionId: z.uuid(), idempotencyKey: z.uuid() }).strict(), body);
+    const source = await this.db.visualRevision.findFirst({
+      where: {
+        id: q.revisionId,
+        creationId,
+        userId,
+        creation: { deletedAt: null },
+      },
+    });
+    if (!source?.requestId) fail('失败版本不存在', 404);
+    const rid = randomUUID();
+    const generation = await this.engine.retryFailed(
+      userId,
+      sessionId,
+      source.requestId,
+      q.idempotencyKey,
+      {
+        kind: 'image-generation',
+        fingerprint: 'retry:visual-factory:' + source.id,
+        validate: async (tx) => {
+          const version = await tx.visualTemplateVersion.findUniqueOrThrow({
+            where: { id: source.templateVersionId },
+          });
+          await tx.$queryRaw`SELECT id FROM "VisualTemplate" WHERE id=${version.templateId}::uuid FOR SHARE`;
+          const head = await tx.visualTemplate.findUniqueOrThrow({
+            where: { id: version.templateId },
+          });
+          if (!head.enabled || head.currentVersionId !== source.templateVersionId)
+            fail('模板已更新或停用，请重新选择创作设置', 409);
+
+          if (
+            !(await tx.visualRevision.count({
+              where: { id: source.id, userId, creationId, creation: { deletedAt: null } },
+            }))
+          )
+            fail('创作已删除', 404);
+        },
+        attach: async (tx, requestId) => {
+          const sequence = (await tx.visualRevision.count({ where: { creationId, userId } })) + 1;
+          await tx.visualRevision.create({
+            data: {
+              id: rid,
+              userId,
+              creationId,
+              parentId: source.id,
+              templateVersionId: source.templateVersionId,
+              requestId,
+              sequence,
+              encryptedForm: this.encode(rid, this.decode(source.id, source.encryptedForm)),
+            },
+          });
+          await tx.visualCreation.update({
+            where: { id: creationId },
+            data: { updatedAt: new Date() },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId: userId,
+              action: 'visual-factory.retried',
+              targetType: 'AiRequest',
+              targetId: requestId,
+              detail: { sourceRequestId: source.requestId, sourceRevisionId: source.id },
+            },
+          });
+        },
+      },
+    );
+    const revision = await this.db.visualRevision.findUniqueOrThrow({
+      where: { requestId: generation.id },
+    });
+    return { creationId, revisionId: revision.id, generation };
+  }
   async submit(
     userId: string,
     sessionId: string,

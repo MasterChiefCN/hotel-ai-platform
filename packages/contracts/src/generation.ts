@@ -52,6 +52,11 @@ export const generationStatus: Record<GenerationView['status'], string> = {
   FAILED: '失败',
   UNKNOWN: '等待核对',
 };
+export function generationFailureMessage(code: string | null) {
+  const cause =
+    code === 'TIMEOUT' ? '请求超时' : code === 'NETWORK_ERROR' ? '网络连接异常' : '生成失败';
+  return cause + '，本次失败调用不收积分，可以重试。';
+}
 export interface GenerationReconciliationItem {
   id: string;
   username: string;
