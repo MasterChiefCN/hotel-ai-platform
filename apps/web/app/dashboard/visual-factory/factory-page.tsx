@@ -53,7 +53,8 @@ export default function FactoryPage() {
     [mobileTab, setMobileTab] = useState('settings'),
     [title, setTitle] = useState(''),
     [editing, setEditing] = useState(false),
-    [reload, setReload] = useState(0);
+    [reload, setReload] = useState(0),
+    [settled, setSettled] = useState(0);
   const serial = useRef(0),
     bootstrap = useRef(0),
     alive = useRef(true),
@@ -65,6 +66,7 @@ export default function FactoryPage() {
     catalog?.templates.find((t) => t.versionId === form.templateVersionId) ??
     (revision?.template.versionId === form.templateVersionId ? revision.template : undefined);
   const model = catalog?.models.find((m) => m.id === form.modelId);
+  const sceneCopy = visualScenes.find((s) => s.id === scene);
   const limit = Math.min(9, model?.maxReferenceImages ?? 0),
     active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
   const readonly = !!work && !refining;
@@ -249,8 +251,10 @@ export default function FactoryPage() {
         .then((w) => {
           if (alive.current && version === serial.current) {
             setWork(w);
-            if (!w.revisions.some((r) => ['PENDING', 'RUNNING'].includes(r.generation.status)))
+            if (!w.revisions.some((r) => ['PENDING', 'RUNNING'].includes(r.generation.status))) {
               void refresh();
+              setSettled((v) => v + 1);
+            }
           }
         })
         .catch((e) => {
@@ -479,7 +483,13 @@ export default function FactoryPage() {
             </>
           )}
           {catalog && (
-            <VisualHistory key={tab} compact={tab === 'start'} onOpen={openWork} refresh={reload} />
+            // reload 会重跑整个 bootstrap 冲掉表单，所以列表用独立计数，两者只增
+            <VisualHistory
+              key={tab}
+              compact={tab === 'start'}
+              onOpen={openWork}
+              refresh={reload + settled}
+            />
           )}
         </>
       ) : (
@@ -601,20 +611,26 @@ export default function FactoryPage() {
                     </p>
                   )}
                   {model && (limit > 0 || references.length > 0) && (
-                    <ReferencePicker
-                      compact
-                      value={references}
-                      maximum={limit}
-                      disabled={busy || readonly}
-                      onBusyChange={setUploading}
-                      onChange={(refs) => {
-                        setReferences(refs);
-                        update({ materialIds: refs.map((r) => r.id) });
-                      }}
-                    />
-                  )}
-                  {scene === 'room' && (
-                    <p className="muted">以首张图片为场景依据，保留空间与设施。</p>
+                    <div className="vf-reference-field">
+                      <ReferencePicker
+                        compact
+                        value={references}
+                        maximum={limit}
+                        disabled={busy || readonly}
+                        onBusyChange={setUploading}
+                        onChange={(refs) => {
+                          setReferences(refs);
+                          update({ materialIds: refs.map((r) => r.id) });
+                        }}
+                      />
+                      {template?.requiresReference && (
+                        <p className="vf-field-note">
+                          {scene === 'food'
+                            ? '首张图作为菜品依据，保留菜品与盛器。'
+                            : '首张图作为场景依据，保留空间与设施。'}
+                        </p>
+                      )}
+                    </div>
                   )}
                   {refining ? (
                     <label>
@@ -623,7 +639,7 @@ export default function FactoryPage() {
                         rows={4}
                         maxLength={1200}
                         value={form.instruction}
-                        placeholder="例如：让光线更柔和，保留家具与布局"
+                        placeholder={sceneCopy?.refineExample}
                         onChange={(e) => update({ instruction: e.target.value })}
                       />
                     </label>
@@ -635,13 +651,7 @@ export default function FactoryPage() {
                         rows={4}
                         maxLength={2500}
                         value={form.description}
-                        placeholder={
-                          scene === 'promo'
-                            ? '例如：周末双人度假套餐活动'
-                            : scene === 'free'
-                              ? '描述你想生成的画面'
-                              : '例如：改善采光，保留原有布局与细节'
-                        }
+                        placeholder={sceneCopy?.example}
                         onChange={(e) => update({ description: e.target.value })}
                       />
                     </label>
