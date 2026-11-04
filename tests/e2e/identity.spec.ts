@@ -1163,7 +1163,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await subscriber.getByRole('button', { name: /客房与空间/ }).click();
     await expect(subscriber.getByRole('button', { name: /生成图片/ })).toBeDisabled();
     const png = await sharp({
-      create: { width: 32, height: 32, channels: 3, background: '#f4efe5' },
+      create: { width: 32, height: 64, channels: 3, background: '#2463cc' },
     })
       .png()
       .toBuffer();
@@ -1194,11 +1194,48 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await subscriber.reload();
     await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
     await expect(subscriber.locator('.vf-version')).toHaveCount(1);
+    async function compareImages(wide: boolean) {
+      await result.getByRole('button', { name: '滑块对比', exact: true }).click();
+      const slider = result.getByRole('slider', { name: '原图对比位置' });
+      await expect(slider).toBeVisible();
+      await expect(result).toContainText('两张图比例不同');
+      await expect
+        .poll(() =>
+          result
+            .locator('.vf-split-overlay img')
+            .evaluate((el) => (el as HTMLImageElement).naturalWidth),
+        )
+        .toBeGreaterThan(0);
+      for (const position of [50, 100, 0]) {
+        if (position === 100) await slider.press('End');
+        if (position === 0) await slider.press('Home');
+        await expect(slider).toHaveValue(String(position));
+        const capture = await result.locator('.vf-image-stage').screenshot({
+          path: testInfo.outputPath(`factory-compare-${wide ? 'wide' : 'tall'}-${position}.png`),
+        });
+        const { data, info } = await sharp(capture)
+          .removeAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const pixel = (x: number, y: number) => {
+          const start =
+            (Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * info.channels;
+          return [...data.subarray(start, start + 3)];
+        };
+        // 原图留白必须遮住成图；只比较稳定的纯色区域，避开滑块分界和圆角。
+        expect(pixel(0.1, wide ? 0.1 : 0.5)).toEqual(
+          position === 0 ? [255, 255, 255] : [244, 244, 241],
+        );
+        expect(pixel(0.4, 0.5)).toEqual(position === 0 ? [255, 255, 255] : [36, 99, 204]);
+        expect(pixel(0.9, 0.5)).toEqual(
+          position === 100 ? (wide ? [36, 99, 204] : [244, 244, 241]) : [255, 255, 255],
+        );
+      }
+      await result.getByRole('button', { name: '当前版本', exact: true }).click();
+    }
     await result.getByRole('button', { name: '参考原图', exact: true }).click();
     await expect(result.getByRole('img', { name: '参考原图' })).toBeVisible();
-    await result.getByRole('button', { name: '滑块对比', exact: true }).click();
-    await expect(result.getByRole('slider', { name: '原图对比位置' })).toBeVisible();
-    await result.getByRole('button', { name: '当前版本', exact: true }).click();
+    await compareImages(false);
     await subscriber.getByRole('button', { name: '重命名创作' }).click();
     await subscriber.getByLabel('创作名称').fill('客房采光优化');
     await subscriber.getByRole('button', { name: '保存名称' }).click();
@@ -1250,6 +1287,22 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       });
       if (width <= 900)
         await subscriber.getByRole('button', { name: '结果与版本', exact: true }).click();
+      const zoomTrigger = result.getByRole('button', { name: '放大查看图片' });
+      const zoom = subscriber.getByRole('dialog', { name: '图片大图', exact: true });
+      await zoomTrigger.click();
+      const closeZoom = zoom.getByRole('button', { name: '关闭窗口' });
+      await expect(closeZoom).toBeFocused();
+      await subscriber.keyboard.press('Tab');
+      await expect(result.getByRole('button', { name: /继续调整/ })).not.toBeFocused();
+      await subscriber.keyboard.press('Shift+Tab');
+      await expect(closeZoom).toBeFocused();
+      await expect(subscriber.locator('body')).toHaveCSS('overflow', 'hidden');
+      await expect(zoom).toBeVisible();
+      if (width === 390) await closeZoom.click();
+      else await subscriber.keyboard.press('Escape');
+      await expect(zoom).toHaveCount(0);
+      await expect(zoomTrigger).toBeFocused();
+      await expect(subscriber.locator('body')).not.toHaveCSS('overflow', 'hidden');
       await expect
         .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -1285,9 +1338,14 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     for (const scene of ['food', 'promo', 'free']) {
       await subscriber.goto(web + '/dashboard/visual-factory?scene=' + scene);
       if (scene === 'food') {
+        const widePng = await sharp({
+          create: { width: 64, height: 32, channels: 3, background: '#2463cc' },
+        })
+          .png()
+          .toBuffer();
         await subscriber
           .getByLabel('上传参考图', { exact: true })
-          .setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: png });
+          .setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: widePng });
         await expect(subscriber.getByRole('img', { name: '参考图 1', exact: true })).toBeVisible();
       } else if (scene === 'promo') {
         await subscriber.getByLabel('宣传主题').fill('酒店周末度假活动');
@@ -1298,6 +1356,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
         timeout: 15000,
       });
+      if (scene === 'food') await compareImages(true);
     }
     const balance = await (await subscriber.request.get(web + '/api/v1/billing/summary')).json();
     expect(balance.available).toBe('40');

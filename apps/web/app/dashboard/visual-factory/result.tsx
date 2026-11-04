@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
@@ -10,6 +10,7 @@ import {
   generationFailureMessage,
 } from '../../../../../packages/contracts/src/generation';
 import { BrandMark, ErrorNotice } from '../../ui';
+import Modal from '../../modal';
 
 export default function VisualResult({
   revision,
@@ -31,7 +32,6 @@ export default function VisualResult({
     [ratio, setRatio] = useState(''),
     [zoom, setZoom] = useState(false),
     [elapsed, setElapsed] = useState(0);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const asset = revision?.generation.assets.find((a) => a.available !== false);
   const reference = revision?.generation.references[0];
   useEffect(() => {
@@ -79,15 +79,6 @@ export default function VisualResult({
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [revision?.generation.createdAt, waiting]);
-  useEffect(() => {
-    if (!zoom) return;
-    closeRef.current?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoom(false);
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [zoom]);
   return (
     <section className="panel vf-result" aria-label="生成结果">
       <div className="vf-section-heading">
@@ -201,28 +192,9 @@ export default function VisualResult({
             </label>
           )}
           {zoom && (
-            <div
-              className="vf-zoom"
-              role="dialog"
-              aria-modal="true"
-              aria-label="图片大图"
-              onClick={() => setZoom(false)}
-            >
-              <img
-                src={shown}
-                alt="图片大图"
-                referrerPolicy="no-referrer"
-                onClick={(e) => e.stopPropagation()}
-              />
-              <button
-                type="button"
-                className="vf-zoom-close"
-                ref={closeRef}
-                onClick={() => setZoom(false)}
-              >
-                关闭
-              </button>
-            </div>
+            <Modal title="图片大图" className="vf-zoom" onClose={() => setZoom(false)}>
+              <img src={shown} alt="图片大图" referrerPolicy="no-referrer" />
+            </Modal>
           )}
           <div className="vf-result-actions">
             <button disabled={disabled} onClick={onRefine}>
