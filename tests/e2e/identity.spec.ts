@@ -9,6 +9,7 @@ import {
 } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import sharp from 'sharp';
+import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
 
@@ -914,14 +915,50 @@ test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排
     await user.getByRole('button', { name: '开始分析', exact: true }).click();
     await expect(user.getByRole('heading', { name: '公开回复', exact: true })).toBeVisible();
     await expect(user.locator('.ota-output')).toContainText('感谢您的反馈');
+    await expect(user.locator('.ota-output .badge')).toHaveText('暂不建议申诉');
+    await expect(user.locator('.ota-output')).toContainText('补充完整评价截图和订单沟通记录');
+    await expect(user.getByRole('heading', { name: '注意事项', exact: true })).toBeVisible();
+    await expect(
+      user.getByText('暂无适用参考规则，AI将结合评价和补充材料提供回复及申诉建议。'),
+    ).toBeVisible();
     await user.reload();
     await expect(user.getByRole('heading', { name: '公开回复', exact: true })).toBeVisible();
     await user.getByRole('button', { name: '人工编辑', exact: true }).click();
     await user.getByLabel('公开回复', { exact: true }).fill('感谢反馈，我们将继续改善服务。');
+    await expect(user.getByLabel('申诉建议', { exact: true }).locator('option')).toHaveText([
+      '请选择申诉建议',
+      '建议申诉',
+      '暂不建议申诉',
+    ]);
+    await user.getByLabel('申诉建议', { exact: true }).selectOption('建议申诉');
+    await user.getByLabel('建议分类', { exact: true }).fill('评价与订单记录不符');
+    await user.getByLabel('申诉文案', { exact: true }).fill('请结合订单沟通记录复核评价。');
     await user.getByRole('button', { name: '保存编辑', exact: true }).click();
     await expect(user.locator('.ota-output')).toContainText('我们将继续改善服务');
+    await expect(user.locator('.ota-output .badge')).toHaveText('建议申诉');
+    await expect(user.locator('.ota-output')).toContainText('评价与订单记录不符');
     await user.reload();
     await expect(user.locator('.ota-output')).toContainText('我们将继续改善服务');
+    await expect(user.locator('.ota-output .badge')).toHaveText('建议申诉');
+    const downloading = user.waitForEvent('download');
+    await user.getByRole('button', { name: '下载TXT', exact: true }).click();
+    const downloaded = await downloading;
+    const exported = await readFile((await downloaded.path())!, 'utf8');
+    expect(exported).toContain('申诉建议：建议申诉');
+    expect(exported).toContain('建议分类：评价与订单记录不符');
+    for (const width of [1440, 390]) {
+      await user.setViewportSize({ width, height: 1050 });
+      if (width < 760) await user.getByRole('button', { name: '结果与版本', exact: true }).click();
+      expect(await user.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await user.screenshot({
+        path: testInfo.outputPath('ota-review-' + width + '.png'),
+        animations: 'disabled',
+        fullPage: true,
+      });
+    }
+    await user.setViewportSize({ width: 1440, height: 1050 });
     await user
       .locator('.ota-nav')
       .getByRole('button', { name: '异常行为报备', exact: true })

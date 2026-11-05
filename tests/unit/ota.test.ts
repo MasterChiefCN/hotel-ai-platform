@@ -7,6 +7,7 @@ import {
   listingSchema,
   listingMaterialIds,
   otaFormSchema,
+  otaOutputSchema,
   otaConfigSchema,
   otaRuleConfigSchema,
   type ListingForm,
@@ -81,22 +82,18 @@ describe('OTA业务边界与原版三风格排版', () => {
       }).success,
     ).toBe(false);
   });
-  it('差评只能使用已审核分类，无规则或虚构分类均降为待核实', () => {
+  it('差评无规则、分类未收录或同义改写均保留模型建议和申诉内容', () => {
     const form = otaFormSchema.parse({ templateVersionId: randomUUID() }),
-      raw = JSON.stringify({
+      advice = {
         publicReply: '感谢反馈。',
         appealStatus: '建议申诉',
-        category: '虚构类别',
-        appealContent: '申请',
-        basis: '证据',
-        evidence: ['截图'],
-      });
-    expect(parseOtaOutput(raw, 'review', form, [])).toMatchObject({
-      appealStatus: '待核实',
-      appealContent: '',
-      category: '',
-      evidence: [],
-    });
+        category: '评价与记录不符',
+        appealContent: '请结合已提供的订单沟通记录复核相关评价。',
+        basis: '一般申诉方向，未引用平台具体规定。',
+        evidence: ['请准备订单沟通记录'],
+      },
+      raw = JSON.stringify(advice);
+    expect(parseOtaOutput(raw, 'review', form, [])).toMatchObject(advice);
     const rule = {
       id: randomUUID(),
       versionId: randomUUID(),
@@ -106,13 +103,48 @@ describe('OTA业务边界与原版三风格排版', () => {
       config: otaRuleConfigSchema.parse({
         title: '规则',
         content: '真实条件',
-        categories: ['已审核类别'],
+        categories: ['不实评价'],
       }),
     };
-    expect(parseOtaOutput(raw, 'review', form, [rule])?.appealStatus).toBe('待核实');
+    expect(parseOtaOutput(raw, 'review', form, [rule])).toMatchObject(advice);
     expect(
-      parseOtaOutput(raw.replace('虚构类别', '已审核类别'), 'review', form, [rule])?.appealStatus,
-    ).toBe('建议申诉');
+      parseOtaOutput(raw.replace('评价与记录不符', '不实评价'), 'review', form, [rule]),
+    ).toMatchObject({ ...advice, category: '不实评价' });
+  });
+  it('材料不足保留不建议原因与补充材料；缺少结论不会被自动判断为不建议', () => {
+    const form = otaFormSchema.parse({ templateVersionId: randomUUID() }),
+      advice = {
+        publicReply: '感谢反馈。',
+        appealStatus: '暂不建议申诉',
+        basis: '现有资料不足以判断评价是否失实，请先补充订单沟通记录。',
+        evidence: ['补充订单沟通记录'],
+        risks: ['尚未提供完整评价截图'],
+      };
+    expect(parseOtaOutput(JSON.stringify(advice), 'review', form, [])).toMatchObject(advice);
+    for (const appealStatus of [undefined, '待核实', '其他结论']) {
+      expect(
+        parseOtaOutput(JSON.stringify({ ...advice, appealStatus }), 'review', form, []),
+      ).toBeNull();
+    }
+    expect(otaOutputSchema.safeParse({ appealStatus: '待核实' }).success).toBe(false);
+    expect(otaOutputSchema.parse({ summary: '活动分析' }).appealStatus).toBeUndefined();
+    expect(parseOtaOutput(JSON.stringify({ ...advice, basis: '' }), 'review', form, [])).toBeNull();
+    expect(
+      parseOtaOutput(JSON.stringify({ ...advice, appealStatus: '建议申诉' }), 'review', form, []),
+    ).toBeNull();
+  });
+  it('差评统一约定支持无规则分析，管理员自定义模板也使用两种结论', () => {
+    const form = otaFormSchema.parse({ templateVersionId: randomUUID() }),
+      config = otaConfigSchema.parse({ name: '差评', description: '', prompt: '使用温和语气。' });
+    const prompt = compileOtaPrompt('review', config, form, []);
+    expect(prompt).toContain('使用温和语气。');
+    expect(prompt).toContain(defaultPrompts.review);
+    expect(prompt).toContain('同平台申诉参考规则：[]');
+    expect(prompt).toContain('appealStatus(建议申诉/暂不建议申诉，仅差评必填)');
+    expect(prompt).not.toContain('待核实');
+  });
+  it('异常报备继续按所选平台校验分类', () => {
+    const form = otaFormSchema.parse({ templateVersionId: randomUUID() });
     expect(
       parseOtaOutput(
         JSON.stringify({ category: '美团分类', reportScript: '事实' }),

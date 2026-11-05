@@ -21,5 +21,7 @@ export function otaFixture(prompt: string) {
     publicReply: '感谢您的反馈。很抱歉此次入住未能让您充分休息，我们会核实相关情况并继续改善服务。',
     appealStatus: '暂不建议申诉',
     basis: '当前资料不足以支持申诉，应先客观回应客人的体验。',
+    evidence: ['补充完整评价截图和订单沟通记录'],
+    risks: ['申诉结果由对应平台审核决定。'],
   };
 }

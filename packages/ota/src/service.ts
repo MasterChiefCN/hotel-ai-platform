@@ -51,7 +51,17 @@ export function readOta<T>(schema: z.ZodType<T>, body: unknown): T {
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const snapshotSchema = z.object({
   form: otaFormSchema,
-  output: otaOutputSchema.nullable(),
+  output: z.preprocess((value) => {
+    // 历史人工版本保留内容；移除已停用的标签，不推断新的申诉结论。
+    if (
+      value &&
+      typeof value === 'object' &&
+      'appealStatus' in value &&
+      value.appealStatus === '待核实'
+    )
+      return { ...value, appealStatus: undefined };
+    return value;
+  }, otaOutputSchema.nullable()),
   instruction: z.string(),
   fingerprint: z.string(),
   field: z.string().nullable().default(null),
@@ -513,6 +523,7 @@ export class Ota {
       )
         otaFail('此工具只支持编辑结果');
       this.validateForm(p.creation.scene, form);
+      if (p.creation.scene === 'review' && !q.output?.appealStatus) otaFail('请选择申诉建议');
       if (
         p.creation.scene === 'listing' &&
         q.output?.listing &&
@@ -851,8 +862,7 @@ export class Ota {
             otaFail('发布前请核验来源，并填写发布日期和生效日期');
           if (t.kind !== 'NEWS' && !(config.guidance || config.content).trim())
             otaFail('请填写业务判定依据');
-          if (t.kind !== 'NEWS' && !config.categories.length)
-            otaFail('请填写审核后的可申诉或报备分类');
+          if (t.kind === 'INCIDENT' && !config.categories.length) otaFail('请填写审核后的报备分类');
           if (t.kind !== 'NEWS' && (config.guidance || config.content).length > 3000)
             otaFail('业务规则分析依据最多3000字，请填写审核后的精简依据');
           if (

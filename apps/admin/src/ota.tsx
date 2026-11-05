@@ -75,8 +75,10 @@ export default function OtaAdmin() {
   const [ruleForm] = Form.useForm<RuleForm>(),
     [templateForm] = Form.useForm<OtaConfig>();
   const assetIds = Form.useWatch('assetIds', ruleForm) ?? [];
+  const selectedRuleKind = Form.useWatch('kind', ruleForm);
   const rule = rules.find((r) => r.id === ruleId),
     template = templates.find((t) => t.id === templateId);
+  const ruleKind = rule?.kind ?? selectedRuleKind ?? 'NEWS';
   async function load() {
     const [t, r, c] = await Promise.all([
       api<AdminOtaTemplate[]>('/admin/ota/templates'),
@@ -574,9 +576,13 @@ export default function OtaAdmin() {
             <Input.TextArea rows={5} maxLength={3000} showCount />
           </Form.Item>
           <Form.Item
-            label="审核后的可申诉 / 报备分类"
+            label={ruleKind === 'INCIDENT' ? '审核后的报备分类' : '参考分类（选填）'}
             name="categories"
-            extra="业务规则只允许这里列出的分类。请核对分类条件，不符合申诉条件的分类不要列入。"
+            extra={
+              ruleKind === 'INCIDENT'
+                ? '异常报备使用这里列出的分类，请核对对应条件。'
+                : '供差评分析参考，AI建议的申诉分类无需与此处名称完全一致。'
+            }
           >
             <Select mode="tags" tokenSeparators={['，', ';']} placeholder="填写分类名称并按回车" />
           </Form.Item>

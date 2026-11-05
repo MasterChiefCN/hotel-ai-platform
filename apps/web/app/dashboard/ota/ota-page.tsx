@@ -474,8 +474,8 @@ export default function OtaWorkspace() {
   function outputFields() {
     return [
       ['publicReply', '公开回复'],
-      ['basis', '申诉依据'],
-      ['category', '平台分类'],
+      ['basis', '分析依据'],
+      ['category', tab === 'review' ? '建议分类' : '平台分类'],
       ['appealContent', '申诉文案'],
       ['reportScript', '备案话术'],
       ['summary', '分析建议'],
@@ -1231,7 +1231,9 @@ export default function OtaWorkspace() {
               )}
               {output && tab !== 'listing' && !editing && (
                 <div className="ota-output">
-                  {tab === 'review' && <span className="badge">{output.appealStatus}</span>}
+                  {tab === 'review' && output.appealStatus && (
+                    <span className="badge">{output.appealStatus}</span>
+                  )}
                   {outputFields()
                     .filter(([id]) => output[id])
                     .map(([id, name]) => (
@@ -1260,7 +1262,7 @@ export default function OtaWorkspace() {
                   )}
                   {output.risks.length > 0 && (
                     <article>
-                      <h3>风险与待核实条件</h3>
+                      <h3>注意事项</h3>
                       <ul>
                         {output.risks.map((v, i) => (
                           <li key={i}>{v}</li>
@@ -1290,6 +1292,7 @@ export default function OtaWorkspace() {
                               .filter(([id]) => output[id])
                               .map(([id, label]) => label + '：' + output[id])
                               .concat(
+                                output.appealStatus ? ['申诉建议：' + output.appealStatus] : [],
                                 output.evidence.map((v) => '证据：' + v),
                                 output.risks.map((v) => '风险：' + v),
                               )
@@ -1304,9 +1307,32 @@ export default function OtaWorkspace() {
               )}
               {editing && revision && (
                 <div className="ota-edit-output">
+                  {tab === 'review' && (
+                    <label>
+                      申诉建议
+                      <select
+                        aria-label="申诉建议"
+                        value={editing.appealStatus ?? ''}
+                        onChange={(e) =>
+                          setEditing({
+                            ...editing,
+                            appealStatus: e.target.value as OtaOutput['appealStatus'],
+                          })
+                        }
+                      >
+                        <option value="" disabled>
+                          请选择申诉建议
+                        </option>
+                        <option value="建议申诉">建议申诉</option>
+                        <option value="暂不建议申诉">暂不建议申诉</option>
+                      </select>
+                    </label>
+                  )}
                   {outputFields()
                     .filter(
                       ([id]) =>
+                        (tab === 'review' &&
+                          ['publicReply', 'basis', 'category', 'appealContent'].includes(id)) ||
                         editing[id] ||
                         id ===
                           (tab === 'review'
@@ -1328,7 +1354,7 @@ export default function OtaWorkspace() {
                     ))}
                   <div className="ota-actions">
                     <button
-                      disabled={busy}
+                      disabled={busy || (tab === 'review' && !editing.appealStatus)}
                       onClick={() =>
                         void action(async () => {
                           const edited = await api<OtaCreation>(
@@ -1382,7 +1408,7 @@ export default function OtaWorkspace() {
               ) : (
                 tab === 'review' && (
                   <p className="ota-help">
-                    所选平台暂无已发布的适用规则时，仅提供公开回复，申诉条件保持待核实。
+                    暂无适用参考规则，AI将结合评价和补充材料提供回复及申诉建议。
                   </p>
                 )
               )}

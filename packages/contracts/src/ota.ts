@@ -134,7 +134,7 @@ export type OtaForm = z.infer<typeof otaFormSchema>;
 export const otaOutputSchema = z
   .object({
     publicReply: text(3500).default(''),
-    appealStatus: z.enum(['建议申诉', '暂不建议申诉', '待核实']).default('待核实'),
+    appealStatus: z.enum(['建议申诉', '暂不建议申诉']).optional(),
     basis: text(2200).default(''),
     category: text(100).default(''),
     appealContent: text(3500).default(''),

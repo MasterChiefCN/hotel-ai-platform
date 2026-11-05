@@ -7,6 +7,7 @@ import { GenerationService } from '../../apps/api/src/modules/generation/generat
 import { OtaService } from '../../apps/api/src/modules/ota/ota.service';
 import { OtaRenderer } from '../../packages/ota/src/renderer';
 import { encryptSecret } from '../../packages/security/src';
+import { defaultPrompts } from '../../packages/ota/src/prompts';
 import type {
   OtaCatalog,
   OtaCreation,
@@ -179,6 +180,12 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     ]);
     expect(catalog.rules).toEqual([]);
     expect(catalog.templates.every((t) => !('prompt' in t.config))).toBe(true);
+    const templates = (await admin.get('/api/v1/admin/ota/templates').expect(200))
+      .body as AdminOtaTemplate[];
+    const review = templates.find((t) => t.scene === 'review')!;
+    expect(catalog.templates.find((t) => t.scene === 'review')!.version).toBe(2);
+    expect(review.versions[0]!.config.prompt).toBe(defaultPrompts.review);
+    expect(review.versions[1]!.config.prompt).toContain('待核实');
     const rules = (await admin.get('/api/v1/admin/ota/rules').expect(200)).body as OtaRuleView[];
     expect(rules).toHaveLength(4);
     expect(rules.every((r) => !r.enabled && r.draft)).toBe(true);
@@ -210,7 +217,11 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
   it('30张有序图片真实进入上游，31张与配置31被拒绝；SQL同样约束边界', async () => {
     const work = await create(
       'review',
-      { publicReply: '谢谢反馈，我们会核实。' },
+      {
+        publicReply: '谢谢反馈，我们会核实。',
+        appealStatus: '暂不建议申诉',
+        basis: '需补充订单沟通记录。',
+      },
       { materialIds: imageIds },
     );
     const revision = work.revisions[0]!;
@@ -240,7 +251,7 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
         data: { maxReferenceImages: 31 },
       }),
     ).rejects.toThrow();
-    expect(revision.output?.appealStatus).toBe('待核实');
+    expect(revision.output?.appealStatus).toBe('暂不建议申诉');
   });
   it('无订阅不能调用，即使免费；不属于本人的图片不能提交', async () => {
     await write(
@@ -257,15 +268,16 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
       400,
     );
   });
-  it('差评生成幂等、可跨会话读取与免费编辑，规则缺失不产生申诉断言', async () => {
-    upstream.state.otaResponse = JSON.stringify({
+  it('无规则也保留申诉建议、分类和文案，支持幂等、跨会话读取与免费编辑', async () => {
+    const advice = {
       publicReply: '感谢反馈，我们会核实。',
       appealStatus: '建议申诉',
-      category: '虚构分类',
-      appealContent: '虚构申诉',
-      basis: '猜测',
-      evidence: ['猜测'],
-    });
+      category: '评价与记录不符',
+      appealContent: '请结合订单沟通记录复核评价。',
+      basis: '一般申诉方向，未引用平台具体规定。',
+      evidence: ['请准备订单沟通记录'],
+    };
+    upstream.state.otaResponse = JSON.stringify(advice);
     const input = { idempotencyKey: randomUUID(), form: form() };
     const one = (await write(user, '/ota/creations', input)).body;
     const two = (await write(user, '/ota/creations', input)).body;
@@ -274,12 +286,8 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     await engine.execute(one.generation.id);
     const work = (await user.get('/api/v1/ota/creations/' + one.creationId).expect(200))
       .body as OtaCreation;
-    expect(work.revisions[0]!.output).toMatchObject({
-      appealStatus: '待核实',
-      category: '',
-      appealContent: '',
-      evidence: [],
-    });
+    expect(work.revisions[0]!.output).toMatchObject(advice);
+    expect(JSON.stringify(upstream.state.calls.at(-1)!.body)).toContain(defaultPrompts.review);
     await other.get('/api/v1/ota/creations/' + work.id).expect(404);
     const before = await f.database.creditLedger.count();
     const edit = {
@@ -291,6 +299,20 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     await write(user, '/ota/creations/' + work.id + '/edits', edit);
     expect(edited.revisions).toHaveLength(2);
     expect(edited.revisions[1].source).toBe('EDIT');
+    expect(edited.revisions[1].output).toMatchObject({
+      ...advice,
+      publicReply: '人工修改后的公开回复。',
+    });
+    await write(
+      user,
+      '/ota/creations/' + work.id + '/edits',
+      {
+        ...edit,
+        idempotencyKey: randomUUID(),
+        output: { ...edit.output, appealStatus: '待核实' },
+      },
+      400,
+    );
     expect(await f.database.creditLedger.count()).toBe(before);
     await expect(
       f.database.otaRevision.update({
@@ -340,6 +362,20 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     const revision = work.revisions[0]!;
     expect(revision.rules[0]!.versionId).toBe(rule.currentVersionId);
     expect(JSON.stringify(upstream.state.calls.at(-1)!.body)).toContain('测试分类');
+    const outside = await create('review', {
+      publicReply: '感谢反馈。',
+      appealStatus: '建议申诉',
+      basis: '根据订单沟通记录提出一般申诉方向。',
+      category: '规则库未收录的建议方向',
+      appealContent: '请复核相关订单记录。',
+      evidence: ['请提供沟通记录'],
+    });
+    expect(outside.revisions[0]!.output).toMatchObject({
+      appealStatus: '建议申诉',
+      category: '规则库未收录的建议方向',
+      appealContent: '请复核相关订单记录。',
+      evidence: ['请提供沟通记录'],
+    });
     await write(admin, '/admin/ota/rules/' + rule.id + '/withdraw', { revision: rule.revision });
     expect((await user.get('/api/v1/ota/rules')).body).toHaveLength(0);
     expect(
@@ -351,6 +387,50 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
         data: { config: {} },
       }),
     ).rejects.toThrow();
+  });
+  it('申诉规则可不填写参考分类；报备规则仍需提供分类', async () => {
+    const config = {
+      title: '申诉分析参考',
+      sourceUrl: 'https://example.com/appeal-reference',
+      publishedDate: '2026-01-01',
+      effectiveFrom: '2026-01-01',
+      content: '结合用户实际材料分析申诉方向。',
+      categories: [],
+    };
+    const rows = (
+      await write(admin, '/admin/ota/rules', {
+        revision: 0,
+        key: 'appeal-without-categories',
+        platform: 'meituan',
+        kind: 'APPEAL',
+        config,
+      })
+    ).body as OtaRuleView[];
+    const rule = rows.find((r) => r.draft?.title === config.title)!;
+    const published = (
+      await write(admin, '/admin/ota/rules/' + rule.id + '/publish', {
+        revision: rule.revision,
+      })
+    ).body as OtaRuleView[];
+    expect(published.find((r) => r.id === rule.id)!.enabled).toBe(true);
+    const incidents = (
+      await write(admin, '/admin/ota/rules', {
+        revision: 0,
+        key: 'incident-without-categories',
+        platform: 'meituan',
+        kind: 'INCIDENT',
+        config,
+      })
+    ).body as OtaRuleView[];
+    const incident = incidents.find((r) => r.kind === 'INCIDENT')!;
+    await write(
+      admin,
+      '/admin/ota/rules/' + incident.id + '/publish',
+      {
+        revision: incident.revision,
+      },
+      400,
+    );
   });
   it('平台规则截图只在发布后授权普通用户查看，上传不占个人素材容量', async () => {
     const before = await f.database.material.count();
@@ -608,7 +688,8 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     let t = ((await admin.get('/api/v1/admin/ota/templates')).body as AdminOtaTemplate[]).find(
       (t) => t.scene === 'review',
     )!;
-    const old = t.versions[0]!.id;
+    const old = t.versions[0]!.id,
+      versionCount = t.versions.length;
     const config = { ...t.versions[0]!.config, name: '差评处理' };
     const rows = (
       await write(admin, '/admin/ota/templates/' + t.id + '/versions', {
@@ -624,7 +705,9 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     );
     t = rows.find((v) => v.id === t.id)!;
     await write(admin, '/admin/ota/templates/' + t.id + '/publish', { revision: t.revision });
-    expect(await f.database.otaTemplateVersion.count({ where: { templateId: t.id } })).toBe(2);
+    expect(await f.database.otaTemplateVersion.count({ where: { templateId: t.id } })).toBe(
+      versionCount + 1,
+    );
     await expect(
       f.database.otaTemplateVersion.update({ where: { id: old }, data: { config: {} } }),
     ).rejects.toThrow();
