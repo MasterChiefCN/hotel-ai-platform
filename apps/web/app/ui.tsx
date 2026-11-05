@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { displayCredits } from '../../../packages/contracts/src/credits';
 import type { ReactNode } from 'react';
 
 const paths = {
@@ -227,7 +228,7 @@ export function Skeleton({ label = '正在加载…' }: { label?: string }) {
     </div>
   );
 }
-export const number = (value: string) => BigInt(value).toLocaleString('zh-CN');
+export const number = displayCredits;
 export const date = (value: string) =>
   new Date(value).toLocaleString('zh-CN', {
     timeZone: 'Asia/Shanghai',

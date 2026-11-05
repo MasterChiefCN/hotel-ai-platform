@@ -85,7 +85,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         code: 'visual',
         name: '视觉测试',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '100',
       })
     ).body[0];
@@ -207,7 +207,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     expect(upstream.state.calls[0]!.body?.prompt).toContain('不添加不存在的设施');
     const w = await work();
     expect(w.revisions[0]!.generation.status).toBe('SUCCEEDED');
-    expect(w.revisions[0]!.generation.charged).toBe('5');
+    expect(w.revisions[0]!.generation.charged).toBe('5.00');
     expect(w.revisions[0]!.form).toEqual(firstBody.form);
     expect(w.revisions[0]!.thumbnailUrl).toBeTruthy();
     const stored = await f.database.visualRevision.findUniqueOrThrow({
@@ -241,7 +241,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     const w = await work();
     expect(w.revisions.map((r) => r.parentId)).toEqual([null, first.revisionId, first.revisionId]);
     expect(w.revisions.map((r) => r.sequence)).toEqual([1, 2, 3]);
-    expect(w.revisions.map((r) => r.generation.charged)).toEqual(['5', '5', '5']);
+    expect(w.revisions.map((r) => r.generation.charged)).toEqual(['5.00', '5.00', '5.00']);
     expect(upstream.state.calls).toHaveLength(3);
     expect(await f.database.material.count({ where: { userId, source: 'AIGC' } })).toBe(3);
     expect(upstream.state.calls[1]!.body?.prompt).toContain('本轮调整要求：只让光线更柔和');
@@ -453,7 +453,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     await engine.execute(retry.generation.id);
     const retried = await work(r.creationId);
     expect(retried.revisions).toHaveLength(2);
-    expect(retried.revisions[0]!.generation.charged).toBe('0');
+    expect(retried.revisions[0]!.generation.charged).toBe('0.00');
     expect(retried.revisions[1]!.generation.status).toBe('SUCCEEDED');
     expect(retried.revisions[1]!.form).toEqual(retried.revisions[0]!.form);
     expect(upstream.state.calls.at(-1)!.body).toEqual(upstream.state.calls[calls - 1]!.body);
@@ -567,7 +567,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     expect(upstream.state.calls.length).toBe(calls + 1);
     const result = await engine.view(pending.generation.id, userId);
     expect(result.status).toBe('SUCCEEDED');
-    expect(result.charged).toBe('5');
+    expect(result.charged).toBe('5.00');
     expect(
       (await user.get('/api/v1/materials/' + result.assets[0]!.id).expect(200)).body.state,
     ).toBe('READY');

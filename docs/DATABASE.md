@@ -1,5 +1,7 @@
 # 数据库设计
 
+第二十九份迁移 `202611050002_decimal_credits` 将全部内部积分数量统一为 BigInt 百分之一积分（100 = 1.00 积分），公开 JSON 为两位小数字符串；不改变人民币分、Token 或字节单位。模型价格 JSON 和搜索配置仍表达公开积分单价，应用解析为内部单位。搜索 SQL 允许零与两位小数，并校验 SearchRequest.unitCredits = 配置单价×100，零成功凭据合法。账本/版本不可变、账户锁和 epoch 规则保留。按用户要求仅空开发账务初始化；迁移发现已有 PlanVersion、CreditGrant、CreditReservation、CreditLedger 或 SearchRequest 会拒绝执行，不回写旧账务。共 29 份迁移、68 张表；服务端和两端必须同步更新。
+
 第二十八份迁移 `202611050001_rolling_subscriptions` 改为固定 30 天，仅支持空开发库重建，不迁移旧自然月权益。PlanVersion 使用 periodCredits/billingDays=30，Subscription 删除月初锚点；SubscriptionPeriod.terminatedAt 标记升级提前结束；CreditGrant.revokedAt 标记撤销。CreditAccount、批次、模型及搜索请求保存 creditEpoch，升级时隔离旧请求。Order.kind/basePeriodId 锁定购买动作/目标周期，原 startsAt/endsAt 为不可变下单预览；实际排期来自关联周期，顺延追加审计。SQL 校验 720 小时、不重叠、批次与周期一致和请求 epoch 不可改写。表数仍为 68。
 
 第二十七份追加迁移 `202611030002_generation_failure_policy` 增加 AiRequest.failureHandledAt/failureRefundedCredits，记录失败免收及补偿，约束非负、仅失败可关闭且不可复活；原结算凭据、账本及用量不改写。AgentRun.retryStepId 以同用户外键关联原失败步骤，校验同任务/工具范围且不可改写；活跃唯一索引去掉 RECONCILIATION。表数仍为 68，旧请求由更新后 Worker 分批收敛。先停止旧 API/Worker、应用迁移，再统一更新服务端和两端。

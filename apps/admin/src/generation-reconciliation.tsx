@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { creditInputRule } from '../../../packages/client/src/credit-input';
 import { Alert, Button, Card, Form, Input, Modal, Select, Table, Tag } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
 import type {
@@ -195,12 +196,8 @@ export default function GenerationReconciliation() {
               ]}
             />
           </Form.Item>
-          <Form.Item
-            label="已核实消费积分"
-            name="actualCredits"
-            rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,18})$/ }]}
-          >
-            <Input inputMode="numeric" />
+          <Form.Item label="已核实消费积分" name="actualCredits" rules={[creditInputRule()]}>
+            <Input inputMode="decimal" />
           </Form.Item>
           <Form.Item
             label="核对依据和备注"

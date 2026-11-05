@@ -86,7 +86,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
         code: 'references',
         name: '参考图测试套餐',
         enabled: true,
-        periodCredits: '1000000',
+        periodCredits: '1000000.00',
         priceMinor: '1500',
       })
     ).body[0];
@@ -235,7 +235,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
   it('本地图片以 Base64 发给看图模型，无预留并按实际 usage 结算且幂等', async () => {
     const ref = (await upload()).body as ReferenceView;
     const { body, view } = await create([ref.id]);
-    expect(view.reserved).toBe('0');
+    expect(view.reserved).toBe('0.00');
     expect(
       await f.database.creditReservation.findUnique({ where: { requestId: view.id } }),
     ).toBeNull();
@@ -250,7 +250,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     expect(upstream.state.calls.length - before).toBe(1);
     expect(await engine.view(view.id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '17',
+      charged: '17.00',
       references: [{ id: ref.id, available: true }],
     });
     expect((await write(user, '/generations', body)).body.id).toBe(view.id);
@@ -289,7 +289,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       endpoint: 'images/edits',
       body: { images: [{ image_url: expect.stringMatching(/^data:image\/png;base64,/) }] },
     });
-    expect((await engine.view(json.view.id, userId)).charged).toBe('5');
+    expect((await engine.view(json.view.id, userId)).charged).toBe('5.00');
     await f.database.providerModel.update({
       where: { id: imageUpstream },
       data: { imageInput: 'multipart' },
@@ -303,12 +303,12 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     expect((await sharp(call.files![0]!.bytes).metadata()).width).toBe(32);
     expect(await engine.view(multipart.view.id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '5',
+      charged: '5.00',
     });
     const plain = await create([], imageId);
     await engine.execute(plain.view.id);
     expect(upstream.state.calls.at(-1)!.endpoint).toBe('images/generations');
-    expect((await engine.view(plain.view.id, userId)).charged).toBe('5');
+    expect((await engine.view(plain.view.id, userId)).charged).toBe('5.00');
   });
   it('九张参考图在文本、图片 JSON 和 multipart 中按原顺序传输，第十张提前拒绝', async () => {
     const refs: ReferenceView[] = [];
@@ -335,7 +335,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     expect(messages[0]!.content.filter((item) => item.type === 'image_url')).toHaveLength(9);
     expect(await engine.view(text.view.id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '17',
+      charged: '17.00',
     });
     const links = await f.database.requestMaterial.findMany({
       where: { requestId: text.view.id },
@@ -360,7 +360,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       else expect(call.files).toHaveLength(9);
       expect(await engine.view(image.view.id, userId)).toMatchObject({
         status: 'SUCCEEDED',
-        charged: '5',
+        charged: '5.00',
         usage: { imageCount: 1 },
       });
     }
@@ -424,7 +424,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     const count = upstream.state.calls.length;
     await engine.execute(view.id);
     expect(upstream.state.calls).toHaveLength(count);
-    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0' });
+    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0.00' });
     await f.database.providerModel.update({
       where: { id: textUpstream },
       data: { imageInput: 'auto' },
@@ -459,7 +459,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     await Promise.all([engine.materials.cleanup(), engine.materials.cleanup()]);
     await expect(f.storage.local.get(original.objectKey, 10485760)).rejects.toThrow();
     expect((await engine.view(view.id, userId)).references[0]!.available).toBe(false);
-    expect((await engine.view(view.id, userId)).charged).toBe('5');
+    expect((await engine.view(view.id, userId)).charged).toBe('5.00');
     expect(await engine.asset(completed.assets[0]!.id, userId)).toHaveProperty('url');
     expect(links[0]!.materialId).toBe(ref.id);
     await expect(
@@ -731,7 +731,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     await engine.materials.cleanup();
     await user.get(`/api/v1/generations/assets/${id}/download`).expect(410);
     expect((await engine.view(view.id, userId)).assets[0]!.available).toBe(false);
-    expect((await engine.view(view.id, userId)).charged).toBe('5');
+    expect((await engine.view(view.id, userId)).charged).toBe('5.00');
   });
   it('超过 10 MiB 的生成图只保存一份参考派生文件，失败可恢复且复用不重复计容', async () => {
     const bytes = await sharp(randomBytes(2304 * 1600 * 3), {
@@ -802,7 +802,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     put.mockRestore();
     expect(await engine.view(image.view.id, userId)).toMatchObject({
       status: 'FAILED',
-      charged: '0',
+      charged: '0.00',
     });
     expect((await engine.materials.summary(userId)).reservedBytes).toBe('17039360');
     await engine.materials.maintain(new Date(Date.now() + 301000));
@@ -863,7 +863,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       await reading;
       await write(user, `/materials/${output.id}`, {}, 409, 'delete');
       await write(admin, `/admin/generations/${image.view.id}/reconcile`, {
-        actualCredits: '0',
+        actualCredits: '0.00',
         outcome: 'failed',
         reason: '核对失败结果并结束原上游请求',
       });

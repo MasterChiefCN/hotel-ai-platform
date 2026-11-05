@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
+import { MAX_CREDIT_UNITS } from '../../contracts/src/credits';
 type Tx = Prisma.TransactionClient;
 
 // 所有账务变动先锁个人账户，顺序统一为账户 -> 批次 -> 冻结，避免跨批次死锁。
@@ -9,6 +10,20 @@ export async function lockAccount(tx: Tx, userId: string) {
     SELECT "userId", "creditEpoch" FROM "CreditAccount" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
   if (!accounts.length) throw new BillingError(404, '积分账户不存在');
   return accounts[0]!.creditEpoch;
+}
+export async function requireActiveSubscription(tx: Tx, userId: string, now = new Date()) {
+  const period = await tx.subscriptionPeriod.findFirst({
+    where: {
+      userId,
+      voidedAt: null,
+      terminatedAt: null,
+      startsAt: { lte: now },
+      endsAt: { gt: now },
+      subscription: { status: 'ACTIVE' },
+    },
+  });
+  if (!period) throw new BillingError(402, '请先开通订阅套餐');
+  return period;
 }
 export async function expireCredits(tx: Tx, userId: string, now: Date) {
   const grants = await tx.creditGrant.findMany({
@@ -81,7 +96,7 @@ export class Credits {
   }
   // 无前置估算或冻结。实际扣款封顶于可用余额，差额免收、不形成欠款。
   async charge(userId: string, requestId: string, actual: bigint, transaction: Tx) {
-    if (actual < 0n || actual > 9223372036854775807n)
+    if (actual < 0n || actual > MAX_CREDIT_UNITS)
       throw new BillingError(400, '实际积分超出支持范围');
     const tx = transaction;
     await lockAccount(tx, userId);

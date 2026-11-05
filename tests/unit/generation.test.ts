@@ -16,7 +16,7 @@ const rates = {
   outputPerMillion: '2000000',
 };
 describe('生成计价与 SSE 边界', () => {
-  it('按图片张数乘整数单价，不随比例、质量或参考图数量变化', () => {
+  it('按图片张数乘两位小数单价，不随比例、质量或参考图数量变化', () => {
     const rates = currentCreditRatesSchema.parse({
       schemaVersion: 2,
       kind: 'image-generation',
@@ -29,14 +29,14 @@ describe('生成计价与 SSE 边界', () => {
       size: '2048x878',
       referenceIds: Array.from({ length: 9 }, () => randomUUID()),
     });
-    expect(imageCharge(rates, input)).toBe(9007199254740993n);
-    expect(imageCharge(rates, input, 3)).toBe(27021597764222979n);
+    expect(imageCharge(rates, input)).toBe(900719925474099300n);
+    expect(imageCharge(rates, input, 3)).toBe(2702159776422297900n);
     expect(imageCharge(rates, { ...input, size: '1024x1024', referenceIds: [] })).toBe(
-      9007199254740993n,
+      900719925474099300n,
     );
     expect(() => imageCharge(rates, input, 0)).toThrow('图片张数无效');
     expect(imageCharge({ ...rates, creditsPerImage: '0' }, input)).toBe(0n);
-    for (const creditsPerImage of ['1.5', '-1', 5])
+    for (const creditsPerImage of ['1.555', '-1', 5])
       expect(currentCreditRatesSchema.safeParse({ ...rates, creditsPerImage }).success).toBe(false);
   });
   it('接受九张有序参考图及截图的 1K 尺寸，拒绝十张、重复和更高分辨率', () => {
@@ -62,7 +62,7 @@ describe('生成计价与 SSE 边界', () => {
     ).toBe(false);
   });
   it('缓存输入从总输入中扣除，整笔积分只向上取整一次', () => {
-    expect(textCharge(rates, { input: 10n, cached: 2n, output: 4n })).toBe(17n);
+    expect(textCharge(rates, { input: 10n, cached: 2n, output: 4n })).toBe(1700n);
     expect(
       textCharge(
         { ...rates, inputPerMillion: '1', outputPerMillion: '1' },
@@ -72,10 +72,10 @@ describe('生成计价与 SSE 边界', () => {
     expect(() => textCharge(rates, { input: 1n, cached: 2n, output: 0n })).toThrow('用量无效');
     expect(
       textCharge(
-        { ...rates, inputPerMillion: '999999999999999999999999' },
+        { ...rates, inputPerMillion: '92233720368547758.07' },
         { input: 999999999n, cached: 0n, output: 0n },
       ),
-    ).toBe(999999998999999999999999001n);
+    ).toBe(9223372027631403770146n);
   });
   it('旧任务继续按原图片规格查价，零费率实际消费为零', () => {
     const input = {
@@ -95,7 +95,7 @@ describe('生成计价与 SSE 边界', () => {
       kind: 'image-generation' as const,
       images: [{ size: '1024x1024', quality: 'low', credits: '5' }],
     };
-    expect(imageCharge(images, input)).toBe(5n);
+    expect(imageCharge(images, input)).toBe(500n);
     expect(() => imageCharge(images, { ...input, quality: 'high' })).toThrow('尚未配置价格');
   });
   it('SSE 跨块、CRLF、多行及注释不会丢事件', () => {

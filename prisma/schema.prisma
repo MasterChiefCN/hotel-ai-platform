@@ -314,6 +314,7 @@ model PlanVersion {
   id            String               @id @default(uuid()) @db.Uuid
   planId        String               @db.Uuid
   version       Int
+  /// Hundredths of a credit: 10000 = 100.00 credits.
   periodCredits BigInt
   // 金额以货币最小单位保存；此金额对应 billingDays。
   priceMinor    BigInt
@@ -373,6 +374,7 @@ model CreditAccount {
   grants      CreditGrant[]
 }
 
+// All credit amount/remaining/held/delta fields use hundredths (scale 100).
 model CreditGrant {
   creditEpoch Int                     @default(0)
   revokedAt   DateTime?               @db.Timestamptz(3)
@@ -458,6 +460,7 @@ model AiRequest {
   leaseExpiresAt         DateTime?          @db.Timestamptz(3)
   completedAt            DateTime?          @db.Timestamptz(3)
   failureHandledAt       DateTime?          @db.Timestamptz(3)
+  /// Hundredths of a credit.
   failureRefundedCredits BigInt             @default(0)
   // 仅隐藏视图工厂的历史请求入口，不删除任务、素材或账务。
   visualHistoryDeletedAt DateTime?          @db.Timestamptz(3)
@@ -940,6 +943,7 @@ model SearchRequest {
   queryHash       String              @db.Char(64)
   sourceStart     Int                 @default(0)
   status          String              @default("RUNNING") @db.VarChar(20)
+  /// Hundredths of a credit; zero means a free search.
   unitCredits     BigInt
   amount          BigInt              @default(0)
   settled         BigInt              @default(0)

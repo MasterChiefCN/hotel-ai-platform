@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { creditsString, parseCredits } from '../../contracts/src/credits';
 import type { AgentRun, AgentStep, Prisma } from '@prisma/client';
 import type { SearchConfig, SearchSettingsView, SearchSource } from '../../contracts/src/agent';
-import { Credits, lockAccount } from '../../billing/src/credits';
+import { Credits, lockAccount, requireActiveSubscription } from '../../billing/src/credits';
 import { UpstreamError } from '../../providers/src/transport';
 import type { AgentPlatform } from './service';
 import { fail, parse } from './service';
@@ -132,6 +133,7 @@ export class AgentSearch {
     run: AgentRun,
     tool: 'web_search' | 'read_webpage',
   ): Promise<{ id: string; config: SearchConfig; key: string }> {
+    await requireActiveSubscription(tx, run.userId);
     const agent = await this.p.published(tx);
     if (!agent?.config.tools.includes(tool)) fail('此工具已停用', 409);
     const current = await this.current(tx),
@@ -249,7 +251,7 @@ export class AgentSearch {
       if ((await tx.searchRequest.count({ where: { runId: run.id } })) >= policy.config.maxSearches)
         fail('已达到本批次搜索次数上限', 429);
       const creditEpoch = await lockAccount(tx, run.userId);
-      await this.available(tx, run.userId);
+      if (parseCredits(policy.config.creditsPerSearch) > 0n) await this.available(tx, run.userId);
       const sourceStart =
         5 *
         (await tx.searchRequest.count({
@@ -264,7 +266,7 @@ export class AgentSearch {
           configVersionId: policy.id,
           queryHash: hash,
           sourceStart,
-          unitCredits: BigInt(policy.config.creditsPerSearch),
+          unitCredits: parseCredits(policy.config.creditsPerSearch),
         },
       });
       await this.p.touch(tx, run.taskId);
@@ -320,9 +322,9 @@ export class AgentSearch {
               targetId: r.id,
               detail: {
                 versionId: r.configVersionId,
-                actual: receipt.amount.toString(),
-                settled: receipt.settled.toString(),
-                waived: (receipt.amount - receipt.settled).toString(),
+                actual: creditsString(receipt.amount),
+                settled: creditsString(receipt.settled),
+                waived: creditsString(receipt.amount - receipt.settled),
               },
             },
           });
@@ -368,8 +370,8 @@ export class AgentSearch {
       );
       if ((await tx.searchPage.count({ where: { searchId: search.id } })) >= limit)
         fail('已达到本次搜索的网页阅读上限', 429);
+      // Reading a source is included in its original search price.
       await lockAccount(tx, run.userId);
-      await this.available(tx, run.userId);
       const page = await tx.searchPage.create({
         data: { searchId: search.id, userId: run.userId, sourceIndex },
       });

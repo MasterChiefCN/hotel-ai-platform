@@ -86,7 +86,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
         code: 'options',
         name: '选项测试',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '100',
       })
     ).body;
@@ -162,7 +162,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
     expect(view).toMatchObject({
       imageSizes: ['1824x1024', '1024x1824'],
       defaultImageSize: 'auto',
-      rates: { creditsPerImage: '7' },
+      rates: { creditsPerImage: '7.00' },
     });
     const calls = upstream.state.calls.length;
     await write(
@@ -193,7 +193,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
     });
     expect(await engine.view(created.id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '7',
+      charged: '7.00',
       usage: { imageCount: 1 },
     });
     await save({ ...config });
@@ -203,7 +203,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
         .body;
       await engine.execute(created.id);
       expect(upstream.state.calls.at(-1)!.body).toMatchObject({ size, n: 1 });
-      expect((await engine.view(created.id, userId)).charged).toBe('7');
+      expect((await engine.view(created.id, userId)).charged).toBe('7.00');
     }
   });
   it('旧价格不允许新增或供新请求使用，已锁定的旧任务仍按原价完成', async () => {
@@ -264,7 +264,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
           ),
         },
       });
-      await engine.credits.reserve(userId, id, 11n, () => new Date(), tx);
+      await engine.credits.reserve(userId, id, 1100n, () => new Date(), tx);
       await tx.aiAttempt.create({
         data: {
           userId,
@@ -296,7 +296,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
     await engine.execute(id);
     expect(await engine.view(id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '11',
+      charged: '11.00',
       usage: { imageCount: 1 },
     });
     const usage = await f.database.usageRecord.findFirstOrThrow({

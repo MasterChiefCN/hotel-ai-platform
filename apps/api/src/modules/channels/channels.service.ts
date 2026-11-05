@@ -23,8 +23,10 @@ import {
 } from '../../../../../packages/providers/src/openai';
 import { parse, uuidSchema } from '../validation';
 import { SecurityService } from '../identity/security.service';
-import type { CreditRates } from '../../../../../packages/contracts/src/channels';
-import { currentCreditRatesSchema } from '../../../../../packages/contracts/src/prices';
+import {
+  creditRatesSchema,
+  currentCreditRatesSchema,
+} from '../../../../../packages/contracts/src/prices';
 import { defaultImageSizes } from '../../../../../packages/contracts/src/images';
 import { imageSizesSchema } from '../../../../../packages/contracts/src/image-schemas';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
@@ -553,7 +555,7 @@ export class ChannelsService {
       prices: m.prices.map((p) => ({
         id: p.id,
         version: p.version,
-        creditRates: p.creditRates as CreditRates,
+        creditRates: creditRatesSchema.parse(p.creditRates),
         effectiveAt: p.effectiveAt,
       })),
       routes: m.routes.map((r) => ({

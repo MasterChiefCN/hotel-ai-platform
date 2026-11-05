@@ -21,9 +21,9 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
   beforeAll(async () => {
     f = await testDatabase();
     for (const [code, credits, price] of [
-      ['low', 100n, 1500n],
-      ['high', 1000n, 3000n],
-      ['top', 3000n, 6000n],
+      ['low', 10000n, 1500n],
+      ['high', 100000n, 3000n],
+      ['top', 300000n, 6000n],
     ] as const) {
       const plan = await f.database.plan.create({ data: { code, name: code, enabled: true } });
       const v = await f.database.planVersion.create({
@@ -79,8 +79,8 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     expect(paid.period?.startsAt).toEqual(start);
     expect(paid.period?.endsAt).toEqual(new Date('2028-07-30T02:00:00Z'));
     await maintainBilling(f.database, later(1));
-    expect(await balance(id, later(1))).toBe(100n);
-    expect(await balance(id, new Date(periodEnd(start).getTime() - 1))).toBe(100n);
+    expect(await balance(id, later(1))).toBe(10000n);
+    expect(await balance(id, new Date(periodEnd(start).getTime() - 1))).toBe(10000n);
     expect(await balance(id, periodEnd(start))).toBe(0n);
     await maintainBilling(f.database, periodEnd(start));
     await maintainBilling(f.database, periodEnd(start));
@@ -107,13 +107,13 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     const first = await buy(id, low, start);
     const g = first.period!.grants[0]!;
     await f.database.$transaction(async (t) => {
-      await t.creditGrant.update({ where: { id: g.id }, data: { remaining: 20n } });
+      await t.creditGrant.update({ where: { id: g.id }, data: { remaining: 2000n } });
       await t.creditLedger.create({
         data: {
           userId: id,
           grantId: g.id,
           kind: 'SETTLE',
-          deltaRemaining: -80n,
+          deltaRemaining: -8000n,
           deltaHeld: 0n,
           operationKey: randomUUID(),
           reason: '测试消费',
@@ -123,12 +123,12 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     const order = await tx((t) => createOrder(t, id, high, randomUUID(), later(5)));
     expect(order.kind).toBe('UPGRADE');
     expect(order.amountMinor).toBe(3000n);
-    expect(await balance(id, later(5))).toBe(20n);
+    expect(await balance(id, later(5))).toBe(2000n);
     await Promise.all([
       tx((t) => confirmOrder(t, order.id, null, '到账', later(5))),
       tx((t) => confirmOrder(t, order.id, null, '到账', later(5))),
     ]);
-    expect(await balance(id, later(5))).toBe(1000n);
+    expect(await balance(id, later(5))).toBe(100000n);
     expect(await f.database.creditLedger.count({ where: { userId: id, kind: 'ADJUST' } })).toBe(1);
     expect(await f.database.creditGrant.count({ where: { userId: id } })).toBe(2);
     const paid = await f.database.order.findUniqueOrThrow({
@@ -157,13 +157,13 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     expect(shifted.period?.startsAt).toEqual(later(35));
     expect(shifted.period?.endsAt).toEqual(later(65));
     expect(shifted.period?.grants[0]).toMatchObject({
-      amount: 100n,
-      remaining: 100n,
+      amount: 10000n,
+      remaining: 10000n,
       validFrom: later(35),
       expiresAt: later(65),
     });
-    expect(await balance(id, later(34))).toBe(1000n);
-    expect(await balance(id, later(35))).toBe(100n);
+    expect(await balance(id, later(34))).toBe(100000n);
+    expect(await balance(id, later(35))).toBe(10000n);
     expect(await f.database.paymentEvent.count({ where: { orderId: prepaid.id } })).toBe(1);
     expect(
       await f.database.auditLog.count({
@@ -188,8 +188,8 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     });
     expect(period.startsAt).toEqual(later(40));
     expect(period.endsAt).toEqual(later(70));
-    expect(await balance(id, later(10))).toBe(3000n);
-    expect(await balance(id, later(40))).toBe(100n);
+    expect(await balance(id, later(10))).toBe(300000n);
+    expect(await balance(id, later(40))).toBe(10000n);
     expect(await f.database.creditGrant.count({ where: { periodId: period.id } })).toBe(1);
     expect(await f.database.paymentEvent.count({ where: { orderId: prepaid.id } })).toBe(1);
   });
@@ -203,14 +203,20 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
       data: { code: randomUUID(), name: '价格高但积分少', enabled: true },
     });
     const v = await f.database.planVersion.create({
-      data: { planId: p.id, version: 1, priceMinor: 6000n, periodCredits: 500n, entitlements: {} },
+      data: {
+        planId: p.id,
+        version: 1,
+        priceMinor: 6000n,
+        periodCredits: 50000n,
+        entitlements: {},
+      },
     });
     await expect(tx((t) => createOrder(t, id, v.id, randomUUID(), later(1)))).rejects.toThrow(
       '降级',
     );
     const downgraded = await buy(id, low, later(30));
     expect(downgraded.kind).toBe('START');
-    expect(await balance(id, later(30))).toBe(100n);
+    expect(await balance(id, later(30))).toBe(10000n);
   });
   it('同一毫秒升级也不能让升级前请求扣新积分，旧冻结释放不复活旧余额', async () => {
     const id = await account();
@@ -242,16 +248,16 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
       },
     });
     const credits = new Credits(f.database);
-    await credits.reserve(id, held.id, 10n, () => start);
+    await credits.reserve(id, held.id, 1000n, () => start);
     await buy(id, high, start);
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(start);
     try {
-      expect(await tx((t) => credits.charge(id, request.id, 50n, t))).toMatchObject({
+      expect(await tx((t) => credits.charge(id, request.id, 5000n, t))).toMatchObject({
         settled: 0n,
       });
       await credits.settle(id, held.id, 0n, () => start);
-      expect(await balance(id, start)).toBe(1000n);
+      expect(await balance(id, start)).toBe(100000n);
       const fresh = await f.database.aiRequest.create({
         data: {
           userId: id,
@@ -263,11 +269,13 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
           createdAt: start,
         },
       });
-      expect(await tx((t) => credits.charge(id, fresh.id, 50n, t))).toMatchObject({ settled: 50n });
+      expect(await tx((t) => credits.charge(id, fresh.id, 5000n, t))).toMatchObject({
+        settled: 5000n,
+      });
     } finally {
       vi.useRealTimers();
     }
-    expect(await balance(id, start)).toBe(950n);
+    expect(await balance(id, start)).toBe(95000n);
   });
   it('顺延后的下期仍可按实际排期登记退款，不误删当前高档权益', async () => {
     const id = await account();
@@ -275,7 +283,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     const prepaid = await buy(id, low, later(1));
     await buy(id, high, later(5));
     await tx((t) => refundOrder(t, prepaid.id, randomUUID(), '线下退款已完成', later(6)));
-    expect(await balance(id, later(6))).toBe(1000n);
+    expect(await balance(id, later(6))).toBe(100000n);
     expect(
       (await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).paidThrough,
     ).toEqual(later(35));
@@ -305,7 +313,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
             createdAt: start,
           },
         });
-        await tx((t) => credits.charge(id, r.id, 10n, t));
+        await tx((t) => credits.charge(id, r.id, 1000n, t));
         requests.push(r.id);
       }
       await buy(id, high, start);
@@ -314,7 +322,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
         await tx((t) => credits.refundFailure(t, id, requestId));
         await tx((t) => credits.refundFailure(t, id, requestId));
       }
-      expect(await balance(id, start)).toBe(1000n);
+      expect(await balance(id, start)).toBe(100000n);
       expect(await f.database.creditLedger.count({ where: { userId: id, kind: 'EXPIRE' } })).toBe(
         2,
       );
@@ -336,7 +344,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
         }),
       ),
     ).rejects.toThrow('订阅状态已变化');
-    expect(await balance(id, later(2))).toBe(3000n);
+    expect(await balance(id, later(2))).toBe(300000n);
     expect(await f.database.creditGrant.count({ where: { userId: id } })).toBe(2);
     expect(
       (await f.database.creditAccount.findUniqueOrThrow({ where: { userId: id } })).creditEpoch,

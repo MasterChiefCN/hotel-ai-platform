@@ -73,7 +73,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       code: 'starter',
       name: '入门套餐',
       enabled: true,
-      periodCredits: '100',
+      periodCredits: '100.00',
       priceMinor: '1500',
     };
     await mutate(user, '/admin/billing/plans', fields, 403);
@@ -82,7 +82,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     planId = plans[0].id;
     versionId = plans[0].versions[0].id;
     expect(plans[0].versions[0]).toMatchObject({
-      periodCredits: '100',
+      periodCredits: '100.00',
       priceMinor: '1500',
       currency: 'CNY',
     });
@@ -90,7 +90,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       code: 'advanced',
       name: '进阶套餐',
       enabled: true,
-      periodCredits: '1000',
+      periodCredits: '1000.00',
       priceMinor: '3000',
     });
     await user.get('/api/v1/admin/billing/orders').expect(403);
@@ -101,7 +101,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       code: 'unlisted',
       name: '未上架套餐',
       enabled: false,
-      periodCredits: '50',
+      periodCredits: '50.00',
       priceMinor: '500',
     });
     const response = await agent().get('/api/v1/public/billing/plans').expect(200);
@@ -167,11 +167,11 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(order).toMatchObject({
       status: 'PENDING',
       amountMinor: '1500',
-      periodCredits: '100',
+      periodCredits: '100.00',
       userId,
     });
     expect(await f.database.creditGrant.count()).toBe(0);
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0');
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0.00');
   });
   it('同一用户相同幂等标识与同周期重复点击只创建一张订单，不同套餐冲突', async () => {
     for (const idempotencyKey of ['initial_order', 'repeat_another_key'])
@@ -224,9 +224,9 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(await f.database.creditLedger.count()).toBe(1);
     const s = (await user.get('/api/v1/billing/summary')).body;
     expect(s).toMatchObject({
-      available: '100',
-      held: '0',
-      subscription: { periodCredits: '100', planName: '入门套餐' },
+      available: '100.00',
+      held: '0.00',
+      subscription: { periodCredits: '100.00', planName: '入门套餐' },
     });
     expect((await f.database.user.findUniqueOrThrow({ where: { id: userId } })).platformRole).toBe(
       'USER',
@@ -240,7 +240,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         {
           name: '入门套餐',
           enabled: true,
-          periodCredits: '120',
+          periodCredits: '120.00',
           priceMinor: '1800',
           expectedVersion: 1,
         },
@@ -249,9 +249,12 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       )
     ).body;
     const versions = plans.find((p: { id: string }) => p.id === planId).versions;
-    expect(versions.map((v: { periodCredits: string }) => v.periodCredits)).toEqual(['120', '100']);
+    expect(versions.map((v: { periodCredits: string }) => v.periodCredits)).toEqual([
+      '120.00',
+      '100.00',
+    ]);
     const s = (await user.get('/api/v1/billing/summary')).body;
-    expect(s.subscription).toMatchObject({ periodCredits: '100', priceMinor: '1500' });
+    expect(s.subscription).toMatchObject({ periodCredits: '100.00', priceMinor: '1500' });
     await mutate(
       stranger,
       '/billing/orders',
@@ -259,21 +262,21 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       409,
     );
     await expect(
-      f.database.planVersion.update({ where: { id: versionId }, data: { periodCredits: 200n } }),
+      f.database.planVersion.update({ where: { id: versionId }, data: { periodCredits: 20000n } }),
     ).rejects.toThrow('immutable');
     versionId = versions[0].id;
     const publicPlan = (await agent().get('/api/v1/public/billing/plans')).body.find(
       (p: { id: string }) => p.id === planId,
     );
     expect(publicPlan.versions).toHaveLength(1);
-    expect(publicPlan.versions[0]).toMatchObject({ priceMinor: '1800', periodCredits: '120' });
+    expect(publicPlan.versions[0]).toMatchObject({ priceMinor: '1800', periodCredits: '120.00' });
     await mutate(
       admin,
       `/admin/billing/plans/${planId}`,
       {
         name: '入门套餐',
         enabled: true,
-        periodCredits: '120',
+        periodCredits: '120.00',
         priceMinor: '1800',
         expectedVersion: 1,
       },
@@ -291,8 +294,8 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     ).body;
     await mutate(admin, `/admin/billing/orders/${renewed.id}/confirm`, manual('1800'));
     const s = (await user.get('/api/v1/billing/summary')).body;
-    expect(s.available).toBe('100');
-    expect(s.subscription.nextPeriod.periodCredits).toBe('120');
+    expect(s.available).toBe('100.00');
+    expect(s.subscription.nextPeriod.periodCredits).toBe('120.00');
     await mutate(
       user,
       '/billing/orders',
@@ -308,7 +311,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       acceptBillingRules: true,
     });
     expect(upgrade.body.kind).toBe('UPGRADE');
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('100');
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('100.00');
     await mutate(user, `/billing/orders/${upgrade.body.id}/cancel`, {});
   });
   it('待确认申请可取消，下架阻止新申请；过期未付订单不能开通', async () => {
@@ -324,7 +327,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       {
         name: '入门套餐',
         enabled: false,
-        periodCredits: '120',
+        periodCredits: '120.00',
         priceMinor: '1800',
         expectedVersion: 2,
       },
@@ -344,7 +347,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       {
         name: '入门套餐',
         enabled: true,
-        periodCredits: '120',
+        periodCredits: '120.00',
         priceMinor: '1800',
         expectedVersion: 2,
       },
@@ -368,7 +371,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         data: {
           planId,
           version: 3,
-          periodCredits: 100n,
+          periodCredits: 10000n,
           priceMinor: 1n,
           billingDays: 365,
           entitlements: {},
@@ -376,9 +379,9 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       }),
     ).rejects.toThrow();
     const summary = (await admin.get(`/api/v1/admin/billing/users/${userId}/summary`)).body;
-    expect(summary.available).toBe('100');
+    expect(summary.available).toBe('100.00');
     expect((await user.get(`/api/v1/billing/summary?userId=${otherId}`)).body.available).toBe(
-      '100',
+      '100.00',
     );
   });
 
@@ -429,30 +432,30 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const id = await account();
     const now = new Date();
     const end = new Date(now.getTime() + 40 * 86400000);
-    await grant(id, 100n, new Date(now.getTime() - 1000), end);
+    await grant(id, 10000n, new Date(now.getTime() - 1000), end);
     const req = await aiRequest(id);
     const engine = new Credits(f.database);
     const service = f.app.get(BillingService);
-    await engine.reserve(id, req.id, 50n);
+    await engine.reserve(id, req.id, 5000n);
     expect(await service.summary(id)).toMatchObject({
-      available: '50',
-      held: '50',
-      periodUsed: '0',
+      available: '50.00',
+      held: '50.00',
+      periodUsed: '0.00',
     });
-    await engine.settle(id, req.id, 30n);
+    await engine.settle(id, req.id, 3000n);
     expect(await service.summary(id)).toMatchObject({
-      available: '70',
-      held: '0',
-      periodUsed: '30',
+      available: '70.00',
+      held: '0.00',
+      periodUsed: '30.00',
     });
-    expect((await user.get('/api/v1/billing/summary')).body.periodUsed).toBe('0');
+    expect((await user.get('/api/v1/billing/summary')).body.periodUsed).toBe('0.00');
   });
   it('生成后并发结算不超支，无 HOLD/RELEASE 流水，同一实际消费只扣一次', async () => {
     const id = await account();
     const now = new Date();
     const g = await grant(
       id,
-      100n,
+      10000n,
       new Date(now.getTime() - 1000),
       new Date(now.getTime() + 86400000),
     );
@@ -460,21 +463,21 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       b = await aiRequest(id);
     const credits = new Credits(f.database);
     const results = await Promise.allSettled([
-      tx((client) => credits.charge(id, a.id, 70n, client)),
-      tx((client) => credits.charge(id, b.id, 70n, client)),
+      tx((client) => credits.charge(id, a.id, 7000n, client)),
+      tx((client) => credits.charge(id, b.id, 7000n, client)),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
     const receipts = await f.database.creditReservation.findMany({ where: { userId: id } });
-    expect(receipts.map((r) => r.settled).sort()).toEqual([30n, 70n]);
+    expect(receipts.map((r) => r.settled).sort()).toEqual([3000n, 7000n]);
     const receipt = await f.database.creditReservation.findFirstOrThrow({ where: { userId: id } });
     expect(receipt).toMatchObject({
       billingMode: 'POSTPAID',
-      amount: 70n,
+      amount: 7000n,
       status: 'SETTLED',
     });
     await Promise.all([
-      tx((client) => credits.charge(id, receipt.requestId, 70n, client)),
-      tx((client) => credits.charge(id, receipt.requestId, 70n, client)),
+      tx((client) => credits.charge(id, receipt.requestId, 7000n, client)),
+      tx((client) => credits.charge(id, receipt.requestId, 7000n, client)),
     ]);
     expect(await f.database.creditGrant.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
       remaining: 0n,
@@ -483,15 +486,17 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const ledger = await f.database.creditLedger.findMany({ where: { userId: id } });
     expect(ledger).toHaveLength(2);
     expect(ledger.every((entry) => entry.kind === 'SETTLE' && entry.deltaHeld === 0n)).toBe(true);
-    expect(ledger.reduce((sum, entry) => sum + entry.deltaRemaining, 0n)).toBe(-100n);
+    expect(ledger.reduce((sum, entry) => sum + entry.deltaRemaining, 0n)).toBe(-10000n);
     expect(await f.app.get(BillingService).summary(id)).toMatchObject({
-      available: '0',
-      held: '0',
-      periodUsed: '100',
+      available: '0.00',
+      held: '0.00',
+      periodUsed: '100.00',
     });
     const alreadyRunning = await aiRequest(id);
-    expect(await tx((client) => credits.charge(id, alreadyRunning.id, 70n, client))).toMatchObject({
-      amount: 70n,
+    expect(
+      await tx((client) => credits.charge(id, alreadyRunning.id, 7000n, client)),
+    ).toMatchObject({
+      amount: 7000n,
       settled: 0n,
       status: 'SETTLED',
     });
@@ -499,56 +504,56 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       0,
     );
     await expect(
-      tx((client) => credits.charge(id, receipt.requestId, 71n, client)),
+      tx((client) => credits.charge(id, receipt.requestId, 7100n, client)),
     ).rejects.toThrow('重复结算金额不一致');
     await expect(
-      tx((client) => credits.charge(otherId, receipt.requestId, 70n, client)),
+      tx((client) => credits.charge(otherId, receipt.requestId, 7000n, client)),
     ).rejects.toThrow('请求不存在');
   });
   it('剩一分而实际两分只扣一分，下月恢复额度且旧请求重试不追扣免收差额', async () => {
     const id = await account();
     const now = new Date();
     const nextMonth = periodEnd(now);
-    const current = await grant(id, 1n, new Date(now.getTime() - 1000), nextMonth);
-    const future = await grant(id, 100n, nextMonth, periodEnd(nextMonth));
+    const current = await grant(id, 100n, new Date(now.getTime() - 1000), nextMonth);
+    const future = await grant(id, 10000n, nextMonth, periodEnd(nextMonth));
     const req = await aiRequest(id);
     const credits = new Credits(f.database);
-    expect(await tx((client) => credits.charge(id, req.id, 2n, client))).toMatchObject({
-      amount: 2n,
-      settled: 1n,
+    expect(await tx((client) => credits.charge(id, req.id, 200n, client))).toMatchObject({
+      amount: 200n,
+      settled: 100n,
       status: 'SETTLED',
     });
     expect(
       await f.database.creditGrant.findUniqueOrThrow({ where: { id: current.id } }),
     ).toMatchObject({ remaining: 0n, held: 0n });
     expect(await f.app.get(BillingService).summary(id)).toMatchObject({
-      available: '0',
-      held: '0',
-      periodUsed: '1',
+      available: '0.00',
+      held: '0.00',
+      periodUsed: '1.00',
     });
     vi.useFakeTimers({ toFake: ['Date'] });
     const later = new Date(nextMonth.getTime() + 1000);
     vi.setSystemTime(later);
     try {
       expect(await f.app.get(BillingService).summary(id)).toMatchObject({
-        available: '100',
-        held: '0',
+        available: '100.00',
+        held: '0.00',
       });
-      expect(await tx((client) => credits.charge(id, req.id, 2n, client))).toMatchObject({
-        amount: 2n,
-        settled: 1n,
+      expect(await tx((client) => credits.charge(id, req.id, 200n, client))).toMatchObject({
+        amount: 200n,
+        settled: 100n,
       });
       expect(
         await f.database.creditGrant.findUniqueOrThrow({ where: { id: future.id } }),
-      ).toMatchObject({ remaining: 100n });
+      ).toMatchObject({ remaining: 10000n });
       const next = await aiRequest(id, later);
-      expect(await tx((client) => credits.charge(id, next.id, 2n, client))).toMatchObject({
-        amount: 2n,
-        settled: 2n,
+      expect(await tx((client) => credits.charge(id, next.id, 200n, client))).toMatchObject({
+        amount: 200n,
+        settled: 200n,
       });
       expect(
         await f.database.creditGrant.findUniqueOrThrow({ where: { id: future.id } }),
-      ).toMatchObject({ remaining: 98n });
+      ).toMatchObject({ remaining: 9800n });
       expect(
         await f.database.creditLedger.count({ where: { requestId: req.id, kind: 'SETTLE' } }),
       ).toBe(1);
@@ -560,32 +565,32 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const id = await account();
     const now = new Date();
     const start = new Date(now.getTime() - 1000);
-    const first = await grant(id, 30n, start, new Date(now.getTime() + 86400000));
-    const second = await grant(id, 70n, start, new Date(now.getTime() + 2 * 86400000));
+    const first = await grant(id, 3000n, start, new Date(now.getTime() + 86400000));
+    const second = await grant(id, 7000n, start, new Date(now.getTime() + 2 * 86400000));
     const credits = new Credits(f.database);
     const old = await aiRequest(id);
-    await credits.reserve(id, old.id, 20n);
+    await credits.reserve(id, old.id, 2000n);
     const actual = await aiRequest(id);
-    await tx((client) => credits.charge(id, actual.id, 60n, client));
+    await tx((client) => credits.charge(id, actual.id, 6000n, client));
     expect(
       await f.database.creditGrant.findUniqueOrThrow({ where: { id: first.id } }),
-    ).toMatchObject({ remaining: 20n, held: 20n });
+    ).toMatchObject({ remaining: 2000n, held: 2000n });
     expect(
       await f.database.creditGrant.findUniqueOrThrow({ where: { id: second.id } }),
-    ).toMatchObject({ remaining: 20n, held: 0n });
+    ).toMatchObject({ remaining: 2000n, held: 0n });
     const insufficient = await aiRequest(id);
-    await tx((client) => credits.charge(id, insufficient.id, 21n, client));
+    await tx((client) => credits.charge(id, insufficient.id, 2100n, client));
     expect(
       await f.database.creditReservation.findUnique({ where: { requestId: insufficient.id } }),
-    ).toMatchObject({ amount: 21n, settled: 20n, status: 'SETTLED' });
+    ).toMatchObject({ amount: 2100n, settled: 2000n, status: 'SETTLED' });
     expect(
       await f.database.creditLedger.findMany({ where: { requestId: insufficient.id } }),
-    ).toEqual([expect.objectContaining({ deltaRemaining: -20n, deltaHeld: 0n })]);
-    await credits.settle(id, old.id, 10n);
+    ).toEqual([expect.objectContaining({ deltaRemaining: -2000n, deltaHeld: 0n })]);
+    await credits.settle(id, old.id, 1000n);
     expect(await f.app.get(BillingService).summary(id)).toMatchObject({
-      available: '10',
-      held: '0',
-      periodUsed: '90',
+      available: '10.00',
+      held: '0.00',
+      periodUsed: '90.00',
     });
   });
   it('零费率直接记零结算，不冻结最小积分；非法实际金额及无效凭据由服务和 SQL 拒绝', async () => {
@@ -597,15 +602,15 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: req.id } }),
     ).toMatchObject({ billingMode: 'POSTPAID', amount: 0n, settled: 0n, status: 'SETTLED' });
     expect(await f.database.creditLedger.count({ where: { requestId: req.id } })).toBe(0);
-    for (const actual of [-1n, 9223372036854775808n])
+    for (const actual of [-100n, 922337203685477580800n])
       await expect(tx((client) => credits.charge(id, req.id, actual, client))).rejects.toThrow(
         '实际积分超出支持范围',
       );
     for (const data of [
       { billingMode: 'OTHER' },
       { status: 'HELD' as const },
-      { amount: -1n },
-      { settled: 1n },
+      { amount: -100n },
+      { settled: 100n },
       { resolvedAt: null },
     ])
       await expect(
@@ -619,80 +624,80 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   it('生成后结算不复活过期额度、不提前用未来额度，也不扣请求提交后才生效的新周期', async () => {
     const id = await account();
     const now = new Date();
-    await grant(id, 100n, new Date(now.getTime() - 2000), new Date(now.getTime() - 1000));
-    await grant(id, 100n, new Date(now.getTime() + 1000), new Date(now.getTime() + 86400000));
+    await grant(id, 10000n, new Date(now.getTime() - 2000), new Date(now.getTime() - 1000));
+    await grant(id, 10000n, new Date(now.getTime() + 1000), new Date(now.getTime() + 86400000));
     const req = await aiRequest(id);
     const credits = new Credits(f.database);
-    await tx((client) => credits.charge(id, req.id, 1n, client));
+    await tx((client) => credits.charge(id, req.id, 100n, client));
     expect(
       await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: req.id } }),
-    ).toMatchObject({ amount: 1n, settled: 0n, status: 'SETTLED' });
+    ).toMatchObject({ amount: 100n, settled: 0n, status: 'SETTLED' });
     expect(await f.database.creditLedger.count({ where: { requestId: req.id } })).toBe(0);
   });
   it('并发冻结不能超支，同请求重试不重复冻结，不同参数冲突且跨用户拒绝', async () => {
     const id = await account();
     const now = new Date('2028-01-15T00:00:00Z');
-    await grant(id, 100n, now, new Date('2028-01-31T16:00:00Z'));
+    await grant(id, 10000n, now, new Date('2028-01-31T16:00:00Z'));
     const a = await aiRequest(id);
     const b = await aiRequest(id);
     const engine = new Credits(f.database);
     const results = await Promise.allSettled([
-      engine.reserve(id, a.id, 70n, () => now),
-      engine.reserve(id, b.id, 70n, () => now),
+      engine.reserve(id, a.id, 7000n, () => now),
+      engine.reserve(id, b.id, 7000n, () => now),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const held = await f.database.creditReservation.findFirstOrThrow({ where: { userId: id } });
-    await engine.reserve(id, held.requestId, 70n, () => now);
+    await engine.reserve(id, held.requestId, 7000n, () => now);
     expect(await f.database.creditLedger.count({ where: { userId: id, kind: 'HOLD' } })).toBe(1);
-    await expect(engine.reserve(id, held.requestId, 71n, () => now)).rejects.toThrow('参数不同');
-    await expect(engine.reserve(otherId, held.requestId, 70n, () => now)).rejects.toThrow(
+    await expect(engine.reserve(id, held.requestId, 7100n, () => now)).rejects.toThrow('参数不同');
+    await expect(engine.reserve(otherId, held.requestId, 7000n, () => now)).rejects.toThrow(
       '请求不存在',
     );
     expect((await f.database.creditGrant.findFirstOrThrow({ where: { userId: id } })).held).toBe(
-      70n,
+      7000n,
     );
   });
   it('按到期先后跨批次分摊，实际消费与释放幂等，不能超过冻结预算', async () => {
     const id = await account();
     const now = new Date('2028-01-15T00:00:00Z');
-    const first = await grant(id, 30n, now, new Date('2028-01-20T00:00:00Z'));
-    const second = await grant(id, 70n, now, new Date('2028-01-31T16:00:00Z'));
+    const first = await grant(id, 3000n, now, new Date('2028-01-20T00:00:00Z'));
+    const second = await grant(id, 7000n, now, new Date('2028-01-31T16:00:00Z'));
     const req = await aiRequest(id);
     const engine = new Credits(f.database);
-    await engine.reserve(id, req.id, 80n, () => now);
-    await expect(engine.settle(id, req.id, 81n, () => now)).rejects.toThrow('超出冻结预算');
-    await engine.settle(id, req.id, 40n, () => now);
-    await engine.settle(id, req.id, 40n, () => now);
+    await engine.reserve(id, req.id, 8000n, () => now);
+    await expect(engine.settle(id, req.id, 8100n, () => now)).rejects.toThrow('超出冻结预算');
+    await engine.settle(id, req.id, 4000n, () => now);
+    await engine.settle(id, req.id, 4000n, () => now);
     expect(
       await f.database.creditGrant.findUniqueOrThrow({ where: { id: first.id } }),
     ).toMatchObject({ remaining: 0n, held: 0n });
     expect(
       await f.database.creditGrant.findUniqueOrThrow({ where: { id: second.id } }),
-    ).toMatchObject({ remaining: 60n, held: 0n });
-    await expect(engine.settle(id, req.id, 41n, () => now)).rejects.toThrow('重复结算金额不一致');
+    ).toMatchObject({ remaining: 6000n, held: 0n });
+    await expect(engine.settle(id, req.id, 4100n, () => now)).rejects.toThrow('重复结算金额不一致');
   });
   it('跨月未用完失效，未知超时仍冻结，核对结算后释放的旧积分立即作废', async () => {
     const id = await account();
     const now = new Date('2028-01-31T15:59:59Z');
     const boundary = new Date('2028-01-31T16:00:00Z');
-    const g = await grant(id, 100n, now, boundary);
+    const g = await grant(id, 10000n, now, boundary);
     const req = await aiRequest(id);
     const engine = new Credits(f.database);
-    await engine.reserve(id, req.id, 80n, () => now);
+    await engine.reserve(id, req.id, 8000n, () => now);
     await engine.unknown(id, req.id);
     await maintainBilling(f.database, boundary);
     await maintainBilling(f.database, boundary);
     expect(await f.database.creditGrant.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
-      remaining: 80n,
-      held: 80n,
+      remaining: 8000n,
+      held: 8000n,
     });
     const second = await aiRequest(id);
-    await expect(engine.reserve(id, second.id, 1n, () => boundary)).rejects.toThrow('积分不足');
+    await expect(engine.reserve(id, second.id, 100n, () => boundary)).rejects.toThrow('积分不足');
     expect(
       (await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: req.id } }))
         .status,
     ).toBe('RECONCILIATION');
-    await engine.settle(id, req.id, 30n, () => boundary);
+    await engine.settle(id, req.id, 3000n, () => boundary);
     expect(await f.database.creditGrant.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({
       remaining: 0n,
       held: 0n,
@@ -700,17 +705,17 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const expired = await f.database.creditLedger.findMany({
       where: { userId: id, kind: 'EXPIRE' },
     });
-    expect(expired.reduce((s, l) => s - l.deltaRemaining, 0n)).toBe(70n);
+    expect(expired.reduce((s, l) => s - l.deltaRemaining, 0n)).toBe(7000n);
   });
   it('确认无费用可释放全部冻结，未来积分不可提前使用', async () => {
     const id = await account();
     const now = new Date('2028-01-15T00:00:00Z');
     const req = await aiRequest(id);
-    await grant(id, 100n, new Date('2028-01-31T16:00:00Z'), new Date('2028-02-29T16:00:00Z'));
+    await grant(id, 10000n, new Date('2028-01-31T16:00:00Z'), new Date('2028-02-29T16:00:00Z'));
     const engine = new Credits(f.database);
-    await expect(engine.reserve(id, req.id, 1n, () => now)).rejects.toThrow('积分不足');
-    await grant(id, 100n, now, new Date('2028-01-31T16:00:00Z'));
-    await engine.reserve(id, req.id, 50n, () => now);
+    await expect(engine.reserve(id, req.id, 100n, () => now)).rejects.toThrow('积分不足');
+    await grant(id, 10000n, now, new Date('2028-01-31T16:00:00Z'));
+    await engine.reserve(id, req.id, 5000n, () => now);
     await engine.settle(id, req.id, 0n, () => now);
     await engine.settle(id, req.id, 0n, () => now);
     expect(
@@ -735,7 +740,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     });
     expect(grants).toHaveLength(2);
     expect(grants[0]?.remaining).toBe(0n);
-    expect(grants[1]?.remaining).toBe(120n);
+    expect(grants[1]?.remaining).toBe(12000n);
     expect(grants[1]?.expiresAt.toISOString()).toBe(periodEnd(boundary).toISOString());
     await maintainBilling(f.database, new Date('2028-03-31T16:00:00Z'));
     expect((await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).status).toBe(
@@ -754,7 +759,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(await f.database.creditGrant.count({ where: { userId: id } })).toBe(1);
     const req = await aiRequest(id);
     const engine = new Credits(f.database);
-    await engine.reserve(id, req.id, 10n, () => now);
+    await engine.reserve(id, req.id, 1000n, () => now);
     await expect(tx((t) => refundOrder(t, order.id, adminId, 'refund', now))).rejects.toThrow(
       '未使用且未冻结',
     );
@@ -771,8 +776,8 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const used = await tx((t) => createOrder(t, id, versionId, 'used_refund_test', now));
     await tx((t) => confirmOrder(t, used.id, adminId, 'test', now));
     const usedReq = await aiRequest(id);
-    await engine.reserve(id, usedReq.id, 10n, () => now);
-    await engine.settle(id, usedReq.id, 10n, () => now);
+    await engine.reserve(id, usedReq.id, 1000n, () => now);
+    await engine.settle(id, usedReq.id, 1000n, () => now);
     await expect(tx((t) => refundOrder(t, used.id, adminId, 'refund', now))).rejects.toThrow(
       '未使用且未冻结',
     );
@@ -789,7 +794,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await mutate(admin, `/admin/billing/orders/${order.id}/refund`, manual('1800'));
     await mutate(admin, `/admin/billing/orders/${order.id}/refund`, manual('1800'));
     expect((await stranger.get('/api/v1/billing/summary')).body).toMatchObject({
-      available: '0',
+      available: '0.00',
       subscription: null,
     });
     expect(
@@ -800,9 +805,9 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const id = await account();
     const before = new Date('2028-01-15T00:00:00Z');
     const after = periodEnd(before);
-    await grant(id, 100n, before, after);
+    await grant(id, 10000n, before, after);
     const req = await aiRequest(id);
-    await expect(new Credits(f.database).reserve(id, req.id, 1n, () => after)).rejects.toThrow(
+    await expect(new Credits(f.database).reserve(id, req.id, 100n, () => after)).rejects.toThrow(
       '积分不足',
     );
     const subscribing = await account();
@@ -828,7 +833,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
           },
         })
       ).remaining,
-    ).toBe(120n);
+    ).toBe(12000n);
     expect(
       (
         await f.database.subscription.findFirstOrThrow({ where: { userId: subscribing } })
@@ -890,7 +895,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         code: 'revoked_plan',
         name: '撤销测试',
         enabled: true,
-        periodCredits: '100',
+        periodCredits: '100.00',
         priceMinor: '1500',
       }),
     ).rejects.toThrow('会话已变化');

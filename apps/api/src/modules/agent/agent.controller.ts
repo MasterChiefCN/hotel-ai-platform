@@ -1,3 +1,4 @@
+import { creditsString } from '../../../../../packages/contracts/src/credits';
 import {
   Body,
   Controller,
@@ -174,9 +175,9 @@ export class AdminAgentController {
     });
     return items.map((r) => ({
       ...r,
-      unitCredits: r.unitCredits.toString(),
-      amount: r.amount.toString(),
-      settled: r.settled.toString(),
+      unitCredits: creditsString(r.unitCredits),
+      amount: creditsString(r.amount),
+      settled: creditsString(r.settled),
     }));
   }
   @Patch('search/settings') async saveSearch(@Req() req: AuthRequest, @Body() body: unknown) {

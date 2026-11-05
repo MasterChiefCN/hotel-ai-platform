@@ -1,3 +1,4 @@
+import { parseCredits } from '../../packages/contracts/src/credits';
 import {
   test,
   expect,
@@ -413,7 +414,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
     'false',
   );
   await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toContainText(
-    '50 积分/张',
+    '50.00 积分/张',
   );
   await page.locator('.model-settings-modal .ant-modal-body').evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({
@@ -484,7 +485,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       .click();
     await expect(subscriber).toHaveURL(`${web}/login`);
     await register(subscriber, 'billing_browser_user');
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('0.00');
     const confirmation = subscriber.getByRole('dialog', { name: '确认订阅' });
     await expect(confirmation).toBeVisible();
     await expect(confirmation).toContainText('¥15.00');
@@ -499,7 +500,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     );
     await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '待确认收款', exact: true })).toBeVisible();
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('0');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('0.00');
     await page.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await page.reload();
     await page.getByRole('menuitem', { name: '套餐与积分' }).click();
@@ -512,7 +513,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       page.getByText('已确认收款，订阅和积分已按周期发放。', { exact: true }),
     ).toBeVisible();
     await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
     await subscriber.getByRole('tab', { name: '积分明细', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '套餐发放', exact: true })).toBeVisible();
     await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
@@ -531,7 +532,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await expect(
       subscriber.getByRole('button', { name: '申请待确认', exact: true }),
     ).toBeDisabled();
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
     await subscriber.getByRole('button', { name: '取消申请', exact: true }).click();
     await expect(subscriber.getByRole('button', { name: '续订下一期', exact: true })).toBeEnabled();
     await page.getByRole('tab', { name: '支付接入', exact: true }).click();
@@ -608,7 +609,7 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
     await dialog.getByRole('checkbox').check();
     await dialog.getByRole('button', { name: '提交订阅申请', exact: true }).click();
     await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
     const orders = (await (await subscriber.request.get(`${web}/api/v1/billing/orders`)).json())
       .items;
     const upgrade = orders.find(
@@ -619,12 +620,12 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
       reason: '浏览器升级实际收款',
     });
     await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('1,000');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('1,000.00');
     await expect(subscriber.locator('.next-period')).toContainText('浏览器入门套餐');
     await expect(subscriber.getByRole('button', { name: '下期已续订' })).toBeDisabled();
     const summary = await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json();
     expect(summary.subscription.nextPeriod.startsAt).toBe(summary.subscription.endsAt);
-    expect(summary.periodUsed).toBe('0');
+    expect(summary.periodUsed).toBe('0.00');
     await subscriber.setViewportSize({ width: 1440, height: 1000 });
     await subscriber.screenshot({
       path: testInfo.outputPath('upgraded-with-prepaid.png'),
@@ -638,6 +639,172 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
     await expect(subscriber.getByRole('dialog')).toContainText('降级请等待套餐到期');
     await expect(subscriber.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
   } finally {
+    await context.close();
+  }
+});
+
+test('后台免费与小数定价、两位小数余额及零余额免费调用', async ({ page, browser }, testInfo) => {
+  test.setTimeout(120000);
+  await page.context().addCookies(billingAdminState!.cookies);
+  await page.goto(admin);
+  async function write(p: Page, origin: string, path: string, data: object, method = 'POST') {
+    const csrf = (await (await p.request.get(`${origin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const response = await p.request.fetch(`${origin}/api/v1${path}`, {
+      method,
+      headers: { Origin: origin, 'x-csrf-token': csrf },
+      data,
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  await page.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
+  await page.getByRole('button', { name: '新建套餐', exact: true }).click();
+  await page.getByLabel('套餐标识', { exact: true }).fill('decimal_browser');
+  await page.getByLabel('套餐名称', { exact: true }).fill('小数回归套餐');
+  await page.getByLabel('每期价格（人民币元）').fill('1.00');
+  await page.getByLabel('每期积分', { exact: true }).fill('1.555');
+  await page.getByRole('button', { name: '保存套餐', exact: true }).click();
+  await expect(page.getByText('请输入非负积分，最多两位小数', { exact: true })).toBeVisible();
+  await page.getByLabel('每期积分', { exact: true }).fill('1.5');
+  await page.getByLabel('上架状态').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('上架', { exact: true }).last().click();
+  await page.getByRole('button', { name: '保存套餐', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新增套餐' })).toBeHidden();
+  const plans = await (await page.request.get(`${admin}/api/v1/admin/billing/plans`)).json();
+  const plan = plans.find((p: { code: string }) => p.code === 'decimal_browser');
+  expect(plan.versions[0].periodCredits).toBe('1.50');
+  const models = await (await page.request.get(`${admin}/api/v1/admin/models`)).json();
+  const source = models.find(
+    (m: { kind: string; routes: unknown[] }) => m.kind === 'text' && m.routes.length > 0,
+  );
+  const model = await write(page, admin, '/admin/models', {
+    slug: 'decimal-browser-text',
+    name: '小数回归文本',
+    kind: 'text',
+  });
+  await write(page, admin, `/admin/models/${model.id}/routes`, {
+    providerModelId: source.routes[0].providerModelId,
+    priority: 1,
+    enabled: true,
+  });
+  await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
+  await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
+  await page.getByRole('button', { name: '路由与价格 小数回归文本', exact: true }).click();
+  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  async function prices(input: string, cached: string, output: string) {
+    await page.getByLabel('每百万输入 Token 积分').fill(input);
+    await page.getByLabel('每百万缓存输入 Token 积分').fill(cached);
+    await page.getByLabel('每百万输出 Token 积分').fill(output);
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().endsWith(`/admin/models/${model.id}/prices`) && r.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
+    expect((await response).status()).toBe(201);
+    await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
+      'aria-busy',
+      'false',
+    );
+  }
+  await prices('0', '0.25', '1.50');
+  await expect(page.getByRole('dialog', { name: '路由与价格 · 小数回归文本' })).toContainText(
+    '缓存输入 0.25',
+  );
+  await prices('150000', '150000', '150000');
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('switch', { name: '启用平台模型 小数回归文本' }).click();
+  await expect(page.getByRole('switch', { name: '启用平台模型 小数回归文本' })).toBeChecked();
+  const context = await browser.newContext();
+  const user = await context.newPage();
+  try {
+    await register(user, 'decimal_browser_user');
+    const order = await write(user, web, '/billing/orders', {
+      planVersionId: plan.versions[0].id,
+      idempotencyKey: 'decimal_browser_order',
+      acceptBillingRules: true,
+    });
+    await write(page, admin, `/admin/billing/orders/${order.id}/confirm`, {
+      amountMinor: '100',
+      reason: '小数套餐测试收款',
+    });
+    await user.reload();
+    await expect(user.getByTestId('available-credits')).toHaveText('1.50');
+    async function writeText(id: string) {
+      const csrf = (await (await user.request.get(`${web}/api/v1/auth/csrf`)).json()).csrfToken;
+      const response = await user.request.post(`${web}/api/v1/generations/${id}/stream`, {
+        headers: { Origin: web, 'x-csrf-token': csrf },
+        data: {},
+      });
+      expect(response.status()).toBe(200);
+    }
+    const paid = await write(user, web, '/generations', {
+      modelId: model.id,
+      prompt: '收费回归',
+      idempotencyKey: 'decimal_browser_paid',
+    });
+    await writeText(paid.id);
+    await expect
+      .poll(
+        async () =>
+          (await (await user.request.get(`${web}/api/v1/generations/${paid.id}`)).json()).status,
+      )
+      .toBe('SUCCEEDED');
+    await page.getByRole('button', { name: '路由与价格 小数回归文本', exact: true }).click();
+    await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+    await prices('0', '0', '0');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.screenshot({
+        path: testInfo.outputPath(`free-prices-${width}.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.getByRole('button', { name: '完成', exact: true }).click();
+    const free = await write(user, web, '/generations', {
+      modelId: model.id,
+      prompt: '零余额免费回归',
+      idempotencyKey: 'decimal_browser_free',
+    });
+    await writeText(free.id);
+    await expect
+      .poll(
+        async () =>
+          (await (await user.request.get(`${web}/api/v1/generations/${free.id}`)).json()).status,
+      )
+      .toBe('SUCCEEDED');
+    expect(
+      (await (await user.request.get(`${web}/api/v1/generations/${free.id}`)).json()).charged,
+    ).toBe('0.00');
+    await user.goto(`${web}/dashboard/billing`);
+    await expect(user.getByTestId('available-credits')).toHaveText('0.00');
+    await expect(user.getByText('-1.50', { exact: true })).toBeVisible();
+    await user.screenshot({
+      path: testInfo.outputPath('decimal-balance.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('menuitem', { name: '智能助手', exact: true }).click();
+    await page.getByRole('tab', { name: '联网搜索', exact: true }).click();
+    for (const value of ['0.25', '0']) {
+      await page.getByLabel('每次搜索积分', { exact: true }).fill(value);
+      const saved = page.waitForResponse(
+        (r) => r.url().endsWith('/admin/agent/search/settings') && r.request().method() === 'PATCH',
+      );
+      await page.getByRole('button', { name: '保存联网搜索配置', exact: true }).click();
+      expect((await saved).status()).toBe(200);
+      await expect(page.getByLabel('每次搜索积分', { exact: true })).toHaveValue(
+        value === '0' ? '0.00' : '0.25',
+      );
+    }
+    await page.screenshot({
+      path: testInfo.outputPath('free-search-settings.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
+  } finally {
+    await write(page, admin, `/admin/models/${model.id}`, { enabled: false }, 'PATCH');
     await context.close();
   }
 });
@@ -730,7 +897,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     const result = subscriber.getByRole('region', { name: '内容结果' });
     await expect(result).toContainText('已完成');
     await expect(result).toContainText('酒店营销方案');
-    await expect(result).toContainText('已结算 1 积分');
+    await expect(result).toContainText('已结算 0.01 积分');
     await subscriber.screenshot({
       path: testInfo.outputPath('text-generation.png'),
       fullPage: true,
@@ -772,7 +939,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     });
     const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
     const imageRequest = history.items.find((r: { kind: string }) => r.kind === 'image-generation');
-    expect(imageRequest.charged).toBe('50');
+    expect(imageRequest.charged).toBe('50.00');
     const anonymous = await browser.newContext();
     try {
       expect(
@@ -786,7 +953,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
       await anonymous.close();
     }
     const balance = await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json();
-    expect(balance.available).toBe('49');
+    expect(balance.available).toBe('49.99');
     await subscriber.setViewportSize({ width: 390, height: 844 });
     expect(
       await subscriber.evaluate(() => document.documentElement.scrollWidth),
@@ -824,11 +991,11 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     }
     expect(
       await (await subscriber.request.get(`${web}/api/v1/generations/${failedId}`)).json(),
-    ).toMatchObject({ status: 'FAILED', charged: '0' });
+    ).toMatchObject({ status: 'FAILED', charged: '0.00' });
     const beforeRetry = await (
       await subscriber.request.get(`${web}/api/v1/billing/summary`)
     ).json();
-    expect(beforeRetry.available).toBe('49');
+    expect(beforeRetry.available).toBe('49.99');
     const retried = subscriber.waitForResponse(
       (r) => r.url().endsWith('/retry') && r.request().method() === 'POST',
     );
@@ -859,7 +1026,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     );
     expect(
       (await (await page.request.get(`${admin}/api/v1/billing/summary`)).json()).available,
-    ).toBe('100');
+    ).toBe('100.00');
   } finally {
     await context.close();
   }
@@ -990,7 +1157,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     const result = subscriber.getByRole('region', { name: '内容结果' });
     await expect(result).toContainText('已完成');
     await expect(result).toContainText('参考图 1');
-    await expect(result).toContainText('已结算 1 积分');
+    await expect(result).toContainText('已结算 0.01 积分');
     const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
     expect(history.items[0].references).toHaveLength(9);
     const reference = history.items[0].references[0];
@@ -1040,7 +1207,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(imageResult.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
     await expect(imageResult.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
     const imageHistory = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
-    expect(imageHistory.items[0].charged).toBe('10');
+    expect(imageHistory.items[0].charged).toBe('10.00');
     for (const width of [360, 390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
       await expect
@@ -1352,7 +1519,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     ]);
     expect(
       work.revisions.map((r: { generation: { charged: string } }) => r.generation.charged),
-    ).toEqual(['10', '10', '10']);
+    ).toEqual(['10.00', '10.00', '10.00']);
     await expect(result.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
     for (const width of [390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
@@ -1446,7 +1613,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       if (scene === 'food') await compareImages(true);
     }
     const balance = await (await subscriber.request.get(web + '/api/v1/billing/summary')).json();
-    expect(balance.available).toBe('40');
+    expect(balance.available).toBe('40.00');
     await write(
       subscriber,
       web,
@@ -1586,7 +1753,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await page.getByRole('button', { name: '隐藏密码' }).click();
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(`${web}/dashboard`);
-  await expect(page.getByTestId('available-credits')).toHaveText('0');
+  await expect(page.getByTestId('available-credits')).toHaveText('0.00');
   await expect(page.getByText('暂无公告', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('dashboard-mobile.png'), fullPage: true });
   await page.getByRole('button', { name: '打开导航' }).click();
@@ -2005,7 +2172,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     ).toBe(204);
     await expect(pay.getByText('支付成功，套餐已开通', { exact: true })).toBeVisible();
     await pay.getByRole('button', { name: '完成', exact: true }).click();
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
     await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await subscriber.getByRole('button', { name: '查询微信支付', exact: true }).click();
     await expect(subscriber.getByRole('dialog', { name: '微信扫码支付' })).toContainText(
@@ -2600,7 +2767,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     expect(calls).toHaveLength(1);
     const charged = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())
       .available;
-    expect(BigInt(before) - BigInt(charged)).toBe(1n);
+    expect(parseCredits(before) - parseCredits(charged)).toBe(1n);
     await result.getByRole('button', { name: '手动编辑', exact: true }).click();
     await result.getByLabel('作品标题', { exact: true }).fill('亲子活动方案 · 编辑版');
     await result

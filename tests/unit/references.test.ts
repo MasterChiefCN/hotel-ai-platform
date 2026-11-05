@@ -55,7 +55,7 @@ describe('参考图格式和实际计价', () => {
       creditsPerImage: '5',
     });
     if (images.kind !== 'image-generation') throw new Error('image rates');
-    expect(imageCharge(images, input)).toBe(5n);
-    expect(imageCharge(images, { ...input, referenceIds: [] })).toBe(5n);
+    expect(imageCharge(images, input)).toBe(500n);
+    expect(imageCharge(images, { ...input, referenceIds: [] })).toBe(500n);
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { creditInputRule } from '../../../packages/client/src/credit-input';
 import {
   Alert,
   Button,
@@ -767,9 +768,10 @@ export default function Channels() {
                               key={field}
                               name={field}
                               label={label}
-                              rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
+                              extra="支持两位小数；0 表示该项免费。"
+                              rules={[creditInputRule()]}
                             >
-                              <Input inputMode="numeric" />
+                              <Input inputMode="decimal" />
                             </Form.Item>
                           ))}
                         </div>
@@ -785,10 +787,10 @@ export default function Channels() {
                           <Form.Item
                             name="creditsPerImage"
                             label="每张图片积分"
-                            rules={[{ required: true, pattern: /^(0|[1-9][0-9]{0,23})$/ }]}
-                            extra="每次生成 1 张，按成功生成的图片张数计费；文生图和参考图生成使用同一单价。"
+                            rules={[creditInputRule()]}
+                            extra="支持两位小数，0 表示免费。按成功张数计费，文生图与参考图同价。"
                           >
-                            <Input inputMode="numeric" suffix="积分 / 张" />
+                            <Input inputMode="decimal" suffix="积分 / 张" />
                           </Form.Item>
                         </>
                       )}

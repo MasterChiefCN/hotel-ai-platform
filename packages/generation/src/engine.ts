@@ -1,15 +1,28 @@
+import { creditsString } from '../../contracts/src/credits';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { Environment } from '../../config/src';
-import { Credits, expireCredits, lockAccount } from '../../billing/src/credits';
+import {
+  Credits,
+  expireCredits,
+  lockAccount,
+  requireActiveSubscription,
+} from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { decryptSecret, encryptSecret } from '../../security/src';
 import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
 import { StorageManager } from '../../storage/src/manager';
 import { creditRatesSchema } from '../../contracts/src/prices';
 import type { GenerationModel, GenerationView } from '../../contracts/src/generation';
-import { generationInput, imageCharge, textCharge, type Input, type Usage } from './pricing';
+import {
+  generationInput,
+  imageCharge,
+  isFree,
+  textCharge,
+  type Input,
+  type Usage,
+} from './pricing';
 import { ReferenceImages } from './references';
 import { Materials, materialReferenceView } from '../../materials/src/service';
 import type { ImageInput } from '../../contracts/src/references';
@@ -258,19 +271,7 @@ export class GenerationEngine {
         }
         if (extension) await extension.validate(tx);
         const now = new Date();
-        if (
-          !(await tx.subscriptionPeriod.findFirst({
-            where: {
-              userId,
-              voidedAt: null,
-              terminatedAt: null,
-              startsAt: { lte: now },
-              endsAt: { gt: now },
-              subscription: { status: 'ACTIVE' },
-            },
-          }))
-        )
-          invalid('请先开通订阅套餐', 402);
+        await requireActiveSubscription(tx, userId, now);
         const active = await tx.aiRequest.count({
           where: { userId, status: { in: ['PENDING', 'RUNNING'] } },
         });
@@ -281,8 +282,8 @@ export class GenerationEngine {
           })) >= 60
         )
           invalid('每小时最多创建六十次模型请求，请稍后继续', 429);
-        await this.available(tx, userId, now);
-        const { model, price, route } = await this.model(tx, input.modelId);
+        const { model, price, route, rates } = await this.model(tx, input.modelId);
+        if (!isFree(rates, input)) await this.available(tx, userId, now);
         if (extension && model.kind !== extension.kind) invalid('所选模型与创作用途不匹配');
         this.referenceCapability(route.providerModel, input);
         await this.references.check(tx, userId, input.referenceIds);
@@ -387,8 +388,9 @@ export class GenerationEngine {
       errorCode: r.errorCode,
       createdAt: r.createdAt.toISOString(),
       completedAt: r.completedAt?.toISOString() ?? null,
-      reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
-      charged: ((r.reservation?.settled ?? 0n) - r.failureRefundedCredits).toString(),
+      reserved:
+        r.reservation?.billingMode === 'RESERVED' ? creditsString(r.reservation.amount) : '0.00',
+      charged: creditsString((r.reservation?.settled ?? 0n) - r.failureRefundedCredits),
       text: r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null,
       assets: outputs.map((m) => {
         const f = m.files.find((f) => f.role === 'ORIGINAL')!;
@@ -531,6 +533,7 @@ export class GenerationEngine {
           include: { allocations: { include: { grant: true } } },
         });
         const now = new Date();
+        await requireActiveSubscription(tx, original.userId, now);
         if (
           reservation &&
           (reservation.status !== 'HELD' ||
@@ -539,7 +542,10 @@ export class GenerationEngine {
             ))
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);
-        if (!reservation)
+        if (
+          !reservation &&
+          !isFree(creditRatesSchema.parse(original.priceVersion.creditRates), input)
+        )
           await this.available(tx, original.userId, original.createdAt, original.creditEpoch);
         if (
           original.priceVersion.creditRates &&
@@ -981,10 +987,10 @@ export class GenerationEngine {
               actualCredits:
                 status === 'FAILED' && result.providerOutcomeUnknown
                   ? null
-                  : (result.actual ?? 0n).toString(),
-              chargedCredits: charged?.toString() ?? null,
+                  : creditsString(result.actual ?? 0n),
+              chargedCredits: charged === undefined ? null : creditsString(charged),
               waivedCredits:
-                charged === undefined ? null : ((result.actual ?? 0n) - charged).toString(),
+                charged === undefined ? null : creditsString((result.actual ?? 0n) - charged),
               upstreamRequestId: result.upstreamId ?? null,
               providerOutcomeUnknown: result.providerOutcomeUnknown ?? false,
               failurePolicy: status === 'FAILED' ? 'PLATFORM_ABSORBS_COST' : null,
@@ -1091,7 +1097,10 @@ export class GenerationEngine {
                 action: 'generation.failure_resolved',
                 targetType: 'AiRequest',
                 targetId: r.id,
-                detail: { refundedCredits: refunded.toString(), policy: 'PLATFORM_ABSORBS_COST' },
+                detail: {
+                  refundedCredits: creditsString(refunded),
+                  policy: 'PLATFORM_ABSORBS_COST',
+                },
               },
             });
           });
@@ -1146,15 +1155,15 @@ export class GenerationEngine {
             targetType: 'AiRequest',
             targetId: id,
             detail: {
-              actualCredits: actual.toString(),
-              chargedCredits: receipt.settled.toString(),
-              waivedCredits: (actual - receipt.settled).toString(),
+              actualCredits: creditsString(actual),
+              chargedCredits: creditsString(receipt.settled),
+              waivedCredits: creditsString(actual - receipt.settled),
               reason,
               outcome,
             },
           },
         });
-        return { status, actualCredits: actual.toString() };
+        return { status, actualCredits: creditsString(actual) };
       },
       { timeout: 10000 },
     );

@@ -327,7 +327,7 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
     await change(
       admin,
       `/admin/models/${platformId}/prices`,
-      { effectiveAt: new Date().toISOString(), creditRates: { ...rates, inputPerMillion: 1.5 } },
+      { effectiveAt: new Date().toISOString(), creditRates: { ...rates, inputPerMillion: 1.555 } },
       'post',
       400,
     );

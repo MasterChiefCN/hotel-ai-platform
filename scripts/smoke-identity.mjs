@@ -136,7 +136,7 @@ const order = await first('/billing/orders', 'POST', {
   acceptBillingRules: true,
 });
 assert.equal(order.status, 201);
-assert.equal((await first('/billing/summary')).body.available, '0');
+assert.equal((await first('/billing/summary')).body.available, '0.00');
 assert.equal((await first(`/billing/orders/${order.body.id}/wechat`, 'POST')).status, 409);
 assert.equal((await first('/billing/payments')).body.wechat.implemented, true);
 assert.equal((await first('/billing/payments')).body.wechat.enabled, false);
@@ -152,9 +152,9 @@ for (let attempt = 0; attempt < 2; attempt++) {
     201,
   );
 }
-assert.equal((await first('/billing/summary')).body.available, '100');
+assert.equal((await first('/billing/summary')).body.available, '100.00');
 assert.equal((await first('/billing/ledger')).body.total, 1);
-assert.equal((await second('/billing/summary')).body.available, '0');
+assert.equal((await second('/billing/summary')).body.available, '0.00');
 assert.equal((await second('/auth/logout', 'POST')).status, 200);
 assert.equal((await second('/auth/me')).status, 401);
 console.log(

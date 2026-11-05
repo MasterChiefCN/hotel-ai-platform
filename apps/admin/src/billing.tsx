@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { displayCredits } from '../../../packages/contracts/src/credits';
+import { creditInputRule } from '../../../packages/client/src/credit-input';
 import {
   Alert,
   Avatar,
@@ -372,7 +374,7 @@ export default function Billing() {
                         </div>
                         <div className="plan-credit">
                           <span>每期积分</span>
-                          <strong>{integer(p.versions[0]!.periodCredits)}</strong>
+                          <strong>{displayCredits(p.versions[0]!.periodCredits)}</strong>
                         </div>
                         <div className="plan-detail">
                           <span>计费周期</span>
@@ -415,8 +417,8 @@ export default function Billing() {
                         <summary>{p.name} · 历史版本</summary>
                         {p.versions.map((v) => (
                           <p key={v.id}>
-                            v{v.version} · ¥{yuan(v.priceMinor)}/30天 · {integer(v.periodCredits)}{' '}
-                            积分 · {date(v.createdAt)}
+                            v{v.version} · ¥{yuan(v.priceMinor)}/30天 ·{' '}
+                            {displayCredits(v.periodCredits)} 积分 · {date(v.createdAt)}
                           </p>
                         ))}
                       </details>
@@ -459,7 +461,7 @@ export default function Billing() {
                     ...orderColumns.slice(0, 2),
                     { title: '订单号', dataIndex: 'orderNo', ellipsis: true, width: 190 },
                     ...orderColumns.slice(2, 3),
-                    { title: '积分', dataIndex: 'periodCredits', render: integer },
+                    { title: '积分', dataIndex: 'periodCredits', render: displayCredits },
                     {
                       title: '有效周期（北京时间）',
                       render: (_, o) => (
@@ -526,9 +528,9 @@ export default function Billing() {
                         {
                           key: 'available',
                           label: '可用积分',
-                          children: integer(summary.available),
+                          children: displayCredits(summary.available),
                         },
-                        { key: 'held', label: '冻结积分', children: integer(summary.held) },
+                        { key: 'held', label: '冻结积分', children: displayCredits(summary.held) },
                         {
                           key: 'plan',
                           label: '当前套餐',
@@ -652,12 +654,8 @@ export default function Billing() {
             >
               <Input inputMode="decimal" prefix="¥" />
             </Form.Item>
-            <Form.Item
-              name="periodCredits"
-              label="每期积分"
-              rules={[{ required: true, pattern: /^[1-9][0-9]{0,14}$/, message: '输入正整数积分' }]}
-            >
-              <Input inputMode="numeric" />
+            <Form.Item name="periodCredits" label="每期积分" rules={[creditInputRule(true)]}>
+              <Input inputMode="decimal" />
             </Form.Item>
           </div>
           <Form.Item name="enabled" label="上架状态" rules={[{ required: true }]}>

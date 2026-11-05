@@ -61,7 +61,7 @@ describe('助手Logo与完整对话上下文', () => {
         code: 'agent',
         name: '助手测试',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '100',
       })
     ).body[0];
@@ -292,7 +292,7 @@ describe('助手Logo与完整对话上下文', () => {
         });
         const t = await image('制作一张品牌宣传图片');
         const view = t.artifacts[0]!.visual!.generation;
-        expect(view.charged).toBe('5');
+        expect(view.charged).toBe('5.00');
         const call = u.state.calls.filter((c) => c.endpoint === 'images/edits').at(-1)!;
         if (mode === 'multipart') {
           expect(call.body).not.toHaveProperty('images');

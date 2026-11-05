@@ -58,9 +58,9 @@ describe('联网检索协议与来源', () => {
       ),
     ).toThrow();
   });
-  it('单价必须为正整数，调用和阅读数量有上限', () => {
+  it('单价支持零和两位小数，调用和阅读数量有上限', () => {
     const q = { enabled: true, creditsPerSearch: '1', maxSearches: 3, maxPages: 3 };
-    for (const price of ['-1', '0', '1.5', '1000000000'])
+    for (const price of ['-1', '1.555', '', '1e2', '1000000000'])
       expect(searchConfigSchema.safeParse({ ...q, creditsPerSearch: price }).success).toBe(false);
     expect(searchConfigSchema.safeParse({ ...q, maxSearches: 11 }).success).toBe(false);
     expect(searchConfigSchema.safeParse({ ...q, maxPages: 6 }).success).toBe(false);

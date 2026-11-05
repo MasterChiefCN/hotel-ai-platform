@@ -1,15 +1,16 @@
+import { parseCredits } from '../../../../packages/contracts/src/credits';
 import type { BillingSummary } from '../../../../packages/contracts/src/billing';
 import { number } from '../ui';
 export default function Usage({ summary }: { summary: BillingSummary }) {
-  const quota = BigInt(summary.subscription?.periodCredits ?? '0');
-  const used = BigInt(summary.periodUsed);
+  const quota = parseCredits(summary.subscription?.periodCredits ?? '0');
+  const used = parseCredits(summary.periodUsed);
   const percent = quota > 0n ? Math.min(100, Number((used * 10000n) / quota) / 100) : 0;
   return (
     <div className="usage">
       <div className="usage-numbers">
         <p>
           <strong>{number(summary.periodUsed)}</strong>
-          <span>/ {number(quota.toString())}</span>
+          <span>/ {number(summary.subscription?.periodCredits ?? '0')}</span>
         </p>
         <span className="usage-percent">{percent}%</span>
       </div>
@@ -32,7 +33,7 @@ export default function Usage({ summary }: { summary: BillingSummary }) {
           <i />
           可用 {number(summary.available)}
         </span>
-        {BigInt(summary.held) > 0n && <span>冻结 {number(summary.held)}</span>}
+        {parseCredits(summary.held) > 0n && <span>冻结 {number(summary.held)}</span>}
       </div>
       {!summary.subscription && (
         <p className="muted fine-print">尚未订阅，开通后可查看额度使用进度。</p>

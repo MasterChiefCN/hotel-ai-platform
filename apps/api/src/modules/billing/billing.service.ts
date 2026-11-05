@@ -9,6 +9,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
+import { positiveCreditsSchema } from '../../../../../packages/contracts/src/credit-schemas';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse, uuidSchema } from '../validation';
@@ -26,7 +28,7 @@ const positive = z.string().regex(/^[1-9][0-9]{0,14}$/, '请输入不超过 15 �
 const planSchema = z.object({
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
-  periodCredits: positive,
+  periodCredits: positiveCreditsSchema,
   priceMinor: positive,
   expectedVersion: z.number().int().positive().optional(),
 });
@@ -47,7 +49,7 @@ function orderView(o: OrderWithView) {
     planVersionId: o.planVersionId,
     amountMinor: o.amountMinor.toString(),
     currency: o.currency,
-    periodCredits: o.planVersion.periodCredits.toString(),
+    periodCredits: creditsString(o.planVersion.periodCredits),
     status: o.status,
     kind: o.kind,
     startsAt: o.period?.startsAt ?? o.startsAt,
@@ -106,7 +108,7 @@ export class BillingService {
       versions: p.versions.map((v) => ({
         id: v.id,
         version: v.version,
-        periodCredits: v.periodCredits.toString(),
+        periodCredits: creditsString(v.periodCredits),
         billingDays: v.billingDays,
         priceMinor: v.priceMinor.toString(),
         currency: v.currency,
@@ -146,14 +148,14 @@ export class BillingService {
       const current = plan.versions[0];
       if (
         !current ||
-        current.periodCredits !== BigInt(data.periodCredits) ||
+        current.periodCredits !== parseCredits(data.periodCredits) ||
         current.priceMinor !== BigInt(data.priceMinor)
       )
         await tx.planVersion.create({
           data: {
             planId: plan.id,
             version: (current?.version ?? 0) + 1,
-            periodCredits: BigInt(data.periodCredits),
+            periodCredits: parseCredits(data.periodCredits),
             priceMinor: BigInt(data.priceMinor),
             billingDays: 30,
             concurrency: 2,
@@ -227,9 +229,9 @@ export class BillingService {
           AND (${current?.id ?? null}::uuid IS NULL OR g."periodId"=${current?.id ?? null}::uuid)
           AND r."failureHandledAt" IS NULL`;
       return {
-        available: grants.reduce((sum, g) => sum + g.remaining - g.held, 0n).toString(),
-        periodUsed: (settled?.used ?? 0n).toString(),
-        held: (frozen._sum.held ?? 0n).toString(),
+        available: creditsString(grants.reduce((sum, g) => sum + g.remaining - g.held, 0n)),
+        periodUsed: creditsString(settled?.used ?? 0n),
+        held: creditsString(frozen._sum.held ?? 0n),
         periodEndsAt: current?.endsAt ?? null,
         subscription:
           subscription && current
@@ -238,7 +240,7 @@ export class BillingService {
                 planId: current.planVersion.planId,
                 planName: current.planVersion.plan.name,
                 paidThrough: subscription.paidThrough,
-                periodCredits: current.planVersion.periodCredits.toString(),
+                periodCredits: creditsString(current.planVersion.periodCredits),
                 priceMinor: current.planVersion.priceMinor.toString(),
                 startsAt: current.startsAt,
                 endsAt: current.endsAt,
@@ -246,7 +248,7 @@ export class BillingService {
                   ? {
                       startsAt: next.startsAt,
                       endsAt: next.endsAt,
-                      periodCredits: next.planVersion.periodCredits.toString(),
+                      periodCredits: creditsString(next.planVersion.periodCredits),
                       planName: next.planVersion.plan.name,
                     }
                   : null,
@@ -254,9 +256,9 @@ export class BillingService {
             : null,
         grants: grants.map((g) => ({
           id: g.id,
-          amount: g.amount.toString(),
-          remaining: g.remaining.toString(),
-          held: g.held.toString(),
+          amount: creditsString(g.amount),
+          remaining: creditsString(g.remaining),
+          held: creditsString(g.held),
           validFrom: g.validFrom,
           expiresAt: g.expiresAt,
         })),
@@ -302,8 +304,8 @@ export class BillingService {
       items: items.map((l) => ({
         id: l.id,
         kind: l.kind,
-        deltaRemaining: l.deltaRemaining.toString(),
-        deltaHeld: l.deltaHeld.toString(),
+        deltaRemaining: creditsString(l.deltaRemaining),
+        deltaHeld: creditsString(l.deltaHeld),
         reason: l.reason,
         createdAt: l.createdAt,
       })),

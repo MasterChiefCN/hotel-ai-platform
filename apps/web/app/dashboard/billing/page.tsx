@@ -1,4 +1,5 @@
 'use client';
+import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -242,12 +243,12 @@ export default function Billing() {
                         <tr key={entry.id}>
                           <td>{date(entry.createdAt)}</td>
                           <td>{ledgerKindLabel[entry.kind] ?? entry.kind}</td>
-                          <td className={BigInt(entry.deltaRemaining) > 0n ? 'positive' : ''}>
-                            {BigInt(entry.deltaRemaining) > 0n ? '+' : ''}
+                          <td className={parseCredits(entry.deltaRemaining) > 0n ? 'positive' : ''}>
+                            {parseCredits(entry.deltaRemaining) > 0n ? '+' : ''}
                             {number(entry.deltaRemaining)}
-                            {entry.deltaHeld !== '0' && (
+                            {parseCredits(entry.deltaHeld) !== 0n && (
                               <small>
-                                冻结 {BigInt(entry.deltaHeld) > 0n ? '+' : ''}
+                                冻结 {parseCredits(entry.deltaHeld) > 0n ? '+' : ''}
                                 {number(entry.deltaHeld)}
                               </small>
                             )}

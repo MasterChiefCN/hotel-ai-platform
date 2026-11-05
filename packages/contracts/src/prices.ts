@@ -1,7 +1,5 @@
 import { z } from 'zod';
-const credits = z
-  .string()
-  .regex(/^(0|[1-9][0-9]{0,23})$/, '积分必须为不超过 24 位的非负整数字符串');
+import { creditAmountSchema as credits } from './credit-schemas';
 const textRatesSchema = z
   .object({
     schemaVersion: z.literal(1),

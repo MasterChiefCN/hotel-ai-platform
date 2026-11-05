@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { creditInputRule } from '../../../packages/client/src/credit-input';
 import { Alert, Button, Card, Form, Input, InputNumber, Space, Switch, Table, Tag } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
 import type { SearchConfig, SearchSettingsView } from '../../../packages/contracts/src/agent';
@@ -103,8 +104,13 @@ export default function AgentSearchSettings() {
             />
           </Form.Item>
           <div className="form-grid">
-            <Form.Item name="creditsPerSearch" label="每次搜索积分" rules={[{ required: true }]}>
-              <InputNumber stringMode min="1" max="999999999" precision={0} />
+            <Form.Item
+              name="creditsPerSearch"
+              label="每次搜索积分"
+              rules={[creditInputRule()]}
+              extra="支持两位小数；0 表示免费。"
+            >
+              <Input inputMode="decimal" maxLength={12} />
             </Form.Item>
             <Form.Item name="maxSearches" label="每批次最多搜索次数" rules={[{ required: true }]}>
               <InputNumber min={1} max={10} precision={0} />

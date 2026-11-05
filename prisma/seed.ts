@@ -4,8 +4,8 @@ async function seed() {
   // 只创建禁用套餐和版本模板，不创建管理员、密码、渠道或付费订阅。
   await db.$transaction(async (tx) => {
     for (const template of [
-      { code: 'starter', name: '入门套餐', priceMinor: 1500n, periodCredits: 100n },
-      { code: 'advanced', name: '进阶套餐', priceMinor: 3000n, periodCredits: 1000n },
+      { code: 'starter', name: '入门套餐', priceMinor: 1500n, periodCredits: 10000n },
+      { code: 'advanced', name: '进阶套餐', priceMinor: 3000n, periodCredits: 100000n },
     ]) {
       const plan = await tx.plan.upsert({
         where: { code: template.code },

@@ -1,3 +1,4 @@
+import { parseCredits, creditsString } from '../../packages/contracts/src/credits';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -51,7 +52,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         code: `cap_${suffix}`,
         name: '封顶测试',
         enabled: true,
-        periodCredits: '1',
+        periodCredits: '1.00',
         priceMinor: '100',
       })
     ).body;
@@ -97,7 +98,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         code: 'generation',
         name: '生成测试套餐',
         enabled: true,
-        periodCredits: '100000',
+        periodCredits: '100000.00',
         priceMinor: '1500',
       })
     ).body[0];
@@ -198,16 +199,16 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const final = await engine.view(view.id, userId);
     expect(final).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '17',
+      charged: '17.00',
       text: '酒店营销方案',
       usage: { inputTokens: '10', cachedInputTokens: '2', outputTokens: '4', costAmount: null },
     });
     const stored = await f.database.aiRequest.findUniqueOrThrow({ where: { id: view.id } });
     expect((await user.get('/api/v1/billing/summary')).body.available).toBe(
-      (BigInt(before.available) - 17n).toString(),
+      creditsString(parseCredits(before.available) - 1700n),
     );
     expect(await f.database.creditLedger.findMany({ where: { requestId: view.id } })).toEqual([
-      expect.objectContaining({ kind: 'SETTLE', deltaRemaining: -17n, deltaHeld: 0n }),
+      expect.objectContaining({ kind: 'SETTLE', deltaRemaining: -1700n, deltaHeld: 0n }),
     ]);
     expect(stored.encryptedInput).not.toContain('营销');
     expect(stored.encryptedResult).not.toContain('酒店');
@@ -251,8 +252,8 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     }
     expect(await engine.view(view.id, userId)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '2057',
-      reserved: '0',
+      charged: '2057.00',
+      reserved: '0.00',
       errorCode: null,
     });
   });
@@ -275,7 +276,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     ).rejects.toThrow('queue ack lost');
     await engine.dispatch((id) => engine.execute(id));
     const final = await engine.view(view.id, userId);
-    expect(final).toMatchObject({ status: 'SUCCEEDED', charged: '5', usage: { imageCount: 1 } });
+    expect(final).toMatchObject({ status: 'SUCCEEDED', charged: '5.00', usage: { imageCount: 1 } });
     expect(final.assets).toHaveLength(1);
     expect(upstream.state.calls.length - count).toBe(1);
     const asset = final.assets[0]!;
@@ -305,21 +306,21 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect(result).toMatchObject({
       status: 'SUCCEEDED',
       errorCode: null,
-      charged: '1',
+      charged: '1.00',
       usage: { imageCount: 1 },
     });
     expect(result.assets).toHaveLength(1);
     expect((await capped.client.get('/api/v1/billing/summary')).body).toMatchObject({
-      available: '0',
-      held: '0',
-      periodUsed: '1',
+      available: '0.00',
+      held: '0.00',
+      periodUsed: '1.00',
     });
     await capped.client
       .get(`/api/v1/generations/assets/${result.assets[0]!.id}/download`)
       .expect(200);
     expect(
       await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: view.id } }),
-    ).toMatchObject({ amount: 2000000n, settled: 1n, status: 'SETTLED' });
+    ).toMatchObject({ amount: 200000000n, settled: 100n, status: 'SETTLED' });
     expect(
       (
         await f.database.auditLog.findFirstOrThrow({
@@ -327,16 +328,16 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         })
       ).detail,
     ).toMatchObject({
-      actualCredits: '2000000',
-      chargedCredits: '1',
-      waivedCredits: '1999999',
+      actualCredits: '2000000.00',
+      chargedCredits: '1.00',
+      waivedCredits: '1999999.00',
       status: 'SUCCEEDED',
     });
     await engine.execute(view.id);
     expect(upstream.state.calls.length - calls).toBe(1);
     expect(await engine.view(view.id, capped.id)).toMatchObject({
       status: 'SUCCEEDED',
-      charged: '1',
+      charged: '1.00',
     });
     expect(
       await f.database.creditLedger.count({ where: { requestId: view.id, kind: 'SETTLE' } }),
@@ -361,7 +362,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     }
     expect(await engine.view(view.id, userId)).toMatchObject({
       status: 'FAILED',
-      charged: '0',
+      charged: '0.00',
       errorCode: 'HTTP_401',
     });
     expect(
@@ -399,12 +400,12 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     } finally {
       upstream.state.missingUsage = false;
     }
-    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0' });
-    const proof = { actualCredits: '17', reason: '不能追扣失败请求', outcome: 'failed' };
+    expect(await engine.view(view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0.00' });
+    const proof = { actualCredits: '17.00', reason: '不能追扣失败请求', outcome: 'failed' };
     await mutate(user, `/admin/generations/${view.id}/reconcile`, proof, 403);
     await mutate(admin, `/admin/generations/${view.id}/reconcile`, proof, 400);
     const legacy = await create();
-    await engine.credits.reserve(userId, legacy.view.id, 10n);
+    await engine.credits.reserve(userId, legacy.view.id, 1000n);
     await f.database.aiRequest.update({
       where: { id: legacy.view.id },
       data: { status: 'UNKNOWN', errorCode: 'TIMEOUT' },
@@ -414,7 +415,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     await engine.resolveFailures(userId);
     expect(await engine.view(legacy.view.id, userId)).toMatchObject({
       status: 'FAILED',
-      charged: '0',
+      charged: '0.00',
     });
     expect(
       (
@@ -500,14 +501,14 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect((await f.database.aiRequest.findUniqueOrThrow({ where: { id: view.id } })).userId).toBe(
       adminId,
     );
-    expect((await engine.view(view.id, adminId)).charged).toBe('17');
+    expect((await engine.view(view.id, adminId)).charged).toBe('17.00');
     await stranger.get('/api/v1/admin/generations/reconciliation').expect(403);
     const list = (await admin.get('/api/v1/admin/generations/reconciliation').expect(200)).body;
     expect(JSON.stringify(list)).not.toContain('酒店营销方案');
     expect(list.items).toHaveLength(0);
     for (const item of list.items) {
       expect(item.billingMode).toBe('POSTPAID');
-      expect(item.reserved).toBe('0');
+      expect(item.reserved).toBe('0.00');
       expect(item).not.toHaveProperty('encryptedInput');
       expect(item).not.toHaveProperty('text');
     }
@@ -583,7 +584,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       admin,
       `/admin/generations/${r.view.id}/reconcile`,
       {
-        actualCredits: '2',
+        actualCredits: '2.00',
         reason: '失败不能追扣',
         outcome: 'failed',
       },
@@ -611,7 +612,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       await engine.execute(r.view.id);
       expect(await engine.view(r.view.id, userId)).toMatchObject({
         status: 'FAILED',
-        charged: '0',
+        charged: '0.00',
         errorCode: code,
       });
       await engine.execute(r.view.id);
@@ -636,7 +637,10 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     });
     await f.database.aiRequest.update({ where: { id: r.view.id }, data: { status: 'FAILED' } });
     await Promise.all([engine.resolveFailures(userId), engine.resolveFailures(userId)]);
-    expect(await engine.view(r.view.id, userId)).toMatchObject({ status: 'FAILED', charged: '0' });
+    expect(await engine.view(r.view.id, userId)).toMatchObject({
+      status: 'FAILED',
+      charged: '0.00',
+    });
     expect(
       await f.database.creditReservation.findUniqueOrThrow({ where: { requestId: r.view.id } }),
     ).toEqual(receipt);
@@ -661,7 +665,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       ack.mockRestore();
     }
     const result = await engine.view(r.view.id, userId);
-    expect(result).toMatchObject({ status: 'SUCCEEDED', charged: '5' });
+    expect(result).toMatchObject({ status: 'SUCCEEDED', charged: '5.00' });
     expect(result.assets[0]?.available).toBe(true);
     expect(upstream.state.calls.length - calls).toBe(1);
   });
@@ -671,7 +675,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         code: 'tiny',
         name: '小额测试套餐',
         enabled: true,
-        periodCredits: '1',
+        periodCredits: '1.00',
         priceMinor: '100',
       })
     ).body;
@@ -691,18 +695,18 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const count = await f.database.aiRequest.count();
     const low = (await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }))
       .body;
-    expect(low.reserved).toBe('0');
+    expect(low.reserved).toBe('0.00');
     await engine.execute(low.id);
     expect((await stranger.get('/api/v1/billing/summary')).body).toMatchObject({
-      available: '0',
-      held: '0',
+      available: '0.00',
+      held: '0.00',
     });
     const strangerId = (await f.database.aiRequest.findUniqueOrThrow({ where: { id: low.id } }))
       .userId;
     expect(await engine.view(low.id, strangerId)).toMatchObject({
       status: 'SUCCEEDED',
       errorCode: null,
-      charged: '1',
+      charged: '1.00',
       text: '酒店营销方案',
     });
     await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }, 402);
@@ -729,10 +733,10 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     );
     expect(await f.database.aiRequest.count()).toBe(count + 2);
     await engine.execute(locked.view.id);
-    expect((await engine.view(locked.view.id, userId)).charged).toBe('17');
+    expect((await engine.view(locked.view.id, userId)).charged).toBe('17.00');
     const next = await create();
     await engine.execute(next.view.id);
-    expect((await engine.view(next.view.id, userId)).charged).toBe('25');
+    expect((await engine.view(next.view.id, userId)).charged).toBe('25.00');
   });
   it.skipIf(!process.env.TEST_REDIS_URL)(
     '真实 Redis/BullMQ 派发、队列去重与图片 Worker 结算',

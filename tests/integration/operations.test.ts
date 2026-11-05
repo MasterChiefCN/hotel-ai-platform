@@ -96,7 +96,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
         code: 'operations',
         name: '运营测试',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '100',
       })
     ).body[0];
@@ -225,11 +225,11 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       expect(upstream.state.calls).toHaveLength(before + 1);
       const w = await detail(a.body.creationId);
       expect(w.revisions).toHaveLength(1);
-      expect(w.revisions[0]!.generation?.charged).toBe('1');
+      expect(w.revisions[0]!.generation?.charged).toBe('0.14');
       expect(w.revisions[0]!.output?.title).toBe('酒店营销方案');
       expect(w.revisions[0]!.output?.shots).toEqual([]);
     }
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('994');
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('999.16');
     const first = works.get('marketing')!;
     await other.get('/api/v1/operations/creations/' + first.creationId).expect(404);
     await write(
@@ -440,7 +440,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     const r = (await detail(malformed.creationId)).revisions[0]!;
     expect(r.formatError).toBe(true);
     expect(r.rawText).toContain('<script>');
-    expect(r.generation?.charged).toBe('1');
+    expect(r.generation?.charged).toBe('0.14');
     upstream.state.missingUsage = true;
     const unknown = (await write(user, '/operations/creations', input('free'))).body;
     try {
@@ -469,7 +469,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     await engine.execute(retry.generation.id);
     const retried = (await detail(unknown.creationId)).revisions;
     expect(retried[1]!.generation?.status).toBe('SUCCEEDED');
-    expect(retried[0]!.generation?.charged).toBe('0');
+    expect(retried[0]!.generation?.charged).toBe('0.00');
     expect(retried[1]!.form).toEqual(u.form);
   });
   it('配图跳转仅返回预填资料，显式生图保存来源；来源归属和数据库约束生效', async () => {

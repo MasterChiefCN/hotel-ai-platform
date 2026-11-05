@@ -59,7 +59,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         code: 'agent',
         name: '助手测试',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '100',
       })
     ).body[0];
@@ -692,7 +692,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         code: 'agent-one',
         name: '一分测试',
         enabled: true,
-        periodCredits: '1',
+        periodCredits: '1.00',
         priceMinor: '100',
       })
     ).body.find((p: { code: string }) => p.code === 'agent-one');
@@ -733,7 +733,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const before = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
     await a.runner.tick();
     const balance = (await other.get('/api/v1/billing/summary')).body;
-    expect(balance.available).toBe('0');
+    expect(balance.available).toBe('0.00');
     expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(before);
     const planner = await f.database.agentStep.findFirstOrThrow({
       where: { runId: t.runs[0]!.id, name: 'planner' },
@@ -741,8 +741,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const reservation = await f.database.creditReservation.findUniqueOrThrow({
       where: { requestId: planner.requestId! },
     });
-    expect(reservation.amount).toBeGreaterThan(1n);
-    expect(reservation.settled).toBe(1n);
+    expect(reservation.amount).toBeGreaterThan(100n);
+    expect(reservation.settled).toBe(100n);
     await write(other, '/agent/tasks/' + t.id + '/stop');
     await a.runner.tick();
   });

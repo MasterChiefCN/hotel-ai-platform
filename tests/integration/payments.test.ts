@@ -93,7 +93,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
         name: '微信套餐',
         enabled: true,
         priceMinor: '1500',
-        periodCredits: '100',
+        periodCredits: '100.00',
       })
     ).body;
     versionId = plans[0].versions[0].id;
@@ -237,7 +237,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     expect(await f.database.paymentEvent.count({ where: { orderId, provider: 'WECHAT' } })).toBe(1);
     expect(await f.database.creditGrant.count({ where: { userId } })).toBe(1);
     expect(await f.database.creditLedger.count({ where: { userId, kind: 'GRANT' } })).toBe(1);
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('100');
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('100.00');
     const result = (await user.get(`/api/v1/billing/orders/${orderId}/wechat`)).body;
     expect(result).toMatchObject({
       orderStatus: 'PAID',
@@ -270,7 +270,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     expect(await f.database.creditGrant.count({ where: { userId: u.id } })).toBe(0);
     wx.state.tamper = false;
     await mutate(u.client, `/billing/orders/${o.id}/wechat/query`, {}, 200);
-    expect((await u.client.get('/api/v1/billing/summary')).body.available).toBe('100');
+    expect((await u.client.get('/api/v1/billing/summary')).body.available).toBe('100.00');
   });
   it('取消前先查单和验签关单，支付与取消竞态不会把已到账单当未支付取消', async () => {
     const u = await newUser();
@@ -351,7 +351,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
         code: 'wx_upgrade',
         name: '微信高档',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '3000',
       })
     ).body;
@@ -364,15 +364,15 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       })
     ).body;
     expect(upgrade.kind).toBe('UPGRADE');
-    expect((await u.client.get('/api/v1/billing/summary')).body.available).toBe('100');
+    expect((await u.client.get('/api/v1/billing/summary')).body.available).toBe('100.00');
     await pay(upgrade);
     const summary = (await u.client.get('/api/v1/billing/summary')).body;
     expect(summary).toMatchObject({
-      available: '1000',
-      periodUsed: '0',
+      available: '1000.00',
+      periodUsed: '0.00',
       subscription: {
         planName: '微信高档',
-        nextPeriod: { planName: '微信套餐', periodCredits: '100' },
+        nextPeriod: { planName: '微信套餐', periodCredits: '100.00' },
       },
     });
     expect(summary.subscription.nextPeriod.startsAt).toBe(summary.subscription.endsAt);

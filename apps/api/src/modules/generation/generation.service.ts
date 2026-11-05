@@ -1,5 +1,7 @@
 import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { z } from 'zod';
+import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
+import { creditAmountSchema } from '../../../../../packages/contracts/src/credit-schemas';
 import { InfrastructureService } from '../../infrastructure.service';
 import { OpenAiTransport } from '../../../../../packages/providers/src/transport';
 import { GenerationEngine } from '../../../../../packages/generation/src/engine';
@@ -69,7 +71,8 @@ export class GenerationService {
         modelName: r.platformModel.name,
         createdAt: r.createdAt.toISOString(),
         billingMode: r.reservation?.billingMode === 'RESERVED' ? 'RESERVED' : 'POSTPAID',
-        reserved: r.reservation?.billingMode === 'RESERVED' ? r.reservation.amount.toString() : '0',
+        reserved:
+          r.reservation?.billingMode === 'RESERVED' ? creditsString(r.reservation.amount) : '0.00',
         errorCode: r.errorCode,
         upstreamRequestId: r.attempts[0]?.upstreamRequestId ?? null,
       })),
@@ -79,7 +82,7 @@ export class GenerationService {
     const data = parse(
       z
         .object({
-          actualCredits: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
+          actualCredits: creditAmountSchema,
           reason: z.string().trim().min(5).max(500),
           outcome: z.enum(['succeeded', 'failed']),
         })
@@ -91,7 +94,7 @@ export class GenerationService {
       req.identity.user.id,
       req.identity.session.id,
       id,
-      BigInt(data.actualCredits),
+      parseCredits(data.actualCredits),
       data.reason,
       data.outcome,
     );

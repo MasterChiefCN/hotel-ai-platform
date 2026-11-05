@@ -84,7 +84,7 @@ describe('智能助手联网搜索与按次积分', () => {
         code: 'search-test',
         name: '搜索套餐测试',
         enabled: true,
-        periodCredits: '1000',
+        periodCredits: '1000.00',
         priceMinor: '100',
       })
     ).body[0];
@@ -181,7 +181,7 @@ describe('智能助手联网搜索与按次积分', () => {
     await write(
       admin,
       '/admin/agent/search/settings',
-      { revision: 0, config: { ...defaultSearchConfig, creditsPerSearch: '1.5' } },
+      { revision: 0, config: { ...defaultSearchConfig, creditsPerSearch: '1.555' } },
       400,
       true,
     );
@@ -228,7 +228,7 @@ describe('智能助手联网搜索与按次积分', () => {
     });
     const calls = await f.database.searchRequest.findMany({ where: { runId: t.runs[0]!.id } });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ amount: 2n, settled: 2n, status: 'SUCCEEDED' });
+    expect(calls[0]).toMatchObject({ amount: 200n, settled: 200n, status: 'SUCCEEDED' });
     const ledger = await f.database.creditLedger.findMany({ where: { requestId: calls[0]!.id } });
     expect(ledger).toHaveLength(1);
     expect(ledger[0]!.reason).toContain('联网搜索');
@@ -329,7 +329,7 @@ describe('智能助手联网搜索与按次积分', () => {
       query: '调价测试',
     })) as { sources: { id: string }[] };
     const r = await f.database.searchRequest.findFirstOrThrow({ where: { runId: run.id } });
-    expect(r.amount).toBe(2n);
+    expect(r.amount).toBe(200n);
     await expect(
       a.runner.tool(run, lease, config, 'limit-2', 'web_search', { query: '第二次查询' }),
     ).rejects.toThrow('搜索次数上限');
@@ -357,7 +357,7 @@ describe('智能助手联网搜索与按次积分', () => {
     expect(search.state.calls).toHaveLength(before);
     expect(await f.database.creditLedger.count({ where: { requestId: step.id } })).toBe(1);
     await expect(
-      f.database.searchRequest.update({ where: { id: step.id }, data: { unitCredits: 1n } }),
+      f.database.searchRequest.update({ where: { id: step.id }, data: { unitCredits: 100n } }),
     ).rejects.toThrow();
     await expect(
       f.database.searchConfigVersion.update({
@@ -384,7 +384,7 @@ describe('智能助手联网搜索与按次积分', () => {
         queryHash: createHash('sha256')
           .update(JSON.stringify({ query: args.query, timeRange: null }))
           .digest('hex'),
-        unitCredits: 2n,
+        unitCredits: 200n,
       },
     });
     const before = search.state.calls.length;
@@ -417,15 +417,15 @@ describe('智能助手联网搜索与按次积分', () => {
       c = await claim(o);
     await f.database.creditGrant.updateMany({
       where: { userId: otherId },
-      data: { remaining: 1n },
+      data: { remaining: 100n },
     });
     await a.runner.tool(c.run, c.lease, c.config, 'one-credit', 'web_search', {
       query: '余额测试',
     });
     const r = await f.database.searchRequest.findFirstOrThrow({ where: { runId: c.run.id } });
-    expect(r.amount).toBe(2n);
-    expect(r.settled).toBe(1n);
-    expect((await other.get('/api/v1/billing/summary')).body.available).toBe('0');
+    expect(r.amount).toBe(200n);
+    expect(r.settled).toBe(100n);
+    expect((await other.get('/api/v1/billing/summary')).body.available).toBe('0.00');
     await expect(
       a.runner.tool(c.run, c.lease, c.config, 'zero-credit', 'web_search', {
         query: '余额零新查询',
@@ -457,7 +457,7 @@ describe('智能助手联网搜索与按次积分', () => {
     expect(search.state.calls).toHaveLength(before + 1);
     expect(u.state.calls).toHaveLength(modelBefore + 1);
     const r = await f.database.searchRequest.findFirstOrThrow({ where: { runId: t.runs[0]!.id } });
-    expect(r).toMatchObject({ status: 'SUCCEEDED', amount: 2n, settled: 2n });
+    expect(r).toMatchObject({ status: 'SUCCEEDED', amount: 200n, settled: 200n });
   });
   it('会话撤销后禁止调用；外部数据不能成为长期记忆来源', async () => {
     const client = request.agent(f.app.getHttpServer());
@@ -517,7 +517,7 @@ describe('智能助手联网搜索与按次积分', () => {
           name: '搜索高档',
           enabled: true,
           priceMinor: '200',
-          periodCredits: '2000',
+          periodCredits: '2000.00',
         })
       ).body;
       const high = plans.find((p: { code: string }) => p.code === 'search_upgrade');
@@ -545,13 +545,114 @@ describe('智能助手联网搜索与按次积分', () => {
           .digest('hex'),
       },
     });
-    expect(r).toMatchObject({ creditEpoch: 0, amount: 2n, settled: 0n, status: 'SUCCEEDED' });
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('2000');
+    expect(r).toMatchObject({ creditEpoch: 0, amount: 200n, settled: 0n, status: 'SUCCEEDED' });
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('2000.00');
     await a.runner.tool(run, lease, config, 'upgrade-new', 'web_search', { query: '升级后新搜索' });
     const fresh = await f.database.searchRequest.findFirstOrThrow({
       where: { runId: run.id, creditEpoch: 1 },
     });
-    expect(fresh.settled).toBe(2n);
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('1998');
+    expect(fresh.settled).toBe(200n);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('1998.00');
+  });
+  it('搜索小数单价精确封顶，扣完余额仍可阅读原搜索来源', async () => {
+    await settings({ ...defaultSearchConfig, enabled: true, creditsPerSearch: '0.25' });
+    await f.database.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "userId" FROM "CreditAccount" WHERE "userId"=${userId}::uuid FOR UPDATE`;
+      const grant = await tx.creditGrant.findFirstOrThrow({
+        where: { userId, revokedAt: null, remaining: { gt: 0 } },
+      });
+      await tx.creditGrant.update({ where: { id: grant.id }, data: { remaining: 11n } });
+      await tx.creditLedger.create({
+        data: {
+          userId,
+          grantId: grant.id,
+          kind: 'ADJUST',
+          deltaRemaining: 11n - grant.remaining,
+          deltaHeld: 0n,
+          operationKey: randomUUID(),
+          reason: '测试小数剩余余额',
+        },
+      });
+    });
+    const task = await submit(),
+      { run, lease, config } = await claim(task);
+    const result = (await a.runner.tool(run, lease, config, 'decimal-paid', 'web_search', {
+      query: '小数搜索',
+    })) as { sources: { id: string }[] };
+    const receipt = await f.database.searchRequest.findFirstOrThrow({ where: { runId: run.id } });
+    expect(receipt).toMatchObject({
+      unitCredits: 25n,
+      amount: 25n,
+      settled: 11n,
+      status: 'SUCCEEDED',
+    });
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0.00');
+    await expect(
+      a.runner.tool(run, lease, config, 'decimal-page', 'read_webpage', {
+        sourceId: result.sources[0]!.id,
+      }),
+    ).resolves.toHaveProperty('content');
+    await expect(
+      a.runner.tool(run, lease, config, 'decimal-another', 'web_search', {
+        query: '余额为零后的收费搜索',
+      }),
+    ).rejects.toThrow('可用积分');
+    const audit = await f.database.auditLog.findFirstOrThrow({
+      where: { targetId: receipt.id, action: 'agent.search.charged' },
+    });
+    expect(audit.detail).toMatchObject({ actual: '0.25', settled: '0.11', waived: '0.14' });
+  });
+  it('免费搜索零余额可用、锁定旧免费价且不生成扣款流水，收费规划模型仍受余额约束', async () => {
+    await settings({ ...defaultSearchConfig, enabled: true, creditsPerSearch: '0' });
+    expect((await a.platform.search.settings()).config.creditsPerSearch).toBe('0.00');
+    expect((await other.get('/api/v1/billing/summary')).body.available).toBe('0.00');
+    const task = await submit('零余额免费检索', true, other),
+      { run, lease, config } = await claim(task);
+    await settings({ ...defaultSearchConfig, enabled: true, creditsPerSearch: '0.25' });
+    const result = (await a.runner.tool(run, lease, config, 'zero-search', 'web_search', {
+      query: '免费搜索及缓存',
+    })) as { sources: { id: string }[] };
+    const receipt = await f.database.searchRequest.findFirstOrThrow({ where: { runId: run.id } });
+    expect(receipt).toMatchObject({
+      unitCredits: 0n,
+      amount: 0n,
+      settled: 0n,
+      status: 'SUCCEEDED',
+    });
+    expect(await f.database.creditLedger.count({ where: { requestId: receipt.id } })).toBe(0);
+    const before = search.state.calls.length;
+    await a.runner.tool(run, lease, config, 'zero-cached', 'web_search', {
+      query: '免费搜索及缓存',
+    });
+    expect(search.state.calls).toHaveLength(before);
+    await a.runner.tool(run, lease, config, 'zero-page', 'read_webpage', {
+      sourceId: result.sources[0]!.id,
+    });
+    expect((await other.get('/api/v1/billing/summary')).body.available).toBe('0.00');
+    await write(
+      other,
+      '/generations',
+      { modelId, prompt: '收费规划', idempotencyKey: randomUUID() },
+      402,
+    );
+    const rows = (await admin.get('/api/v1/admin/agent/search/requests')).body as {
+      id: string;
+      amount: string;
+      unitCredits: string;
+      settled: string;
+    }[];
+    expect(rows.find((r) => r.id === receipt.id)).toMatchObject({
+      unitCredits: '0.00',
+      amount: '0.00',
+      settled: '0.00',
+    });
+    for (const price of ['0.001', '-0.01', '1000000000']) {
+      await expect(
+        f.database.searchConfigVersion.create({
+          data: { version: 9999, config: { ...defaultSearchConfig, creditsPerSearch: price } },
+        }),
+      ).rejects.toThrow();
+    }
+    await settings();
   });
 });
