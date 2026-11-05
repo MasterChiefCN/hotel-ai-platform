@@ -80,7 +80,7 @@ export default function AgentSearchSettings() {
       {error && <Alert type="error" message={error} showIcon />}
       {notice && <Alert type="success" message={notice} showIcon />}
       <Card
-        title="联网搜索 · Tavily"
+        title="联网搜索 · DeepSeek"
         extra={<Tag>{data?.config.enabled ? '已启用' : '未启用'}</Tag>}
       >
         <p className="muted">
@@ -92,7 +92,7 @@ export default function AgentSearchSettings() {
           </Form.Item>
           <Form.Item
             name="apiKey"
-            label="Tavily API Key"
+            label="DeepSeek API Key"
             extra={
               data?.hasApiKey ? '已加密保存，留空保留原值。' : '密钥仅保存在服务端，不会回显。'
             }
@@ -100,7 +100,7 @@ export default function AgentSearchSettings() {
             <Input.Password
               autoComplete="new-password"
               maxLength={500}
-              placeholder={data?.hasApiKey ? '已配置，留空保留' : '填写 Tavily API Key'}
+              placeholder={data?.hasApiKey ? '已配置，留空保留' : '填写 DeepSeek API Key'}
             />
           </Form.Item>
           <div className="form-grid">

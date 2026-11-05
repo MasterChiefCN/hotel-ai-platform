@@ -10,7 +10,7 @@ import { encryptSecret, decryptSecret } from '../../security/src';
 import type { AgentMemoryView, AgentTaskView } from '../../contracts/src/agent';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
 import { AgentSearch } from './search';
-import { TavilyTransport } from './search-transport';
+import { DeepSeekSearchTransport } from './search-transport';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 
 type Tx = Prisma.TransactionClient;
@@ -29,7 +29,7 @@ export class AgentPlatform {
   readonly search: AgentSearch;
   constructor(
     readonly engine: GenerationEngine,
-    searchTransport?: TavilyTransport,
+    searchTransport?: DeepSeekSearchTransport,
   ) {
     this.operations = new Operations(engine);
     this.visual = new VisualFactory(engine);

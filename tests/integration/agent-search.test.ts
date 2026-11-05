@@ -7,6 +7,7 @@ import { testSearch } from '../support/search';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { defaultConfig } from '../../packages/agent/src/config';
 import { defaultSearchConfig } from '../../packages/agent/src/search-config';
+import { buildSearchQuery } from '../../packages/agent/src/search-query';
 import { encryptSecret } from '../../packages/security/src';
 import { Credits } from '../../packages/billing/src/credits';
 import type { AgentTaskView, SearchSettingsView } from '../../packages/contracts/src/agent';
@@ -168,7 +169,7 @@ describe('智能助手联网搜索与按次积分', () => {
     await u?.close();
     await search?.close();
   });
-  it('后台配置密钥加密保存、正整数单价、版本冲突及权限检查', async () => {
+  it('后台配置密钥加密保存、小数单价校验、版本冲突及权限检查', async () => {
     expect((await user.get('/api/v1/agent/catalog')).body.searchEnabled).toBe(false);
     await user.get('/api/v1/admin/agent/search/settings').expect(403);
     await write(
@@ -214,11 +215,32 @@ describe('智能助手联网搜索与按次积分', () => {
     await a.runner.tick();
     const first = await a.platform.detail(userId, t.id);
     expect(first.sources).toHaveLength(2);
+    const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: t.runs[0]!.id } });
+    expect(search.state.calls.at(-1)).toEqual({
+      endpoint: '/v1/tools/search',
+      key: 'Bearer ' + search.state.key,
+      body: {
+        query: buildSearchQuery({ query: '杭州文旅活动', timeRange: 'week' }, run.createdAt),
+        count: 5,
+        need_content: false,
+      },
+    });
     u.state.agentResponses.push(
       { tools: [{ name: 'read_webpage', arguments: { sourceId: first.sources[0]!.id } }] },
       { content: '可以结合已公布活动安排周末推广[1]。具体以主办方公告为准。' },
     );
     const done = await finish(t.id);
+    expect(search.state.calls.at(-1)).toEqual({
+      endpoint: '/v1/tools/fetch',
+      key: 'Bearer ' + search.state.key,
+      body: { url: first.sources[0]!.url },
+    });
+    const page = await f.database.searchPage.findFirstOrThrow({
+      where: { search: { runId: run.id } },
+    });
+    expect(a.platform.open<string>('page:' + page.id, page.encryptedContent!)).toContain(
+      '# 活动详情',
+    );
     expect(done.runs[0]!.status).toBe('SUCCEEDED');
     expect(done.messages.at(-1)!.content).toContain('[1]');
     expect(done.sources[0]).toMatchObject({
@@ -293,15 +315,31 @@ describe('智能助手联网搜索与按次积分', () => {
   });
   it('无结果、接口失败和非法响应不扣搜索积分；失败不能伪装成功', async () => {
     const normal = search.state.results;
-    for (const mode of ['empty', 'http', 'invalid']) {
+    for (const mode of ['empty', 'filtered', 'invalid', '401', '402', '429', '500', '504']) {
       const t = await submit(),
         { run, lease, config } = await claim(t);
-      search.state.results = mode === 'empty' ? [] : normal;
-      search.state.status = mode === 'http' ? 500 : 200;
+      search.state.results =
+        mode === 'empty'
+          ? []
+          : mode === 'filtered'
+            ? normal.map((r) => ({ ...r, url: 'http://example.com/a' }))
+            : normal;
+      search.state.status = /^\d+$/.test(mode) ? Number(mode) : 200;
       search.state.invalid = mode === 'invalid';
-      await a.runner.tool(run, lease, config, mode, 'web_search', { query: '测试' + mode });
+      const before = search.state.calls.length;
+      const output = await a.runner.tool(run, lease, config, mode, 'web_search', {
+        query: '测试' + mode,
+      });
+      await a.runner.tool(run, lease, config, mode + '-again', 'web_search', {
+        query: '测试' + mode,
+      });
+      expect(search.state.calls).toHaveLength(before + 1);
+      expect(JSON.stringify(output)).toContain('不扣搜索积分');
+      if (mode === '401') expect(JSON.stringify(output)).toContain('API Key无效');
+      if (mode === '402') expect(JSON.stringify(output)).toContain('账户余额不足');
+      if (mode === '429') expect(JSON.stringify(output)).toContain('过于频繁');
       const r = await f.database.searchRequest.findFirstOrThrow({ where: { runId: run.id } });
-      expect(r.status).toBe(mode === 'empty' ? 'EMPTY' : 'FAILED');
+      expect(r.status).toBe(['empty', 'filtered'].includes(mode) ? 'EMPTY' : 'FAILED');
       expect(r.amount).toBe(0n);
       expect(r.settled).toBe(0n);
       expect(await f.database.creditLedger.count({ where: { requestId: r.id } })).toBe(0);
@@ -313,6 +351,59 @@ describe('智能助手联网搜索与按次积分', () => {
       await a.runner.tick();
     }
     search.state.results = normal;
+  });
+  it.each([403, 404, 429, 504, 200])(
+    '抓取异常或空正文(%s)沿用摘要，不额外扣费或自动重发',
+    async (status) => {
+      const t = await submit(),
+        { run, lease, config } = await claim(t);
+      const result = (await a.runner.tool(run, lease, config, 'fetch-search', 'web_search', {
+        query: '抓取错误处理',
+      })) as { sources: { id: string }[] };
+      const before = search.state.calls.length,
+        normal = search.state.page;
+      try {
+        search.state.status = status;
+        if (status === 200) search.state.page = { title: '', content: ' ' };
+        await expect(
+          a.runner.tool(run, lease, config, 'fetch-failure', 'read_webpage', {
+            sourceId: result.sources[0]!.id,
+          }),
+        ).rejects.toThrow('可使用搜索摘要');
+        await expect(
+          a.runner.tool(run, lease, config, 'fetch-again', 'read_webpage', {
+            sourceId: result.sources[0]!.id,
+          }),
+        ).rejects.toThrow('不重复请求');
+        expect(search.state.calls).toHaveLength(before + 1);
+        const receipt = await f.database.searchRequest.findFirstOrThrow({
+          where: { runId: run.id },
+        });
+        expect(receipt).toMatchObject({ status: 'SUCCEEDED', settled: 200n });
+        expect(await f.database.creditLedger.count({ where: { requestId: receipt.id } })).toBe(1);
+        expect(
+          await f.database.searchPage.findFirstOrThrow({ where: { searchId: receipt.id } }),
+        ).toMatchObject({ status: 'FAILED', encryptedContent: null });
+      } finally {
+        search.state.page = normal;
+      }
+    },
+  );
+  it('超长搜索词在本地拒绝，不创建搜索凭据或调用上游', async () => {
+    const t = await submit(),
+      { run, lease, config } = await claim(t),
+      before = search.state.calls.length;
+    await expect(
+      a.runner.tool(run, lease, config, 'long-query', 'web_search', { query: '字'.repeat(129) }),
+    ).rejects.toThrow('请缩短关键词');
+    await expect(
+      a.runner.tool(run, lease, config, 'long-range', 'web_search', {
+        query: '字'.repeat(112),
+        timeRange: 'week',
+      }),
+    ).rejects.toThrow('请缩短关键词');
+    expect(search.state.calls).toHaveLength(before);
+    expect(await f.database.searchRequest.count({ where: { runId: run.id } })).toBe(0);
   });
   it('发布后调价不会改写已提交批次的单价，搜索和阅读上限生效', async () => {
     await settings({ ...defaultSearchConfig, enabled: true, creditsPerSearch: '2', maxPages: 1 });

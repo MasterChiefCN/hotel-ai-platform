@@ -3196,12 +3196,12 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   await page.getByRole('tab', { name: '联网搜索', exact: true }).click();
   const searchFixture = (await (await page.request.get('http://127.0.0.1:43401')).json())
     .searchFixture;
-  await page.getByLabel('Tavily API Key', { exact: true }).fill(searchFixture.apiKey);
+  await page.getByLabel('DeepSeek API Key', { exact: true }).fill(searchFixture.apiKey);
   await page.getByRole('switch', { name: '启用联网搜索', exact: true }).click();
   await page.getByLabel('每次搜索积分', { exact: true }).fill('1');
   await page.getByRole('button', { name: '保存联网搜索配置', exact: true }).click();
   await expect(page.getByText('联网搜索配置已保存', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Tavily API Key', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('DeepSeek API Key', { exact: true })).toHaveValue('');
   await page.screenshot({ path: testInfo.outputPath('agent-search-settings.png'), fullPage: true });
   const context = await browser.newContext(),
     user = await context.newPage();

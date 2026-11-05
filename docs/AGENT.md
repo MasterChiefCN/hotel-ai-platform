@@ -58,7 +58,9 @@ Worker 通过专用 BullMQ 队列调度，数据库状态/租约决定执行权�
 
 ## 联网搜索与来源
 
-管理后台「智能助手 → 联网搜索」配置 Tavily API Key、启停、每次搜索积分（非负、最多两位小数，0 表示免费）、每批次最多搜索次数（默认 3，最高 10）、每次搜索最多尝试阅读页数（默认 3，最高 5，可设 0）。密钥按配置版本认证加密，留空保留、停用后可清除，不回显。保存直接生效，不重复输入管理员密码；助手配置仍须开放 web_search/read_webpage 并发布。升级前已有的工具白名单不会自动扩大。
+管理后台「智能助手 → 联网搜索」配置 DeepSeek API Key、启停、每次搜索积分（非负、最多两位小数，0 表示免费）、每批次最多搜索次数（默认 3，最高 10）、每次搜索最多尝试阅读页数（默认 3，最高 5，可设 0）。密钥按配置版本认证加密，留空保留、停用后可清除，不回显。保存直接生效，不重复输入管理员密码；助手配置仍须开放 web_search/read_webpage 并发布。已有的工具白名单不会自动扩大。
+
+web_search 调用 Search，固定 count=5、need_content=false，优先用 summary，空摘要回退 snippet；date 作为真实发布日期，未知时为空。关键词最多128个Unicode字符；timeRange=day/week/month/year 分别转换为最近1/7/30/365天的 after:YYYY-MM-DD 条件，日期以批次创建时刻的北京时间为基准、按日边界计算，非精确小时窗口。时间条件占17字符，指定范围时关键词最多111字符，超长在本地拒绝，不截断或调用上游；转换后的关键词参与缓存指纹。read_webpage 将本任务的来源ID解析为URL后调用 Fetch，读取单页Markdown正文，不将搜索摘要冒充正文。供应商网页标题可能为空，引用仍以原搜索来源及编号为准。默认不发送用户IP或额外用户原话给搜索服务。
 
 用户输入区提供默认关闭的「联网搜索」，每条要求单独传递；服务端固定本批次的搜索配置与单价。关闭时不向规划模型提供搜索/阅读工具，模型错误请求也无法执行。执行步骤显示真实搜索与阅读状态，结果保留网页标题、HTTPS 链接、供应商提供的发布日期（缺失时不猜测）、检索时间和稳定引用编号。编号为每次请求预留五个位置，可能不连续；刷新、继续创作不重排旧编号。对话和文案中的 [编号] 可点击，未找到对应真实来源的编号只作普通文字显示。界面最多展示最近 300 次成功搜索的来源，规划上下文只附最近 20 项来源索引。
 
@@ -68,11 +70,13 @@ SearchRequest 是独立搜索结算凭据，成功结果、计价、实扣、免
 
 停止阻止后续工具，已派发的成功搜索仍保存结果并按原价结算。配置停用、工具撤回、会话失效、酒店资料版本变化在派发前复核；调价只影响新批次，当前降低次数上限会约束后续调用。改密钥后旧批次仍使用所锁版本，若旧 Key 已失效则明确失败，不自动换 Key 重试。Worker 中断时已保存的结果复用；同批次已失败、无结果或中断的相同查询沿用原状态，更换工具调用 ID 也不会自动重试；没有保存结果的在途搜索/阅读记失败且不自动重发，平台承担可能发生的上游费用，不扣用户搜索积分。模型异常按失败免收规则结束，不再占用用户任务名额。
 
-搜索和正文使用 Tavily 固定 https://api.tavily.com/search 与 /extract，通过现有公网 DNS 检查、IP 固定、拒绝重定向、20 秒总时限及 1 MiB 响应限制。正文仅接受本任务来源 ID，不接受任意 URL；结果过滤脚本、凭据、私网/本地域名、HTTP 及非标准端口。正文只作为不可信外部证据，不授权额外工具或长期记忆写入；长期资料必须来自用户原话，联网批次还须用户明确要求保存。搜索资料按用户/任务隔离并加密，原文不进入日志或后台列表。正文截取最多 6000 字符、摘要最多 900 字符；不具备登录网站或操作外部页面的功能。
+搜索和正文使用 DeepSeek 固定 https://api.deepseek.com/v1/tools/search 与 /v1/tools/fetch，使用Bearer鉴权，通过现有公网 DNS 检查、IP 固定、拒绝重定向、20 秒总时限及 1 MiB 响应限制。正文仅接受本任务来源 ID，不接受任意 URL；结果过滤脚本、凭据、私网/本地域名、HTTP 及非标准端口，URL最长8192字符。正文只作为不可信外部证据，不授权额外工具或长期记忆写入；长期资料必须来自用户原话，联网批次还须用户明确要求保存。搜索资料按用户/任务隔离并加密，原文不进入日志或后台列表。正文截取最多 6000 字符、摘要最多 900 字符；不具备登录网站或操作外部页面的功能。
+
+鉴权失败、供应商余额不足、抓取被拒绝/无正文、限流与超时返回脱敏原因。429、超时或5xx不自动重发，不在新工具调用ID下绕过失败记录；抓取失败可继续使用原摘要并注明。DeepSeek Search/Fetch 分别按成功请求收费，供应商抓取费由平台承担，不能增加用户阅读扣费。当前官方单价均为每1000次成功请求5元（2026-11-05核查），上线时以官方最新价格为准。
 
 接口新增 GET/PATCH /api/v1/admin/agent/search/settings、GET /api/v1/admin/agent/search/requests，沿用管理员会话、CSRF、限流、revision 与审计。用户沿用原任务/SSE 接口，catalog 提供 searchEnabled、提交增加 webSearch，detail 增加真实 sources。搜索配置与费用独立于模型渠道。
 
-协议依据：[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)。普通 CI 使用本机 HTTP 供应商夹具和真实 Pi 循环，不访问真实付费搜索。部署需第二十三份迁移 202611020002_agent_search，新增 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，总计 68 张业务表，并统一更新 API/Worker/两个前端；默认搜索未启用，管理员自行配置真实 Key 后启用。
+协议依据：[DeepSeek指南](https://api-docs.deepseek.com/zh-cn/guides/search/)、[Search](https://api-docs.deepseek.com/zh-cn/api/search/)、[Fetch](https://api-docs.deepseek.com/zh-cn/api/fetch/)。普通 CI 使用本机 HTTP 供应商夹具和真实 Pi 循环，不访问真实付费搜索。搜索表沿用 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，本次替换不增加数据库表、字段或迁移。按用户要求仅支持全新开发环境部署，不提供旧供应商配置/在途任务兼容；重建后执行完整迁移链并同步更新服务端和两端，管理员填写真实DeepSeek Key后启用，默认搜索关闭。
 
 ## 积分、容量与上限
 

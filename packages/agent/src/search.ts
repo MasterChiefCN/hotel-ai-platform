@@ -7,18 +7,44 @@ import { UpstreamError } from '../../providers/src/transport';
 import type { AgentPlatform } from './service';
 import { fail, parse } from './service';
 import { defaultSearchConfig, searchConfigSchema, searchSettingsSchema } from './search-config';
+import { buildSearchQuery, type WebSearchInput } from './search-query';
 import {
-  TavilyTransport,
+  DeepSeekSearchTransport,
   parseSearchResponse,
-  parseExtractResponse,
+  parseFetchResponse,
   type SearchResult,
 } from './search-transport';
 
 type Tx = Prisma.TransactionClient;
+function upstreamMessage(code: string | null) {
+  switch (code?.replace(/^SEARCH_/, '')) {
+    case 'HTTP_400':
+      return 'DeepSeek请求参数无效，请调整搜索关键词';
+    case 'HTTP_401':
+      return 'DeepSeek API Key无效，请联系管理员检查联网搜索配置';
+    case 'HTTP_402':
+      return 'DeepSeek账户余额不足，请联系管理员充值';
+    case 'HTTP_403':
+      return '网页抓取被DeepSeek安全策略拒绝';
+    case 'HTTP_404':
+    case 'PAGE_UNAVAILABLE':
+      return '未能取得可用网页正文';
+    case 'HTTP_429':
+      return 'DeepSeek请求过于频繁，请稍后发起新的请求';
+    case 'HTTP_408':
+    case 'HTTP_504':
+    case 'TIMEOUT':
+      return 'DeepSeek请求超时';
+    case 'INVALID_RESPONSE':
+      return 'DeepSeek返回格式无效';
+    default:
+      return '未取得可用联网结果';
+  }
+}
 export class AgentSearch {
   constructor(
     readonly p: AgentPlatform,
-    readonly transport = new TavilyTransport(),
+    readonly transport = new DeepSeekSearchTransport(),
   ) {}
   async current(db: Tx | typeof this.p.db = this.p.db) {
     const s = await db.searchSettings.findUnique({
@@ -101,7 +127,7 @@ export class AgentSearch {
           (old?.version.encryptedApiKey
             ? this.p.open<string>('search-key:' + old.version.id, old.version.encryptedApiKey)
             : '');
-      if (q.config.enabled && !key) fail('启用前请配置 Tavily API Key');
+      if (q.config.enabled && !key) fail('启用前请配置 DeepSeek API Key');
       const id = randomUUID();
       await tx.searchConfigVersion.create({
         data: {
@@ -181,7 +207,7 @@ export class AgentSearch {
     if (r.status !== 'SUCCEEDED')
       return {
         status: r.status,
-        message: r.errorCode ?? '未取得可用搜索结果，不扣搜索积分',
+        message: upstreamMessage(r.errorCode) + '，本次不扣搜索积分',
         sources: [],
       };
     const content = this.p.open<SearchResult[]>('search:' + id, r.encryptedResult!);
@@ -214,16 +240,12 @@ export class AgentSearch {
     if (grants.reduce((sum, g) => sum + g.remaining - g.held, 0n) <= 0n)
       fail('可用积分已用完', 402);
   }
-  async search(
-    run: AgentRun,
-    lease: string,
-    step: AgentStep,
-    args: { query: string; timeRange?: string },
-  ) {
+  async search(run: AgentRun, lease: string, step: AgentStep, args: WebSearchInput) {
+    const query = buildSearchQuery(args, run.createdAt);
     const hash = createHash('sha256')
       .update(
         JSON.stringify({
-          query: args.query.trim().toLowerCase(),
+          query: query.toLowerCase(),
           timeRange: args.timeRange ?? null,
         }),
       )
@@ -287,16 +309,9 @@ export class AgentSearch {
       errorCode: string | null = null;
     try {
       const raw = await this.transport.call('search', prepared.policy!.key, {
-        query: args.query,
-        search_depth: 'basic',
-        max_results: 5,
-        topic: 'general',
-        include_answer: false,
-        include_raw_content: false,
-        include_images: false,
-        include_published_date: true,
-        auto_parameters: false,
-        ...(args.timeRange ? { time_range: args.timeRange } : {}),
+        query,
+        count: 5,
+        need_content: false,
       });
       results = parseSearchResponse(raw);
     } catch (e) {
@@ -386,20 +401,16 @@ export class AgentSearch {
         };
       fail('此网页未能读取，沿用搜索摘要，不重复请求');
     }
-    let content = '';
+    let content = '',
+      errorCode: string | null = null;
     try {
-      content = parseExtractResponse(
-        await this.transport.call('extract', prepared.policy!.key, {
-          urls: [prepared.source.url],
-          extract_depth: 'basic',
-          format: 'text',
-          include_images: false,
-          include_favicon: false,
+      content = parseFetchResponse(
+        await this.transport.call('fetch', prepared.policy!.key, {
+          url: prepared.source.url,
         }),
-        prepared.source.url,
       );
-    } catch {
-      /* A failed read adds no fee. */
+    } catch (e) {
+      errorCode = e instanceof UpstreamError ? e.code : 'NETWORK_ERROR';
     }
     const page = prepared.page!;
     await this.p.db.$transaction(async (tx) => {
@@ -414,7 +425,7 @@ export class AgentSearch {
       });
       await this.p.touch(tx, run.taskId);
     });
-    if (!content) fail('网页无法读取，可使用搜索摘要并注明');
+    if (!content) fail(upstreamMessage(errorCode) + '，可使用搜索摘要并注明');
     return { sourceId, untrustedExternalData: true, content };
   }
 }

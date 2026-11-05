@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { agentTools, type AgentConfig } from '../../contracts/src/agent';
 import { sceneSchema } from '../../operations/src/templates';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
+import { webSearchSchema } from './search-query';
 
 export const configSchema = z
   .object({
@@ -59,12 +60,7 @@ export const memorySchema = z
   })
   .strict();
 export const toolSchemas = {
-  web_search: z
-    .object({
-      query: text(300).min(2),
-      timeRange: z.enum(['day', 'week', 'month', 'year']).optional(),
-    })
-    .strict(),
+  web_search: webSearchSchema,
   read_webpage: z.object({ sourceId: z.string().regex(/^[\da-f-]{36}:\d{1,2}$/) }).strict(),
   read_profile: z.object({}).strict(),
   find_materials: z

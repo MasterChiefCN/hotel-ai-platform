@@ -1,9 +1,9 @@
 import { createServer } from 'node:http';
 import { UpstreamError } from '../../packages/providers/src/transport';
-import type { TavilyTransport } from '../../packages/agent/src/search-transport';
+import type { DeepSeekSearchTransport } from '../../packages/agent/src/search-transport';
 export async function testSearch() {
   const state = {
-    key: 'fixture-tavily-secret',
+    key: 'fixture-deepseek-secret',
     status: 200,
     invalid: false,
     hold: null as Promise<void> | null,
@@ -11,16 +11,21 @@ export async function testSearch() {
       {
         title: '杭州文旅公开活动',
         url: 'https://www.example.com/events',
-        content: '周末文旅活动测试资料，仅供测试。',
-        published_date: '2026-11-01',
+        summary: '周末文旅活动测试资料，仅供测试。',
+        snippet: '文旅活动测试摘要。',
+        content: '',
+        date: '2026-11-01T00:00:00+00:00',
       },
       {
         title: '杭州旅游信息',
         url: 'https://www.example.com/travel',
-        content: '本地旅游信息测试摘要。',
-        published_date: null,
+        summary: '本地旅游信息测试摘要。',
+        snippet: '本地旅游信息。',
+        content: '',
+        date: null,
       },
     ],
+    page: { title: '活动详情', content: '# 活动详情\n\n以主办方公布时间为准。' },
     calls: [] as { endpoint: string; key: string | undefined; body: Record<string, unknown> }[],
   };
   const server = createServer(async (req, res) => {
@@ -35,25 +40,18 @@ export async function testSearch() {
       JSON.stringify(
         state.invalid
           ? { bad: true }
-          : req.url === '/search'
+          : req.url === '/v1/tools/search'
             ? { results: state.results }
-            : {
-                results: [
-                  {
-                    url: (body.urls as string[])[0],
-                    raw_content: '活动详情测试正文：以主办方公布时间为准。',
-                  },
-                ],
-              },
+            : state.page,
       ),
     );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('fixture port');
-  const transport: TavilyTransport = {
+  const transport: DeepSeekSearchTransport = {
     call: async (endpoint, key, body) => {
-      const response = await fetch('http://127.0.0.1:' + address.port + '/' + endpoint, {
+      const response = await fetch('http://127.0.0.1:' + address.port + '/v1/tools/' + endpoint, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
