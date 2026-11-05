@@ -9,7 +9,7 @@ import type { GenerationView } from '../../packages/contracts/src/generation';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { UpstreamError } from '../../packages/providers/src/transport';
-import { monthEnd } from '../../packages/billing/src/calendar';
+import { periodEnd } from '../../packages/contracts/src/subscription-policy';
 type Agent = ReturnType<typeof request.agent>;
 describe('文本/图片网关、完成后结算、任务及私有素材（真实 API/数据库/上游）', () => {
   let f: Awaited<ReturnType<typeof testApplication>>;
@@ -51,7 +51,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         code: `cap_${suffix}`,
         name: '封顶测试',
         enabled: true,
-        monthlyCredits: '1',
+        periodCredits: '1',
         priceMinor: '100',
       })
     ).body;
@@ -60,7 +60,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       await mutate(client, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, {
@@ -97,7 +97,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         code: 'generation',
         name: '生成测试套餐',
         enabled: true,
-        monthlyCredits: '100000',
+        periodCredits: '100000',
         priceMinor: '1500',
       })
     ).body[0];
@@ -106,7 +106,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         await mutate(agent, '/billing/orders', {
           planVersionId: plan.versions[0].id,
           idempotencyKey: randomUUID(),
-          acceptCalendarMonth: true,
+          acceptBillingRules: true,
         })
       ).body;
       await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, {
@@ -312,7 +312,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect((await capped.client.get('/api/v1/billing/summary')).body).toMatchObject({
       available: '0',
       held: '0',
-      monthUsed: '1',
+      periodUsed: '1',
     });
     await capped.client
       .get(`/api/v1/generations/assets/${result.assets[0]!.id}/download`)
@@ -645,7 +645,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     ).toBe(1);
     const after = (await user.get('/api/v1/billing/summary')).body;
     expect(after.available).toBe(before.available);
-    expect(after.monthUsed).toBe(before.monthUsed);
+    expect(after.periodUsed).toBe(before.periodUsed);
   });
   it('写入原图后丢失保存应答，恢复原图及缩略图且不重调模型', async () => {
     const r = await create(user, imageId);
@@ -671,7 +671,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         code: 'tiny',
         name: '小额测试套餐',
         enabled: true,
-        monthlyCredits: '1',
+        periodCredits: '1',
         priceMinor: '100',
       })
     ).body;
@@ -680,7 +680,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       await mutate(stranger, '/billing/orders', {
         planVersionId: tiny.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, {
@@ -771,9 +771,9 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       }
     },
   );
-  it('排队请求跨月后不能再用旧批次发起调用', async () => {
+  it('排队请求到期后不能再用旧批次发起调用', async () => {
     const r = await create();
-    const later = new Date(monthEnd(new Date()).getTime() + 1000);
+    const later = new Date(periodEnd(new Date()).getTime() + 1000);
     await f.database.session.updateMany({
       where: { userId, revokedAt: null },
       data: { expiresAt: new Date(later.getTime() + 86400000) },

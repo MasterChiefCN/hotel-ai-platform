@@ -6,7 +6,7 @@ import type { AuthRequest } from '../../apps/api/src/modules/identity/security.s
 import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
 import { fixturePassword, testApplication } from '../support/application';
 import { Credits, lockAccount } from '../../packages/billing/src/credits';
-import { monthEnd } from '../../packages/billing/src/calendar';
+import { periodEnd } from '../../packages/contracts/src/subscription-policy';
 import {
   confirmOrder,
   createOrder,
@@ -15,7 +15,7 @@ import {
 } from '../../packages/billing/src/subscriptions';
 type Agent = ReturnType<typeof request.agent>;
 
-describe('套餐、自然月订阅及个人积分事务', () => {
+describe('套餐、30 天订阅及个人积分事务', () => {
   let f: Awaited<ReturnType<typeof testApplication>>;
   let admin: Agent;
   let user: Agent;
@@ -73,7 +73,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       code: 'starter',
       name: '入门套餐',
       enabled: true,
-      monthlyCredits: '100',
+      periodCredits: '100',
       priceMinor: '1500',
     };
     await mutate(user, '/admin/billing/plans', fields, 403);
@@ -82,7 +82,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     planId = plans[0].id;
     versionId = plans[0].versions[0].id;
     expect(plans[0].versions[0]).toMatchObject({
-      monthlyCredits: '100',
+      periodCredits: '100',
       priceMinor: '1500',
       currency: 'CNY',
     });
@@ -90,7 +90,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       code: 'advanced',
       name: '进阶套餐',
       enabled: true,
-      monthlyCredits: '1000',
+      periodCredits: '1000',
       priceMinor: '3000',
     });
     await user.get('/api/v1/admin/billing/orders').expect(403);
@@ -101,7 +101,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       code: 'unlisted',
       name: '未上架套餐',
       enabled: false,
-      monthlyCredits: '50',
+      periodCredits: '50',
       priceMinor: '500',
     });
     const response = await agent().get('/api/v1/public/billing/plans').expect(200);
@@ -115,10 +115,11 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       'versions',
     ]);
     expect(Object.keys(response.body[0].versions[0]).sort()).toEqual([
+      'billingDays',
       'createdAt',
       'currency',
       'id',
-      'monthlyCredits',
+      'periodCredits',
       'priceMinor',
       'version',
     ]);
@@ -132,15 +133,15 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     await mutate(
       agent(),
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'anonymous_order', acceptCalendarMonth: true },
+      { planVersionId: versionId, idempotencyKey: 'anonymous_order', acceptBillingRules: true },
       401,
     );
   });
-  it('订阅申请要求确认自然月规则，只创建待确认订单，不发积分且不能伪造价格或用户', async () => {
+  it('订阅申请要求确认 30 天规则，只创建待确认订单，不发积分且不能伪造价格或用户', async () => {
     await mutate(
       user,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'initial_order', acceptCalendarMonth: false },
+      { planVersionId: versionId, idempotencyKey: 'initial_order', acceptBillingRules: false },
       400,
     );
     await mutate(
@@ -149,7 +150,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       {
         planVersionId: versionId,
         idempotencyKey: 'initial_order',
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
         amountMinor: '1',
         userId: otherId,
       },
@@ -159,14 +160,14 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       await mutate(user, '/billing/orders', {
         planVersionId: versionId,
         idempotencyKey: 'initial_order',
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     orderId = order.id;
     expect(order).toMatchObject({
       status: 'PENDING',
       amountMinor: '1500',
-      monthlyCredits: '100',
+      periodCredits: '100',
       userId,
     });
     expect(await f.database.creditGrant.count()).toBe(0);
@@ -179,7 +180,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
           await mutate(user, '/billing/orders', {
             planVersionId: versionId,
             idempotencyKey,
-            acceptCalendarMonth: true,
+            acceptBillingRules: true,
           })
         ).body.id,
       ).toBe(orderId);
@@ -192,7 +193,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       {
         planVersionId: advanced.versions[0].id,
         idempotencyKey: 'initial_order',
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       },
       409,
     );
@@ -225,7 +226,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     expect(s).toMatchObject({
       available: '100',
       held: '0',
-      subscription: { monthlyCredits: '100', planName: '入门套餐' },
+      subscription: { periodCredits: '100', planName: '入门套餐' },
     });
     expect((await f.database.user.findUniqueOrThrow({ where: { id: userId } })).platformRole).toBe(
       'USER',
@@ -239,7 +240,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
         {
           name: '入门套餐',
           enabled: true,
-          monthlyCredits: '120',
+          periodCredits: '120',
           priceMinor: '1800',
           expectedVersion: 1,
         },
@@ -248,34 +249,31 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       )
     ).body;
     const versions = plans.find((p: { id: string }) => p.id === planId).versions;
-    expect(versions.map((v: { monthlyCredits: string }) => v.monthlyCredits)).toEqual([
-      '120',
-      '100',
-    ]);
+    expect(versions.map((v: { periodCredits: string }) => v.periodCredits)).toEqual(['120', '100']);
     const s = (await user.get('/api/v1/billing/summary')).body;
-    expect(s.subscription).toMatchObject({ monthlyCredits: '100', priceMinor: '1500' });
+    expect(s.subscription).toMatchObject({ periodCredits: '100', priceMinor: '1500' });
     await mutate(
       stranger,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'old_version_order', acceptCalendarMonth: true },
+      { planVersionId: versionId, idempotencyKey: 'old_version_order', acceptBillingRules: true },
       409,
     );
     await expect(
-      f.database.planVersion.update({ where: { id: versionId }, data: { monthlyCredits: 200n } }),
+      f.database.planVersion.update({ where: { id: versionId }, data: { periodCredits: 200n } }),
     ).rejects.toThrow('immutable');
     versionId = versions[0].id;
     const publicPlan = (await agent().get('/api/v1/public/billing/plans')).body.find(
       (p: { id: string }) => p.id === planId,
     );
     expect(publicPlan.versions).toHaveLength(1);
-    expect(publicPlan.versions[0]).toMatchObject({ priceMinor: '1800', monthlyCredits: '120' });
+    expect(publicPlan.versions[0]).toMatchObject({ priceMinor: '1800', periodCredits: '120' });
     await mutate(
       admin,
       `/admin/billing/plans/${planId}`,
       {
         name: '入门套餐',
         enabled: true,
-        monthlyCredits: '120',
+        periodCredits: '120',
         priceMinor: '1800',
         expectedVersion: 1,
       },
@@ -283,37 +281,35 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       'patch',
     );
   });
-  it('下个月续订提前付费，本期积分不重置；下月额度不提前可用，不允许重复预购或立即换套餐', async () => {
+  it('下个月续订提前付费，本期积分不重置；下月额度不提前可用，不允许重复预购，升级付款前保持原权益', async () => {
     const renewed = (
       await mutate(user, '/billing/orders', {
         planVersionId: versionId,
         idempotencyKey: 'renew_next_month',
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await mutate(admin, `/admin/billing/orders/${renewed.id}/confirm`, manual('1800'));
     const s = (await user.get('/api/v1/billing/summary')).body;
     expect(s.available).toBe('100');
-    expect(s.subscription.nextPeriod.monthlyCredits).toBe('120');
+    expect(s.subscription.nextPeriod.periodCredits).toBe('120');
     await mutate(
       user,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'extra_next_month', acceptCalendarMonth: true },
+      { planVersionId: versionId, idempotencyKey: 'extra_next_month', acceptBillingRules: true },
       409,
     );
     const advanced = (await user.get('/api/v1/billing/plans')).body.find(
       (p: { code: string }) => p.code === 'advanced',
     );
-    await mutate(
-      user,
-      '/billing/orders',
-      {
-        planVersionId: advanced.versions[0].id,
-        idempotencyKey: 'change_plan_now',
-        acceptCalendarMonth: true,
-      },
-      409,
-    );
+    const upgrade = await mutate(user, '/billing/orders', {
+      planVersionId: advanced.versions[0].id,
+      idempotencyKey: 'change_plan_now',
+      acceptBillingRules: true,
+    });
+    expect(upgrade.body.kind).toBe('UPGRADE');
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('100');
+    await mutate(user, `/billing/orders/${upgrade.body.id}/cancel`, {});
   });
   it('待确认申请可取消，下架阻止新申请；过期未付订单不能开通', async () => {
     const create = await tx((t) =>
@@ -328,7 +324,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       {
         name: '入门套餐',
         enabled: false,
-        monthlyCredits: '120',
+        periodCredits: '120',
         priceMinor: '1800',
         expectedVersion: 2,
       },
@@ -338,7 +334,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     await mutate(
       stranger,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'disabled_new_order', acceptCalendarMonth: true },
+      { planVersionId: versionId, idempotencyKey: 'disabled_new_order', acceptBillingRules: true },
       409,
     );
     const past = new Date(Date.now() - 3600000);
@@ -348,7 +344,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       {
         name: '入门套餐',
         enabled: true,
-        monthlyCredits: '120',
+        periodCredits: '120',
         priceMinor: '1800',
         expectedVersion: 2,
       },
@@ -372,9 +368,9 @@ describe('套餐、自然月订阅及个人积分事务', () => {
         data: {
           planId,
           version: 3,
-          monthlyCredits: 100n,
+          periodCredits: 100n,
           priceMinor: 1n,
-          billingMonths: 12,
+          billingDays: 365,
           entitlements: {},
         },
       }),
@@ -429,7 +425,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       },
     });
   }
-  it('月度用量只累计本人当月实际结算，发放、冻结、释放和其他用户不算消费', async () => {
+  it('本期用量只累计本人当前有效批次实际结算，发放、冻结、释放和其他用户不算消费', async () => {
     const id = await account();
     const now = new Date();
     const end = new Date(now.getTime() + 40 * 86400000);
@@ -441,15 +437,15 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     expect(await service.summary(id)).toMatchObject({
       available: '50',
       held: '50',
-      monthUsed: '0',
+      periodUsed: '0',
     });
     await engine.settle(id, req.id, 30n);
     expect(await service.summary(id)).toMatchObject({
       available: '70',
       held: '0',
-      monthUsed: '30',
+      periodUsed: '30',
     });
-    expect((await user.get('/api/v1/billing/summary')).body.monthUsed).toBe('0');
+    expect((await user.get('/api/v1/billing/summary')).body.periodUsed).toBe('0');
   });
   it('生成后并发结算不超支，无 HOLD/RELEASE 流水，同一实际消费只扣一次', async () => {
     const id = await account();
@@ -491,7 +487,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     expect(await f.app.get(BillingService).summary(id)).toMatchObject({
       available: '0',
       held: '0',
-      monthUsed: '100',
+      periodUsed: '100',
     });
     const alreadyRunning = await aiRequest(id);
     expect(await tx((client) => credits.charge(id, alreadyRunning.id, 70n, client))).toMatchObject({
@@ -512,9 +508,9 @@ describe('套餐、自然月订阅及个人积分事务', () => {
   it('剩一分而实际两分只扣一分，下月恢复额度且旧请求重试不追扣免收差额', async () => {
     const id = await account();
     const now = new Date();
-    const nextMonth = monthEnd(now);
+    const nextMonth = periodEnd(now);
     const current = await grant(id, 1n, new Date(now.getTime() - 1000), nextMonth);
-    const future = await grant(id, 100n, nextMonth, monthEnd(nextMonth));
+    const future = await grant(id, 100n, nextMonth, periodEnd(nextMonth));
     const req = await aiRequest(id);
     const credits = new Credits(f.database);
     expect(await tx((client) => credits.charge(id, req.id, 2n, client))).toMatchObject({
@@ -528,7 +524,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     expect(await f.app.get(BillingService).summary(id)).toMatchObject({
       available: '0',
       held: '0',
-      monthUsed: '1',
+      periodUsed: '1',
     });
     vi.useFakeTimers({ toFake: ['Date'] });
     const later = new Date(nextMonth.getTime() + 1000);
@@ -589,7 +585,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     expect(await f.app.get(BillingService).summary(id)).toMatchObject({
       available: '10',
       held: '0',
-      monthUsed: '90',
+      periodUsed: '90',
     });
   });
   it('零费率直接记零结算，不冻结最小积分；非法实际金额及无效凭据由服务和 SQL 拒绝', async () => {
@@ -722,10 +718,10 @@ describe('套餐、自然月订阅及个人积分事务', () => {
         .status,
     ).toBe('RELEASED');
   });
-  it('自然月首期、预购下月、到期补跑：旧额度作废，新额度自动可用且不重复发放', async () => {
+  it('30 天首期、预购下期、到期补跑：旧额度作废，新额度自动可用且不重复发放', async () => {
     const id = await account();
     const january = new Date('2028-01-15T02:00:00Z');
-    const boundary = new Date('2028-01-31T16:00:00Z');
+    const boundary = periodEnd(january);
     const order = await tx((t) => createOrder(t, id, versionId, 'calendar_january', january));
     expect(order.endsAt.toISOString()).toBe(boundary.toISOString());
     await tx((t) => confirmOrder(t, order.id, adminId, 'test', january));
@@ -740,7 +736,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
     expect(grants).toHaveLength(2);
     expect(grants[0]?.remaining).toBe(0n);
     expect(grants[1]?.remaining).toBe(120n);
-    expect(grants[1]?.expiresAt.toISOString()).toBe('2028-02-29T16:00:00.000Z');
+    expect(grants[1]?.expiresAt.toISOString()).toBe(periodEnd(boundary).toISOString());
     await maintainBilling(f.database, new Date('2028-03-31T16:00:00Z'));
     expect((await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).status).toBe(
       'EXPIRED',
@@ -786,7 +782,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
       await mutate(stranger, '/billing/orders', {
         planVersionId: versionId,
         idempotencyKey: 'http_refund_order',
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await mutate(admin, `/admin/billing/orders/${order.id}/confirm`, manual('1800'));
@@ -803,7 +799,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
   it('清理任务停机也不能消费已过期积分，退款下月套餐不会清零本月余额', async () => {
     const id = await account();
     const before = new Date('2028-01-15T00:00:00Z');
-    const after = new Date('2028-01-31T16:00:00Z');
+    const after = periodEnd(before);
     await grant(id, 100n, before, after);
     const req = await aiRequest(id);
     await expect(new Credits(f.database).reserve(id, req.id, 1n, () => after)).rejects.toThrow(
@@ -894,7 +890,7 @@ describe('套餐、自然月订阅及个人积分事务', () => {
         code: 'revoked_plan',
         name: '撤销测试',
         enabled: true,
-        monthlyCredits: '100',
+        periodCredits: '100',
         priceMinor: '1500',
       }),
     ).rejects.toThrow('会话已变化');

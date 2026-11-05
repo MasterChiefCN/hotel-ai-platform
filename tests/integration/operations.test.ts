@@ -96,7 +96,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
         code: 'operations',
         name: '运营测试',
         enabled: true,
-        monthlyCredits: '1000',
+        periodCredits: '1000',
         priceMinor: '100',
       })
     ).body[0];
@@ -104,7 +104,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       await write(user, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {

@@ -774,7 +774,7 @@ export default function FactoryPage() {
                 )}
                 {!summary?.subscription && (
                   <p className="muted">
-                    请先在<Link href="/dashboard/billing">订阅与积分</Link>开通本月套餐。
+                    请先在<Link href="/dashboard/billing">订阅与积分</Link>开通订阅套餐。
                   </p>
                 )}
               </section>

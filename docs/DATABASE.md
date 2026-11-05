@@ -1,5 +1,7 @@
 # 数据库设计
 
+第二十八份迁移 `202611050001_rolling_subscriptions` 改为固定 30 天，仅支持空开发库重建，不迁移旧自然月权益。PlanVersion 使用 periodCredits/billingDays=30，Subscription 删除月初锚点；SubscriptionPeriod.terminatedAt 标记升级提前结束；CreditGrant.revokedAt 标记撤销。CreditAccount、批次、模型及搜索请求保存 creditEpoch，升级时隔离旧请求。Order.kind/basePeriodId 锁定购买动作/目标周期，原 startsAt/endsAt 为不可变下单预览；实际排期来自关联周期，顺延追加审计。SQL 校验 720 小时、不重叠、批次与周期一致和请求 epoch 不可改写。表数仍为 68。
+
 第二十七份追加迁移 `202611030002_generation_failure_policy` 增加 AiRequest.failureHandledAt/failureRefundedCredits，记录失败免收及补偿，约束非负、仅失败可关闭且不可复活；原结算凭据、账本及用量不改写。AgentRun.retryStepId 以同用户外键关联原失败步骤，校验同任务/工具范围且不可改写；活跃唯一索引去掉 RECONCILIATION。表数仍为 68，旧请求由更新后 Worker 分批收敛。先停止旧 API/Worker、应用迁移，再统一更新服务端和两端。
 
 第二十六份追加迁移 `202611030001_agent_logo` 为 AgentMemory 增加可空 logoMaterialId，并以 (logoMaterialId,userId) 复合外键关联 Material(id,userId)，阻止跨账号引用，删除/更新源身份受 RESTRICT 保护。仅引用现有文件，不新增表，已有记忆/历史不回填或改写。Logo 更换沿用记忆 revision 及当前账号/素材锁，活跃请求通过 RequestMaterial 保护源文件，解除关联不删文件。当前共二十六份迁移、68 张表，部署前先停旧 API/Worker。
@@ -77,13 +79,13 @@ User 是业务数据和计费归属边界。当前共 68 张业务表。每个�
 - 用户名必填且小写唯一，邮箱可为空；平台角色只允许 USER/ADMIN。注册不创建任何组织或酒店。
 - EmailVerification 保存有用途/密码摘要/策略版本绑定的验证码 HMAC 和尝试次数；SMTP 密码仅保存认证加密密文，所有开关变更递增 PlatformSettings.authPolicyVersion。
 - 同一用户只允许一个 ACTIVE/PAST_DUE 订阅（部分唯一索引）。
-- 一个订阅同一 startsAt 只能有一个未撤销周期，每个周期只能产生一个发放批次；退款周期以 voidedAt 保留，允许重新购买对应月度周期。
+- 一个订阅同一 startsAt 只能有一个未退款且未提前终止的周期，每个周期只能产生一个发放批次；退款周期以 voidedAt 保留，允许重新购买对应月度周期。
 - CreditGrant.sourceKey、CreditLedger.operationKey、PaymentEvent(provider,eventId)、OutboxEvent.dedupeKey 保证各自操作幂等。
 - 请求幂等范围为用户；同 key 不同 payloadHash 的冲突由服务层处理。
 - remaining 包含 held；必须 0 ≤ held ≤ remaining ≤ amount。跨表分配之和由共用计费核心在个人账户锁内维护，见 BILLING.md。
 - 缓存 Token 是输入 Token 子集，不能重复计算；缺失实际用量或成本保留 NULL。
 - 流水、审计、支付事件、套餐和价格版本只追加。SQL 触发器阻止 UPDATE/DELETE；订单金额/用户/版本/幂等键/周期快照禁止改写。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
-- 套餐仅 CNY 月付，周期以北京时间自然月结束；SubscriptionPeriod.planVersionId 固定该期权益，续订采用新版本不会改变本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
+- 套餐仅 CNY，周期固定 720 小时；SubscriptionPeriod.planVersionId 固定该期权益，续订采用新版本不会改变本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
 - 模型能力和价格 JSON 通过共享 Zod 校验；套餐当前仅月度积分和价格，entitlements.schemaVersion=1，其他模型权限以后接入。生成网关已实现锁定价格版本、实际用量计价和单次执行。
 
 ## 全新安装基线
@@ -99,7 +101,7 @@ User 是业务数据和计费归属边界。当前共 68 张业务表。每个�
 
 ## 下一阶段还需落实
 
-账号/SMTP、邮箱找回密码、套餐订阅、自然月发放/到期、冻结/结算/释放/人工核对状态、用户模型网关与图片 Outbox、微信 Native 和交易对账已实现。账务服务锁个人账户，限制同一有效订阅、同套餐连续续订及唯一周期发放。后续仍需：邮箱变更、在线退款和供应商账单自动对账。
+账号/SMTP、邮箱找回密码、套餐订阅、30 天发放/到期、冻结/结算/释放/人工核对状态、用户模型网关与图片 Outbox、微信 Native 和交易对账已实现。账务服务锁个人账户，限制同一有效订阅、同套餐连续续订及唯一周期发放。后续仍需：邮箱变更、在线退款和供应商账单自动对账。
 
 新增 202610230004_storage：StorageSettings 单例、加密凭据与配置 revision、有效期/启用前提约束；Asset.storageDriver 区分本地/COS，已有记录标为 cos、新增默认 local。
 

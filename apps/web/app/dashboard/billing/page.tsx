@@ -132,13 +132,13 @@ export default function Billing() {
               {subscription ? (
                 <>
                   <p className="subscription-price">
-                    ¥{yuan(subscription.priceMinor).replace(/\.00$/, '')} / 月 ·{' '}
-                    {number(subscription.monthlyCredits)} 积分 / 月
+                    ¥{yuan(subscription.priceMinor).replace(/\.00$/, '')} / 30 天 ·{' '}
+                    {number(subscription.periodCredits)} 积分 / 30 天
                   </p>
                   <small>本期至 {date(subscription.endsAt)}（北京时间）</small>
                 </>
               ) : (
-                <p className="muted">选择月度套餐，开启更多可能。</p>
+                <p className="muted">选择订阅套餐，开启更多可能。</p>
               )}
             </div>
             <div className="renew-action">
@@ -147,13 +147,16 @@ export default function Billing() {
                   disabled={Boolean(subscription.nextPeriod) || Boolean(pending)}
                   onClick={() => openSubscription(subscription.planId)}
                 >
-                  {subscription.nextPeriod ? '下月已续订' : pending ? '申请待确认' : '续订下个月'}
+                  {subscription.nextPeriod ? '下期已续订' : pending ? '申请待确认' : '续订下一期'}
                 </button>
               ) : (
                 <Link href="/pricing" className="button">
                   选择套餐 <Icon name="arrow" size={17} />
                 </Link>
               )}
+              <Link href="/pricing" className="text-link">
+                查看升级套餐
+              </Link>
               <small>不自动扣费</small>
             </div>
           </div>
@@ -165,21 +168,22 @@ export default function Billing() {
                 <strong data-testid="available-credits">{number(summary.available)}</strong>
               </div>
               <div>
-                <span>本月已用</span>
-                <strong>{number(summary.monthUsed)}</strong>
+                <span>本期已用</span>
+                <strong>{number(summary.periodUsed)}</strong>
               </div>
               <div>
                 <span>冻结中</span>
                 <strong>{number(summary.held)}</strong>
               </div>
-              <small>月底未用完积分作废；下期额度需确认收款后生效。</small>
+              <small>本期未用完积分到期作废；已付下期在本期结束后生效。</small>
             </div>
           </div>
           {subscription?.nextPeriod && (
             <p className="next-period">
               下期：{subscription.nextPeriod.planName} ·{' '}
-              {number(subscription.nextPeriod.monthlyCredits)} 积分 ·{' '}
-              {date(subscription.nextPeriod.startsAt)} 生效
+              {number(subscription.nextPeriod.periodCredits)} 积分 ·{' '}
+              {date(subscription.nextPeriod.startsAt)} 生效，至{' '}
+              {date(subscription.nextPeriod.endsAt)} 到期
             </p>
           )}
         </div>
@@ -274,7 +278,13 @@ export default function Billing() {
                           <td>
                             {order.planName}
                             <small>
-                              {date(order.startsAt)} — {date(order.endsAt)}
+                              {order.scheduleConfirmed
+                                ? `${date(order.startsAt)} — ${date(order.endsAt)}`
+                                : order.kind === 'RENEW'
+                                  ? `预计 ${date(order.startsAt)} 生效，有效 30 天`
+                                  : '成功开通后有效 30 天'}
+                              {order.terminatedAt &&
+                                `（已于 ${date(order.terminatedAt)} 升级结束）`}
                             </small>
                           </td>
                           <td>¥{yuan(order.amountMinor)}</td>

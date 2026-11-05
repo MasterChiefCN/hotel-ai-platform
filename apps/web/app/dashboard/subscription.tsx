@@ -9,7 +9,7 @@ import {
   type OrderView,
   type PageResult,
 } from '../../../../packages/contracts/src/billing';
-import { monthEnd } from '../../../../packages/billing/src/calendar';
+import { isUpgrade, periodEnd } from '../../../../packages/contracts/src/subscription-policy';
 import Modal from '../modal';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
@@ -60,16 +60,19 @@ export default function Subscription({
     };
   }, [planId, revision]);
   const subscription = summary?.subscription;
+  const version = plan?.versions[0];
+  const upgrading = Boolean(
+    subscription && subscription.planId !== planId && version && isUpgrade(subscription, version),
+  );
   const blocked = pending
     ? '你已有待确认收款的申请，请先处理现有订单。'
-    : subscription?.nextPeriod
-      ? '你已续订下个月，无需重复申请。'
-      : subscription && subscription.planId !== planId
-        ? '当前仅支持续订同一套餐；更换套餐请等待本期订阅到期。'
+    : subscription && subscription.planId !== planId && !upgrading
+      ? '有效期内只能升级到价格更高且积分更多的套餐，降级请等待套餐到期。'
+      : subscription?.nextPeriod && !upgrading
+        ? '你已续订下一期，无需重复申请。'
         : '';
-  const version = plan?.versions[0];
-  const startsAt = subscription ? summary!.nextResetAt : undefined;
-  const endsAt = startsAt ? monthEnd(new Date(startsAt)).toISOString() : summary?.nextResetAt;
+  const startsAt = subscription && !upgrading ? subscription.endsAt : undefined;
+  const endsAt = startsAt ? periodEnd(new Date(startsAt)).toISOString() : undefined;
   async function submit() {
     if (!version || !accepted || blocked || busy) return;
     setBusy(true);
@@ -80,7 +83,7 @@ export default function Subscription({
       const order = await api<OrderView>('/billing/orders', 'POST', {
         planVersionId: version.id,
         idempotencyKey: key.current,
-        acceptCalendarMonth: accepted,
+        acceptBillingRules: accepted,
       });
       await onComplete(order, Boolean(capability?.wechat.enabled));
     } catch (cause) {
@@ -96,11 +99,13 @@ export default function Subscription({
     }
   }
   return (
-    <Modal title={subscription ? '确认续订' : '确认订阅'} onClose={onClose} busy={busy}>
-      <h2>{subscription ? '确认续订' : '确认订阅'}</h2>
-      <p className="muted">
-        {plan?.name ?? '正在查询套餐'} · {subscription ? '下个自然月' : '当前自然月'}
-      </p>
+    <Modal
+      title={upgrading ? '确认升级' : subscription ? '确认续订' : '确认订阅'}
+      onClose={onClose}
+      busy={busy}
+    >
+      <h2>{upgrading ? '确认升级' : subscription ? '确认续订' : '确认订阅'}</h2>
+      <p className="muted">{plan?.name ?? '正在查询套餐'} · 每期 30 天</p>
       {error && (
         <ErrorNotice
           message={error}
@@ -124,8 +129,8 @@ export default function Subscription({
               <dd className="amount">¥{yuan(version.priceMinor)}</dd>
             </div>
             <div>
-              <dt>{subscription ? '下期积分' : '本期积分'}</dt>
-              <dd>{number(version.monthlyCredits)}</dd>
+              <dt>{subscription && !upgrading ? '下期积分' : '本期积分'}</dt>
+              <dd>{number(version.periodCredits)}</dd>
             </div>
             <div>
               <dt>生效时间</dt>
@@ -134,17 +139,25 @@ export default function Subscription({
             <div>
               <dt>本期截止</dt>
               <dd>
-                {date(endsAt!)}
+                {endsAt ? date(endsAt) : '成功开通后满 30 天'}
                 <small>北京时间</small>
               </dd>
             </div>
           </dl>
           <div className="billing-policy">
-            {subscription
-              ? '下期积分于下月 1 日 00:00 生效，不提前计入本月可用。'
-              : '月中开通仍收整月费用，发放完整积分。'}
+            {upgrading
+              ? '按新套餐全价支付。成功开通后，旧套餐剩余积分作废，重新获得新套餐完整积分及 30 天有效期。'
+              : subscription
+                ? '下期积分于本期结束时生效，不提前计入本期可用。'
+                : '确认到账并成功开通后发放完整积分，有效期固定为 30 天（720 小时）。'}
+            {upgrading && subscription?.nextPeriod && (
+              <p>
+                已付下期「{subscription.nextPeriod.planName}
+                」保留，顺延至新套餐到期后生效，再享有完整 30 天；不退款、不抵扣本次费用。
+              </p>
+            )}
             <br />
-            当月未用完作废，不结转，不自动扣费。
+            每期未用完的积分到期作废，不结转，不自动扣费。
           </div>
           {blocked ? (
             <div className="blocked-state">
@@ -161,7 +174,7 @@ export default function Subscription({
                 checked={accepted}
                 onChange={(event) => setAccepted(event.target.checked)}
               />
-              我已了解自然月计费、月中开通及月底积分作废规则
+              我已了解 30 天有效期、升级积分替换及到期作废规则
             </label>
           )}
           <div className="confirmation-payment">

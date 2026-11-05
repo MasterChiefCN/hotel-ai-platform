@@ -85,7 +85,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         code: 'visual',
         name: '视觉测试',
         enabled: true,
-        monthlyCredits: '1000',
+        periodCredits: '1000',
         priceMinor: '100',
       })
     ).body[0];
@@ -93,7 +93,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       await write(user, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {

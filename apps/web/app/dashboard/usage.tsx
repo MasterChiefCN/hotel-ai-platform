@@ -1,14 +1,14 @@
 import type { BillingSummary } from '../../../../packages/contracts/src/billing';
 import { number } from '../ui';
 export default function Usage({ summary }: { summary: BillingSummary }) {
-  const quota = BigInt(summary.subscription?.monthlyCredits ?? '0');
-  const used = BigInt(summary.monthUsed);
+  const quota = BigInt(summary.subscription?.periodCredits ?? '0');
+  const used = BigInt(summary.periodUsed);
   const percent = quota > 0n ? Math.min(100, Number((used * 10000n) / quota) / 100) : 0;
   return (
     <div className="usage">
       <div className="usage-numbers">
         <p>
-          <strong>{number(summary.monthUsed)}</strong>
+          <strong>{number(summary.periodUsed)}</strong>
           <span>/ {number(quota.toString())}</span>
         </p>
         <span className="usage-percent">{percent}%</span>
@@ -16,7 +16,7 @@ export default function Usage({ summary }: { summary: BillingSummary }) {
       <div
         className="usage-track"
         role="progressbar"
-        aria-label="本月积分使用比例"
+        aria-label="本期积分使用比例"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -26,7 +26,7 @@ export default function Usage({ summary }: { summary: BillingSummary }) {
       <div className="usage-legend">
         <span>
           <i />
-          已用 {number(summary.monthUsed)}
+          已用 {number(summary.periodUsed)}
         </span>
         <span>
           <i />

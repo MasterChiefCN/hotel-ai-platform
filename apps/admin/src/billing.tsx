@@ -42,7 +42,7 @@ const price = (minor: string) => {
 type PlanFields = {
   code: string;
   name: string;
-  monthlyCredits: string;
+  periodCredits: string;
   priceYuan: string;
   enabled: string;
 };
@@ -161,9 +161,9 @@ export default function Billing() {
             name: plan.name,
             enabled: plan.enabled ? 'yes' : 'no',
             priceYuan: yuan(plan.versions[0]!.priceMinor),
-            monthlyCredits: plan.versions[0]!.monthlyCredits,
+            periodCredits: plan.versions[0]!.periodCredits,
           }
-        : { code: '', name: '', enabled: 'no', priceYuan: '15.00', monthlyCredits: '100' },
+        : { code: '', name: '', enabled: 'no', priceYuan: '15.00', periodCredits: '100' },
     );
   }
   async function save(values: PlanFields) {
@@ -178,7 +178,7 @@ export default function Billing() {
         {
           name: values.name,
           enabled: values.enabled === 'yes',
-          monthlyCredits: values.monthlyCredits,
+          periodCredits: values.periodCredits,
           priceMinor,
           ...(editing ? { expectedVersion: editing.versions[0]!.version } : { code: values.code }),
         },
@@ -298,7 +298,7 @@ export default function Billing() {
         description={
           activeTab === 'payments'
             ? '配置 Native 扫码收款，核对交易账单与到账状态。'
-            : '管理月度订阅套餐与用户积分。'
+            : '管理 30 天订阅套餐与用户积分。'
         }
         actions={
           activeTab !== 'payments' && (
@@ -350,7 +350,7 @@ export default function Billing() {
                       <Icon name="cube" size={26} />
                     </span>
                     <h2>创建你的第一个套餐</h2>
-                    <p>设置月费和每月积分，上架后用户即可申请订阅。</p>
+                    <p>设置月费和每期积分，上架后用户即可申请订阅。</p>
                     <Button onClick={() => edit(null)}>创建第一个套餐</Button>
                   </div>
                 ) : (
@@ -368,15 +368,15 @@ export default function Billing() {
                         </div>
                         <div className="plan-price">
                           <strong>{price(p.versions[0]!.priceMinor)}</strong>
-                          <span>/ 月</span>
+                          <span>/ 30 天</span>
                         </div>
                         <div className="plan-credit">
-                          <span>每月积分</span>
-                          <strong>{integer(p.versions[0]!.monthlyCredits)}</strong>
+                          <span>每期积分</span>
+                          <strong>{integer(p.versions[0]!.periodCredits)}</strong>
                         </div>
                         <div className="plan-detail">
                           <span>计费周期</span>
-                          <span>北京时间自然月</span>
+                          <span>每期固定 30 天</span>
                         </div>
                         <div className="plan-detail">
                           <span>当前版本</span>
@@ -386,7 +386,7 @@ export default function Billing() {
                           <Button aria-label={`编辑 ${p.name}`} onClick={() => edit(p)}>
                             编辑套餐
                           </Button>
-                          <span>未使用积分月底作废</span>
+                          <span>未使用积分到期作废</span>
                         </div>
                       </article>
                     ))}
@@ -401,7 +401,10 @@ export default function Billing() {
                 <details className="policy-details">
                   <summary>查看订阅与套餐调整规则</summary>
                   <p>
-                    按北京时间自然月订阅。月中首次开通收整月费用、发完整积分，月底到期。可提前续订下个月，不自动扣费。套餐下架仅阻止新申请，已确认的订阅及积分继续有效。
+                    成功开通起有效 30
+                    天，发放完整积分。可提前续订下一期，不自动扣费。升级按新套餐全价支付，替换积分并重新计算
+                    30
+                    天；已付下期顺延保留，不退款。套餐下架仅阻止新申请，已确认的订阅及积分继续有效。
                   </p>
                 </details>
                 {recentOrders}
@@ -412,7 +415,7 @@ export default function Billing() {
                         <summary>{p.name} · 历史版本</summary>
                         {p.versions.map((v) => (
                           <p key={v.id}>
-                            v{v.version} · ¥{yuan(v.priceMinor)}/月 · {integer(v.monthlyCredits)}{' '}
+                            v{v.version} · ¥{yuan(v.priceMinor)}/30天 · {integer(v.periodCredits)}{' '}
                             积分 · {date(v.createdAt)}
                           </p>
                         ))}
@@ -456,14 +459,25 @@ export default function Billing() {
                     ...orderColumns.slice(0, 2),
                     { title: '订单号', dataIndex: 'orderNo', ellipsis: true, width: 190 },
                     ...orderColumns.slice(2, 3),
-                    { title: '积分', dataIndex: 'monthlyCredits', render: integer },
+                    { title: '积分', dataIndex: 'periodCredits', render: integer },
                     {
                       title: '有效周期（北京时间）',
                       render: (_, o) => (
                         <>
-                          {date(o.startsAt)}
+                          {o.scheduleConfirmed
+                            ? date(o.startsAt)
+                            : o.kind === 'RENEW'
+                              ? `预计 ${date(o.startsAt)} 生效`
+                              : '成功开通后生效'}
                           <br />
-                          <span className="secondary-text">至 {date(o.endsAt)}</span>
+                          <span className="secondary-text">
+                            {o.scheduleConfirmed ? `至 ${date(o.endsAt)}` : '有效期 30 天'}
+                          </span>
+                          {o.terminatedAt && (
+                            <div className="secondary-text">
+                              已于 {date(o.terminatedAt)} 升级结束
+                            </div>
+                          )}
                         </>
                       ),
                     },
@@ -604,7 +618,7 @@ export default function Billing() {
         )}
       </Modal>
       <Modal
-        title={editing ? '编辑月度套餐' : '新增月度套餐'}
+        title={editing ? '编辑套餐' : '新增套餐'}
         open={editing !== undefined}
         onCancel={() => {
           if (!busy) setEditing(undefined);
@@ -627,7 +641,7 @@ export default function Billing() {
           <div className="form-grid">
             <Form.Item
               name="priceYuan"
-              label="每月价格（人民币元）"
+              label="每期价格（人民币元）"
               rules={[
                 {
                   required: true,
@@ -639,8 +653,8 @@ export default function Billing() {
               <Input inputMode="decimal" prefix="¥" />
             </Form.Item>
             <Form.Item
-              name="monthlyCredits"
-              label="每月积分"
+              name="periodCredits"
+              label="每期积分"
               rules={[{ required: true, pattern: /^[1-9][0-9]{0,14}$/, message: '输入正整数积分' }]}
             >
               <Input inputMode="numeric" />

@@ -84,7 +84,7 @@ describe('智能助手联网搜索与按次积分', () => {
         code: 'search-test',
         name: '搜索套餐测试',
         enabled: true,
-        monthlyCredits: '1000',
+        periodCredits: '1000',
         priceMinor: '100',
       })
     ).body[0];
@@ -93,7 +93,7 @@ describe('智能助手联网搜索与按次积分', () => {
         await write(c, '/billing/orders', {
           planVersionId: plan.versions[0].id,
           idempotencyKey: randomUUID(),
-          acceptCalendarMonth: true,
+          acceptBillingRules: true,
         })
       ).body;
       await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
@@ -497,5 +497,61 @@ describe('智能助手联网搜索与按次积分', () => {
         data: { version: 10000, config: {}, encryptedApiKey: null },
       }),
     ).rejects.toThrow();
+  });
+  it('在途搜索跨升级不扣新额度，升级后的新搜索正常扣费', async () => {
+    const t = await submit(),
+      { run, lease, config } = await claim(t);
+    const before = search.state.calls.length;
+    let release!: () => void;
+    search.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const work = a.runner.tool(run, lease, config, 'upgrade-inflight', 'web_search', {
+      query: '升级前已发起的搜索',
+    });
+    try {
+      await expect.poll(() => search.state.calls.length).toBe(before + 1);
+      const plans = (
+        await write(admin, '/admin/billing/plans', {
+          code: 'search_upgrade',
+          name: '搜索高档',
+          enabled: true,
+          priceMinor: '200',
+          periodCredits: '2000',
+        })
+      ).body;
+      const high = plans.find((p: { code: string }) => p.code === 'search_upgrade');
+      const order = (
+        await write(user, '/billing/orders', {
+          planVersionId: high.versions[0].id,
+          idempotencyKey: randomUUID(),
+          acceptBillingRules: true,
+        })
+      ).body;
+      await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
+        amountMinor: '200',
+        reason: '搜索升级确认',
+      });
+    } finally {
+      release();
+      search.state.hold = null;
+    }
+    await work;
+    const r = await f.database.searchRequest.findFirstOrThrow({
+      where: {
+        runId: run.id,
+        queryHash: createHash('sha256')
+          .update(JSON.stringify({ query: '升级前已发起的搜索', timeRange: null }))
+          .digest('hex'),
+      },
+    });
+    expect(r).toMatchObject({ creditEpoch: 0, amount: 2n, settled: 0n, status: 'SUCCEEDED' });
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('2000');
+    await a.runner.tool(run, lease, config, 'upgrade-new', 'web_search', { query: '升级后新搜索' });
+    const fresh = await f.database.searchRequest.findFirstOrThrow({
+      where: { runId: run.id, creditEpoch: 1 },
+    });
+    expect(fresh.settled).toBe(2n);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('1998');
   });
 });

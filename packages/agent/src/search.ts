@@ -201,7 +201,13 @@ export class AgentSearch {
   private async available(tx: Tx, userId: string) {
     const now = new Date();
     const grants = await tx.creditGrant.findMany({
-      where: { userId, validFrom: { lte: now }, expiresAt: { gt: now }, remaining: { gt: 0 } },
+      where: {
+        userId,
+        revokedAt: null,
+        validFrom: { lte: now },
+        expiresAt: { gt: now },
+        remaining: { gt: 0 },
+      },
     });
     if (grants.reduce((sum, g) => sum + g.remaining - g.held, 0n) <= 0n)
       fail('可用积分已用完', 402);
@@ -242,6 +248,7 @@ export class AgentSearch {
       if (cached) return { existing: cached.id, cached: true };
       if ((await tx.searchRequest.count({ where: { runId: run.id } })) >= policy.config.maxSearches)
         fail('已达到本批次搜索次数上限', 429);
+      const creditEpoch = await lockAccount(tx, run.userId);
       await this.available(tx, run.userId);
       const sourceStart =
         5 *
@@ -251,6 +258,7 @@ export class AgentSearch {
       await tx.searchRequest.create({
         data: {
           id: step.id,
+          creditEpoch,
           runId: run.id,
           userId: run.userId,
           configVersionId: policy.id,
@@ -360,6 +368,7 @@ export class AgentSearch {
       );
       if ((await tx.searchPage.count({ where: { searchId: search.id } })) >= limit)
         fail('已达到本次搜索的网页阅读上限', 429);
+      await lockAccount(tx, run.userId);
       await this.available(tx, run.userId);
       const page = await tx.searchPage.create({
         data: { searchId: search.id, userId: run.userId, sourceIndex },

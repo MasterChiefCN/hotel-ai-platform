@@ -1,7 +1,8 @@
 export interface PlanVersionView {
   id: string;
   version: number;
-  monthlyCredits: string;
+  periodCredits: string;
+  billingDays: number;
   priceMinor: string;
   currency: string;
   createdAt: string;
@@ -22,8 +23,11 @@ export interface OrderView {
   planVersionId: string;
   amountMinor: string;
   currency: string;
-  monthlyCredits: string;
+  periodCredits: string;
   status: 'PENDING' | 'PAID' | 'CANCELED' | 'EXPIRED' | 'REFUNDED';
+  kind: 'START' | 'RENEW' | 'UPGRADE';
+  scheduleConfirmed: boolean;
+  terminatedAt: string | null;
   startsAt: string;
   endsAt: string;
   expiresAt: string;
@@ -41,18 +45,24 @@ export interface LedgerView {
 }
 export interface BillingSummary {
   available: string;
-  monthUsed: string;
+  periodUsed: string;
   held: string;
-  nextResetAt: string;
+  periodEndsAt: string | null;
   subscription: {
     id: string;
     planId: string;
     planName: string;
     paidThrough: string;
-    monthlyCredits: string;
+    periodCredits: string;
     priceMinor: string;
+    startsAt: string;
     endsAt: string;
-    nextPeriod: { startsAt: string; monthlyCredits: string; planName: string } | null;
+    nextPeriod: {
+      startsAt: string;
+      endsAt: string;
+      periodCredits: string;
+      planName: string;
+    } | null;
   } | null;
   grants: {
     id: string;

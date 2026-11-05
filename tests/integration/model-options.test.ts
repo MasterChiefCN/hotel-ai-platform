@@ -86,7 +86,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
         code: 'options',
         name: '选项测试',
         enabled: true,
-        monthlyCredits: '1000',
+        periodCredits: '1000',
         priceMinor: '100',
       })
     ).body;
@@ -94,7 +94,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       await write('/billing/orders', {
         planVersionId: plans[0].versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(`/admin/billing/orders/${order.id}/confirm`, {

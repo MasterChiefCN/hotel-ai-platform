@@ -1,23 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { monthEnd, monthStart } from '../../packages/billing/src/calendar';
 import { yuan } from '../../packages/contracts/src/billing';
-describe('北京时间自然月及整数金额', () => {
+import {
+  periodEnd,
+  isUpgrade,
+  BILLING_PERIOD_MS,
+} from '../../packages/contracts/src/subscription-policy';
+describe('固定 30 天与升级资格', () => {
   it.each([
-    ['2028-02-29T15:59:59.999Z', '2028-01-31T16:00:00.000Z'],
-    ['2028-02-29T16:00:00.000Z', '2028-02-29T16:00:00.000Z'],
-    ['2028-12-31T16:00:00.000Z', '2028-12-31T16:00:00.000Z'],
-  ])('月度用量从北京时间月初开始 %s', (input, expected) => {
-    expect(monthStart(new Date(input)).toISOString()).toBe(expected);
+    '2028-02-01T01:02:03.456Z',
+    '2028-02-29T01:02:03.456Z',
+    '2029-01-31T23:59:59.999Z',
+    '2029-12-31T12:00:00.000Z',
+  ])('跨大小月、闰年和跨年始终 720 小时 %s', (value) => {
+    const start = new Date(value);
+    expect(periodEnd(start).getTime() - start.getTime()).toBe(BILLING_PERIOD_MS);
+    expect(start.toISOString()).toBe(value);
   });
-  it.each([
-    ['2028-01-31T15:59:59.999Z', '2028-01-31T16:00:00.000Z'],
-    ['2028-01-31T16:00:00.000Z', '2028-02-29T16:00:00.000Z'],
-    ['2029-02-15T06:00:00.000Z', '2029-02-28T16:00:00.000Z'],
-    ['2028-12-31T15:59:59.000Z', '2028-12-31T16:00:00.000Z'],
-    ['2028-12-31T16:00:00.000Z', '2029-01-31T16:00:00.000Z'],
-  ])('正确计算边界 %s', (input, expected) => {
-    expect(monthEnd(new Date(input)).toISOString()).toBe(expected);
+  it('价格和积分必须同时严格增加，BigInt 比较不丢精度', () => {
+    const base = { priceMinor: '9007199254740993', periodCredits: '100' };
+    expect(isUpgrade(base, { priceMinor: '9007199254740994', periodCredits: '101' })).toBe(true);
+    expect(isUpgrade(base, { priceMinor: '9007199254740993', periodCredits: '101' })).toBe(false);
+    expect(isUpgrade(base, { priceMinor: '9007199254740994', periodCredits: '100' })).toBe(false);
   });
+});
+describe('整数金额', () => {
   it('人民币展示无浮点转换和舍入误差', () => {
     expect(yuan('1500')).toBe('15.00');
     expect(yuan('3001')).toBe('30.01');

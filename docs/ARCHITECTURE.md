@@ -35,7 +35,7 @@ packages/contracts 共享协议与模型适配接口
 packages/database  Prisma Client 工厂
 packages/storage   ObjectStore、持久化本地存储、COS、动态选择与测试内存适配器
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
-packages/billing   个人账户锁、自然月订阅、冻结/结算/到期共用核心
+packages/billing   个人账户锁、30 天订阅、冻结/结算/到期共用核心
 packages/generation 请求幂等、价格快照、单次执行、素材和恢复/核对共用核心
 packages/operations 六场景运营模板、常用资料、创作版本及配图衔接
 prisma             56 张表、十九份基线/追加迁移及数据库约束

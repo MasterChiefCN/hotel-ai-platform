@@ -937,7 +937,7 @@ export default function OperationsPage() {
                   {busy ? '正在生成…' : '开始生成 →'}
                 </button>
               )}
-              {!summary?.subscription && <p className="muted">请先在订阅与积分开通本月套餐。</p>}
+              {!summary?.subscription && <p className="muted">请先在订阅与积分开通订阅套餐。</p>}
             </section>
             <section className="panel operation-result" aria-label="内容结果">
               {!revision ? (

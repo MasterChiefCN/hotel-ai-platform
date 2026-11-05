@@ -144,7 +144,7 @@ void cleanReferences();
 const queue = new Queue<MaintenanceJob>(QUEUES.maintenance, { connection });
 void queue
   .upsertJobScheduler(
-    'billing-monthly-maintenance',
+    'billing-maintenance',
     { every: 60000 },
     {
       name: 'billing-maintenance',

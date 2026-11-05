@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse, uuidSchema } from '../validation';
-import { BillingError, monthEnd, monthStart } from '../../../../../packages/billing/src/calendar';
+import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
 import {
   confirmOrder,
@@ -26,13 +26,14 @@ const positive = z.string().regex(/^[1-9][0-9]{0,14}$/, '请输入不超过 15 �
 const planSchema = z.object({
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
-  monthlyCredits: positive,
+  periodCredits: positive,
   priceMinor: positive,
   expectedVersion: z.number().int().positive().optional(),
 });
 const pageSchema = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) });
 const orderInclude = {
   user: { select: { username: true } },
+  period: true,
   planVersion: { include: { plan: true } },
 } as const;
 type OrderWithView = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
@@ -46,10 +47,13 @@ function orderView(o: OrderWithView) {
     planVersionId: o.planVersionId,
     amountMinor: o.amountMinor.toString(),
     currency: o.currency,
-    monthlyCredits: o.planVersion.monthlyCredits.toString(),
+    periodCredits: o.planVersion.periodCredits.toString(),
     status: o.status,
-    startsAt: o.startsAt,
-    endsAt: o.endsAt,
+    kind: o.kind,
+    startsAt: o.period?.startsAt ?? o.startsAt,
+    endsAt: o.period?.endsAt ?? o.endsAt,
+    terminatedAt: o.period?.terminatedAt ?? null,
+    scheduleConfirmed: Boolean(o.period),
     expiresAt: o.expiresAt,
     paidAt: o.paidAt,
     createdAt: o.createdAt,
@@ -102,7 +106,8 @@ export class BillingService {
       versions: p.versions.map((v) => ({
         id: v.id,
         version: v.version,
-        monthlyCredits: v.monthlyCredits.toString(),
+        periodCredits: v.periodCredits.toString(),
+        billingDays: v.billingDays,
         priceMinor: v.priceMinor.toString(),
         currency: v.currency,
         createdAt: v.createdAt,
@@ -141,16 +146,16 @@ export class BillingService {
       const current = plan.versions[0];
       if (
         !current ||
-        current.monthlyCredits !== BigInt(data.monthlyCredits) ||
+        current.periodCredits !== BigInt(data.periodCredits) ||
         current.priceMinor !== BigInt(data.priceMinor)
       )
         await tx.planVersion.create({
           data: {
             planId: plan.id,
             version: (current?.version ?? 0) + 1,
-            monthlyCredits: BigInt(data.monthlyCredits),
+            periodCredits: BigInt(data.periodCredits),
             priceMinor: BigInt(data.priceMinor),
-            billingMonths: 1,
+            billingDays: 30,
             concurrency: 2,
             entitlements: { schemaVersion: 1 },
           },
@@ -167,7 +172,7 @@ export class BillingService {
           targetId: plan.id,
           detail: {
             enabled: data.enabled,
-            monthlyCredits: data.monthlyCredits,
+            periodCredits: data.periodCredits,
             priceMinor: data.priceMinor,
           },
         },
@@ -192,14 +197,19 @@ export class BillingService {
       const now = new Date();
       await synchronize(tx, userId, now);
       const grants = await tx.creditGrant.findMany({
-        where: { userId, validFrom: { lte: now }, expiresAt: { gt: now } },
+        where: { userId, revokedAt: null, validFrom: { lte: now }, expiresAt: { gt: now } },
         orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
       });
       const subscription = await tx.subscription.findFirst({
         where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { gt: now } },
         include: {
           periods: {
-            where: { endsAt: { gt: now }, order: { status: 'PAID' } },
+            where: {
+              voidedAt: null,
+              terminatedAt: null,
+              endsAt: { gt: now },
+              order: { status: 'PAID' },
+            },
             include: { planVersion: { include: { plan: true } } },
             orderBy: { startsAt: 'asc' },
           },
@@ -208,18 +218,19 @@ export class BillingService {
       const current = subscription?.periods.find((p) => p.startsAt <= now);
       const next = subscription?.periods.find((p) => p.startsAt > now);
       const frozen = await tx.creditGrant.aggregate({ where: { userId }, _sum: { held: true } });
-      const end = monthEnd(now);
       const [settled] = await tx.$queryRaw<{ used: bigint }[]>`
         SELECT (-COALESCE(SUM(l."deltaRemaining"),0))::bigint AS used
-        FROM "CreditLedger" l LEFT JOIN "AiRequest" r ON r.id=l."requestId"
+        FROM "CreditLedger" l JOIN "CreditGrant" g ON g.id=l."grantId"
+        LEFT JOIN "AiRequest" r ON r.id=l."requestId"
         WHERE l."userId"=${userId}::uuid AND l.kind='SETTLE'
-          AND l."createdAt">=${monthStart(now)} AND l."createdAt"<${end}
+          AND g."validFrom"<=${now} AND g."expiresAt">${now} AND g."revokedAt" IS NULL
+          AND (${current?.id ?? null}::uuid IS NULL OR g."periodId"=${current?.id ?? null}::uuid)
           AND r."failureHandledAt" IS NULL`;
       return {
         available: grants.reduce((sum, g) => sum + g.remaining - g.held, 0n).toString(),
-        monthUsed: (settled?.used ?? 0n).toString(),
+        periodUsed: (settled?.used ?? 0n).toString(),
         held: (frozen._sum.held ?? 0n).toString(),
-        nextResetAt: monthEnd(now),
+        periodEndsAt: current?.endsAt ?? null,
         subscription:
           subscription && current
             ? {
@@ -227,13 +238,15 @@ export class BillingService {
                 planId: current.planVersion.planId,
                 planName: current.planVersion.plan.name,
                 paidThrough: subscription.paidThrough,
-                monthlyCredits: current.planVersion.monthlyCredits.toString(),
+                periodCredits: current.planVersion.periodCredits.toString(),
                 priceMinor: current.planVersion.priceMinor.toString(),
+                startsAt: current.startsAt,
                 endsAt: current.endsAt,
                 nextPeriod: next
                   ? {
                       startsAt: next.startsAt,
-                      monthlyCredits: next.planVersion.monthlyCredits.toString(),
+                      endsAt: next.endsAt,
+                      periodCredits: next.planVersion.periodCredits.toString(),
                       planName: next.planVersion.plan.name,
                     }
                   : null,
@@ -304,7 +317,7 @@ export class BillingService {
         .object({
           planVersionId: uuidSchema,
           idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
-          acceptCalendarMonth: z.literal(true),
+          acceptBillingRules: z.literal(true),
         })
         .strict(),
       body,

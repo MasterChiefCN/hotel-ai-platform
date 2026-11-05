@@ -188,7 +188,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
       ) : (
         <div className="panel generation-form">
           <p>可用积分 {summary?.available ?? '…'}</p>
-          {!summary?.subscription && <p className="muted">请先在“订阅与积分”开通本月套餐。</p>}
+          {!summary?.subscription && <p className="muted">请先在“订阅与积分”开通订阅套餐。</p>}
           <label>
             生成模型
             <select

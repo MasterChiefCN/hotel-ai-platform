@@ -5,13 +5,18 @@ type Tx = Prisma.TransactionClient;
 
 // 所有账务变动先锁个人账户，顺序统一为账户 -> 批次 -> 冻结，避免跨批次死锁。
 export async function lockAccount(tx: Tx, userId: string) {
-  const accounts = await tx.$queryRaw<{ userId: string }[]>`
-    SELECT "userId" FROM "CreditAccount" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
+  const accounts = await tx.$queryRaw<{ userId: string; creditEpoch: number }[]>`
+    SELECT "userId", "creditEpoch" FROM "CreditAccount" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
   if (!accounts.length) throw new BillingError(404, '积分账户不存在');
+  return accounts[0]!.creditEpoch;
 }
 export async function expireCredits(tx: Tx, userId: string, now: Date) {
   const grants = await tx.creditGrant.findMany({
-    where: { userId, expiresAt: { lte: now }, remaining: { gt: 0 } },
+    where: {
+      userId,
+      OR: [{ expiresAt: { lte: now } }, { revokedAt: { not: null } }],
+      remaining: { gt: 0 },
+    },
     orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
   });
   for (const grant of grants) {
@@ -25,8 +30,9 @@ export async function expireCredits(tx: Tx, userId: string, now: Date) {
         kind: 'EXPIRE',
         deltaRemaining: -expired,
         deltaHeld: 0n,
-        operationKey: `expire:${grant.id}:${grant.remaining}`,
-        reason: '自然月结束，未使用积分作废',
+        // 账户锁和余额归零保证补跑幂等；不同失败补偿可能恢复相同数额，不能复用数额作为流水标识。
+        operationKey: `expire:${grant.id}:${randomUUID()}`,
+        reason: '积分有效期结束，未使用积分作废',
       },
     });
   }
@@ -93,6 +99,7 @@ export class Credits {
       userId,
       requestId,
       request.createdAt,
+      request.creditEpoch,
       actual,
       'charge:' + id,
       '模型生成完成后按实际用量扣费',
@@ -123,6 +130,7 @@ export class Credits {
       userId,
       r.id,
       r.createdAt,
+      r.creditEpoch,
       r.unitCredits,
       'search:' + r.id,
       '联网搜索 · 成功调用 1 次',
@@ -143,6 +151,7 @@ export class Credits {
     userId: string,
     requestId: string,
     createdAt: Date,
+    creditEpoch: number,
     actual: bigint,
     key: string,
     reason: string,
@@ -150,6 +159,8 @@ export class Credits {
     const grants = await tx.creditGrant.findMany({
       where: {
         userId,
+        creditEpoch,
+        revokedAt: null,
         validFrom: { lte: createdAt },
         expiresAt: { gt: new Date() },
         remaining: { gt: 0 },
@@ -204,7 +215,14 @@ export class Credits {
       }
       await expireCredits(tx, userId, now);
       const grants = await tx.creditGrant.findMany({
-        where: { userId, validFrom: { lte: now }, expiresAt: { gt: now }, remaining: { gt: 0 } },
+        where: {
+          userId,
+          creditEpoch: request.creditEpoch,
+          revokedAt: null,
+          validFrom: { lte: now },
+          expiresAt: { gt: now },
+          remaining: { gt: 0 },
+        },
         orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
       });
       if (grants.reduce((sum, g) => sum + g.remaining - g.held, 0n) < amount)

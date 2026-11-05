@@ -25,31 +25,35 @@ export default function Dashboard() {
         <>
           <div className="stats-grid">
             <article className="stat-card">
-              <span>本月可用积分</span>
+              <span>本期可用积分</span>
               <strong data-testid="available-credits">{number(summary.available)}</strong>
               <small>冻结中 {number(summary.held)}</small>
             </article>
             <article className="stat-card">
-              <span>本月已用积分</span>
-              <strong>{number(summary.monthUsed)}</strong>
-              <small>本月已结算的实际消费</small>
+              <span>本期已用积分</span>
+              <strong>{number(summary.periodUsed)}</strong>
+              <small>本期已结算的实际消费</small>
             </article>
             <article className="stat-card">
               <span>当前套餐</span>
               <strong className="plan-stat">{summary.subscription?.planName ?? '尚未订阅'}</strong>
               <small>
                 {summary.subscription
-                  ? `¥${yuan(summary.subscription.priceMinor).replace(/\.00$/, '')} / 月`
-                  : '选择适合你的月度套餐'}
+                  ? `¥${yuan(summary.subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
+                  : '选择适合你的订阅套餐'}
               </small>
             </article>
           </div>
           <div className="overview-detail-grid">
             <div className="panel usage-panel">
-              <h2>本月积分用量</h2>
+              <h2>本期积分用量</h2>
               <Usage summary={summary} />
               <div className="usage-footnote">
-                <small>本期积分于 {date(summary.nextResetAt)} 到期（北京时间）</small>
+                <small>
+                  {summary.periodEndsAt
+                    ? `本期积分于 ${date(summary.periodEndsAt)} 到期（北京时间）`
+                    : '成功开通后积分有效 30 天'}
+                </small>
                 <Link href="/dashboard/billing" className="text-link">
                   查看积分明细 <Icon name="arrow" size={16} />
                 </Link>

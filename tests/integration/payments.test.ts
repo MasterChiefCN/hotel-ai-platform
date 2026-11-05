@@ -56,7 +56,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       await mutate(client, '/billing/orders', {
         planVersionId: versionId,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
   }
@@ -93,7 +93,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
         name: '微信套餐',
         enabled: true,
         priceMinor: '1500',
-        monthlyCredits: '100',
+        periodCredits: '100',
       })
     ).body;
     versionId = plans[0].versions[0].id;
@@ -299,7 +299,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     );
     expect(await f.database.creditGrant.count({ where: { userId: u.id } })).toBe(1);
   });
-  it('账号停用和跨月迟到到账保留凭据但标记待核对，不误发下月积分', async () => {
+  it('账号停用保留收款待核对，跨月延迟通知按成功开通时计算完整 30 天', async () => {
     const u = await newUser();
     const o = await order(u.client);
     await native(u.client, o.id);
@@ -325,11 +325,69 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       await callback(lpaid);
       expect(
         await f.database.wechatPayment.findUniqueOrThrow({ where: { id: lp.id } }),
-      ).toMatchObject({ status: 'SUCCESS', fulfillment: 'REVIEW' });
-      expect(await f.database.creditGrant.count({ where: { userId: late.id } })).toBe(0);
+      ).toMatchObject({ status: 'SUCCESS', fulfillment: 'FULFILLED' });
+      const grant = await f.database.creditGrant.findFirstOrThrow({ where: { userId: late.id } });
+      expect(grant.validFrom.toISOString()).toBe(new Date(lateOrder.endsAt).toISOString());
+      expect(grant.expiresAt.getTime() - grant.validFrom.getTime()).toBe(30 * 86400000);
     } finally {
       vi.useRealTimers();
     }
+  });
+  it('微信升级与已付下期顺延同事务幂等落库，余额与本期用量重新开始', async () => {
+    const u = await newUser();
+    async function pay(o: { id: string }) {
+      await native(u.client, o.id);
+      const p = await f.database.wechatPayment.findUniqueOrThrow({ where: { orderId: o.id } });
+      const result = wx.paid(p.outTradeNo);
+      await callback(result);
+      await callback(result);
+      return p;
+    }
+    await pay(await order(u.client));
+    const prepaid = await order(u.client);
+    await pay(prepaid);
+    const plans = (
+      await mutate(admin, '/admin/billing/plans', {
+        code: 'wx_upgrade',
+        name: '微信高档',
+        enabled: true,
+        periodCredits: '1000',
+        priceMinor: '3000',
+      })
+    ).body;
+    const high = plans.find((p: { code: string }) => p.code === 'wx_upgrade');
+    const upgrade = (
+      await mutate(u.client, '/billing/orders', {
+        planVersionId: high.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptBillingRules: true,
+      })
+    ).body;
+    expect(upgrade.kind).toBe('UPGRADE');
+    expect((await u.client.get('/api/v1/billing/summary')).body.available).toBe('100');
+    await pay(upgrade);
+    const summary = (await u.client.get('/api/v1/billing/summary')).body;
+    expect(summary).toMatchObject({
+      available: '1000',
+      periodUsed: '0',
+      subscription: {
+        planName: '微信高档',
+        nextPeriod: { planName: '微信套餐', periodCredits: '100' },
+      },
+    });
+    expect(summary.subscription.nextPeriod.startsAt).toBe(summary.subscription.endsAt);
+    const orders = (await u.client.get('/api/v1/billing/orders')).body.items;
+    expect(orders.find((o: { id: string }) => o.id === prepaid.id).startsAt).toBe(
+      summary.subscription.endsAt,
+    );
+    expect(await f.database.paymentEvent.count({ where: { orderId: upgrade.id } })).toBe(1);
+    expect(await f.database.creditGrant.count({ where: { userId: u.id } })).toBe(3);
+    await mutate(
+      u.client,
+      '/billing/orders',
+      { planVersionId: versionId, idempotencyKey: randomUUID(), acceptBillingRules: true },
+      409,
+    );
   });
   it('配置与到账快照及已完成对账记录不可改写，交易号不能跨订单复用', async () => {
     await expect(

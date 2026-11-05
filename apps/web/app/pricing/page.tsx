@@ -63,8 +63,8 @@ export default function Pricing() {
       <div className="pricing-heading">
         <p className="eyebrow">按需选择，从容开始</p>
         <h1>简单的套餐，清晰的额度。</h1>
-        <p>按月订阅，按需选择。未登录也可查看全部价格。</p>
-        <span className="currency-note">人民币 · 月付</span>
+        <p>每期 30 天，按需选择。未登录也可查看全部价格。</p>
+        <span className="currency-note">人民币 · 每期 30 天</span>
       </div>
       {error && <ErrorNotice message={error} retry={() => setRevision((v) => v + 1)} />}
       {!plans && !error && <Skeleton label="正在加载套餐价格" />}
@@ -94,13 +94,13 @@ export default function Pricing() {
               <p className="plan-price">
                 <span>¥</span>
                 <strong>{yuan(version.priceMinor).replace(/\.00$/, '')}</strong>
-                <span>/ 月</span>
+                <span>/ 30 天</span>
               </p>
               <p className="plan-credits">
-                <strong>{number(version.monthlyCredits)}</strong> 积分 / 月
+                <strong>{number(version.periodCredits)}</strong> 积分 / 30 天
               </p>
               <ul className="plan-benefits">
-                {['个人独立积分账户', '用量与积分明细', '自然月到期，不结转'].map((text) => (
+                {['个人独立积分账户', '用量与积分明细', '30 天有效，到期不结转'].map((text) => (
                   <li key={text}>
                     <Icon name="check" size={19} />
                     {text}
@@ -123,8 +123,8 @@ export default function Pricing() {
         <h2>订阅前，请先了解</h2>
         <div className="rule-grid">
           {[
-            '按北京时间自然月计费，下月 1 日 00:00 本期积分到期。',
-            '月中开通收取整月费用、发放完整积分，未用完作废。',
+            '成功开通起有效 30 天（720 小时），不按月末清零。',
+            '每期发放完整积分，到期作废；升级替换积分并重新计算 30 天。',
             '提交订阅申请，由管理员确认线下收款；不自动扣费。',
           ].map((text, i) => (
             <div className="rule" key={text}>
@@ -141,7 +141,7 @@ export default function Pricing() {
         </div>
         <div>
           <h3>积分会累积吗？</h3>
-          <p>不会，本期结束时到期。续订仅支持同套餐下个月。</p>
+          <p>不会，本期结束时到期。同套餐可预购下一期；有效期内可升级，降级须等套餐到期。</p>
         </div>
       </section>
     </div>

@@ -86,7 +86,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
         code: 'references',
         name: '参考图测试套餐',
         enabled: true,
-        monthlyCredits: '1000000',
+        periodCredits: '1000000',
         priceMinor: '1500',
       })
     ).body[0];
@@ -94,7 +94,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       await write(user, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(admin, `/admin/billing/orders/${order.id}/confirm`, {

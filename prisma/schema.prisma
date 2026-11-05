@@ -311,21 +311,21 @@ model Plan {
 }
 
 model PlanVersion {
-  id             String               @id @default(uuid()) @db.Uuid
-  planId         String               @db.Uuid
-  version        Int
-  monthlyCredits BigInt
-  // 金额以货币最小单位保存；此金额对应 billingMonths。
-  priceMinor     BigInt
-  currency       String               @default("CNY") @db.Char(3)
-  billingMonths  Int                  @default(1)
-  concurrency    Int                  @default(2)
-  entitlements   Json
-  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
-  plan           Plan                 @relation(fields: [planId], references: [id], onDelete: Restrict)
-  subscriptions  Subscription[]
-  periods        SubscriptionPeriod[]
-  orders         Order[]
+  id            String               @id @default(uuid()) @db.Uuid
+  planId        String               @db.Uuid
+  version       Int
+  periodCredits BigInt
+  // 金额以货币最小单位保存；此金额对应 billingDays。
+  priceMinor    BigInt
+  currency      String               @default("CNY") @db.Char(3)
+  billingDays   Int                  @default(30)
+  concurrency   Int                  @default(2)
+  entitlements  Json
+  createdAt     DateTime             @default(now()) @db.Timestamptz(3)
+  plan          Plan                 @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscriptions Subscription[]
+  periods       SubscriptionPeriod[]
+  orders        Order[]
 
   @@unique([planId, version])
 }
@@ -335,8 +335,6 @@ model Subscription {
   userId            String               @db.Uuid
   planVersionId     String               @db.Uuid
   status            SubscriptionStatus   @default(ACTIVE)
-  anchorDay         Int
-  anchorTimezone    String               @default("Asia/Shanghai") @db.VarChar(64)
   startedAt         DateTime             @db.Timestamptz(3)
   paidThrough       DateTime             @db.Timestamptz(3)
   cancelAtPeriodEnd Boolean              @default(false)
@@ -357,6 +355,7 @@ model SubscriptionPeriod {
   startsAt       DateTime      @db.Timestamptz(3)
   endsAt         DateTime      @db.Timestamptz(3)
   voidedAt       DateTime?     @db.Timestamptz(3)
+  terminatedAt   DateTime?     @db.Timestamptz(3)
   subscription   Subscription  @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
   planVersion    PlanVersion   @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   order          Order?
@@ -367,13 +366,16 @@ model SubscriptionPeriod {
 }
 
 model CreditAccount {
-  userId    String        @id @db.Uuid
-  createdAt DateTime      @default(now()) @db.Timestamptz(3)
-  user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  grants    CreditGrant[]
+  creditEpoch Int           @default(0)
+  userId      String        @id @db.Uuid
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  grants      CreditGrant[]
 }
 
 model CreditGrant {
+  creditEpoch Int                     @default(0)
+  revokedAt   DateTime?               @db.Timestamptz(3)
   id          String                  @id @default(uuid()) @db.Uuid
   userId      String                  @db.Uuid
   periodId    String?                 @unique @db.Uuid
@@ -440,6 +442,7 @@ model CreditLedger {
 }
 
 model AiRequest {
+  creditEpoch            Int                @default(0)
   id                     String             @id @default(uuid()) @db.Uuid
   userId                 String             @db.Uuid
   platformModelId        String             @db.Uuid
@@ -662,6 +665,8 @@ model RequestReference {
 }
 
 model Order {
+  kind            String              @default("START") @db.VarChar(20)
+  basePeriodId    String?             @db.Uuid
   id              String              @id @default(uuid()) @db.Uuid
   userId          String              @db.Uuid
   planVersionId   String              @db.Uuid
@@ -925,6 +930,7 @@ model SearchConfigVersion {
 }
 
 model SearchRequest {
+  creditEpoch     Int                 @default(0)
   id              String              @id @db.Uuid
   userId          String              @db.Uuid
   runId           String              @db.Uuid

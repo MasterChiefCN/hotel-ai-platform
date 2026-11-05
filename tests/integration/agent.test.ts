@@ -59,7 +59,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         code: 'agent',
         name: '助手测试',
         enabled: true,
-        monthlyCredits: '1000',
+        periodCredits: '1000',
         priceMinor: '100',
       })
     ).body[0];
@@ -67,7 +67,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       await write(user, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
@@ -692,7 +692,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         code: 'agent-one',
         name: '一分测试',
         enabled: true,
-        monthlyCredits: '1',
+        periodCredits: '1',
         priceMinor: '100',
       })
     ).body.find((p: { code: string }) => p.code === 'agent-one');
@@ -700,7 +700,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       await write(other, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {

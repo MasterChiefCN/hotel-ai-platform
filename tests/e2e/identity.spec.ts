@@ -15,6 +15,7 @@ test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
 let assistantAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+let billingAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 async function expectTextFocus(field: Locator) {
   await field.focus();
   await expect(field).toBeFocused();
@@ -453,19 +454,19 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   await page.getByRole('button', { name: '新建套餐', exact: true }).click();
   await page.getByLabel('套餐标识', { exact: true }).fill('browser_starter');
   await page.getByLabel('套餐名称', { exact: true }).fill('浏览器入门套餐');
-  await page.getByLabel('每月价格（人民币元）').fill('15.00');
-  await page.getByLabel('每月积分', { exact: true }).fill('100');
+  await page.getByLabel('每期价格（人民币元）').fill('15.00');
+  await page.getByLabel('每期积分', { exact: true }).fill('100');
   await page.getByLabel('上架状态').focus();
   await page.keyboard.press('ArrowDown');
   await page.getByText('上架', { exact: true }).last().click();
   await page.getByRole('button', { name: '保存套餐', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新增月度套餐' })).toBeHidden();
+  await expect(page.getByRole('dialog', { name: '新增套餐' })).toBeHidden();
   await expect(page.getByRole('heading', { name: '浏览器入门套餐', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '新建套餐', exact: true }).click();
   await page.getByLabel('套餐标识', { exact: true }).fill('browser_advanced');
   await page.getByLabel('套餐名称', { exact: true }).fill('浏览器进阶套餐');
-  await page.getByLabel('每月价格（人民币元）').fill('30.00');
-  await page.getByLabel('每月积分', { exact: true }).fill('1000');
+  await page.getByLabel('每期价格（人民币元）').fill('30.00');
+  await page.getByLabel('每期积分', { exact: true }).fill('1000');
   await page.getByLabel('上架状态').focus();
   await page.keyboard.press('ArrowDown');
   await page.getByText('上架', { exact: true }).last().click();
@@ -489,7 +490,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await expect(confirmation).toContainText('¥15.00');
     await expect(confirmation.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
     await subscriber
-      .getByRole('checkbox', { name: '我已了解自然月计费、月中开通及月底积分作废规则' })
+      .getByRole('checkbox', { name: '我已了解 30 天有效期、升级积分替换及到期作废规则' })
       .check();
     await confirmation.getByRole('button', { name: '提交订阅申请', exact: true }).click();
     await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
@@ -520,10 +521,10 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       path: testInfo.outputPath('subscription-user.png'),
       fullPage: true,
     });
-    await subscriber.getByRole('button', { name: '续订下个月', exact: true }).click();
+    await subscriber.getByRole('button', { name: '续订下一期', exact: true }).click();
     const renewal = subscriber.getByRole('dialog', { name: '确认续订' });
     await expect(renewal).toBeVisible();
-    await expect(renewal).toContainText('下期积分于下月 1 日 00:00 生效');
+    await expect(renewal).toContainText('下期积分于本期结束时生效');
     await renewal.getByRole('checkbox').check();
     await renewal.getByRole('button', { name: '提交订阅申请' }).click();
     await expect(renewal).toBeHidden();
@@ -532,7 +533,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     ).toBeDisabled();
     await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
     await subscriber.getByRole('button', { name: '取消申请', exact: true }).click();
-    await expect(subscriber.getByRole('button', { name: '续订下个月', exact: true })).toBeEnabled();
+    await expect(subscriber.getByRole('button', { name: '续订下一期', exact: true })).toBeEnabled();
     await page.getByRole('tab', { name: '支付接入', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: '微信 Native 扫码支付', exact: true }),
@@ -550,6 +551,92 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       fullPage: true,
       animations: 'disabled',
     });
+    billingAdminState = await page.context().storageState();
+  } finally {
+    await context.close();
+  }
+});
+
+test('升级替换积分、保留已付下期顺延及有效期内禁止降级', async ({ page, browser }, testInfo) => {
+  test.setTimeout(60000);
+  // 复用上一项会话，新增业务场景不额外消耗整套测试共用账号的登录限额。
+  expect(billingAdminState).toBeTruthy();
+  await page.context().addCookies(billingAdminState!.cookies);
+  await page.goto(admin);
+  await expect(page.getByRole('menuitem', { name: '套餐与积分' })).toBeVisible();
+  const context = await browser.newContext();
+  const subscriber = await context.newPage();
+  async function write(client: Page, origin: string, path: string, data: object) {
+    const csrf = (await (await client.request.get(`${origin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const result = await client.request.post(`${origin}/api/v1${path}`, {
+      headers: { Origin: origin, 'x-csrf-token': csrf },
+      data,
+    });
+    expect(result.ok()).toBe(true);
+    return result.json();
+  }
+  try {
+    await register(subscriber, 'upgrade_browser_user');
+    const plans = await (await subscriber.request.get(`${web}/api/v1/billing/plans`)).json();
+    const low = plans.find((p: { code: string }) => p.code === 'browser_starter');
+    for (let i = 0; i < 2; i++) {
+      const order = await write(subscriber, web, '/billing/orders', {
+        planVersionId: low.versions[0].id,
+        idempotencyKey: crypto.randomUUID(),
+        acceptBillingRules: true,
+      });
+      await write(page, admin, `/admin/billing/orders/${order.id}/confirm`, {
+        amountMinor: '1500',
+        reason: '浏览器升级前已付套餐',
+      });
+    }
+    await subscriber.goto(`${web}/pricing`);
+    await subscriber
+      .getByRole('article', { name: '浏览器进阶套餐' })
+      .getByRole('button', { name: '订阅此套餐' })
+      .click();
+    const dialog = subscriber.getByRole('dialog', { name: '确认升级' });
+    await expect(dialog).toContainText('¥30.00');
+    await expect(dialog).toContainText('旧套餐剩余积分作废');
+    await expect(dialog).toContainText('已付下期「浏览器入门套餐」保留');
+    await subscriber.setViewportSize({ width: 390, height: 844 });
+    await expect(dialog).toBeVisible();
+    await subscriber.screenshot({
+      path: testInfo.outputPath('upgrade-mobile.png'),
+      fullPage: true,
+    });
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button', { name: '提交订阅申请', exact: true }).click();
+    await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100');
+    const orders = (await (await subscriber.request.get(`${web}/api/v1/billing/orders`)).json())
+      .items;
+    const upgrade = orders.find(
+      (o: { kind: string; status: string }) => o.kind === 'UPGRADE' && o.status === 'PENDING',
+    );
+    await write(page, admin, `/admin/billing/orders/${upgrade.id}/confirm`, {
+      amountMinor: '3000',
+      reason: '浏览器升级实际收款',
+    });
+    await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('1,000');
+    await expect(subscriber.locator('.next-period')).toContainText('浏览器入门套餐');
+    await expect(subscriber.getByRole('button', { name: '下期已续订' })).toBeDisabled();
+    const summary = await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json();
+    expect(summary.subscription.nextPeriod.startsAt).toBe(summary.subscription.endsAt);
+    expect(summary.periodUsed).toBe('0');
+    await subscriber.setViewportSize({ width: 1440, height: 1000 });
+    await subscriber.screenshot({
+      path: testInfo.outputPath('upgraded-with-prepaid.png'),
+      fullPage: true,
+    });
+    await subscriber.goto(`${web}/pricing`);
+    await subscriber
+      .getByRole('article', { name: '浏览器入门套餐' })
+      .getByRole('button', { name: '订阅此套餐' })
+      .click();
+    await expect(subscriber.getByRole('dialog')).toContainText('降级请等待套餐到期');
+    await expect(subscriber.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
   } finally {
     await context.close();
   }
@@ -606,7 +693,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
   const order = await write('/billing/orders', {
     planVersionId: plan.versions[0].id,
     idempotencyKey: crypto.randomUUID(),
-    acceptCalendarMonth: true,
+    acceptBillingRules: true,
   });
   await write(`/admin/billing/orders/${order.id}/confirm`, {
     amountMinor: '1500',
@@ -863,7 +950,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
         data: {
           planVersionId: plan.versions[0].id,
           idempotencyKey: crypto.randomUUID(),
-          acceptCalendarMonth: true,
+          acceptBillingRules: true,
         },
       })
     ).json();
@@ -1141,7 +1228,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     const order = await write(subscriber, web, '/billing/orders', {
       planVersionId: plan.versions[0].id,
       idempotencyKey: crypto.randomUUID(),
-      acceptCalendarMonth: true,
+      acceptBillingRules: true,
     });
     await write(page, admin, '/admin/billing/orders/' + order.id + '/confirm', {
       amountMinor: '1500',
@@ -1640,7 +1727,7 @@ test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', as
   await drawer.getByRole('menuitem', { name: '套餐与积分' }).click();
   await expect(drawer).toBeHidden();
   await page.getByRole('button', { name: '新建套餐', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '新增月度套餐' });
+  const dialog = page.getByRole('dialog', { name: '新增套餐' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('套餐标识', { exact: true }).focus();
   const bounds = await dialog.boundingBox();
@@ -1977,7 +2064,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
       fullPage: true,
     });
     await subscriber.setViewportSize({ width: 1440, height: 1000 });
-    await subscriber.getByRole('button', { name: '续订下个月', exact: true }).click();
+    await subscriber.getByRole('button', { name: '续订下一期', exact: true }).click();
     const renewal = subscriber.getByRole('dialog', { name: '确认续订', exact: true });
     await renewal.getByRole('checkbox').check();
     await renewal.getByRole('button', { name: '提交订阅申请', exact: true }).click();

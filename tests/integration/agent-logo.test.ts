@@ -61,7 +61,7 @@ describe('助手Logo与完整对话上下文', () => {
         code: 'agent',
         name: '助手测试',
         enabled: true,
-        monthlyCredits: '1000',
+        periodCredits: '1000',
         priceMinor: '100',
       })
     ).body[0];
@@ -69,7 +69,7 @@ describe('助手Logo与完整对话上下文', () => {
       await write(user, '/billing/orders', {
         planVersionId: plan.versions[0].id,
         idempotencyKey: randomUUID(),
-        acceptCalendarMonth: true,
+        acceptBillingRules: true,
       })
     ).body;
     await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {

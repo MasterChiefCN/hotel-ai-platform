@@ -138,11 +138,15 @@ export class GenerationEngine {
     )
       invalid('账号状态或会话已变化，请重新登录', 403);
   }
-  private async available(tx: Tx, userId: string, at: Date) {
+  private async available(tx: Tx, userId: string, at: Date, creditEpoch?: number) {
     await expireCredits(tx, userId, new Date());
     const grants = await tx.creditGrant.findMany({
       where: {
         userId,
+        creditEpoch:
+          creditEpoch ??
+          (await tx.creditAccount.findUniqueOrThrow({ where: { userId } })).creditEpoch,
+        revokedAt: null,
         validFrom: { lte: at },
         expiresAt: { gt: new Date() },
         remaining: { gt: 0 },
@@ -244,7 +248,7 @@ export class GenerationEngine {
     const id = await this.db.$transaction(
       async (tx) => {
         await this.authorize(tx, userId, sessionId, admin);
-        await lockAccount(tx, userId);
+        const creditEpoch = await lockAccount(tx, userId);
         const existing = await tx.aiRequest.findUnique({
           where: { userId_idempotencyKey: { userId, idempotencyKey } },
         });
@@ -259,13 +263,14 @@ export class GenerationEngine {
             where: {
               userId,
               voidedAt: null,
+              terminatedAt: null,
               startsAt: { lte: now },
               endsAt: { gt: now },
               subscription: { status: 'ACTIVE' },
             },
           }))
         )
-          invalid('请先开通本月套餐', 402);
+          invalid('请先开通订阅套餐', 402);
         const active = await tx.aiRequest.count({
           where: { userId, status: { in: ['PENDING', 'RUNNING'] } },
         });
@@ -287,6 +292,7 @@ export class GenerationEngine {
           data: {
             id: requestId,
             userId,
+            creditEpoch,
             platformModelId: model.id,
             priceVersionId: price.id,
             idempotencyKey,
@@ -533,7 +539,8 @@ export class GenerationEngine {
             ))
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);
-        if (!reservation) await this.available(tx, original.userId, original.createdAt);
+        if (!reservation)
+          await this.available(tx, original.userId, original.createdAt, original.creditEpoch);
         if (
           original.priceVersion.creditRates &&
           (original.priceVersion.creditRates as { kind?: string }).kind === 'image-generation'

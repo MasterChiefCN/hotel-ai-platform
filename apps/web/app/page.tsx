@@ -35,7 +35,7 @@ export default function Home() {
           <p>登录后进入控制台，查看个人用量与订阅状态。</p>
         </div>
         <Link href="/pricing" className="text-link">
-          了解月度套餐 <Icon name="arrow" size={18} />
+          了解订阅套餐 <Icon name="arrow" size={18} />
         </Link>
       </section>
     </div>

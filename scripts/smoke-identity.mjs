@@ -126,14 +126,14 @@ const planResult = await administrator('/admin/billing/plans', 'POST', {
   name: 'CI 月度套餐',
   enabled: true,
   priceMinor: '1500',
-  monthlyCredits: '100',
+  periodCredits: '100',
 });
 assert.equal(planResult.status, 201);
 const plan = planResult.body.find((item) => item.code === 'ci-monthly');
 const order = await first('/billing/orders', 'POST', {
   planVersionId: plan.versions[0].id,
   idempotencyKey: 'ci_subscription_order',
-  acceptCalendarMonth: true,
+  acceptBillingRules: true,
 });
 assert.equal(order.status, 201);
 assert.equal((await first('/billing/summary')).body.available, '0');

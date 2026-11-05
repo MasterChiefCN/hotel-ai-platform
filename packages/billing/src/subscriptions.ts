@@ -1,11 +1,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { BILLING_TIMEZONE, BillingError, monthEnd } from './calendar';
+import { BillingError } from './calendar';
+import { isUpgrade, periodEnd } from '../../contracts/src/subscription-policy';
 import { expireCredits, lockAccount } from './credits';
 type Tx = Prisma.TransactionClient;
 
 export async function synchronize(tx: Tx, userId: string, now: Date) {
-  // 调用者须先持有个人账户锁。余额即使未清理也始终通过有效期过滤。
   await expireCredits(tx, userId, now);
   await tx.subscription.updateMany({
     where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { lte: now } },
@@ -15,6 +15,22 @@ export async function synchronize(tx: Tx, userId: string, now: Date) {
     where: { userId, status: 'PENDING', expiresAt: { lte: now } },
     data: { status: 'EXPIRED' },
   });
+}
+
+async function activeSubscription(tx: Tx, userId: string, now: Date) {
+  const subscription = await tx.subscription.findFirst({
+    where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { gt: now } },
+    include: {
+      periods: {
+        where: { voidedAt: null, terminatedAt: null, endsAt: { gt: now } },
+        include: { planVersion: true },
+        orderBy: { startsAt: 'asc' },
+      },
+    },
+  });
+  const current = subscription?.periods.find((p) => p.startsAt <= now);
+  const next = subscription?.periods.find((p) => p.startsAt > now);
+  return { subscription, current, next };
 }
 
 export async function createOrder(
@@ -34,10 +50,7 @@ export async function createOrder(
       throw new BillingError(409, '同一申请标识的套餐不同');
     return duplicate;
   }
-  const version = await tx.planVersion.findUnique({
-    where: { id: planVersionId },
-    include: { plan: true },
-  });
+  const version = await tx.planVersion.findUnique({ where: { id: planVersionId } });
   if (!version) throw new BillingError(404, '套餐版本不存在');
   await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${version.planId}::uuid FOR SHARE`;
   const plan = await tx.plan.findUniqueOrThrow({
@@ -46,38 +59,44 @@ export async function createOrder(
   });
   if (!plan.enabled || plan.versions[0]?.id !== version.id)
     throw new BillingError(409, '套餐已下架或价格已变化，请刷新后重试');
-  const subscription = await tx.subscription.findFirst({
-    where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] } },
-    include: { planVersion: true },
-  });
-  let startsAt = now;
-  if (subscription) {
-    if (subscription.planVersion.planId !== version.planId)
-      throw new BillingError(409, '当前套餐到期后才能更换套餐');
-    if (subscription.paidThrough > monthEnd(now))
-      throw new BillingError(409, '已续订下个月，请勿重复购买');
-    startsAt = subscription.paidThrough;
-  }
-  const pending = await tx.order.findFirst({
-    where: { userId, status: 'PENDING', endsAt: monthEnd(startsAt) },
-  });
+  const pending = await tx.order.findFirst({ where: { userId, status: 'PENDING' } });
   if (pending) {
     if (pending.planVersionId !== version.id)
       throw new BillingError(409, '请先取消已有的待确认申请');
     return pending;
+  }
+  const { subscription, current, next } = await activeSubscription(tx, userId, now);
+  let kind = 'START';
+  let startsAt = now;
+  if (current) {
+    if (current.planVersion.planId === version.planId) {
+      if (next) throw new BillingError(409, '已续订下一期，请勿重复购买');
+      kind = 'RENEW';
+      startsAt = current.endsAt;
+    } else {
+      if (!isUpgrade(current.planVersion, version))
+        throw new BillingError(
+          409,
+          '有效期内只能升级到价格更高且积分更多的套餐，降级须等待套餐到期',
+        );
+      kind = 'UPGRADE';
+    }
   }
   return tx.order.create({
     data: {
       userId,
       planVersionId,
       idempotencyKey,
+      kind,
+      basePeriodId: current?.id,
       orderNo: `HA${randomUUID().replaceAll('-', '')}`,
       amountMinor: version.priceMinor,
       currency: 'CNY',
       subscriptionId: subscription?.id,
+      // 不可变的下单预览；实际生效排期以付款后关联的 SubscriptionPeriod 为准。
       startsAt,
-      endsAt: monthEnd(startsAt),
-      expiresAt: new Date(Math.min(now.getTime() + 1800000, monthEnd(now).getTime())),
+      endsAt: periodEnd(startsAt),
+      expiresAt: new Date(now.getTime() + 1800000),
       createdAt: now,
     },
   });
@@ -93,7 +112,7 @@ export async function confirmOrder(
 ) {
   const target = await tx.order.findUnique({ where: { id: orderId } });
   if (!target) throw new BillingError(404, '订单不存在');
-  await lockAccount(tx, target.userId);
+  let creditEpoch = await lockAccount(tx, target.userId);
   await synchronize(tx, target.userId, now);
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
@@ -109,46 +128,92 @@ export async function confirmOrder(
       : order.status !== 'PENDING') ||
     order.expiresAt <= paidAt ||
     (!receipt && order.expiresAt <= now) ||
-    paidAt.getTime() < order.createdAt.getTime() - (receipt ? 1000 : 0) ||
-    order.endsAt <= now
+    paidAt.getTime() < order.createdAt.getTime() - (receipt ? 1000 : 0)
   )
     throw new BillingError(409, '订单已取消或过期，请重新申请');
   const user = await tx.user.findUniqueOrThrow({ where: { id: order.userId } });
   if (user.status !== 'ACTIVE') throw new BillingError(409, '账号已停用，不能开通订阅');
-  let subscription = await tx.subscription.findFirst({
-    where: { userId: user.id, status: { in: ['ACTIVE', 'PAST_DUE'] } },
-  });
-  if (order.subscriptionId) {
-    if (
-      !subscription ||
-      subscription.id !== order.subscriptionId ||
-      subscription.paidThrough.getTime() !== order.startsAt.getTime()
-    )
-      throw new BillingError(409, '订阅状态已变化，请重新申请');
-    subscription = await tx.subscription.update({
-      where: { id: subscription.id },
-      data: { paidThrough: order.endsAt },
-    });
-  } else {
-    if (subscription) throw new BillingError(409, '已有有效订阅，请取消重复申请');
+  const state = await activeSubscription(tx, user.id, now);
+  let subscription: { id: string } | null = state.subscription;
+  const { current, next } = state;
+  // 收款核实后的全部业务校验必须在任何权益变更之前，支付入口会捕获这些拒绝并保留收款凭据。
+  if (current && (order.kind === 'START' || current.id !== order.basePeriodId))
+    throw new BillingError(409, '订阅状态已变化，请重新申请');
+  if (current && order.kind === 'RENEW' && next)
+    throw new BillingError(409, '已续订下一期，请勿重复购买');
+  if (current && order.kind === 'UPGRADE' && !isUpgrade(current.planVersion, order.planVersion))
+    throw new BillingError(409, '当前套餐不能降级');
+  const startsAt = current && order.kind === 'RENEW' ? current.endsAt : now;
+  const endsAt = periodEnd(startsAt);
+  if (current && order.kind === 'UPGRADE') {
+    creditEpoch = (
+      await tx.creditAccount.update({
+        where: { userId: user.id },
+        data: { creditEpoch: { increment: 1 } },
+      })
+    ).creditEpoch;
+    await tx.subscriptionPeriod.update({ where: { id: current.id }, data: { terminatedAt: now } });
+    const grants = await tx.creditGrant.findMany({ where: { periodId: current.id } });
+    for (const grant of grants) {
+      const removed = grant.remaining - grant.held;
+      await tx.creditGrant.update({
+        where: { id: grant.id },
+        data: { remaining: grant.held, revokedAt: now },
+      });
+      if (removed > 0n)
+        await tx.creditLedger.create({
+          data: {
+            userId: user.id,
+            grantId: grant.id,
+            kind: 'ADJUST',
+            deltaRemaining: -removed,
+            deltaHeld: 0n,
+            actorId,
+            operationKey: `upgrade:${order.id}:${grant.id}`,
+            reason: '套餐升级，旧套餐剩余积分作废',
+          },
+        });
+    }
+    if (next) {
+      await tx.subscriptionPeriod.update({
+        where: { id: next.id },
+        data: { startsAt: endsAt, endsAt: periodEnd(endsAt) },
+      });
+      await tx.creditGrant.updateMany({
+        where: { periodId: next.id },
+        data: { validFrom: endsAt, expiresAt: periodEnd(endsAt), creditEpoch },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'billing.period-rescheduled',
+          targetType: 'SubscriptionPeriod',
+          targetId: next.id,
+          detail: {
+            upgradeOrderId: order.id,
+            from: { startsAt: next.startsAt.toISOString(), endsAt: next.endsAt.toISOString() },
+            to: { startsAt: endsAt.toISOString(), endsAt: periodEnd(endsAt).toISOString() },
+          },
+        },
+      });
+    }
+  }
+  if (!subscription)
     subscription = await tx.subscription.create({
       data: {
         userId: user.id,
         planVersionId: order.planVersionId,
-        startedAt: order.startsAt,
-        paidThrough: order.endsAt,
-        anchorDay: 1,
-        anchorTimezone: BILLING_TIMEZONE,
+        startedAt: startsAt,
+        paidThrough: endsAt,
       },
     });
-  }
   const period = await tx.subscriptionPeriod.create({
     data: {
       userId: user.id,
       subscriptionId: subscription.id,
       planVersionId: order.planVersionId,
-      startsAt: order.startsAt,
-      endsAt: order.endsAt,
+      startsAt,
+      endsAt,
     },
   });
   const grant = await tx.creditGrant.create({
@@ -157,10 +222,11 @@ export async function confirmOrder(
       periodId: period.id,
       source: 'SUBSCRIPTION',
       sourceKey: `subscription:${period.id}`,
-      amount: order.planVersion.monthlyCredits,
-      remaining: order.planVersion.monthlyCredits,
-      validFrom: order.startsAt,
-      expiresAt: order.endsAt,
+      amount: order.planVersion.periodCredits,
+      remaining: order.planVersion.periodCredits,
+      validFrom: startsAt,
+      expiresAt: endsAt,
+      creditEpoch,
     },
   });
   await tx.creditLedger.create({
@@ -171,11 +237,17 @@ export async function confirmOrder(
       deltaRemaining: grant.amount,
       deltaHeld: 0n,
       operationKey: `grant:${period.id}`,
-      reason: '月度套餐积分',
+      reason: '30 天套餐积分',
       actorId,
     },
   });
-  // 微信收款凭据由验签入口在本事务内记录；人工收款在此追加事件。
+  await tx.subscription.update({
+    where: { id: subscription.id },
+    data: {
+      paidThrough: next && order.kind === 'UPGRADE' ? periodEnd(endsAt) : endsAt,
+      ...(order.kind !== 'RENEW' ? { planVersionId: order.planVersionId } : {}),
+    },
+  });
   if (!receipt)
     await tx.paymentEvent.create({
       data: {
@@ -193,9 +265,12 @@ export async function confirmOrder(
       targetId: order.id,
       detail: {
         reason,
+        kind: order.kind,
         amountMinor: order.amountMinor.toString(),
         currency: order.currency,
         userId: user.id,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
       },
     },
   });
@@ -233,6 +308,8 @@ export async function refundOrder(
     !order.subscriptionId ||
     !grant ||
     grant.expiresAt <= now ||
+    grant.revokedAt !== null ||
+    order.period?.terminatedAt !== null ||
     grant.held !== 0n ||
     grant.remaining !== grant.amount
   )
@@ -240,7 +317,7 @@ export async function refundOrder(
   const subscription = await tx.subscription.findUniqueOrThrow({
     where: { id: order.subscriptionId },
   });
-  if (subscription.paidThrough.getTime() !== order.endsAt.getTime())
+  if (subscription.paidThrough.getTime() !== order.period!.endsAt.getTime())
     throw new BillingError(409, '请先处理后续已付周期的退款');
   await tx.creditGrant.update({ where: { id: grant.id }, data: { remaining: 0n } });
   await tx.subscriptionPeriod.update({ where: { id: grant.periodId! }, data: { voidedAt: now } });
@@ -258,7 +335,10 @@ export async function refundOrder(
   });
   await tx.subscription.update({
     where: { id: subscription.id },
-    data: order.startsAt <= now ? { status: 'CANCELED' } : { paidThrough: order.startsAt },
+    data:
+      order.period!.startsAt <= now
+        ? { status: 'CANCELED' }
+        : { paidThrough: order.period!.startsAt },
   });
   await tx.order.updateMany({
     where: { userId: order.userId, status: 'PENDING' },
@@ -291,7 +371,10 @@ export async function maintainBilling(db: PrismaClient, now = new Date(), limit 
       OR: [
         {
           grants: {
-            some: { expiresAt: { lte: now }, remaining: { gt: db.creditGrant.fields.held } },
+            some: {
+              OR: [{ expiresAt: { lte: now } }, { revokedAt: { not: null } }],
+              remaining: { gt: db.creditGrant.fields.held },
+            },
           },
         },
         {
