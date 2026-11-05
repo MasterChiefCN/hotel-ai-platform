@@ -1,3 +1,4 @@
+import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
 import { creditsString } from '../../contracts/src/credits';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -81,7 +82,7 @@ const createSchema = generationInput
     idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
     materialIds: z
       .array(z.uuid())
-      .max(9)
+      .max(REFERENCE_MAX_FILES)
       .refine((ids) => new Set(ids).size === ids.length)
       .optional(),
   })

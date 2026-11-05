@@ -192,7 +192,7 @@ export default function MaterialsPage() {
               <dd>{storageSize(summary.uploadBytes)}</dd>
             </div>
             <div>
-              <dt>AI 生成</dt>
+              <dt>AI 生成与排版</dt>
               <dd>{storageSize(summary.generatedBytes)}</dd>
             </div>
           </dl>
@@ -213,6 +213,7 @@ export default function MaterialsPage() {
               ['', '全部'],
               ['UPLOAD', '上传图片'],
               ['AIGC', 'AI 生成'],
+              ['OTA_RENDER', '详情页排版'],
             ].map(([v, label]) => (
               <button
                 key={v}

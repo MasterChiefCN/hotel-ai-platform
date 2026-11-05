@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { SseParser } from '../../packages/contracts/src/sse';
 import { operationFixture } from './operations';
+import { otaFixture } from './ota';
 export const fixturePng =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC';
 import {
@@ -18,6 +19,7 @@ export async function testUpstream() {
     invalid: false,
     missingUsage: false,
     operationResponse: null as string | null,
+    otaResponse: null as string | null,
     operationStreamHold: null as Promise<void> | null,
     agentResponses: [] as { content?: string; tools?: { name: string; arguments: object }[] }[],
     invalidUsage: false,
@@ -103,15 +105,25 @@ export async function testUpstream() {
         return;
       }
       const prompt = JSON.stringify(body.messages);
-      const operation = prompt.includes('智宿AI运营结果');
+      const ota = prompt.includes('智宿AI酒店OTA运营助手');
+      const operation = prompt.includes('智宿AI运营结果') || ota;
+      const firstContent = (
+        body.messages as { content: string | { type: string; text?: string }[] }[]
+      )[0]!.content;
+      const textPrompt =
+        typeof firstContent === 'string'
+          ? firstContent
+          : (firstContent.find((c) => c.type === 'text')?.text ?? '');
       const resultText = operation
-        ? (state.operationResponse ??
-          JSON.stringify(
-            operationFixture(
-              prompt.includes('本次只根据基准脚本生成分镜'),
-              prompt.includes('场景：marketing'),
-            ),
-          ))
+        ? ota
+          ? (state.otaResponse ?? JSON.stringify(otaFixture(textPrompt)))
+          : (state.operationResponse ??
+            JSON.stringify(
+              operationFixture(
+                prompt.includes('本次只根据基准脚本生成分镜'),
+                prompt.includes('场景：marketing'),
+              ),
+            ))
         : '酒店营销方案';
       const mid = operation ? Math.floor(resultText.length / 2) : 2;
       res.write(

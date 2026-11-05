@@ -1,3 +1,4 @@
+import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
 import { z } from 'zod';
 import {
   operationScenes,
@@ -44,6 +45,7 @@ export const configSchema = z
   .refine((c) => c.styles.includes(c.defaultStyle));
 export const formSchema = z
   .object({
+    sourceOtaRevisionId: z.uuid().optional(),
     templateVersionId: z.uuid(),
     modelId: z.uuid(),
     facts: text(1600),
@@ -54,7 +56,7 @@ export const formSchema = z
     values: z.partialRecord(fieldKey, text(1600)),
     materialIds: z
       .array(z.uuid())
-      .max(9)
+      .max(REFERENCE_MAX_FILES)
       .refine((ids) => new Set(ids).size === ids.length),
   })
   .strict();

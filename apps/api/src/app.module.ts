@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { OtaController, AdminOtaController } from './modules/ota/ota.controller';
+import { OtaService } from './modules/ota/ota.service';
 import { AgentController, AdminAgentController } from './modules/agent/agent.controller';
 import { AgentService } from './modules/agent/agent.service';
 import { TavilyTransport } from '../../../packages/agent/src/search-transport';
@@ -69,6 +71,8 @@ import {
 
 @Module({
   controllers: [
+    OtaController,
+    AdminOtaController,
     AgentController,
     AdminAgentController,
     OperationsController,
@@ -97,6 +101,7 @@ import {
     AdminAnnouncementsController,
   ],
   providers: [
+    OtaService,
     TavilyTransport,
     AgentService,
     OperationsService,

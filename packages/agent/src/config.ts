@@ -1,3 +1,4 @@
+import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
 import { z } from 'zod';
 import { agentTools, type AgentConfig } from '../../contracts/src/agent';
 import { sceneSchema } from '../../operations/src/templates';
@@ -40,7 +41,7 @@ export const submitSchema = z
     message: text(2500).min(1),
     materialIds: z
       .array(z.uuid())
-      .max(9)
+      .max(REFERENCE_MAX_FILES)
       .refine((a) => new Set(a).size === a.length)
       .default([]),
     targetArtifactId: z.uuid().optional(),
@@ -78,7 +79,7 @@ export const toolSchemas = {
       platform: z
         .enum(['抖音', '小红书', '视频号', '朋友圈', '会员社群', '老客激活', '通用'])
         .default('通用'),
-      materialIds: z.array(z.uuid()).max(9).optional(),
+      materialIds: z.array(z.uuid()).max(REFERENCE_MAX_FILES).optional(),
     })
     .strict(),
   revise_copy: z.object({ artifactId: z.uuid(), instruction: text(1200).min(1) }).strict(),
@@ -92,7 +93,7 @@ export const toolSchemas = {
           '酒店宣传图/海报默认使用已保存的真实Logo；纯客房或菜品照片设为false。用户不加Logo时必须为false。',
         ),
       size: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
-      materialIds: z.array(z.uuid()).max(9).optional(),
+      materialIds: z.array(z.uuid()).max(REFERENCE_MAX_FILES).optional(),
     })
     .strict(),
   revise_image: z

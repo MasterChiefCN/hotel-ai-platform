@@ -5,7 +5,7 @@ export const MATERIAL_GENERATION_RESERVE = MATERIAL_IMAGE_MAX_BYTES + MATERIAL_T
 export interface MaterialView {
   id: string;
   name: string;
-  source: 'UPLOAD' | 'AIGC';
+  source: 'UPLOAD' | 'AIGC' | 'OTA_RENDER';
   state: string;
   width: number | null;
   height: number | null;

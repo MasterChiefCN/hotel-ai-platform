@@ -319,6 +319,91 @@ export class Materials {
       },
     };
   }
+  // Deterministic, server-only layout output. It has a storage hold, never an AI charge.
+  async saveOtaRender(userId: string, renderId: string, token: string, bytes: Buffer) {
+    const image = await inspectImage(bytes, true);
+    const location = await this.storage.forWrite();
+    const operation = 'ota-render:' + renderId;
+    const staged = await this.db.$transaction(async (tx) => {
+      await this.lock(tx, userId);
+      const task = await tx.otaRender.findFirst({
+        where: { id: renderId, userId, token, status: 'RUNNING' },
+      });
+      if (!task || !task.leaseUntil || task.leaseUntil <= new Date())
+        error('排版任务租约已变化', 409);
+      const old = await tx.material.findUnique({ where: { id: renderId }, include: filesInclude });
+      if (old) {
+        if (
+          old.userId !== userId ||
+          old.source !== 'OTA_RENDER' ||
+          !['UPLOADING', 'READY'].includes(old.state)
+        )
+          error('排版成品状态不符', 409);
+        return old;
+      }
+      const hold = await tx.storageReservation.findUniqueOrThrow({ where: { operation } });
+      if (hold.state !== 'HELD') error('排版存储预留已释放', 409);
+      const files = [
+        this.fileData(
+          userId,
+          renderId,
+          'ORIGINAL',
+          bytes,
+          image.contentType,
+          location,
+          image.extension,
+        ),
+        this.fileData(
+          userId,
+          renderId,
+          'THUMBNAIL',
+          image.thumbnail,
+          'image/webp',
+          location,
+          'webp',
+        ),
+      ];
+      await tx.material.create({
+        data: {
+          id: renderId,
+          userId,
+          source: 'OTA_RENDER',
+          name: '酒店详情页 ' + new Date().toISOString().slice(0, 10),
+          width: image.width,
+          height: image.height,
+          leaseUntil: new Date(Date.now() + 300000),
+        },
+      });
+      await tx.materialFile.createMany({ data: files });
+      const material = await tx.material.findUniqueOrThrow({
+        where: { id: renderId },
+        include: filesInclude,
+      });
+      await tx.storageReservation.update({ where: { operation }, data: { materialId: renderId } });
+      return material;
+    });
+    if (staged.state === 'READY') return staged.id;
+    for (const file of staged.files) {
+      const data = file.role === 'ORIGINAL' ? bytes : image.thumbnail;
+      if (file.sha256 !== digest(data)) error('排版恢复内容与已登记文件不一致', 409);
+      await (await this.storage.forAsset(file)).put(file.objectKey, data, file.contentType);
+    }
+    await this.db.$transaction(async (tx) => {
+      await this.lock(tx, userId);
+      const task = await tx.otaRender.findFirst({
+        where: { id: renderId, userId, token, status: 'RUNNING' },
+      });
+      if (!task) error('排版租约已变化', 409);
+      const material = await tx.material.findUniqueOrThrow({
+        where: { id: renderId },
+        include: filesInclude,
+      });
+      if (material.state === 'READY') return;
+      if (material.state !== 'UPLOADING') error('排版素材不可用', 409);
+      await this.publish(tx, material, operation);
+    });
+    return staged.id;
+  }
   // Recover only registered bytes; never call the model again or invent a missing result.
   async recoverGeneration(userId: string, requestId: string) {
     const material = await this.db.material.findFirst({
@@ -369,14 +454,17 @@ export class Materials {
     for (const m of await this.check(this.db, userId, ids)) {
       const original = m.files.find((f) => f.role === 'ORIGINAL')!;
       if (
-        original.sizeBytes <= BigInt(REFERENCE_MAX_BYTES) ||
+        (original.sizeBytes <= BigInt(REFERENCE_MAX_BYTES) && (m.height ?? 0) <= 8192) ||
         m.files.some((f) => f.role === 'REFERENCE' && f.state === 'READY')
       )
         continue;
       const store = await this.storage.forAsset(original);
       if (!store.get) error('存储不支持读取图片', 409);
       const image = await referenceRendition(
-        await store.get!(original.objectKey, MATERIAL_IMAGE_MAX_BYTES),
+        await store.get!(
+          original.objectKey,
+          m.source === 'OTA_RENDER' ? 20000000 : MATERIAL_IMAGE_MAX_BYTES,
+        ),
       );
       const location = await this.storage.forWrite();
       const operation = `reference:${m.id}`;
@@ -608,7 +696,10 @@ export class Materials {
         return { message: '素材已删除或正在删除' };
       if (
         (m!.leaseUntil && m!.leaseUntil > new Date()) ||
-        (await tx.requestMaterial.count({ where: { materialId: id, request: active } }))
+        (await tx.requestMaterial.count({ where: { materialId: id, request: active } })) ||
+        (await tx.otaRenderInput.count({
+          where: { materialId: id, render: { status: { in: ['PENDING', 'RUNNING'] } } },
+        }))
       )
         error('素材正在使用，完成后可以删除', 409);
       await tx.material.update({ where: { id }, data: { state: 'DELETING', leaseUntil: null } });
@@ -639,7 +730,10 @@ export class Materials {
         if (
           current.state !== 'DELETING' ||
           (current.leaseUntil && current.leaseUntil > now) ||
-          (await tx.requestMaterial.count({ where: { materialId: item.id, request: active } }))
+          (await tx.requestMaterial.count({ where: { materialId: item.id, request: active } })) ||
+          (await tx.otaRenderInput.count({
+            where: { materialId: item.id, render: { status: { in: ['PENDING', 'RUNNING'] } } },
+          }))
         )
           return null;
         return tx.material.update({
@@ -718,6 +812,13 @@ export class Materials {
           });
         });
         if (!claim.count) continue;
+        if (
+          m.source === 'OTA_RENDER' &&
+          (await this.db.otaRender.count({
+            where: { id: m.id, userId: m.userId, status: { in: ['PENDING', 'RUNNING'] } },
+          }))
+        )
+          continue;
         const request =
           m.requestId && (await this.db.aiRequest.findUnique({ where: { id: m.requestId } }));
         if (request && ['PENDING', 'RUNNING'].includes(request.status)) continue;
@@ -796,7 +897,10 @@ export class Materials {
         const original = m.files.find((f) => f.role === 'ORIGINAL')!;
         const file = m.files.find((f) => f.role === 'REFERENCE' && f.state === 'PENDING')!;
         const store = await this.storage.forAsset(original);
-        const bytes = await store.get!(original.objectKey, MATERIAL_IMAGE_MAX_BYTES);
+        const bytes = await store.get!(
+          original.objectKey,
+          m.source === 'OTA_RENDER' ? 20000000 : MATERIAL_IMAGE_MAX_BYTES,
+        );
         if (original.sha256 && digest(bytes) !== original.sha256) throw new Error();
         const image = await referenceRendition(bytes);
         if (digest(image.bytes) !== file.sha256) throw new Error();

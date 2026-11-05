@@ -30,6 +30,7 @@ import {
   baseText,
 } from './templates';
 import { nodeDateOf } from './nodes';
+import { Ota } from '../../ota/src/service';
 function fail(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -302,6 +303,7 @@ export class Operations {
               idempotencyKey: q.idempotencyKey,
               source: 'AI',
               action: source.action,
+              sourceOtaRevisionId: source.sourceOtaRevisionId,
               encryptedSnapshot: this.encode(
                 rid,
                 snapshotSchema.parse(this.decode(source.id, source.encryptedSnapshot)),
@@ -337,6 +339,8 @@ export class Operations {
     agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'>,
   ) {
     const q = read(submitSchema, body);
+    if (q.form.sourceOtaRevisionId)
+      await new Ota(this.engine).brief(userId, q.form.sourceOtaRevisionId);
     if (
       !!creationId !== !!q.parentId ||
       (!creationId && q.action !== 'generate') ||
@@ -405,6 +409,17 @@ export class Operations {
           .digest('hex'),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
+          if (
+            q.form.sourceOtaRevisionId &&
+            !(await tx.otaRevision.count({
+              where: {
+                id: q.form.sourceOtaRevisionId,
+                userId,
+                creation: { deletedAt: null, scene: 'campaign' },
+              },
+            }))
+          )
+            fail('OTA来源已删除或不可用', 409);
           const occupied = await tx.operationRevision.findUnique({
             where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
           });
@@ -452,6 +467,7 @@ export class Operations {
                 instruction: q.instruction,
                 output: null,
               }),
+              sourceOtaRevisionId: q.form.sourceOtaRevisionId,
             },
           });
           await agentExtension?.attach(tx, requestId);
@@ -519,6 +535,7 @@ export class Operations {
             instruction: '',
             output: q.output,
           }),
+          sourceOtaRevisionId: parent.sourceOtaRevisionId,
         },
       });
       await tx.operationCreation.update({

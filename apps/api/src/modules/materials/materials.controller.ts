@@ -39,7 +39,7 @@ export class MaterialsController {
       z
         .object({
           page: z.coerce.number().int().min(1).max(10000).default(1),
-          source: z.enum(['UPLOAD', 'AIGC']).optional(),
+          source: z.enum(['UPLOAD', 'AIGC', 'OTA_RENDER']).optional(),
           search: z.string().trim().max(120).default(''),
           order: z.enum(['asc', 'desc']).default('desc'),
         })

@@ -125,7 +125,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
         enabled: true,
       },
     });
-    await save({ ...config, maxReferenceImages: 10 }, 400);
+    await save({ ...config, maxReferenceImages: 31 }, 400);
     await save({ ...config, imageTokenBudget: 16384 }, 400);
     const vision = await f.database.providerModel.findFirstOrThrow({
       where: { providerId, upstreamId: 'vision-text' },
@@ -137,7 +137,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       }),
     ).rejects.toThrow();
     await expect(
-      f.database.providerModel.update({ where: { id: modelId }, data: { maxReferenceImages: 10 } }),
+      f.database.providerModel.update({ where: { id: modelId }, data: { maxReferenceImages: 31 } }),
     ).rejects.toThrow();
   });
   it('支持比例及默认输出有 API 和 SQL 校验，拒绝空集、重复、2K 和未选默认', async () => {

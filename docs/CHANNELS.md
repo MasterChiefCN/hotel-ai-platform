@@ -11,7 +11,7 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 5. 为上游模型选择 Chat Completions 文本或 Images 图片生成协议，按需启用。目录未列出的别名可手动添加，例如 `auto`；它不会因上游列表未包含而自动停用。
 6. 新建平台模型，如 `hotel-text`，选择文本或图片能力。配置相同能力的上游路由及优先级，追加价格版本后才可启用平台模型。
 
-每个上游模型仅配置一种输出能力。图片输入独立配置：imageInput（none/auto/base64/multipart）、maxReferenceImages（1–9，默认 9）；文本 Chat Completions 可开启看图问答，无需填写每张参考图 Token 预算，multipart 仅允许图片生成。默认 none，不从名称推断。图片有参考图时调用 edits，与文生图使用相同的每张单价，见 [参考图说明](REFERENCE-IMAGES.md)。Responses、遮罩编辑、视频、音频及自动故障切换尚未实现。当前没有周期性同步任务，后续调整目录请点击“拉取模型”审核差异。
+每个上游模型仅配置一种输出能力。图片输入独立配置：imageInput（none/auto/base64/multipart）、maxReferenceImages（1–30，默认 9）；文本 Chat Completions 可开启看图问答，无需填写每张参考图 Token 预算，multipart 仅允许图片生成。默认 none，不从名称推断。图片有参考图时调用 edits，与文生图使用相同的每张单价，见 [参考图说明](REFERENCE-IMAGES.md)。Responses、遮罩编辑、视频、音频及自动故障切换尚未实现。当前没有周期性同步任务，后续调整目录请点击“拉取模型”审核差异。
 
 图片输出能力与价格分开：上游模型配置支持的 1K 固定比例（至少一种），用户端另有“自动”挡位并始终默认选中。自动直接以 size=auto 交给模型，不再回退为 1:1 或首个比例。固定映射为：1:1=1024×1024、16:9=1824×1024、9:16=1024×1824、4:3=1360×1024、3:4=1024×1360、3:2=1536×1024、2:3=1024×1536、4:5=1024×1280、5:4=1280×1024、21:9=2048×878。暂不开放 2K/4K、自定义像素；API 和 SQL 同时限制固定比例、重复和默认自动值。
 
@@ -80,3 +80,5 @@ Phase 2 已实现。平台管理员登录后台后，在“渠道与模型”配
 2026-10-23 已使用用户明确授权的开发渠道验证：列出 12 个模型，auto 文本及 gpt-image-2 图片响应均通过。未保存真实密钥或生成素材，未验证用户计费及 COS 素材流程。供应商行为以实际测试为准。
 
 协议参考：[OpenAI 模型列表](https://developers.openai.com/api/reference/resources/models/methods/list)、[Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)、[Images](https://developers.openai.com/api/reference/resources/images/methods/generate)。
+
+参考图上限现为30张，原9张配置继续有效，不强制提升任何上游能力。后台/API/SQL/请求材料位置及助手、运营、视图工厂均复用共享上限；新迁移见 OTA.md。

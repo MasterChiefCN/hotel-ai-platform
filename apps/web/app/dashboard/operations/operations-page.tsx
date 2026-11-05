@@ -1,4 +1,6 @@
 'use client';
+import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
+
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import { streamGeneration } from '../../../../../packages/client/src/generation';
@@ -119,7 +121,7 @@ export default function OperationsPage() {
   const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1);
   const template = catalog?.templates.find((t) => t.scene === scene),
     model = catalog?.models.find((m) => m.id === form.modelId),
-    limit = Math.min(9, model?.maxReferenceImages ?? 0);
+    limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0);
   const running =
       revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
     usable = revision && (!revision.generation || revision.generation.status === 'SUCCEEDED');
@@ -250,6 +252,36 @@ export default function OperationsPage() {
   async function restore(c: OperationsCatalog) {
     const q = new URLSearchParams(window.location.search);
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
+    if (q.get('ota')) {
+      start('marketing', c);
+      const token = serial.current;
+      try {
+        const brief = await api<{
+          revisionId: string;
+          title: string;
+          description: string;
+          materialIds: string[];
+        }>('/ota/revisions/' + encodeURIComponent(q.get('ota')!) + '/brief');
+        const refs = await Promise.all(
+          brief.materialIds.map(async (id) => {
+            const m = await api<MaterialView>('/materials/' + id);
+            return { ...asReference(m), previewUrl: m.thumbnailUrl ?? '' };
+          }),
+        );
+        if (alive.current && token === serial.current) {
+          setReferences(refs);
+          setForm((f) => ({
+            ...f,
+            sourceOtaRevisionId: brief.revisionId,
+            values: { topic: brief.title, requirements: brief.description },
+            materialIds: brief.materialIds,
+          }));
+        }
+      } catch (e) {
+        if (alive.current && token === serial.current) setError(messageOf(e));
+      }
+      return;
+    }
     if (q.get('material')) {
       start('free', c);
       const token = serial.current;

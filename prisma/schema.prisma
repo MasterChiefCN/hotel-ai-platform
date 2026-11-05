@@ -58,6 +58,7 @@ model User {
   requests           AiRequest[]
   visualCreations    VisualCreation[]
   operationCreations OperationCreation[]
+  otaCreations       OtaCreation[]
   operationProfile   OperationsProfile?
   agentTasks         AgentTask[]
   agentMemory        AgentMemory?
@@ -474,6 +475,7 @@ model AiRequest {
   references             RequestReference[]
   materials              RequestMaterial[]
   visualRevision         VisualRevision?
+  otaRevision            OtaRevision?
 
   @@unique([id, userId])
   @@unique([userId, idempotencyKey])
@@ -1062,22 +1064,24 @@ model OperationCreation {
 }
 
 model OperationRevision {
-  id                String                   @id @default(uuid()) @db.Uuid
-  userId            String                   @db.Uuid
-  creationId        String                   @db.Uuid
-  creation          OperationCreation        @relation(fields: [creationId, userId], references: [id, userId], onDelete: Restrict)
-  parentId          String?                  @db.Uuid
-  parent            OperationRevision?       @relation("OperationParent", fields: [parentId, creationId, userId], references: [id, creationId, userId], onDelete: Restrict)
-  children          OperationRevision[]      @relation("OperationParent")
-  requestId         String?                  @unique @db.Uuid
-  templateVersionId String                   @db.Uuid
-  templateVersion   OperationTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
-  idempotencyKey    String                   @db.Uuid
-  sequence          Int
-  source            String                   @db.VarChar(10)
-  action            String                   @db.VarChar(20)
-  encryptedSnapshot String
-  createdAt         DateTime                 @default(now()) @db.Timestamptz(3)
+  id                  String                   @id @default(uuid()) @db.Uuid
+  userId              String                   @db.Uuid
+  creationId          String                   @db.Uuid
+  creation            OperationCreation        @relation(fields: [creationId, userId], references: [id, userId], onDelete: Restrict)
+  parentId            String?                  @db.Uuid
+  parent              OperationRevision?       @relation("OperationParent", fields: [parentId, creationId, userId], references: [id, creationId, userId], onDelete: Restrict)
+  children            OperationRevision[]      @relation("OperationParent")
+  requestId           String?                  @unique @db.Uuid
+  templateVersionId   String                   @db.Uuid
+  templateVersion     OperationTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  idempotencyKey      String                   @db.Uuid
+  sequence            Int
+  source              String                   @db.VarChar(10)
+  action              String                   @db.VarChar(20)
+  encryptedSnapshot   String
+  sourceOtaRevisionId String?                  @db.Uuid
+  sourceOtaRevision   OtaRevision?             @relation(fields: [sourceOtaRevisionId, userId], references: [id, userId], onDelete: Restrict, map: "operation_ota_source_owner")
+  createdAt           DateTime                 @default(now()) @db.Timestamptz(3)
 
   @@unique([creationId, sequence])
   @@unique([userId, idempotencyKey])
@@ -1118,6 +1122,8 @@ model Material {
   files             MaterialFile[]
   references        RequestMaterial[]
   agentMemories     AgentMemory[]
+  otaRenders        OtaRender[]
+  otaRenderInputs   OtaRenderInput[]
 
   @@unique([id, userId])
   @@index([userId, createdAt, id])
@@ -1169,4 +1175,170 @@ model RequestMaterial {
   @@id([requestId, materialId])
   @@unique([requestId, position])
   @@index([materialId])
+}
+
+model OtaTemplate {
+  id               String               @id @default(uuid()) @db.Uuid
+  scene            String               @unique @db.VarChar(20)
+  enabled          Boolean              @default(true)
+  revision         Int                  @default(1)
+  draft            Json?
+  currentVersionId String?              @unique @db.Uuid
+  currentVersion   OtaTemplateVersion?  @relation("OtaCurrent", fields: [currentVersionId, id], references: [id, templateId], onDelete: Restrict)
+  versions         OtaTemplateVersion[] @relation("OtaVersions")
+
+  @@unique([currentVersionId, id])
+}
+
+model OtaTemplateVersion {
+  id         String        @id @default(uuid()) @db.Uuid
+  templateId String        @db.Uuid
+  template   OtaTemplate   @relation("OtaVersions", fields: [templateId], references: [id], onDelete: Restrict)
+  currentFor OtaTemplate?  @relation("OtaCurrent")
+  version    Int
+  config     Json
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+  revisions  OtaRevision[]
+
+  @@unique([templateId, version])
+  @@unique([id, templateId])
+}
+
+model OtaCreation {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  scene     String        @db.VarChar(20)
+  title     String        @db.VarChar(120)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @default(now()) @db.Timestamptz(3)
+  deletedAt DateTime?     @db.Timestamptz(3)
+  revisions OtaRevision[]
+
+  @@unique([id, userId])
+  @@index([userId, deletedAt, updatedAt])
+}
+
+model OtaRevision {
+  id                 String              @id @default(uuid()) @db.Uuid
+  userId             String              @db.Uuid
+  creationId         String              @db.Uuid
+  creation           OtaCreation         @relation(fields: [creationId, userId], references: [id, userId], onDelete: Restrict)
+  parentId           String?             @db.Uuid
+  parent             OtaRevision?        @relation("OtaParent", fields: [parentId, creationId, userId], references: [id, creationId, userId], onDelete: Restrict)
+  children           OtaRevision[]       @relation("OtaParent")
+  requestId          String?             @unique @db.Uuid
+  request            AiRequest?          @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
+  templateVersionId  String              @db.Uuid
+  templateVersion    OtaTemplateVersion  @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  platform           String              @db.VarChar(20)
+  idempotencyKey     String              @db.Uuid
+  sequence           Int
+  source             String              @db.VarChar(10)
+  encryptedSnapshot  String
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  rules              OtaRevisionRule[]
+  renders            OtaRender[]
+  operationRevisions OperationRevision[]
+
+  @@unique([creationId, sequence])
+  @@unique([requestId, userId])
+  @@unique([userId, idempotencyKey])
+  @@unique([id, userId])
+  @@unique([id, creationId, userId])
+}
+
+model OtaRule {
+  id               String           @id @default(uuid()) @db.Uuid
+  key              String           @unique @db.VarChar(60)
+  platform         String           @db.VarChar(20)
+  kind             String           @db.VarChar(20)
+  enabled          Boolean          @default(false)
+  revision         Int              @default(1)
+  draft            Json?
+  currentVersionId String?          @unique @db.Uuid
+  currentVersion   OtaRuleVersion?  @relation("OtaRuleCurrent", fields: [currentVersionId, id], references: [id, ruleId], onDelete: Restrict)
+  versions         OtaRuleVersion[] @relation("OtaRuleVersions")
+
+  @@unique([currentVersionId, id])
+}
+
+model OtaRuleVersion {
+  id         String                @id @default(uuid()) @db.Uuid
+  ruleId     String                @db.Uuid
+  rule       OtaRule               @relation("OtaRuleVersions", fields: [ruleId], references: [id], onDelete: Restrict)
+  currentFor OtaRule?              @relation("OtaRuleCurrent")
+  version    Int
+  config     Json
+  createdAt  DateTime              @default(now()) @db.Timestamptz(3)
+  revisions  OtaRevisionRule[]
+  assets     OtaRuleVersionAsset[]
+
+  @@unique([ruleId, version])
+  @@unique([id, ruleId])
+}
+
+model OtaRevisionRule {
+  revisionId    String         @db.Uuid
+  ruleVersionId String         @db.Uuid
+  revision      OtaRevision    @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  version       OtaRuleVersion @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
+
+  @@id([revisionId, ruleVersionId])
+}
+
+model OtaRender {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @db.Uuid
+  revisionId     String           @db.Uuid
+  revision       OtaRevision      @relation(fields: [revisionId, userId], references: [id, userId], onDelete: Restrict)
+  materialId     String?          @db.Uuid
+  material       Material?        @relation(fields: [materialId, userId], references: [id, userId], onDelete: Restrict)
+  idempotencyKey String           @db.Uuid
+  format         String           @db.VarChar(4)
+  status         String           @default("PENDING") @db.VarChar(20)
+  leaseUntil     DateTime?        @db.Timestamptz(3)
+  token          String?          @db.Uuid
+  attempts       Int              @default(0)
+  errorCode      String?          @db.VarChar(60)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  inputs         OtaRenderInput[]
+
+  @@unique([userId, idempotencyKey])
+  @@unique([id, userId])
+  @@index([revisionId, format])
+  @@index([status, leaseUntil])
+}
+
+model OtaRenderInput {
+  renderId   String    @db.Uuid
+  materialId String    @db.Uuid
+  userId     String    @db.Uuid
+  render     OtaRender @relation(fields: [renderId, userId], references: [id, userId], onDelete: Restrict)
+  material   Material  @relation(fields: [materialId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@id([renderId, materialId])
+  @@index([materialId])
+}
+
+model OtaRuleAsset {
+  id            String                @id @default(uuid()) @db.Uuid
+  storageDriver String                @db.VarChar(10)
+  bucket        String
+  region        String
+  objectKey     String                @unique
+  contentType   String                @db.VarChar(30)
+  sizeBytes     BigInt
+  state         String                @default("PENDING") @db.VarChar(20)
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  versions      OtaRuleVersionAsset[]
+}
+
+model OtaRuleVersionAsset {
+  versionId String         @db.Uuid
+  assetId   String         @db.Uuid
+  version   OtaRuleVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  asset     OtaRuleAsset   @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@id([versionId, assetId])
 }

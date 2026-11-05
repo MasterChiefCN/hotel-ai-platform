@@ -1,0 +1,22 @@
+{
+  "template_id": "couple",
+  "version": 11,
+  "canvas_width_px": 1000,
+  "page_color": "#F8DCCF",
+  "typography": {
+    "hero_title_px": 62,
+    "section_title_px": 42,
+    "body_px": 19,
+    "kicker_tracking_px": 2
+  },
+  "hero": { "eyebrow": "双人旅行 · 浪漫停留" },
+  "sections": {
+    "accommodation": { "kicker": "住宿", "show_section_index": false, "show_highlights": true },
+    "dining": { "kicker": "餐饮", "show_section_index": false, "show_highlights": true },
+    "leisure": { "kicker": "玩乐", "show_section_index": false, "show_highlights": true },
+    "meetings": { "kicker": "会议宴会", "show_section_index": false, "show_highlights": true },
+    "family": { "kicker": "亲子", "show_section_index": false, "show_highlights": true },
+    "features": { "kicker": "特色展示", "show_section_index": false, "show_highlights": true }
+  },
+  "section_order": ["accommodation", "dining", "leisure", "meetings", "family", "features"]
+}

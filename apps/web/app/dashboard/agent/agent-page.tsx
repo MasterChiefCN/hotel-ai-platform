@@ -1,4 +1,6 @@
 'use client';
+import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
@@ -162,7 +164,7 @@ export default function AgentWorkspace() {
             (selectedTarget?.visual ? 1 : 0),
         );
   // Copy tasks retain the planner's full image capability, independently of the image tool.
-  const referenceLimit = Math.min(9, catalog?.plannerReferenceLimit ?? 0);
+  const referenceLimit = Math.min(REFERENCE_MAX_FILES, catalog?.plannerReferenceLimit ?? 0);
 
   const loadHistory = useCallback(async (p: number) => {
     const serial = ++historySerial.current;

@@ -112,7 +112,11 @@ export class SecurityService {
       );
     const isReferenceUpload =
       req.method === 'POST' &&
-      ['/api/v1/generations/references', '/api/v1/materials'].includes(req.path) &&
+      [
+        '/api/v1/generations/references',
+        '/api/v1/materials',
+        '/api/v1/admin/ota/rule-assets',
+      ].includes(req.path) &&
       /^multipart\/form-data;\s*boundary=/i.test(req.get('content-type') ?? '');
     if (!isReferenceUpload && !/^application\/json(?:;|$)/i.test(req.get('content-type') ?? ''))
       throw new ForbiddenException('请求必须使用 JSON');

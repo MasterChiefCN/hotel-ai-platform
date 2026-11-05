@@ -45,7 +45,13 @@ export default function MaterialGallery({
           </button>
           <div className="material-meta">
             <strong title={m.name}>{m.name}</strong>
-            <span className="material-source">{m.source === 'UPLOAD' ? '上传' : 'AI 生成'}</span>
+            <span className="material-source">
+              {m.source === 'UPLOAD'
+                ? '上传'
+                : m.source === 'OTA_RENDER'
+                  ? '详情页排版'
+                  : 'AI 生成'}
+            </span>
             <small>
               {m.width && m.height ? `${m.width} × ${m.height}` : '尺寸待核对'} ·{' '}
               {storageSize(m.sizeBytes)}

@@ -13,6 +13,8 @@ import { WechatReconciler } from '../../../packages/payments/src/reconciliation'
 import { RecoveryMailer } from '../../../packages/mail/src/recovery';
 import { AgentPlatform } from '../../../packages/agent/src/service';
 import { AgentRunner } from '../../../packages/agent/src/runtime';
+import { Ota } from '../../../packages/ota/src/service';
+import { OtaRenderer } from '../../../packages/ota/src/renderer';
 
 const env = loadEnvironment();
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
@@ -63,6 +65,37 @@ const engine = new GenerationEngine(
   new StorageManager(database, env),
 );
 const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
+const otaRenderer = new OtaRenderer(new Ota(engine));
+const otaQueue = new Queue<{ renderId: string }>('hotel-ota-render', { connection });
+const otaWorker = new Worker<{ renderId: string }>(
+  'hotel-ota-render',
+  (job) => otaRenderer.process(job.data.renderId),
+  { connection, concurrency: 1, maxStalledCount: 0 },
+);
+otaWorker.on('error', () => console.error('OTA排版任务处理异常'));
+otaWorker.on('failed', () => console.error('OTA排版任务执行中断，将按原任务恢复'));
+let dispatchingOta = false;
+const otaTimer = setInterval(() => {
+  if (dispatchingOta) return;
+  dispatchingOta = true;
+  void otaRenderer
+    .tick((renderId) =>
+      otaQueue.add(
+        'render',
+        { renderId },
+        {
+          jobId: renderId + '-' + Math.floor(Date.now() / 5000),
+          attempts: 1,
+          removeOnComplete: 20,
+          removeOnFail: 20,
+        },
+      ),
+    )
+    .catch(() => console.error('OTA排版任务派发失败'))
+    .finally(() => {
+      dispatchingOta = false;
+    });
+}, 5000);
 const agentRunner = new AgentRunner(new AgentPlatform(engine));
 const agentQueue = new Queue<{ runId: string }>('hotel-agent', { connection });
 const agentWorker = new Worker<{ runId: string }>(
@@ -173,6 +206,9 @@ async function shutdown() {
   clearInterval(paymentTimer);
   clearInterval(recoveryTimer);
   clearInterval(agentTimer);
+  clearInterval(otaTimer);
+  await otaWorker.close();
+  await otaQueue.close();
   await agentWorker.close();
   await agentQueue.close();
   await generationWorker.close();

@@ -1,3 +1,4 @@
+import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
 import { z } from 'zod';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import type { VisualConfig, VisualForm, VisualScene } from '../../contracts/src/visual-factory';
@@ -29,7 +30,7 @@ export const visualFormSchema = z
     size: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
     materialIds: z
       .array(z.uuid())
-      .max(9)
+      .max(REFERENCE_MAX_FILES)
       .refine((a) => new Set(a).size === a.length)
       .default([]),
     instruction: z.string().trim().max(1200).default(''),

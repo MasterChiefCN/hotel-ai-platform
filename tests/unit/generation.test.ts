@@ -39,11 +39,11 @@ describe('生成计价与 SSE 边界', () => {
     for (const creditsPerImage of ['1.555', '-1', 5])
       expect(currentCreditRatesSchema.safeParse({ ...rates, creditsPerImage }).success).toBe(false);
   });
-  it('接受九张有序参考图及截图的 1K 尺寸，拒绝十张、重复和更高分辨率', () => {
+  it('接受三十张有序参考图及截图的 1K 尺寸，拒绝三十一张、重复和更高分辨率', () => {
     const input = {
       modelId: randomUUID(),
       prompt: '看图',
-      referenceIds: Array.from({ length: 9 }, () => randomUUID()),
+      referenceIds: Array.from({ length: 30 }, () => randomUUID()),
     };
     expect(generationInput.parse(input).referenceIds).toEqual(input.referenceIds);
     for (const referenceIds of [

@@ -32,7 +32,15 @@ const SocialLogin = lazy(() => import('./social-login'));
 const Materials = lazy(() => import('./materials'));
 const VisualFactory = lazy(() => import('./creation-templates'));
 const Agent = lazy(() => import('./agent'));
+const Ota = lazy(() => import('./ota'));
 const modules = [
+  {
+    key: 'ota',
+    label: 'OTA 运营',
+    group: '平台管理',
+    icon: 'channels',
+    keywords: 'ota 运营 差评 申诉 报备 规则 长图 活动',
+  },
   {
     key: 'agent',
     label: '智能助手',
@@ -365,7 +373,9 @@ function App() {
               </div>
             }
           >
-            {selected === 'agent' ? (
+            {selected === 'ota' ? (
+              <Ota />
+            ) : selected === 'agent' ? (
               <Agent />
             ) : selected === 'users' ? (
               <Users currentUser={user} />

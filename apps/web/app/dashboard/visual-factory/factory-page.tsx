@@ -1,4 +1,6 @@
 'use client';
+import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
+
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, messageOf } from '../../../../../packages/client/src';
@@ -67,7 +69,7 @@ export default function FactoryPage() {
     (revision?.template.versionId === form.templateVersionId ? revision.template : undefined);
   const model = catalog?.models.find((m) => m.id === form.modelId);
   const sceneCopy = visualScenes.find((s) => s.id === scene);
-  const limit = Math.min(9, model?.maxReferenceImages ?? 0),
+  const limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0),
     active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
   const readonly = !!work && !refining;
   function update(p: Partial<VisualForm>) {

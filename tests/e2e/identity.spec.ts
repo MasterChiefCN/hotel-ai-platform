@@ -788,12 +788,18 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
     await page.getByRole('menuitem', { name: '智能助手', exact: true }).click();
     await page.getByRole('tab', { name: '联网搜索', exact: true }).click();
     for (const value of ['0.25', '0']) {
+      await expect(
+        page.getByRole('button', { name: '保存联网搜索配置', exact: true }),
+      ).toHaveAttribute('aria-busy', 'false');
       await page.getByLabel('每次搜索积分', { exact: true }).fill(value);
       const saved = page.waitForResponse(
         (r) => r.url().endsWith('/admin/agent/search/settings') && r.request().method() === 'PATCH',
       );
       await page.getByRole('button', { name: '保存联网搜索配置', exact: true }).click();
       expect((await saved).status()).toBe(200);
+      await expect(
+        page.getByRole('button', { name: '保存联网搜索配置', exact: true }),
+      ).toHaveAttribute('aria-busy', 'false');
       await expect(page.getByLabel('每次搜索积分', { exact: true })).toHaveValue(
         value === '0' ? '0.00' : '0.25',
       );
@@ -805,6 +811,252 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
     });
   } finally {
     await write(page, admin, `/admin/models/${model.id}`, { enabled: false }, 'PATCH');
+    await context.close();
+  }
+});
+
+test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排版', async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(180000);
+  page.setDefaultTimeout(30000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.context().addCookies(billingAdminState!.cookies);
+  await page.goto(admin);
+  async function write(p: Page, origin: string, path: string, data: object, method = 'POST') {
+    const csrf = (await (await p.request.get(origin + '/api/v1/auth/csrf')).json()).csrfToken;
+    const response = await p.request.fetch(origin + '/api/v1' + path, {
+      method,
+      headers: { Origin: origin, 'x-csrf-token': csrf },
+      data,
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  const channels = await (await page.request.get(admin + '/api/v1/admin/channels')).json();
+  const channel = await (
+    await page.request.get(admin + '/api/v1/admin/channels/' + channels[0].id)
+  ).json();
+  const original = channel.models.find((m: { upstreamId: string }) => m.upstreamId === 'auto');
+  const source = (await (await page.request.get(admin + '/api/v1/admin/models')).json()).find(
+    (m: { kind: string; enabled: boolean; routes: { providerModelId: string }[] }) =>
+      m.kind === 'text' && m.enabled && m.routes.some((r) => r.providerModelId === original.id),
+  );
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } }),
+    user = await context.newPage();
+  user.setDefaultTimeout(30000);
+  try {
+    await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
+    await page.getByRole('button', { name: '配置 auto', exact: true }).click();
+    await expect(page.getByLabel('最多参考图数量')).toHaveAttribute('aria-valuemax', '30');
+    await page.getByLabel('最多参考图数量').fill('30');
+    await page.getByLabel('参考图传输方式').press('ArrowDown');
+    await page.getByText('Base64（JSON）', { exact: true }).last().click();
+    await page.getByRole('button', { name: '保存模型配置', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '上游模型配置' })).toBeHidden();
+    await page.getByRole('menuitem', { name: 'OTA 运营', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '新增规则', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '新增规则' });
+    await dialog.getByLabel('规则标识').fill('ota-browser-news');
+    await dialog.getByLabel('规则标题').fill('OTA浏览器规则');
+    await dialog.getByLabel('来源链接（或上传原文截图）').fill('https://example.com/ota-policy');
+    await dialog.getByLabel('发布日期', { exact: true }).fill('2026-01-01');
+    await dialog.getByLabel('生效日期', { exact: true }).fill('2026-01-01');
+    await dialog.getByLabel('规则原文与分类条件').fill('浏览器测试规则示例，不代表真实平台政策。');
+    const savedRule = page.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/admin/ota/rules') && r.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+    expect((await savedRule).status()).toBe(201);
+    const editedDialog = page.getByRole('dialog', { name: '编辑规则' });
+    await expect(
+      editedDialog.getByRole('button', { name: '保存草稿', exact: true }),
+    ).not.toHaveClass(/ant-btn-loading/);
+    await editedDialog.getByRole('button', { name: '关闭', exact: true }).click();
+    const ruleRow = page.getByRole('row').filter({ hasText: 'OTA浏览器规则' });
+    await ruleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
+    await expect(ruleRow).toContainText('已发布');
+    await register(user, 'ota_browser_user');
+    const plan = (
+      await write(page, admin, '/admin/billing/plans', {
+        code: 'ota-browser-plan',
+        name: 'OTA浏览器套餐',
+        enabled: true,
+        periodCredits: '100',
+        priceMinor: '100',
+      })
+    ).find((p: { code: string }) => p.code === 'ota-browser-plan');
+    const order = await write(user, web, '/billing/orders', {
+      planVersionId: plan.versions[0].id,
+      idempotencyKey: crypto.randomUUID(),
+      acceptBillingRules: true,
+    });
+    await write(page, admin, '/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '100',
+      reason: 'OTA浏览器测试收款',
+    });
+    await user.goto(web + '/dashboard/ota');
+    await expect(user.locator('.ota-tool')).toHaveCount(4);
+    await user.locator('.ota-nav').getByRole('button', { name: '差评管理', exact: true }).click();
+    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    const photo = await sharp({
+      create: { width: 800, height: 600, channels: 3, background: '#d5d2c7' },
+    })
+      .png()
+      .toBuffer();
+    await user
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'review.png', mimeType: 'image/png', buffer: photo });
+    await expect(user.locator('.reference-count')).toHaveText('1 / 30');
+    await user.getByLabel('事件补充说明（选填）').fill('客人反馈隔音问题，前台已经协助换房。');
+    await user.getByRole('button', { name: '开始分析', exact: true }).click();
+    await expect(user.getByRole('heading', { name: '公开回复', exact: true })).toBeVisible();
+    await expect(user.locator('.ota-output')).toContainText('感谢您的反馈');
+    await user.reload();
+    await expect(user.getByRole('heading', { name: '公开回复', exact: true })).toBeVisible();
+    await user.getByRole('button', { name: '人工编辑', exact: true }).click();
+    await user.getByLabel('公开回复', { exact: true }).fill('感谢反馈，我们将继续改善服务。');
+    await user.getByRole('button', { name: '保存编辑', exact: true }).click();
+    await expect(user.locator('.ota-output')).toContainText('我们将继续改善服务');
+    await user.reload();
+    await expect(user.locator('.ota-output')).toContainText('我们将继续改善服务');
+    await user
+      .locator('.ota-nav')
+      .getByRole('button', { name: '异常行为报备', exact: true })
+      .click();
+    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    await user
+      .getByLabel('事件经过', { exact: true })
+      .fill('凌晨客人在走廊喧哗，值班人员到场劝阻后停止。');
+    await user.getByRole('button', { name: '开始分析', exact: true }).click();
+    await expect(user.locator('.ota-output')).toContainText('扰乱公共秩序与安全');
+    await user
+      .locator('.ota-nav')
+      .getByRole('button', { name: 'OTA 活动分析', exact: true })
+      .click();
+    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    for (const [name, value] of [
+      ['原房价（元）', '399'],
+      ['酒店承担直减（元）', '80'],
+      ['单晚可变成本（元）', '210'],
+      ['佣金（%）', '10'],
+    ])
+      await user.getByLabel(name!, { exact: true }).fill(value!);
+    await expect(user.locator('.ota-calculation')).toContainText('77.10');
+    await user.getByRole('button', { name: '开始分析', exact: true }).click();
+    await expect(user.locator('.ota-output')).toContainText('补贴承担方');
+    await user.getByRole('link', { name: '去运营策划生成执行方案', exact: true }).click();
+    await expect(user).toHaveURL(/operations\?ota=/);
+    await expect
+      .poll(() =>
+        user
+          .locator('input')
+          .evaluateAll((els) =>
+            els.some((el) => (el as HTMLInputElement).value === 'OTA活动执行方案'),
+          ),
+      )
+      .toBe(true);
+    let releaseCatalog!: () => void;
+    const catalogHold = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    await user.route('**/api/v1/ota/catalog', async (route) => {
+      await catalogHold;
+      await route.continue();
+    });
+    await user.goto(web + '/dashboard/ota');
+    const listingNavigation = user
+      .locator('.ota-nav')
+      .getByRole('button', { name: '详情页长图', exact: true });
+    try {
+      await expect(listingNavigation).toBeDisabled();
+    } finally {
+      releaseCatalog();
+    }
+    await listingNavigation.click();
+    await user.unroute('**/api/v1/ota/catalog');
+    await user.getByLabel('酒店标题', { exact: true }).fill('安然入宿');
+    await user
+      .getByLabel('酒店介绍', { exact: true })
+      .fill('以温润空间与细致服务，照顾每一段旅途。');
+    await user
+      .locator('.ota-input-panel input[type=file]')
+      .first()
+      .setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: photo });
+    await expect(user.locator('.ota-input-panel .reference-count').first()).toHaveText('1 / 1');
+    await user.getByRole('button', { name: '保存文字与选图', exact: true }).click();
+    await expect(user.getByText('已免费保存详情页', { exact: true })).toBeVisible();
+    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    await user.getByRole('button', { name: 'AI整体优化', exact: true }).click();
+    await expect(user.locator('.ota-optimized')).toContainText('安然入宿，感受城市温度');
+    await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue('安然入宿');
+    await user.getByRole('button', { name: '采用到编辑区', exact: true }).click();
+    await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue(
+      '安然入宿，感受城市温度',
+    );
+    await user.getByRole('button', { name: '生成排版', exact: true }).click();
+    await expect(user.getByRole('img', { name: '酒店详情页长图成品', exact: true })).toBeVisible({
+      timeout: 30000,
+    });
+    const created = user.url();
+    await user.reload();
+    await expect(user.getByRole('img', { name: '酒店详情页长图成品', exact: true })).toBeVisible();
+    for (const width of [1440, 768, 390]) {
+      await user.setViewportSize({ width, height: 1050 });
+      if (width < 760) await user.getByRole('button', { name: '结果与版本', exact: true }).click();
+      expect(await user.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await user.screenshot({
+        path: testInfo.outputPath('ota-listing-' + width + '.png'),
+        animations: 'disabled',
+        fullPage: true,
+      });
+    }
+    await user.setViewportSize({ width: 1440, height: 1100 });
+    await user.getByRole('button', { name: '情侣风', exact: true }).click();
+    await expect(user.locator('.ota-long-result')).toContainText('预览待更新');
+    await user.getByRole('button', { name: '生成排版', exact: true }).click();
+    await expect(user).not.toHaveURL(created);
+    await expect(user.getByRole('img', { name: '酒店详情页长图成品', exact: true })).toBeVisible({
+      timeout: 30000,
+    });
+    await user.locator('.ota-nav').getByRole('button', { name: '平台规则', exact: true }).click();
+    await expect(user.getByRole('heading', { name: 'OTA浏览器规则', exact: true })).toBeVisible();
+    await user.locator('.ota-nav').getByRole('button', { name: '运营记录', exact: true }).click();
+    await expect(user.locator('.ota-records article')).toHaveCount(4);
+    await page.getByRole('tab', { name: '运行记录', exact: true }).click();
+    await expect(page.getByText('SUCCEEDED', { exact: true }).first()).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('ota-admin.png'),
+      animations: 'disabled',
+      fullPage: true,
+    });
+  } finally {
+    const current = await (
+      await page.request.get(admin + '/api/v1/admin/channels/' + channel.id)
+    ).json();
+    await write(
+      page,
+      admin,
+      '/admin/channels/' + channel.id + '/models/' + original.id,
+      {
+        configurationVersion: current.configurationVersion,
+        model: {
+          upstreamId: original.upstreamId,
+          protocol: original.protocol,
+          capabilities: original.capabilities,
+          imageInput: original.imageInput,
+          maxReferenceImages: original.maxReferenceImages,
+          imageSizes: original.imageSizes,
+          defaultImageSize: 'auto',
+          enabled: original.enabled,
+        },
+      },
+      'PATCH',
+    );
     await context.close();
   }
 });
@@ -3064,6 +3316,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       '系统公告',
       '运营策划',
       '视图工厂',
+      'OTA 运营',
       '素材库',
       '订阅与积分',
       '账号设置',
@@ -3268,6 +3521,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       '系统公告',
       '运营策划',
       '视图工厂',
+      'OTA 运营',
       '素材库',
       '订阅与积分',
     ]);

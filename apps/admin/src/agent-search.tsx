@@ -125,7 +125,14 @@ export default function AgentSearchSettings() {
           <Form.Item name="clearApiKey" label="清除已保存的 API Key" valuePropName="checked">
             <Switch />
           </Form.Item>
-          <Button type="primary" loading={busy} disabled={!data} onClick={() => void save()}>
+          <Button
+            type="primary"
+            aria-label="保存联网搜索配置"
+            aria-busy={busy}
+            loading={busy}
+            disabled={!data}
+            onClick={() => void save()}
+          >
             保存联网搜索配置
           </Button>
         </Form>

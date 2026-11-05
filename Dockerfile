@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim AS base
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates fontconfig \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global pnpm@11.25.0
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -33,6 +33,7 @@ ENV NODE_ENV=production API_HOST=0.0.0.0 API_PORT=4000 API_DOCS_ENABLED=false
 RUN mkdir -p /app/data/storage && chown -R node:node /app/data
 COPY --from=server-dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=server-build --chown=node:node /app/dist ./dist
+COPY --chown=node:node packages/ota/assets ./packages/ota/assets
 COPY --chown=node:node package.json ./
 COPY --chown=node:node prisma ./prisma
 COPY --chown=node:node scripts/smoke-compose.mjs ./scripts/smoke-compose.mjs

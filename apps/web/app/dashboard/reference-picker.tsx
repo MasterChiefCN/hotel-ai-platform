@@ -334,6 +334,7 @@ export default function ReferencePicker({
                   ['', '全部'],
                   ['UPLOAD', '上传图片'],
                   ['AIGC', 'AI 生成'],
+                  ['OTA_RENDER', '详情页排版'],
                 ].map(([v, label]) => (
                   <button
                     type="button"

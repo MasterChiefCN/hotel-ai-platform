@@ -57,12 +57,7 @@ const modelSchema = z
     protocol,
     capabilities: z.array(capability).max(1),
     imageInput: z.enum(['none', 'auto', 'base64', 'multipart']).default('none'),
-    maxReferenceImages: z
-      .number()
-      .int()
-      .min(1)
-      .max(REFERENCE_MAX_FILES)
-      .default(REFERENCE_MAX_FILES),
+    maxReferenceImages: z.number().int().min(1).max(REFERENCE_MAX_FILES).default(9),
     imageSizes: imageSizesSchema.default(defaultImageSizes),
     defaultImageSize: z.literal('auto').default('auto'),
     enabled: z.boolean().default(false),

@@ -345,7 +345,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     expect(links.at(-1)!.position).toBe(8);
     await expect(
       f.database.requestMaterial.create({
-        data: { userId, requestId: text.view.id, materialId: refs[9]!.id, position: 9 },
+        data: { userId, requestId: text.view.id, materialId: refs[9]!.id, position: 30 },
       }),
     ).rejects.toThrow();
     for (const mode of ['auto', 'multipart']) {
@@ -368,6 +368,65 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       where: { id: imageUpstream },
       data: { imageInput: 'auto' },
     });
+  });
+  it('提高到30张后文本、图片JSON及multipart仍保持顺序，31张提前拒绝', async () => {
+    const refs: ReferenceView[] = [];
+    for (let i = 0; i < 30; i++) refs.push((await upload()).body);
+    const ids = refs.map((r) => r.id);
+    await f.database.providerModel.update({
+      where: { id: textUpstream },
+      data: { maxReferenceImages: 30 },
+    });
+    await f.database.providerModel.update({
+      where: { id: imageUpstream },
+      data: { maxReferenceImages: 30 },
+    });
+    try {
+      const text = await create(ids);
+      await engine.execute(text.view.id);
+      expect(
+        (
+          await f.database.requestMaterial.findMany({
+            where: { requestId: text.view.id },
+            orderBy: { position: 'asc' },
+          })
+        ).map((r) => r.materialId),
+      ).toEqual(ids);
+      for (const imageInput of ['auto', 'multipart']) {
+        await f.database.providerModel.update({
+          where: { id: imageUpstream },
+          data: { imageInput },
+        });
+        const image = await create(ids, imageId);
+        await engine.execute(image.view.id);
+        const call = upstream.state.calls.at(-1)!;
+        if (imageInput === 'auto') expect(call.body!.images).toHaveLength(30);
+        else expect(call.files).toHaveLength(30);
+        expect((await engine.view(image.view.id, userId)).status).toBe('SUCCEEDED');
+      }
+      const before = upstream.state.calls.length;
+      await write(
+        user,
+        '/generations',
+        {
+          idempotencyKey: randomUUID(),
+          modelId: textId,
+          prompt: '超限',
+          referenceIds: [...ids, randomUUID()],
+        },
+        400,
+      );
+      expect(upstream.state.calls).toHaveLength(before);
+    } finally {
+      await f.database.providerModel.update({
+        where: { id: textUpstream },
+        data: { maxReferenceImages: 9 },
+      });
+      await f.database.providerModel.update({
+        where: { id: imageUpstream },
+        data: { maxReferenceImages: 9, imageInput: 'auto' },
+      });
+    }
   });
   it('不支持图片、超出数量、重复 ID 和排队期间能力变化均在调用前拒绝', async () => {
     const ref = (await upload()).body as ReferenceView;

@@ -8,6 +8,8 @@ import { testWechatLogin } from './wechat-login';
 import { operationFixture } from './operations';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { testSearch } from './search';
+import { Ota } from '../../packages/ota/src/service';
+import { OtaRenderer } from '../../packages/ota/src/renderer';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
@@ -38,6 +40,7 @@ async function main() {
   await fixture.app.listen(4000, '127.0.0.1');
   // 浏览器测试不依赖 Redis；使用与生产 Worker 相同的 Outbox 与执行核心。
   const engine = fixture.app.get(GenerationService).engine;
+  const otaRenderer = new OtaRenderer(new Ota(engine));
   const payments = fixture.app.get(PaymentsService);
   const running = new Set<Promise<void>>();
   let pumping = false;
@@ -53,6 +56,15 @@ async function main() {
           .finally(() => running.delete(task));
       })
       .then(() => payments.reconciler.tick())
+      .then(() =>
+        otaRenderer.tick(async (id) => {
+          const task = otaRenderer.process(id);
+          running.add(task);
+          void task
+            .catch(() => console.error('测试OTA排版失败'))
+            .finally(() => running.delete(task));
+        }),
+      )
       .then(() => fixture.app.get(AgentService).runner.tick())
       .then(() => fixture.recoveryMailer.tick())
       .catch(() => console.error('测试 Outbox 派发失败'))

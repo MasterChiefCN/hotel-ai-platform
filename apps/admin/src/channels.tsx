@@ -1,3 +1,4 @@
+import { REFERENCE_MAX_FILES } from '../../../packages/contracts/src/references';
 import { useEffect, useState } from 'react';
 import { creditInputRule } from '../../../packages/client/src/credit-input';
 import {
@@ -913,7 +914,7 @@ export default function Channels() {
             />
           </Form.Item>
           <Form.Item label="最多参考图数量" name="maxReferenceImages" rules={[{ required: true }]}>
-            <InputNumber min={1} max={9} precision={0} />
+            <InputNumber min={1} max={REFERENCE_MAX_FILES} precision={0} />
           </Form.Item>
           {modelProtocol === 'images_generations' && <ImageSizeFields />}
           {modelProtocol === 'chat_completions' && (

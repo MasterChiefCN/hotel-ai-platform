@@ -41,7 +41,7 @@ describe('运营内容协议与事实边界', () => {
       formSchema.safeParse({ ...form, values: { topic: '主题', unknown: '其他' } }).success,
     ).toBe(false);
     expect(
-      formSchema.safeParse({ ...form, materialIds: Array.from({ length: 10 }, () => randomUUID()) })
+      formSchema.safeParse({ ...form, materialIds: Array.from({ length: 31 }, () => randomUUID()) })
         .success,
     ).toBe(false);
   });

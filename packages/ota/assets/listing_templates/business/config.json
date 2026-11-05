@@ -1,0 +1,22 @@
+{
+  "template_id": "business",
+  "version": 11,
+  "canvas_width_px": 1000,
+  "page_color": "#F4EFE4",
+  "typography": {
+    "hero_title_px": 58,
+    "section_title_px": 40,
+    "body_px": 18,
+    "kicker_tracking_px": 3
+  },
+  "hero": { "eyebrow": "品质商务酒店" },
+  "sections": {
+    "accommodation": { "kicker": "住宿", "show_section_index": false, "show_highlights": true },
+    "dining": { "kicker": "餐饮", "show_section_index": false, "show_highlights": true },
+    "leisure": { "kicker": "玩乐", "show_section_index": false, "show_highlights": true },
+    "meetings": { "kicker": "会议宴会", "show_section_index": false, "show_highlights": true },
+    "family": { "kicker": "亲子", "show_section_index": false, "show_highlights": true },
+    "features": { "kicker": "特色展示", "show_section_index": false, "show_highlights": true }
+  },
+  "section_order": ["accommodation", "dining", "leisure", "meetings", "family", "features"]
+}

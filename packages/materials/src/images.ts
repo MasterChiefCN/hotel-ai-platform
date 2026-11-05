@@ -5,8 +5,8 @@ import { MATERIAL_IMAGE_MAX_BYTES, MATERIAL_THUMB_MAX_BYTES } from '../../contra
 import { normalizeReferenceImage } from '../../storage/src/reference-image';
 
 export const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-export async function inspectImage(bytes: Buffer) {
-  if (!bytes.length || bytes.length > MATERIAL_IMAGE_MAX_BYTES)
+export async function inspectImage(bytes: Buffer, trustedRender = false) {
+  if (!bytes.length || bytes.length > (trustedRender ? 20000000 : MATERIAL_IMAGE_MAX_BYTES))
     throw new BillingError(400, '图片不能超过 16 MiB');
   try {
     const image = sharp(bytes, { limitInputPixels: 16777216, failOn: 'warning', animated: true });
@@ -16,7 +16,8 @@ export async function inspectImage(bytes: Buffer) {
       !meta.width ||
       !meta.height ||
       meta.width > 8192 ||
-      meta.height > 8192 ||
+      meta.height > (trustedRender ? 9000 : 8192) ||
+      (trustedRender && meta.width !== 1000) ||
       (meta.pages ?? 1) !== 1
     )
       throw new Error();
