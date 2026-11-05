@@ -30,7 +30,6 @@ import {
   baseText,
 } from './templates';
 import { nodeDateOf } from './nodes';
-import { Ota } from '../../ota/src/service';
 function fail(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -92,7 +91,12 @@ function safeNodeDate(node: Parameters<typeof nodeDateOf>[0]): OperationNodeDate
   }
 }
 const snapshotSchema = z.object({
-  form: formSchema,
+  // 旧版本的来源仅保留为数据库审计关联，不再作为可提交表单字段。
+  form: formSchema.extend({ sourceOtaRevisionId: z.uuid().optional() }).transform((value) => {
+    const { sourceOtaRevisionId: _source, ...form } = value;
+    void _source;
+    return form;
+  }),
   instruction: z.string(),
   output: outputSchema.nullable(),
 });
@@ -339,8 +343,6 @@ export class Operations {
     agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'>,
   ) {
     const q = read(submitSchema, body);
-    if (q.form.sourceOtaRevisionId)
-      await new Ota(this.engine).brief(userId, q.form.sourceOtaRevisionId);
     if (
       !!creationId !== !!q.parentId ||
       (!creationId && q.action !== 'generate') ||
@@ -409,17 +411,6 @@ export class Operations {
           .digest('hex'),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
-          if (
-            q.form.sourceOtaRevisionId &&
-            !(await tx.otaRevision.count({
-              where: {
-                id: q.form.sourceOtaRevisionId,
-                userId,
-                creation: { deletedAt: null, scene: 'campaign' },
-              },
-            }))
-          )
-            fail('OTA来源已删除或不可用', 409);
           const occupied = await tx.operationRevision.findUnique({
             where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
           });
@@ -467,7 +458,6 @@ export class Operations {
                 instruction: q.instruction,
                 output: null,
               }),
-              sourceOtaRevisionId: q.form.sourceOtaRevisionId,
             },
           });
           await agentExtension?.attach(tx, requestId);

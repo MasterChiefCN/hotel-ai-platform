@@ -147,7 +147,6 @@ export interface OperationsCatalog {
   nodes: OperationNode[];
 }
 export interface OperationForm {
-  sourceOtaRevisionId?: string;
   templateVersionId: string;
   modelId: string;
   facts: string;

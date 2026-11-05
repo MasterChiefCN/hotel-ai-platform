@@ -816,7 +816,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   }
 });
 
-test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排版', async ({
+test('OTA三工具、30图配置、规则发布、免费编辑与真实长图排版', async ({
   page,
   browser,
 }, testInfo) => {
@@ -858,6 +858,7 @@ test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排
     await expect(page.getByRole('dialog', { name: '上游模型配置' })).toBeHidden();
     await page.getByRole('menuitem', { name: 'OTA 运营', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
+    await expect(page.getByText('OTA 活动分析', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '新增规则', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '新增规则' });
     await dialog.getByLabel('规则标识').fill('ota-browser-news');
@@ -898,8 +899,22 @@ test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排
       amountMinor: '100',
       reason: 'OTA浏览器测试收款',
     });
-    await user.goto(web + '/dashboard/ota');
-    await expect(user.locator('.ota-tool')).toHaveCount(4);
+    await user.goto(web + '/dashboard/ota?tab=campaign');
+    await expect(user.locator('.ota-tool')).toHaveCount(3);
+    await expect(user).toHaveURL(web + '/dashboard/ota');
+    await expect(user.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
+    await expect(user.getByRole('button', { name: 'OTA 活动分析', exact: true })).toHaveCount(0);
+    for (const width of [390, 1440]) {
+      await user.setViewportSize({ width, height: 1050 });
+      expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await user.screenshot({
+        path: testInfo.outputPath('ota-workbench-' + width + '.png'),
+        animations: 'disabled',
+        fullPage: true,
+      });
+    }
     await user.locator('.ota-nav').getByRole('button', { name: '差评管理', exact: true }).click();
     await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
     const photo = await sharp({
@@ -969,32 +984,6 @@ test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排
       .fill('凌晨客人在走廊喧哗，值班人员到场劝阻后停止。');
     await user.getByRole('button', { name: '开始分析', exact: true }).click();
     await expect(user.locator('.ota-output')).toContainText('扰乱公共秩序与安全');
-    await user
-      .locator('.ota-nav')
-      .getByRole('button', { name: 'OTA 活动分析', exact: true })
-      .click();
-    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
-    for (const [name, value] of [
-      ['原房价（元）', '399'],
-      ['酒店承担直减（元）', '80'],
-      ['单晚可变成本（元）', '210'],
-      ['佣金（%）', '10'],
-    ])
-      await user.getByLabel(name!, { exact: true }).fill(value!);
-    await expect(user.locator('.ota-calculation')).toContainText('77.10');
-    await user.getByRole('button', { name: '开始分析', exact: true }).click();
-    await expect(user.locator('.ota-output')).toContainText('补贴承担方');
-    await user.getByRole('link', { name: '去运营策划生成执行方案', exact: true }).click();
-    await expect(user).toHaveURL(/operations\?ota=/);
-    await expect
-      .poll(() =>
-        user
-          .locator('input')
-          .evaluateAll((els) =>
-            els.some((el) => (el as HTMLInputElement).value === 'OTA活动执行方案'),
-          ),
-      )
-      .toBe(true);
     let releaseCatalog!: () => void;
     const catalogHold = new Promise<void>((resolve) => {
       releaseCatalog = resolve;
@@ -1063,7 +1052,7 @@ test('OTA四工具、30图配置、规则发布、免费编辑与真实长图排
     await user.locator('.ota-nav').getByRole('button', { name: '平台规则', exact: true }).click();
     await expect(user.getByRole('heading', { name: 'OTA浏览器规则', exact: true })).toBeVisible();
     await user.locator('.ota-nav').getByRole('button', { name: '运营记录', exact: true }).click();
-    await expect(user.locator('.ota-records article')).toHaveCount(4);
+    await expect(user.locator('.ota-records article')).toHaveCount(3);
     await page.getByRole('tab', { name: '运行记录', exact: true }).click();
     await expect(page.getByText('SUCCEEDED', { exact: true }).first()).toBeVisible();
     await page.screenshot({

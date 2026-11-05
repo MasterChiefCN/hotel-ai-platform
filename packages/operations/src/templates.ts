@@ -45,7 +45,6 @@ export const configSchema = z
   .refine((c) => c.styles.includes(c.defaultStyle));
 export const formSchema = z
   .object({
-    sourceOtaRevisionId: z.uuid().optional(),
     templateVersionId: z.uuid(),
     modelId: z.uuid(),
     facts: text(1600),

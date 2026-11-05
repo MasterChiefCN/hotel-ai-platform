@@ -34,9 +34,6 @@ export class OtaController {
   @Get('rules') rules() {
     return this.service.ota.rules();
   }
-  @Get('revisions/:id/brief') brief(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.service.ota.brief(req.identity.user.id, uuid(id));
-  }
   @Get('rules/assets/:id') asset(@Param('id') id: string) {
     return this.service.ota.ruleAsset(uuid(id));
   }

@@ -12,11 +12,6 @@ export function otaFixture(prompt: string) {
       reportScript:
         '订单号XXXXXX，客人XXX于X月X日在酒店走廊持续大声喧哗。酒店值班人员到场劝阻后停止，特此客观备案。',
     };
-  if (prompt.includes('报名门槛'))
-    return {
-      summary: '建议先核对活动叠加限制与补贴承担方，再决定报名。',
-      risks: ['未提供完整补贴规则，不能预测增收。'],
-    };
   return {
     publicReply: '感谢您的反馈。很抱歉此次入住未能让您充分休息，我们会核实相关情况并继续改善服务。',
     appealStatus: '暂不建议申诉',

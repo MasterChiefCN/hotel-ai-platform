@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import {
-  calculateCampaign,
-  campaignSchema,
   listingSchema,
   listingMaterialIds,
   otaFormSchema,
@@ -17,38 +15,6 @@ import { inspectImage } from '../../packages/materials/src/images';
 import { compileOtaPrompt, defaultPrompts, parseOtaOutput } from '../../packages/ota/src/prompts';
 
 describe('OTA业务边界与原版三风格排版', () => {
-  it('用整数分计算折扣、佣金、到手和贡献；不把贡献当净利润', () => {
-    expect(
-      calculateCampaign({ price: '399', discount: '80', cost: '210', commission: '10' }),
-    ).toMatchObject({
-      sale: '319.00',
-      commission: '31.90',
-      receipt: '287.10',
-      contribution: '77.10',
-    });
-    expect(
-      calculateCampaign({ price: '0.03', discount: '0', cost: '1', commission: '50' }),
-    ).toMatchObject({ commission: '0.02', contribution: '-0.99' });
-    for (const value of ['', '-1', '1.555', '1e2', 'NaN', '999999999']) {
-      expect(() =>
-        campaignSchema.safeParse({ price: value, discount: '0', cost: '0', commission: '0' }),
-      ).not.toThrow();
-      expect(
-        campaignSchema.safeParse({ price: value, discount: '0', cost: '0', commission: '0' })
-          .success,
-      ).toBe(false);
-      expect(() =>
-        campaignSchema.safeParse({ price: '10', discount: value, cost: '0', commission: value }),
-      ).not.toThrow();
-    }
-    expect(
-      campaignSchema.safeParse({ price: '10', discount: '11', cost: '0', commission: '0' }).success,
-    ).toBe(false);
-    expect(
-      campaignSchema.safeParse({ price: '10', discount: '0', cost: '0', commission: '100.01' })
-        .success,
-    ).toBe(false);
-  });
   it('长图最多22图独立于30张模型输入，并拒绝同区重复和重复模块', () => {
     const listing = listingSchema.parse({
       title: '测试',
@@ -127,7 +93,7 @@ describe('OTA业务边界与原版三风格排版', () => {
       ).toBeNull();
     }
     expect(otaOutputSchema.safeParse({ appealStatus: '待核实' }).success).toBe(false);
-    expect(otaOutputSchema.parse({ summary: '活动分析' }).appealStatus).toBeUndefined();
+    expect(otaOutputSchema.parse({ summary: '事件分析' }).appealStatus).toBeUndefined();
     expect(parseOtaOutput(JSON.stringify({ ...advice, basis: '' }), 'review', form, [])).toBeNull();
     expect(
       parseOtaOutput(JSON.stringify({ ...advice, appealStatus: '建议申诉' }), 'review', form, []),

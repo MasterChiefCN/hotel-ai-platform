@@ -252,36 +252,6 @@ export default function OperationsPage() {
   async function restore(c: OperationsCatalog) {
     const q = new URLSearchParams(window.location.search);
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
-    if (q.get('ota')) {
-      start('marketing', c);
-      const token = serial.current;
-      try {
-        const brief = await api<{
-          revisionId: string;
-          title: string;
-          description: string;
-          materialIds: string[];
-        }>('/ota/revisions/' + encodeURIComponent(q.get('ota')!) + '/brief');
-        const refs = await Promise.all(
-          brief.materialIds.map(async (id) => {
-            const m = await api<MaterialView>('/materials/' + id);
-            return { ...asReference(m), previewUrl: m.thumbnailUrl ?? '' };
-          }),
-        );
-        if (alive.current && token === serial.current) {
-          setReferences(refs);
-          setForm((f) => ({
-            ...f,
-            sourceOtaRevisionId: brief.revisionId,
-            values: { topic: brief.title, requirements: brief.description },
-            materialIds: brief.materialIds,
-          }));
-        }
-      } catch (e) {
-        if (alive.current && token === serial.current) setError(messageOf(e));
-      }
-      return;
-    }
     if (q.get('material')) {
       start('free', c);
       const token = serial.current;

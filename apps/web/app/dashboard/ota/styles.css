@@ -165,8 +165,7 @@
   width: auto;
   max-width: 230px;
 }
-.ota-help,
-.ota-calculation p {
+.ota-help {
   font-size: 12px;
   color: var(--muted);
   line-height: 1.8;
@@ -324,31 +323,6 @@
 .ota-image-checks input {
   width: auto !important;
 }
-.ota-price-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.ota-calculation {
-  margin: 22px 0;
-  border-top: 1px solid var(--line);
-}
-.ota-calculation > div {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-}
-.ota-calculation > div:last-of-type {
-  background: var(--soft);
-  padding: 14px;
-}
-.ota-calculation b {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 .ota-rules,
 .ota-records {
   display: grid;
@@ -488,9 +462,6 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .ota-price-grid {
-    gap: 10px;
-  }
   .ota-image-result > img {
     max-width: 430px;
   }
@@ -520,9 +491,6 @@
   .ota-page textarea,
   .ota-page select {
     font-size: 16px;
-  }
-  .ota-price-grid {
-    grid-template-columns: 1fr;
   }
   .ota-pagination {
     gap: 10px;

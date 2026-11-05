@@ -13,8 +13,6 @@ import {
   listingSections,
   listingMaterialIds,
   otaOutputSchema,
-  campaignSchema,
-  calculateCampaign,
   type OtaScene,
   type OtaCatalog,
   type OtaCreation,
@@ -58,9 +56,6 @@ const blankForm = (catalog: OtaCatalog, scene: OtaScene): OtaForm => {
     context: '',
     materialIds: [],
     ...(scene === 'listing' ? { listing: emptyListing() } : {}),
-    ...(scene === 'campaign'
-      ? { campaign: { price: '', discount: '0', cost: '', commission: '0' } }
-      : {}),
   };
 };
 
@@ -262,7 +257,7 @@ export default function OtaWorkspace() {
           if (['home', 'rules', 'history', ...otaScenes.map((s) => s.id)].includes(next)) {
             setTab(next);
             if (otaScenes.some((s) => s.id === next)) setForm(blankForm(c, next as OtaScene));
-          }
+          } else window.history.replaceState(null, '', window.location.pathname);
         }
       })
       .catch((e) => {
@@ -486,8 +481,7 @@ export default function OtaWorkspace() {
     listingDirty =
       tab === 'listing' &&
       revision &&
-      JSON.stringify(revision.form.listing) !== JSON.stringify(form?.listing),
-    calc = form?.campaign ? campaignSchema.safeParse(form.campaign) : null;
+      JSON.stringify(revision.form.listing) !== JSON.stringify(form?.listing);
   return (
     <section className="ota-page">
       <PageHeading
@@ -495,7 +489,7 @@ export default function OtaWorkspace() {
           scene?.name ??
           (tab === 'rules' ? '平台规则' : tab === 'history' ? '运营记录' : 'OTA 运营')
         }
-        description={scene?.description ?? '处理评价与事件，评估活动，制作清晰的酒店详情页。'}
+        description={scene?.description ?? '处理评价与事件，制作清晰的酒店详情页。'}
       />
       <nav className="ota-nav" aria-label="OTA工具">
         {(
@@ -537,15 +531,7 @@ export default function OtaWorkspace() {
                   onClick={() => navigate(s.id)}
                 >
                   <Icon
-                    name={
-                      s.id === 'review'
-                        ? 'document'
-                        : s.id === 'incident'
-                          ? 'info'
-                          : s.id === 'campaign'
-                            ? 'chart'
-                            : 'grid'
-                    }
+                    name={s.id === 'review' ? 'document' : s.id === 'incident' ? 'info' : 'grid'}
                   />
                   <h2>{template?.config.name ?? s.name}</h2>
                   <p>{s.description}</p>
@@ -908,40 +894,12 @@ export default function OtaWorkspace() {
                     })}
                   </>
                 )}
-                {tab === 'campaign' && form.campaign && (
-                  <div className="ota-price-grid">
-                    {(
-                      [
-                        ['price', '原房价（元）'],
-                        ['discount', '酒店承担直减（元）'],
-                        ['cost', '单晚可变成本（元）'],
-                        ['commission', '佣金（%）'],
-                      ] as const
-                    ).map(([id, name]) => (
-                      <label key={id}>
-                        {name}
-                        <input
-                          inputMode="decimal"
-                          value={form.campaign![id]}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              campaign: { ...form.campaign!, [id]: e.target.value },
-                            })
-                          }
-                        />
-                      </label>
-                    ))}
-                  </div>
-                )}
                 <label>
                   {tab === 'incident'
                     ? '事件经过'
-                    : tab === 'campaign'
-                      ? '活动规则与补充条件'
-                      : tab === 'listing'
-                        ? '文案补充要求'
-                        : '事件补充说明（选填）'}
+                    : tab === 'listing'
+                      ? '文案补充要求'
+                      : '事件补充说明（选填）'}
                   <textarea
                     value={form.context}
                     maxLength={2200}
@@ -1108,27 +1066,6 @@ export default function OtaWorkspace() {
                   </label>
                 )}
               </div>
-              {tab === 'campaign' && calc?.success && (
-                <div className="ota-calculation">
-                  <div>
-                    <span>活动成交价</span>
-                    <b>¥{calculateCampaign(calc.data).sale}</b>
-                  </div>
-                  <div>
-                    <span>佣金</span>
-                    <b>¥{calculateCampaign(calc.data).commission}</b>
-                  </div>
-                  <div>
-                    <span>扣佣后到手</span>
-                    <b>¥{calculateCampaign(calc.data).receipt}</b>
-                  </div>
-                  <div>
-                    <span>单晚贡献（未扣固定成本）</span>
-                    <b>¥{calculateCampaign(calc.data).contribution}</b>
-                  </div>
-                  <p>{calculateCampaign(calc.data).basis}</p>
-                </div>
-              )}
               {revision?.generation && (
                 <p className="ota-help">
                   {generationStatus[revision.generation.status]} · 实扣{revision.generation.charged}
@@ -1385,7 +1322,7 @@ export default function OtaWorkspace() {
                   </div>
                 </div>
               )}
-              {!revision && tab !== 'campaign' && (
+              {!revision && (
                 <div className="ota-empty">
                   <Brand />
                   <p>填写左侧资料后开始，结果与版本将在这里保存。</p>
@@ -1453,11 +1390,6 @@ export default function OtaWorkspace() {
                     </button>
                   </div>
                 </details>
-              )}
-              {tab === 'campaign' && revision?.output && (
-                <Link className="text-button" href={'/dashboard/operations?ota=' + revision.id}>
-                  去运营策划生成执行方案
-                </Link>
               )}
               {tab === 'listing' && form.listing?.heroId && (
                 <Link

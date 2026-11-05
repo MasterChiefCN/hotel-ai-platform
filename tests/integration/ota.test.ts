@@ -17,7 +17,7 @@ import type {
 } from '../../packages/contracts/src/ota';
 
 type Agent = ReturnType<typeof request.agent>;
-describe('OTA：四工具、规则、30图、免费排版与持久版本', () => {
+describe('OTA：三工具、规则、30图、免费排版与持久版本', () => {
   let f: Awaited<ReturnType<typeof testApplication>>,
     upstream: Awaited<ReturnType<typeof testUpstream>>,
     engine: GenerationService['engine'],
@@ -171,17 +171,13 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     await f?.close();
     await upstream?.close();
   });
-  it('四模板与旧规则草稿正确初始化，普通用户无法读提示词/草稿或访问后台', async () => {
-    expect(catalog.templates.map((t) => t.scene).sort()).toEqual([
-      'campaign',
-      'incident',
-      'listing',
-      'review',
-    ]);
+  it('三模板与旧规则草稿正确初始化，普通用户无法读提示词/草稿或访问后台', async () => {
+    expect(catalog.templates.map((t) => t.scene).sort()).toEqual(['incident', 'listing', 'review']);
     expect(catalog.rules).toEqual([]);
     expect(catalog.templates.every((t) => !('prompt' in t.config))).toBe(true);
     const templates = (await admin.get('/api/v1/admin/ota/templates').expect(200))
       .body as AdminOtaTemplate[];
+    expect(templates.map((t) => t.scene).sort()).toEqual(['incident', 'listing', 'review']);
     const review = templates.find((t) => t.scene === 'review')!;
     expect(catalog.templates.find((t) => t.scene === 'review')!.version).toBe(2);
     expect(review.versions[0]!.config.prompt).toBe(defaultPrompts.review);
@@ -192,6 +188,123 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     await user.get('/api/v1/admin/ota/rules').expect(403);
     await request(f.app.getHttpServer()).get('/api/v1/ota/catalog').expect(401);
     await user.post('/api/v1/ota/creations').send({}).expect(403);
+  });
+  it('活动分析已下线，旧模板、记录和预填入口均不可使用且不产生收费请求', async () => {
+    const retired = await f.database.otaTemplate.findUniqueOrThrow({
+      where: { scene: 'campaign' },
+    });
+    const work = await f.database.otaCreation.create({
+      data: { userId, scene: 'campaign', title: '历史活动分析' },
+    });
+    const revisionId = randomUUID();
+    const revision = await f.database.otaRevision.create({
+      data: {
+        id: revisionId,
+        userId,
+        creationId: work.id,
+        templateVersionId: retired.currentVersionId!,
+        platform: 'ctrip',
+        idempotencyKey: randomUUID(),
+        sequence: 1,
+        source: 'EDIT',
+        encryptedSnapshot: ota.encode(revisionId, {
+          form: {
+            ...form('review'),
+            templateVersionId: retired.currentVersionId,
+            campaign: { price: '399', discount: '80', cost: '210', commission: '10' },
+          },
+          output: { summary: '历史活动建议' },
+          instruction: '',
+          fingerprint: 'retired',
+        }),
+      },
+    });
+    const before = upstream.state.calls.length;
+    const requests = await f.database.aiRequest.count();
+    const ledger = await f.database.creditLedger.count();
+    const history = (await user.get('/api/v1/ota/creations').expect(200)).body;
+    expect(history.items.some((item: { id: string }) => item.id === work.id)).toBe(false);
+    await user.get('/api/v1/ota/creations?scene=campaign').expect(400);
+    await user.get('/api/v1/ota/creations/' + work.id).expect(404);
+    await write(
+      user,
+      '/ota/creations/' + work.id + '/edits',
+      {
+        parentId: revision.id,
+        idempotencyKey: randomUUID(),
+        output: { summary: '不再提供分析' },
+      },
+      404,
+    );
+    await write(
+      user,
+      '/ota/creations/' + work.id + '/edits',
+      {
+        parentId: revision.id,
+        idempotencyKey: revision.idempotencyKey,
+        output: { summary: '不再提供分析' },
+      },
+      404,
+    );
+    await write(user, '/ota/creations/' + work.id, { title: '旧活动' }, 404, 'patch');
+    await user.get('/api/v1/ota/revisions/' + randomUUID() + '/brief').expect(404);
+    await write(
+      user,
+      '/ota/creations',
+      {
+        idempotencyKey: randomUUID(),
+        form: { ...form('review'), templateVersionId: retired.currentVersionId },
+      },
+      404,
+    );
+    await write(
+      user,
+      '/ota/creations',
+      {
+        idempotencyKey: randomUUID(),
+        form: {
+          ...form('review'),
+          campaign: { price: '399', discount: '80', cost: '210', commission: '10' },
+        },
+      },
+      400,
+    );
+    await write(
+      admin,
+      '/admin/ota/templates/' + retired.id,
+      {
+        revision: retired.revision,
+        enabled: true,
+      },
+      404,
+      'patch',
+    );
+    const templates = (await user.get('/api/v1/operations/templates').expect(200)).body;
+    const template = templates.templates.find((t: { scene: string }) => t.scene === 'marketing');
+    await write(
+      user,
+      '/operations/creations',
+      {
+        idempotencyKey: randomUUID(),
+        form: {
+          sourceOtaRevisionId: randomUUID(),
+          templateVersionId: template.versionId,
+          modelId,
+          facts: '',
+          style: template.defaultStyle,
+          length: '标准',
+          platform: '通用',
+          duration: '30秒',
+          values: { topic: '活动计划', requirements: '整理执行步骤' },
+          materialIds: [],
+        },
+      },
+      400,
+    );
+    expect(await f.database.aiRequest.count()).toBe(requests);
+    expect(await f.database.creditLedger.count()).toBe(ledger);
+    expect(upstream.state.calls).toHaveLength(before);
+    expect(await f.database.otaCreation.count({ where: { id: work.id } })).toBe(1);
   });
   it('可新增带来源日期的资讯规则草稿', async () => {
     const body = {
@@ -456,15 +569,6 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
       400,
     );
   });
-  it('活动分析将服务端测算交给AI，数字不由模型计算', async () => {
-    const work = await create(
-      'campaign',
-      { summary: '建议先核对活动叠加限制。', risks: ['补贴承担方未知'] },
-      { campaign: { price: '399', discount: '80', cost: '210', commission: '10' } },
-    );
-    expect(work.revisions[0]!.output?.summary).toContain('核对');
-    expect(JSON.stringify(upstream.state.calls.at(-1)!.body)).toContain('77.10');
-  });
   it('长图手工草稿与两个导出任务复用，真实成品入库且不产生AI费用', async () => {
     const listing = {
       style: 'business' as const,
@@ -582,45 +686,6 @@ describe('OTA：四工具、规则、30图、免费排版与持久版本', () =>
     expect(
       (await f.database.storageAccount.findUniqueOrThrow({ where: { userId } })).reservedBytes,
     ).toBe(0n);
-  });
-  it('OTA活动预填运营策划不调用模型，保存不可变同用户来源', async () => {
-    const source = await f.database.otaRevision.findFirstOrThrow({
-      where: { userId, creation: { scene: 'campaign' } },
-      orderBy: { sequence: 'desc' },
-    });
-    const before = upstream.state.calls.length;
-    const brief = (await user.get('/api/v1/ota/revisions/' + source.id + '/brief').expect(200))
-      .body;
-    expect(brief.description).toContain('77.10');
-    expect(upstream.state.calls).toHaveLength(before);
-    await other.get('/api/v1/ota/revisions/' + source.id + '/brief').expect(404);
-    const catalog = (await user.get('/api/v1/operations/templates')).body,
-      template = catalog.templates.find((t: { scene: string }) => t.scene === 'marketing');
-    const operation = (
-      await write(user, '/operations/creations', {
-        idempotencyKey: randomUUID(),
-        form: {
-          sourceOtaRevisionId: source.id,
-          templateVersionId: template.versionId,
-          modelId,
-          facts: '',
-          style: template.defaultStyle,
-          length: '标准',
-          platform: '通用',
-          duration: '30秒',
-          values: { topic: brief.title, requirements: brief.description },
-          materialIds: [],
-        },
-      })
-    ).body;
-    expect(
-      (
-        await f.database.operationRevision.findUniqueOrThrow({
-          where: { id: operation.revisionId },
-        })
-      ).sourceOtaRevisionId,
-    ).toBe(source.id);
-    await engine.execute(operation.generation.id);
   });
   it('有效订阅零余额可调用免费模型，未订阅与到期仍拒绝；历史免费编辑不受影响', async () => {
     await f.database.modelPriceVersion.create({

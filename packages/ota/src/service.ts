@@ -21,7 +21,6 @@ import {
   otaPlatformSchema,
   otaRuleConfigSchema,
   listingMaterialIds,
-  calculateCampaign,
   type OtaCatalog,
   type OtaCreation,
   type OtaRevision,
@@ -145,7 +144,11 @@ export class Ota {
   async catalog(): Promise<OtaCatalog> {
     const [templates, models, rules] = await Promise.all([
       this.db.otaTemplate.findMany({
-        where: { enabled: true, currentVersionId: { not: null } },
+        where: {
+          enabled: true,
+          currentVersionId: { not: null },
+          scene: { in: otaSceneSchema.options },
+        },
         include: { currentVersion: true },
         orderBy: { scene: 'asc' },
       }),
@@ -160,7 +163,7 @@ export class Ota {
   }
   async detail(userId: string, id: string): Promise<OtaCreation> {
     const work = await this.db.otaCreation.findFirst({
-      where: { id, userId, deletedAt: null },
+      where: { id, userId, deletedAt: null, scene: { in: otaSceneSchema.options } },
       include: { revisions: { orderBy: { sequence: 'asc' } } },
     });
     if (!work) otaFail('运营记录不存在', 404);
@@ -174,7 +177,14 @@ export class Ota {
   }
   async revision(userId: string, id: string, includeDeleted = false): Promise<OtaRevision> {
     const row = await this.db.otaRevision.findFirst({
-      where: { id, userId, ...(!includeDeleted ? { creation: { deletedAt: null } } : {}) },
+      where: {
+        id,
+        userId,
+        creation: {
+          scene: { in: otaSceneSchema.options },
+          ...(!includeDeleted ? { deletedAt: null } : {}),
+        },
+      },
       include: {
         creation: true,
         templateVersion: { include: { template: true } },
@@ -241,7 +251,7 @@ export class Ota {
         .strict(),
       query,
     );
-    const where = { userId, deletedAt: null, ...(q.scene ? { scene: q.scene } : {}) };
+    const where = { userId, deletedAt: null, scene: q.scene ?? { in: otaSceneSchema.options } };
     const [rows, total] = await Promise.all([
       this.db.otaCreation.findMany({
         where,
@@ -264,39 +274,12 @@ export class Ota {
       })),
     };
   }
-  async brief(userId: string, id: string) {
-    const revision = await this.revision(userId, id);
-    if (
-      revision.template.scene !== 'campaign' ||
-      revision.generation?.status !== 'SUCCEEDED' ||
-      !revision.output?.summary
-    )
-      otaFail('OTA活动分析尚未完成或不可用', 409);
-    const calculation = revision.form.campaign
-      ? JSON.stringify(calculateCampaign(revision.form.campaign))
-      : '';
-    return {
-      revisionId: revision.id,
-      title: 'OTA活动执行方案',
-      description: [
-        revision.output.summary,
-        revision.form.context,
-        '已核对的单晚测算：' + calculation,
-        '来源OTA版本：' + revision.id,
-      ]
-        .join('\n')
-        .slice(0, 1600),
-      materialIds: revision.form.materialIds,
-    };
-  }
   private validateForm(scene: string, form: OtaForm) {
     if (scene === 'review' && !form.materialIds.length) otaFail('请上传或选择差评截图');
     if (scene === 'incident' && (!['ctrip', 'meituan'].includes(form.platform) || !form.context))
       otaFail('请填写事件经过并选择携程或美团');
-    if (scene === 'campaign' && !form.campaign) otaFail('请填写活动价格、成本与佣金');
     if (scene === 'listing' && !form.listing) otaFail('请填写详情页内容');
-    if ((scene !== 'listing' && form.listing) || (scene !== 'campaign' && form.campaign))
-      otaFail('表单用途不匹配');
+    if (scene !== 'listing' && form.listing) otaFail('表单用途不匹配');
     if (
       scene === 'listing' &&
       form.materialIds.some((id) => !listingMaterialIds(form.listing!).includes(id))
@@ -309,7 +292,7 @@ export class Ota {
         where: { id: q.form.templateVersionId },
         include: { template: true },
       });
-    if (!v) otaFail('OTA模板不存在', 404);
+    if (!v || !otaSceneSchema.safeParse(v.template.scene).success) otaFail('OTA模板不存在', 404);
     const scene = otaSceneSchema.parse(v.template.scene),
       config = otaConfigSchema.parse(v.config);
     this.validateForm(scene, q.form);
@@ -497,7 +480,12 @@ export class Ota {
         include: { creation: true },
       });
       if (old) {
-        if (old.creation.deletedAt || old.creationId !== creationId) otaFail('记录不存在', 404);
+        if (
+          old.creation.deletedAt ||
+          old.creationId !== creationId ||
+          !otaSceneSchema.safeParse(old.creation.scene).success
+        )
+          otaFail('记录不存在', 404);
         if (
           old.source !== 'EDIT' ||
           snapshotSchema.parse(this.decode(old.id, old.encryptedSnapshot)).fingerprint !==
@@ -510,7 +498,7 @@ export class Ota {
         where: { id: q.parentId, creationId, userId, creation: { deletedAt: null } },
         include: { creation: true, request: true, rules: true },
       });
-      if (!p) otaFail('基准版本不存在', 404);
+      if (!p || !otaSceneSchema.safeParse(p.creation.scene).success) otaFail('基准版本不存在', 404);
       if (p.request && p.request.status !== 'SUCCEEDED') otaFail('此版本尚未完成', 409);
       const snap = snapshotSchema.parse(this.decode(p.id, p.encryptedSnapshot)),
         form = q.form ?? snap.form;
@@ -580,7 +568,9 @@ export class Ota {
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
-      const w = await tx.otaCreation.findFirst({ where: { id, userId } });
+      const w = await tx.otaCreation.findFirst({
+        where: { id, userId, scene: { in: otaSceneSchema.options } },
+      });
       if (!w || (q && w.deletedAt)) otaFail('运营记录不存在', 404);
       if (w.deletedAt) return;
       await tx.otaCreation.update({
@@ -687,6 +677,7 @@ export class Ota {
   }
   async adminTemplates(): Promise<AdminOtaTemplate[]> {
     const rows = await this.db.otaTemplate.findMany({
+      where: { scene: { in: otaSceneSchema.options } },
       include: { versions: { orderBy: { version: 'desc' } } },
       orderBy: { scene: 'asc' },
     });
@@ -725,7 +716,7 @@ export class Ota {
       await this.engine.authorize(tx, userId, sessionId, true);
       await tx.$queryRaw`SELECT id FROM "OtaTemplate" WHERE id=${id}::uuid FOR UPDATE`;
       const t = await tx.otaTemplate.findUnique({ where: { id } });
-      if (!t) otaFail('模板不存在', 404);
+      if (!t || !otaSceneSchema.safeParse(t.scene).success) otaFail('模板不存在', 404);
       if (t.revision !== q.revision) otaFail('配置已变化，请刷新', 409);
       if (action === 'draft') {
         if (!q.config) otaFail('请填写模板配置');

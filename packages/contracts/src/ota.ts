@@ -5,10 +5,9 @@ import type { GenerationModel, GenerationView } from './generation';
 export const otaScenes = [
   { id: 'review', name: '差评管理', description: '公开回复、申诉建议与证据清单' },
   { id: 'incident', name: '异常行为报备', description: '客观整理事件、分类与备案话术' },
-  { id: 'campaign', name: 'OTA 活动分析', description: '评估活动条件、让利与单晚贡献' },
   { id: 'listing', name: '详情页长图', description: '三套风格、酒店实景与可编辑文案' },
 ] as const;
-export const otaSceneSchema = z.enum(['review', 'incident', 'campaign', 'listing']);
+export const otaSceneSchema = z.enum(['review', 'incident', 'listing']);
 export type OtaScene = z.infer<typeof otaSceneSchema>;
 export const otaPlatforms = {
   ctrip: '携程',
@@ -73,52 +72,6 @@ export function listingMaterialIds(form: ListingForm) {
     ]),
   ];
 }
-export const otaMoneySchema = z
-  .string()
-  .trim()
-  .regex(/^(0|[1-9]\d{0,7})(\.\d{1,2})?$/, '金额必须非负，最多两位小数');
-const validMoney = (value: string) => /^(0|[1-9]\d{0,7})(\.\d{1,2})?$/.test(value);
-export const campaignSchema = z
-  .object({
-    price: otaMoneySchema,
-    discount: otaMoneySchema,
-    cost: otaMoneySchema,
-    commission: otaMoneySchema.refine(
-      (v) => !validMoney(v) || parseMinor(v) <= 10000n,
-      '佣金不能超过100%',
-    ),
-  })
-  .strict()
-  .refine(
-    (v) =>
-      !validMoney(v.discount) ||
-      !validMoney(v.price) ||
-      parseMinor(v.discount) <= parseMinor(v.price),
-    '酒店直减不能超过原价',
-  );
-export type CampaignInput = z.infer<typeof campaignSchema>;
-export function parseMinor(value: string) {
-  const [whole, fraction = ''] = value.split('.');
-  return BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, '0'));
-}
-export function formatMinor(value: bigint) {
-  const n = value < 0n ? -value : value;
-  return (
-    (value < 0n ? '-' : '') + (n / 100n).toString() + '.' + (n % 100n).toString().padStart(2, '0')
-  );
-}
-export function calculateCampaign(input: CampaignInput) {
-  const q = campaignSchema.parse(input),
-    sale = parseMinor(q.price) - parseMinor(q.discount);
-  const fee = (sale * parseMinor(q.commission) + 5000n) / 10000n;
-  return {
-    sale: formatMinor(sale),
-    commission: formatMinor(fee),
-    receipt: formatMinor(sale - fee),
-    contribution: formatMinor(sale - fee - parseMinor(q.cost)),
-    basis: '先减酒店承担的直减，再按成交价计佣；佣金四舍五入到分，不含补贴、固定成本和额外服务费。',
-  };
-}
 export const otaFormSchema = z
   .object({
     templateVersionId: z.uuid(),
@@ -126,7 +79,6 @@ export const otaFormSchema = z
     platform: otaPlatformSchema.default('ctrip'),
     context: text(2200).default(''),
     materialIds: ids(REFERENCE_MAX_FILES).default([]),
-    campaign: campaignSchema.optional(),
     listing: listingSchema.optional(),
   })
   .strict();
