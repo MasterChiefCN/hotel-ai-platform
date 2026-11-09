@@ -98,4 +98,112 @@ describe('系统公告（真实数据库与身份保护）', () => {
       fixture.database.announcement.create({ data: { title: '   ', content: '有效正文' } }),
     ).rejects.toThrow();
   });
+
+  it('OTA信息与系统公告独立发布，普通用户无需订阅即可阅读，撤下后详情同步隐藏', async () => {
+    const system = (
+      await write(admin, 'post', '/admin/announcements', { ...body, title: '全站系统通知' })
+    ).body;
+    const otaBody = {
+      ...body,
+      channel: 'OTA',
+      platform: 'ctrip',
+      sourceName: '平台商家公告',
+      sourceUrl: 'https://example.com/ota-information',
+      title: '携程功能动态',
+      content: '由管理员整理并发布给酒店用户的信息。',
+    };
+    await write(user, 'post', '/admin/announcements', otaBody, 403);
+    const created = (await write(admin, 'post', '/admin/announcements', otaBody)).body;
+    expect(await fixture.database.subscription.count()).toBe(0);
+    const allSystem = (await user.get('/api/v1/announcements').expect(200)).body;
+    expect(allSystem.items.map((item: { id: string }) => item.id)).toEqual([system.id]);
+    const ota = (await user.get('/api/v1/announcements?channel=OTA').expect(200)).body;
+    expect(ota.items).toMatchObject([
+      { id: created.id, platform: 'ctrip', sourceName: otaBody.sourceName },
+    ]);
+    expect(
+      (await admin.get('/api/v1/admin/announcements?channel=OTA').expect(200)).body.total,
+    ).toBe(1);
+    await user.get(`/api/v1/announcements/${created.id}`).expect(404);
+    await user.get(`/api/v1/announcements/${system.id}?channel=OTA`).expect(404);
+    await request(fixture.app.getHttpServer())
+      .get(`/api/v1/announcements/${created.id}?channel=OTA`)
+      .expect(401);
+    const detail = (await user.get(`/api/v1/announcements/${created.id}?channel=OTA`).expect(200))
+      .body;
+    expect(detail).toMatchObject(otaBody);
+    await write(admin, 'patch', `/admin/announcements/${created.id}`, { published: false });
+    await user.get(`/api/v1/announcements/${created.id}?channel=OTA`).expect(404);
+    expect(
+      (await user.get('/api/v1/announcements?channel=OTA&status=draft').expect(200)).body.total,
+    ).toBe(0);
+    expect(
+      await fixture.database.announcement.findUnique({ where: { id: created.id } }),
+    ).toMatchObject({ title: otaBody.title, content: otaBody.content, published: false });
+    await write(admin, 'delete', `/admin/announcements/${system.id}`);
+  });
+
+  it('OTA草稿、未来与过期内容不能通过详情绕过展示窗口，置顶和分页只读取OTA信息', async () => {
+    const ota = { ...body, channel: 'OTA', platform: 'all' };
+    for (const hidden of [
+      { title: 'OTA草稿', published: false },
+      { title: 'OTA未来', startsAt: '2100-01-01T00:00:00Z' },
+      { title: 'OTA过期', endsAt: '2000-01-01T00:00:00Z' },
+    ]) {
+      const item = (await write(admin, 'post', '/admin/announcements', { ...ota, ...hidden })).body;
+      await user.get(`/api/v1/announcements/${item.id}?channel=OTA`).expect(404);
+    }
+    for (let i = 0; i < 11; i++)
+      await write(admin, 'post', '/admin/announcements', {
+        ...ota,
+        title: `平台信息${i}`,
+        pinned: i === 0,
+      });
+    const page = (await user.get('/api/v1/announcements?channel=OTA').expect(200)).body;
+    expect(page.total).toBe(11);
+    expect(page.items).toHaveLength(10);
+    expect(page.items[0]).toMatchObject({ title: '平台信息0', pinned: true });
+    const next = (await user.get('/api/v1/announcements?channel=OTA&page=2').expect(200)).body;
+    expect(next.items).toHaveLength(1);
+    expect(
+      new Set([...page.items, ...next.items].map((item: { id: string }) => item.id)).size,
+    ).toBe(11);
+  });
+
+  it('API与数据库约束OTA平台和来源，更新不能将内容改到其他栏目', async () => {
+    const ota = { ...body, channel: 'OTA', platform: 'feizhu' };
+    for (const invalid of [
+      { platform: null },
+      { platform: 'unknown' },
+      { sourceUrl: 'javascript:alert(1)' },
+      { sourceUrl: 'data:text/html,test' },
+      { sourceName: '  ' },
+      { startsAt: '2100-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z' },
+    ])
+      await write(admin, 'post', '/admin/announcements', { ...ota, ...invalid }, 400);
+    await write(admin, 'post', '/admin/announcements', { ...body, platform: 'ctrip' }, 400);
+    const created = (await write(admin, 'post', '/admin/announcements', ota)).body;
+    await write(
+      admin,
+      'patch',
+      `/admin/announcements/${created.id}`,
+      { channel: 'SYSTEM', platform: null },
+      400,
+    );
+    await user.get('/api/v1/announcements?channel=invalid').expect(400);
+    for (const invalid of [
+      { channel: 'OTA', platform: null },
+      { channel: 'OTA', platform: 'invalid' },
+      { channel: 'SYSTEM', platform: 'ctrip' },
+      { channel: 'OTHER' },
+      { channel: 'OTA', platform: 'ctrip', sourceUrl: 'javascript:alert(1)' },
+      { channel: 'OTA', platform: 'ctrip', sourceName: '  ' },
+    ]) {
+      await expect(
+        fixture.database.announcement.create({
+          data: { title: '约束验证', content: '正文', ...invalid },
+        }),
+      ).rejects.toThrow();
+    }
+  });
 });

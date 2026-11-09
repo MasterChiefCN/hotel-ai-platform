@@ -31,12 +31,6 @@ export class OtaController {
   @Get('catalog') catalog() {
     return this.service.ota.catalog();
   }
-  @Get('rules') rules() {
-    return this.service.ota.rules();
-  }
-  @Get('rules/assets/:id') asset(@Param('id') id: string) {
-    return this.service.ota.ruleAsset(uuid(id));
-  }
   @Get('creations') list(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.ota.list(req.identity.user.id, query);
   }
@@ -210,6 +204,6 @@ export class AdminOtaController {
     );
   }
   @Get('rule-assets/:id') asset(@Param('id') id: string) {
-    return this.service.ota.ruleAsset(uuid(id), true);
+    return this.service.ota.ruleAsset(uuid(id));
   }
 }

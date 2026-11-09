@@ -142,7 +142,7 @@ export class Ota {
     return rows.map((t) => ruleView(t, t.currentVersion!)).filter(ruleApplicable);
   }
   async catalog(): Promise<OtaCatalog> {
-    const [templates, models, rules] = await Promise.all([
+    const [templates, models] = await Promise.all([
       this.db.otaTemplate.findMany({
         where: {
           enabled: true,
@@ -153,12 +153,10 @@ export class Ota {
         orderBy: { scene: 'asc' },
       }),
       this.engine.models(),
-      this.rules(),
     ]);
     return {
       templates: templates.map((t) => templateView(t, t.currentVersion!)),
       models: models.filter((m) => m.kind === 'text'),
-      rules,
     };
   }
   async detail(userId: string, id: string): Promise<OtaCreation> {
@@ -228,7 +226,6 @@ export class Ota {
       formatError: generation?.status === 'SUCCEEDED' && !output,
       instruction: snap.instruction,
       template: templateView(row.templateVersion.template, row.templateVersion),
-      rules,
       generation,
       renders: row.renders.map((r) => ({
         id: r.id,
@@ -816,6 +813,7 @@ export class Ota {
       if (!id) {
         if (!q.key || !q.platform || !q.kind || q.revision !== 0 || !q.config || action !== 'draft')
           otaFail('请填写规则标识、平台和内容');
+        if (q.kind === 'NEWS') otaFail('平台资讯请在OTA平台信息中添加');
         if (await tx.otaRule.count({ where: { key: q.key } })) otaFail('规则标识已存在', 409);
         t = await tx.otaRule.create({
           data: {
@@ -844,6 +842,7 @@ export class Ota {
             data: { enabled: false, revision: { increment: 1 } },
           });
         else {
+          if (t.kind === 'NEWS') otaFail('请将历史资讯整理为OTA平台信息草稿后发布');
           const config = readOta(otaRuleConfigSchema, t.draft);
           if (
             (!config.sourceUrl && !config.assetIds.length) ||
@@ -851,10 +850,9 @@ export class Ota {
             !config.effectiveFrom
           )
             otaFail('发布前请核验来源，并填写发布日期和生效日期');
-          if (t.kind !== 'NEWS' && !(config.guidance || config.content).trim())
-            otaFail('请填写业务判定依据');
+          if (!(config.guidance || config.content).trim()) otaFail('请填写业务判定依据');
           if (t.kind === 'INCIDENT' && !config.categories.length) otaFail('请填写审核后的报备分类');
-          if (t.kind !== 'NEWS' && (config.guidance || config.content).length > 3000)
+          if ((config.guidance || config.content).length > 3000)
             otaFail('业务规则分析依据最多3000字，请填写审核后的精简依据');
           if (
             config.assetIds.length &&
@@ -864,10 +862,9 @@ export class Ota {
           )
             otaFail('规则截图不存在或尚未上传完成');
           if (
-            t.kind !== 'NEWS' &&
-            (await tx.otaRule.count({
+            await tx.otaRule.count({
               where: { platform: t.platform, kind: t.kind, enabled: true, id: { not: t.id } },
-            }))
+            })
           )
             otaFail('该平台已有启用的同类业务规则，请先撤回旧规则', 409);
           const last = await tx.otaRuleVersion.findFirst({
@@ -1001,13 +998,9 @@ export class Ota {
     }
     return { id };
   }
-  async ruleAsset(id: string, admin = false) {
+  async ruleAsset(id: string) {
     const asset = await this.db.otaRuleAsset.findFirst({ where: { id, state: 'READY' } });
     if (!asset) otaFail('规则截图不存在', 404);
-    if (!admin) {
-      const published = await this.rules();
-      if (!published.some((r) => r.config.assetIds.includes(id))) otaFail('规则截图未公开', 404);
-    }
     const store = await this.engine.storage.forAsset(asset);
     return { url: await store.signedDownloadUrl(asset.objectKey, 300) };
   }

@@ -172,6 +172,10 @@ model PlatformSettings {
 
 model Announcement {
   id          String    @id @default(uuid()) @db.Uuid
+  channel     String    @default("SYSTEM") @db.VarChar(20)
+  platform    String?   @db.VarChar(20)
+  sourceName  String?   @db.VarChar(100)
+  sourceUrl   String?   @db.VarChar(2048)
   title       String    @db.VarChar(120)
   content     String    @db.VarChar(5000)
   published   Boolean   @default(false)
@@ -182,8 +186,8 @@ model Announcement {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
 
-  @@index([published, pinned, publishedAt])
-  @@index([updatedAt])
+  @@index([channel, published, pinned, publishedAt])
+  @@index([channel, updatedAt])
 }
 
 model SmtpSettings {

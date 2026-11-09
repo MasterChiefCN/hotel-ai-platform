@@ -27,6 +27,9 @@ export class AnnouncementsController {
   @Get() list(@Query() query: unknown) {
     return this.announcements.list(query);
   }
+  @Get(':id') detail(@Param('id') id: string, @Query() query: unknown) {
+    return this.announcements.detail(uuid(id), query);
+  }
 }
 
 @Controller('admin/announcements')

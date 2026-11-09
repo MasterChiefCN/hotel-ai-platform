@@ -188,7 +188,6 @@ export interface OtaRevision {
   formatError: boolean;
   instruction: string;
   template: OtaTemplate;
-  rules: PublishedOtaRule[];
   generation: GenerationView | null;
   renders: OtaRenderView[];
   createdAt: string;
@@ -208,5 +207,4 @@ export interface OtaPage {
 export interface OtaCatalog {
   templates: OtaTemplate[];
   models: GenerationModel[];
-  rules: PublishedOtaRule[];
 }

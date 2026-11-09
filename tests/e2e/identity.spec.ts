@@ -816,7 +816,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   }
 });
 
-test('OTA三工具、30图配置、规则发布、免费编辑与真实长图排版', async ({
+test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长图排版', async ({
   page,
   browser,
 }, testInfo) => {
@@ -859,9 +859,43 @@ test('OTA三工具、30图配置、规则发布、免费编辑与真实长图排
     await page.getByRole('menuitem', { name: 'OTA 运营', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
     await expect(page.getByText('OTA 活动分析', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '新建信息', exact: true }).click();
+    const informationDialog = page.getByRole('dialog', { name: '新建信息', exact: true });
+    await informationDialog.getByLabel('标题', { exact: true }).fill('OTA浏览器平台信息');
+    await informationDialog.getByLabel('信息来源', { exact: true }).fill('官方商家公告');
+    await informationDialog
+      .getByLabel('原文链接（可选）', { exact: true })
+      .fill('https://example.com/ota-information');
+    await informationDialog
+      .getByLabel('正文（纯文本）')
+      .fill('这是管理员发布的OTA平台动态。\n正文中的<b>标签</b>按纯文本显示。');
+    await informationDialog.getByLabel('置顶', { exact: true }).click();
+    await informationDialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(informationDialog).toBeHidden();
+    const informationRow = page.getByRole('row').filter({ hasText: 'OTA浏览器平台信息' });
+    await expect(informationRow).toContainText('草稿');
+    await informationRow.getByRole('button', { name: '编辑', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: '编辑信息', exact: true })
+      .getByRole('button', { name: '发布信息', exact: true })
+      .click();
+    await expect(page.getByRole('dialog', { name: '编辑信息', exact: true })).toBeHidden();
+    await expect(informationRow).toContainText('展示中');
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1050 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    }
+    await page.screenshot({
+      path: testInfo.outputPath('ota-information-admin.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
+    await page.getByRole('tab', { name: 'AI规则库', exact: true }).click();
     await page.getByRole('button', { name: '新增规则', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '新增规则' });
-    await dialog.getByLabel('规则标识').fill('ota-browser-news');
+    await dialog.getByLabel('规则标识').fill('ota-browser-reference');
     await dialog.getByLabel('规则标题').fill('OTA浏览器规则');
     await dialog.getByLabel('来源链接（或上传原文截图）').fill('https://example.com/ota-policy');
     await dialog.getByLabel('发布日期', { exact: true }).fill('2026-01-01');
@@ -881,6 +915,51 @@ test('OTA三工具、30图配置、规则发布、免费编辑与真实长图排
     await ruleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
     await expect(ruleRow).toContainText('已发布');
     await register(user, 'ota_browser_user');
+    await user.goto(web + '/dashboard/ota?tab=rules');
+    await expect(user).toHaveURL(web + '/dashboard/ota');
+    await expect(
+      user.locator('.ota-nav').getByRole('button', { name: '平台规则', exact: true }),
+    ).toHaveCount(0);
+    await expect(user.locator('.ota-information')).toContainText('OTA浏览器平台信息');
+    await expect(user.getByText('OTA浏览器规则', { exact: true })).toHaveCount(0);
+    const informationLink = user
+      .locator('.ota-information-row')
+      .filter({ hasText: 'OTA浏览器平台信息' });
+    const informationHref = (await informationLink.getAttribute('href'))!;
+    await informationLink.click();
+    await expect(user.locator('.breadcrumb')).toContainText('OTA 运营');
+    await expect(
+      user
+        .getByRole('navigation', { name: '控制台导航', exact: true })
+        .getByRole('link', { name: 'OTA 运营', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(
+      user.getByRole('heading', { name: 'OTA浏览器平台信息', exact: true }),
+    ).toBeVisible();
+    await expect(user.locator('.ota-information-content')).toContainText('<b>标签</b>');
+    await expect(user.getByRole('link', { name: '查看原文', exact: true })).toHaveAttribute(
+      'href',
+      'https://example.com/ota-information',
+    );
+    await user.reload();
+    await expect(
+      user.getByRole('heading', { name: 'OTA浏览器平台信息', exact: true }),
+    ).toBeVisible();
+    for (const width of [320, 390, 768, 1440]) {
+      await user.setViewportSize({ width, height: 1050 });
+      expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await user.screenshot({
+        path: testInfo.outputPath('ota-information-' + width + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+    await user.getByRole('link', { name: '返回平台信息', exact: true }).click();
+    await expect(user.locator('.breadcrumb')).toContainText('OTA 运营');
+    await expect(user.locator('.ota-information-row')).toHaveCount(1);
+    await user.getByRole('link', { name: '返回OTA工作台', exact: true }).click();
     const plan = (
       await write(page, admin, '/admin/billing/plans', {
         code: 'ota-browser-plan',
@@ -935,7 +1014,8 @@ test('OTA三工具、30图配置、规则发布、免费编辑与真实长图排
     await expect(user.getByRole('heading', { name: '注意事项', exact: true })).toBeVisible();
     await expect(
       user.getByText('暂无适用参考规则，AI将结合评价和补充材料提供回复及申诉建议。'),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(user.locator('.ota-rule-basis')).toHaveCount(0);
     await user.reload();
     await expect(user.getByRole('heading', { name: '公开回复', exact: true })).toBeVisible();
     await user.getByRole('button', { name: '人工编辑', exact: true }).click();
@@ -1049,10 +1129,14 @@ test('OTA三工具、30图配置、规则发布、免费编辑与真实长图排
     await expect(user.getByRole('img', { name: '酒店详情页长图成品', exact: true })).toBeVisible({
       timeout: 30000,
     });
-    await user.locator('.ota-nav').getByRole('button', { name: '平台规则', exact: true }).click();
-    await expect(user.getByRole('heading', { name: 'OTA浏览器规则', exact: true })).toBeVisible();
     await user.locator('.ota-nav').getByRole('button', { name: '运营记录', exact: true }).click();
     await expect(user.locator('.ota-records article')).toHaveCount(3);
+    expect((await user.request.get(web + '/api/v1/ota/rules')).status()).toBe(404);
+    await page.getByRole('tab', { name: 'OTA平台信息', exact: true }).click();
+    await informationRow.getByRole('button', { name: '撤下', exact: true }).click();
+    await expect(informationRow).toContainText('草稿');
+    await user.goto(web + informationHref);
+    await expect(user.locator('.ota-page').getByRole('alert')).toContainText('公告不存在或已撤下');
     await page.getByRole('tab', { name: '运行记录', exact: true }).click();
     await expect(page.getByText('SUCCEEDED', { exact: true }).first()).toBeVisible();
     await page.screenshot({

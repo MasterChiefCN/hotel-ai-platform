@@ -1,5 +1,18 @@
+import { z } from 'zod';
+import { otaPlatforms } from './ota';
+
+export const announcementChannelSchema = z.enum(['SYSTEM', 'OTA']);
+export type AnnouncementChannel = z.infer<typeof announcementChannelSchema>;
+export const otaInformationPlatformSchema = z.enum(['all', 'ctrip', 'meituan', 'feizhu', 'douyin']);
+export const otaInformationPlatforms = { all: '通用', ...otaPlatforms };
+export type OtaInformationPlatform = z.infer<typeof otaInformationPlatformSchema>;
+
 export interface AnnouncementView {
   id: string;
+  channel: AnnouncementChannel;
+  platform: OtaInformationPlatform | null;
+  sourceName: string | null;
+  sourceUrl: string | null;
   title: string;
   content: string;
   published: boolean;

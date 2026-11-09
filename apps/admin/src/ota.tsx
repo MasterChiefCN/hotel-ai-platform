@@ -27,6 +27,8 @@ import {
   type OtaRuleConfig,
 } from '../../../packages/contracts/src/ota';
 import type { GenerationModel } from '../../../packages/contracts/src/generation';
+import Announcements, { type AnnouncementDraft } from './announcements';
+import { PageHeading } from './ui';
 type RuleForm = OtaRuleConfig & {
   key: string;
   platform: keyof typeof otaPlatforms;
@@ -35,7 +37,7 @@ type RuleForm = OtaRuleConfig & {
 const emptyRule: RuleForm = {
   key: '',
   platform: 'ctrip',
-  kind: 'NEWS',
+  kind: 'APPEAL',
   title: '',
   sourceUrl: '',
   publishedDate: null,
@@ -65,7 +67,8 @@ export default function OtaAdmin() {
     [models, setModels] = useState<GenerationModel[]>([]),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
-    [tab, setTab] = useState('rules'),
+    [tab, setTab] = useState('information'),
+    [informationDraft, setInformationDraft] = useState<AnnouncementDraft>(),
     [ruleId, setRuleId] = useState<string | null>(),
     [templateId, setTemplateId] = useState<string>(),
     [progress, setProgress] = useState<number>(),
@@ -78,7 +81,7 @@ export default function OtaAdmin() {
   const selectedRuleKind = Form.useWatch('kind', ruleForm);
   const rule = rules.find((r) => r.id === ruleId),
     template = templates.find((t) => t.id === templateId);
-  const ruleKind = rule?.kind ?? selectedRuleKind ?? 'NEWS';
+  const ruleKind = rule?.kind ?? selectedRuleKind ?? 'APPEAL';
   async function load() {
     const [t, r, c] = await Promise.all([
       api<AdminOtaTemplate[]>('/admin/ota/templates'),
@@ -195,25 +198,34 @@ export default function OtaAdmin() {
   }
   return (
     <div className="module-stack">
-      <div className="module-heading">
-        <div>
-          <Typography.Title level={2}>OTA 运营</Typography.Title>
-          <Typography.Paragraph type="secondary">
-            统一管理业务模板、平台规则、长图风格与运行记录。
-          </Typography.Paragraph>
-        </div>
-        <Button onClick={() => void action(load)} loading={busy}>
-          刷新
-        </Button>
-      </div>
+      <PageHeading
+        title="OTA 运营"
+        description="发布平台信息，维护AI分析规则、业务模板、长图风格与运行记录。"
+        actions={
+          <Button onClick={() => void action(load)} loading={busy}>
+            刷新
+          </Button>
+        }
+      />
       {error && <Alert type="error" showIcon message={error} />}
       <Tabs
         activeKey={tab}
         onChange={setTab}
         items={[
           {
+            key: 'information',
+            label: 'OTA平台信息',
+            children: (
+              <Announcements
+                channel="OTA"
+                initialDraft={informationDraft}
+                onDraftConsumed={() => setInformationDraft(undefined)}
+              />
+            ),
+          },
+          {
             key: 'rules',
-            label: '平台规则',
+            label: 'AI规则库',
             children: (
               <Card
                 title="规则原文与审核发布"
@@ -232,7 +244,7 @@ export default function OtaAdmin() {
                 <Alert
                   type="info"
                   showIcon
-                  message="导入的旧申诉规则均为草稿。请核验来源、分类条件和有效日期后发布；AI解读不能自动替代正式依据。"
+                  message="规则仅供AI分析使用，由管理员核验来源和有效日期后发布。历史资讯可整理为OTA平台信息草稿，核对后另行发布给用户。"
                 />
                 <Table
                   rowKey="id"
@@ -249,7 +261,7 @@ export default function OtaAdmin() {
                       title: '类型',
                       dataIndex: 'kind',
                       render: (v: string) =>
-                        v === 'NEWS' ? '规则资讯' : v === 'APPEAL' ? '申诉依据' : '报备分类',
+                        v === 'NEWS' ? '历史资讯' : v === 'APPEAL' ? '申诉依据' : '报备分类',
                     },
                     {
                       title: '标题',
@@ -259,7 +271,13 @@ export default function OtaAdmin() {
                       title: '状态',
                       render: (_, r: OtaRuleView) => (
                         <Tag>
-                          {r.enabled ? '已发布' : r.versions.length ? '已撤回' : '草稿'}
+                          {r.kind === 'NEWS'
+                            ? '待整理'
+                            : r.enabled
+                              ? '已发布'
+                              : r.versions.length
+                                ? '已撤回'
+                                : '草稿'}
                           {r.draft ? ' · 有草稿' : ''}
                         </Tag>
                       ),
@@ -269,8 +287,26 @@ export default function OtaAdmin() {
                       render: (_, r: OtaRuleView) => (
                         <Space wrap>
                           <Button onClick={() => setRuleId(r.id)}>编辑</Button>
+                          {r.kind === 'NEWS' && (
+                            <Button
+                              disabled={busy}
+                              onClick={() => {
+                                const config = r.draft ?? r.versions[0]?.config;
+                                if (!config) return;
+                                setInformationDraft({
+                                  title: config.title,
+                                  content: config.content,
+                                  platform: r.platform,
+                                  sourceUrl: config.sourceUrl ?? '',
+                                });
+                                setTab('information');
+                              }}
+                            >
+                              整理为平台信息
+                            </Button>
+                          )}
                           <Button
-                            disabled={busy || !r.draft}
+                            disabled={busy || !r.draft || r.kind === 'NEWS'}
                             onClick={() =>
                               void action(async () => {
                                 setRules(
@@ -517,7 +553,6 @@ export default function OtaAdmin() {
                   <Select
                     style={{ width: 200 }}
                     options={[
-                      { value: 'NEWS', label: '规则资讯' },
                       { value: 'APPEAL', label: '申诉判定依据' },
                       { value: 'INCIDENT', label: '异常报备分类' },
                     ]}
