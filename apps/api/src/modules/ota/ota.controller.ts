@@ -136,6 +136,9 @@ export class AdminOtaController {
   @Get('rules') rules() {
     return this.service.ota.adminRules();
   }
+  @Get('rules/:id/source') source(@Param('id') id: string) {
+    return this.service.ota.ruleSource(uuid(id));
+  }
   @Post('rules') async createRule(@Req() req: AuthRequest, @Body() body: unknown) {
     await this.service.limit(req);
     return this.service.ota.ruleWrite(

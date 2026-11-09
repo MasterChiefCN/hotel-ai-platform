@@ -112,6 +112,15 @@ export const otaConfigSchema = z
   })
   .strict();
 export type OtaConfig = z.infer<typeof otaConfigSchema>;
+export const otaRuleExampleSchema = z
+  .object({
+    id: text(30).min(1),
+    input: text(500).min(1),
+    category: text(100).min(1),
+    guidance: text(1000).min(1),
+  })
+  .strict();
+export type OtaRuleExample = z.infer<typeof otaRuleExampleSchema>;
 export const otaRuleConfigSchema = z
   .object({
     title: text(100).min(1),
@@ -128,6 +137,11 @@ export const otaRuleConfigSchema = z
       .array(text(80).min(1))
       .max(40)
       .refine((v) => new Set(v).size === v.length)
+      .default([]),
+    examples: z
+      .array(otaRuleExampleSchema)
+      .max(50)
+      .refine((v) => new Set(v.map((e) => e.id)).size === v.length, '案例编号不能重复')
       .default([]),
   })
   .strict()
@@ -159,6 +173,7 @@ export interface OtaRuleView {
   revision: number;
   draft: OtaRuleConfig | null;
   currentVersionId: string | null;
+  source: { name: string; version: string; sha256: string } | null;
   versions: { id: string; version: number; config: OtaRuleConfig; createdAt: string }[];
 }
 export interface PublishedOtaRule {

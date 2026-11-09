@@ -31,6 +31,11 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     providerModelId: string,
     catalog: OtaCatalog;
   const imageIds: string[] = [];
+  async function withdrawCurrent(platform: string, kind: string) {
+    const rows = (await admin.get('/api/v1/admin/ota/rules')).body as OtaRuleView[];
+    for (const r of rows.filter((r) => r.platform === platform && r.kind === kind && r.enabled))
+      await write(admin, '/admin/ota/rules/' + r.id + '/withdraw', { revision: r.revision });
+  }
   async function write(a: Agent, path: string, body: object, status = 201, method = 'post') {
     const token = (await a.get('/api/v1/auth/csrf')).body.csrfToken;
     return (
@@ -184,8 +189,19 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     expect(review.versions[0]!.config.prompt).toBe(defaultPrompts.review);
     expect(review.versions[1]!.config.prompt).toContain('待核实');
     const rules = (await admin.get('/api/v1/admin/ota/rules').expect(200)).body as OtaRuleView[];
-    expect(rules).toHaveLength(4);
-    expect(rules.every((r) => !r.enabled && r.draft)).toBe(true);
+    expect(rules).toHaveLength(10);
+    expect(rules.filter((r) => r.source)).toHaveLength(6);
+    expect(rules.filter((r) => r.source).every((r) => r.enabled && r.currentVersionId)).toBe(true);
+    expect(rules.filter((r) => !r.source).every((r) => !r.enabled && r.draft)).toBe(true);
+    const builtin = rules.find((r) => r.source)!;
+    const sourcePath = '/api/v1/admin/ota/rules/' + builtin.id + '/source';
+    expect((await admin.get(sourcePath).expect(200)).body).toMatchObject({
+      name: '差评规则.md',
+      content: expect.stringContaining('## 二、携程差评申诉规则'),
+      sha256: builtin.source!.sha256,
+    });
+    await user.get(sourcePath).expect(403);
+    await request(f.app.getHttpServer()).get(sourcePath).expect(401);
     await user.get('/api/v1/admin/ota/rules').expect(403);
     await request(f.app.getHttpServer()).get('/api/v1/ota/catalog').expect(401);
     await user.post('/api/v1/ota/creations').send({}).expect(403);
@@ -328,6 +344,47 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     const rows = (await write(admin, '/admin/ota/rules', body)).body as OtaRuleView[];
     expect(rows.some((r) => r.draft?.title === '测试申诉依据')).toBe(true);
   });
+  it('内置资料可修订发布且保留旧案例；撤回无隐式回退，保留标识不能伪造', async () => {
+    let rule = ((await admin.get('/api/v1/admin/ota/rules')).body as OtaRuleView[]).find(
+      (r) => r.source && r.platform === 'feizhu',
+    )!;
+    const initial = rule.versions[0]!;
+    await write(
+      admin,
+      '/admin/ota/rules',
+      {
+        revision: 0,
+        key: 'builtin-fake',
+        platform: 'ctrip',
+        kind: 'APPEAL',
+        config: initial.config,
+      },
+      400,
+    );
+    const config = {
+      ...initial.config,
+      guidance: initial.config.guidance + '\n酒店审核补充说明。',
+    };
+    rule = (
+      (
+        await write(admin, '/admin/ota/rules/' + rule.id + '/versions', {
+          revision: rule.revision,
+          config,
+        })
+      ).body as OtaRuleView[]
+    ).find((r) => r.id === rule.id)!;
+    rule = (
+      (await write(admin, '/admin/ota/rules/' + rule.id + '/publish', { revision: rule.revision }))
+        .body as OtaRuleView[]
+    ).find((r) => r.id === rule.id)!;
+    expect(rule.versions[0]!.config.examples).toEqual(initial.config.examples);
+    expect(rule.versions[0]!.config.publishedDate).toBeNull();
+    expect(rule.versions.find((v) => v.id === initial.id)!.config).toEqual(initial.config);
+    await write(admin, '/admin/ota/rules/' + rule.id + '/withdraw', { revision: rule.revision });
+    expect((await ota.rules()).some((r) => r.platform === 'feizhu' && r.kind === 'APPEAL')).toBe(
+      false,
+    );
+  });
   it('30张有序图片真实进入上游，31张与配置31被拒绝；SQL同样约束边界', async () => {
     const work = await create(
       'review',
@@ -437,7 +494,7 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
   });
   it('规则必须核验来源与日期才能发布；版本锁定、撤回不篡改历史', async () => {
     let rule = ((await admin.get('/api/v1/admin/ota/rules')).body as OtaRuleView[]).find(
-      (r) => r.platform === 'ctrip',
+      (r) => r.platform === 'ctrip' && !r.source,
     )!;
     await write(
       admin,
@@ -464,6 +521,7 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
         })
       ).body as OtaRuleView[]
     ).find((r) => r.id === rule.id)!;
+    await withdrawCurrent('ctrip', 'APPEAL');
     rule = (
       (await write(admin, '/admin/ota/rules/' + rule.id + '/publish', { revision: rule.revision }))
         .body as OtaRuleView[]
@@ -531,6 +589,7 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       })
     ).body as OtaRuleView[];
     const rule = rows.find((r) => r.draft?.title === config.title)!;
+    await withdrawCurrent('meituan', 'APPEAL');
     const published = (
       await write(admin, '/admin/ota/rules/' + rule.id + '/publish', {
         revision: rule.revision,
@@ -546,7 +605,9 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
         config,
       })
     ).body as OtaRuleView[];
-    const incident = incidents.find((r) => r.kind === 'INCIDENT')!;
+    const incident = incidents.find(
+      (r) => r.draft?.title === config.title && r.kind === 'INCIDENT',
+    )!;
     await write(
       admin,
       '/admin/ota/rules/' + incident.id + '/publish',
@@ -578,6 +639,7 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       })
     ).body as OtaRuleView[];
     const rule = rows.find((item) => item.draft?.title === '仅AI读取的截图规则')!;
+    await withdrawCurrent('feizhu', 'APPEAL');
     await write(admin, '/admin/ota/rules/' + rule.id + '/publish', { revision: rule.revision });
     await user.get('/api/v1/ota/rules/assets/' + image.id).expect(404);
     await admin.get('/api/v1/admin/ota/rule-assets/' + image.id).expect(200);

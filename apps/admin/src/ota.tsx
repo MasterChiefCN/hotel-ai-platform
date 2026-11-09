@@ -47,6 +47,7 @@ const emptyRule: RuleForm = {
   guidance: '',
   assetIds: [],
   categories: [],
+  examples: [],
 };
 interface Runs {
   page: number;
@@ -72,6 +73,7 @@ export default function OtaAdmin() {
     [ruleId, setRuleId] = useState<string | null>(),
     [templateId, setTemplateId] = useState<string>(),
     [progress, setProgress] = useState<number>(),
+    [sourceDocument, setSourceDocument] = useState<{ name: string; content: string }>(),
     [runs, setRuns] = useState<Runs>(),
     [runPage, setRunPage] = useState(1),
     [runKind, setRunKind] = useState('AI');
@@ -244,12 +246,12 @@ export default function OtaAdmin() {
                 <Alert
                   type="info"
                   showIcon
-                  message="规则仅供AI分析使用，由管理员核验来源和有效日期后发布。历史资讯可整理为OTA平台信息草稿，核对后另行发布给用户。"
+                  message="规则仅供AI分析使用。内置v1为用户提供的业务资料，未核验为平台当前官方政策，支持修订或撤下；其他规则仍须核验来源和有效日期后发布。"
                 />
                 <Table
                   rowKey="id"
                   dataSource={rules}
-                  pagination={{ pageSize: 10 }}
+                  pagination={{ pageSize: 20 }}
                   scroll={{ x: 620 }}
                   columns={[
                     {
@@ -281,6 +283,30 @@ export default function OtaAdmin() {
                           {r.draft ? ' · 有草稿' : ''}
                         </Tag>
                       ),
+                    },
+                    {
+                      title: '来源',
+                      render: (_, r: OtaRuleView) =>
+                        r.source ? (
+                          <Space direction="vertical" size={2}>
+                            <Tag>内置资料 {r.source.version}</Tag>
+                            <Button
+                              type="link"
+                              size="small"
+                              onClick={() =>
+                                void action(async () => {
+                                  setSourceDocument(
+                                    await api('/admin/ota/rules/' + r.id + '/source'),
+                                  );
+                                })
+                              }
+                            >
+                              查看原始资料
+                            </Button>
+                          </Space>
+                        ) : (
+                          '管理员添加'
+                        ),
                     },
                     {
                       title: '操作',
@@ -523,7 +549,22 @@ export default function OtaAdmin() {
           </Space>
         }
       >
-        <Form form={ruleForm} layout="vertical" initialValues={emptyRule} disabled={busy}>
+        <Form
+          name="ota-rule"
+          form={ruleForm}
+          layout="vertical"
+          initialValues={emptyRule}
+          disabled={busy}
+        >
+          {rule?.source && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 18 }}
+              message={'来源：' + rule.source.name + ' · 内置' + rule.source.version}
+              description="本资料未核验为平台当前官方政策。官方发布日期可留空；保存草稿后发布为新的规则版本，原版本及其分析记录保留。"
+            />
+          )}
           {ruleId === null && (
             <>
               <Form.Item
@@ -624,6 +665,66 @@ export default function OtaAdmin() {
           <Form.Item name="assetIds" hidden>
             <Select mode="multiple" />
           </Form.Item>
+          <details style={{ marginBottom: 20 }}>
+            <summary>场景参考案例（仅辅助分析，不是本次事件事实）</summary>
+            <Form.List name="examples">
+              {(fields, { add, remove }) => (
+                <>
+                  <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 8 }}>
+                    {fields.map((field) => (
+                      <Card
+                        key={field.key}
+                        size="small"
+                        style={{ marginTop: 12 }}
+                        title={'案例 ' + (field.name + 1)}
+                        extra={
+                          <Button type="text" onClick={() => remove(field.name)}>
+                            移除案例
+                          </Button>
+                        }
+                      >
+                        <Form.Item
+                          name={[field.name, 'id']}
+                          label="案例编号"
+                          rules={[{ required: true, max: 30 }]}
+                        >
+                          <Input maxLength={30} />
+                        </Form.Item>
+                        <Form.Item
+                          name={[field.name, 'input']}
+                          label="场景描述"
+                          rules={[{ required: true, max: 500 }]}
+                        >
+                          <Input.TextArea rows={2} maxLength={500} />
+                        </Form.Item>
+                        <Form.Item
+                          name={[field.name, 'category']}
+                          label="参考分类"
+                          rules={[{ required: true, max: 100 }]}
+                        >
+                          <Input maxLength={100} />
+                        </Form.Item>
+                        <Form.Item
+                          name={[field.name, 'guidance']}
+                          label="分析要点与待准备材料"
+                          rules={[{ required: true, max: 1000 }]}
+                        >
+                          <Input.TextArea rows={3} maxLength={1000} />
+                        </Form.Item>
+                      </Card>
+                    ))}
+                  </div>
+                  <Button
+                    style={{ marginTop: 12 }}
+                    disabled={fields.length >= 50}
+                    onClick={() => add({ id: '', input: '', category: '', guidance: '' })}
+                  >
+                    添加参考案例
+                  </Button>
+                </>
+              )}
+            </Form.List>
+          </details>
           <Form.Item label="规则截图（最多3张）">
             <input
               aria-label="上传规则截图"
@@ -665,6 +766,28 @@ export default function OtaAdmin() {
             </Space>
           </Form.Item>
         </Form>
+      </Modal>
+      <Modal
+        title={sourceDocument?.name ?? '内置来源资料'}
+        open={!!sourceDocument}
+        width={900}
+        onCancel={() => setSourceDocument(undefined)}
+        footer={<Button onClick={() => setSourceDocument(undefined)}>关闭资料</Button>}
+      >
+        <Typography.Paragraph type="secondary">
+          用户提供的第一版业务资料，未核验为平台当前官方政策。原文用于追溯，实际分析使用对应规则的发布版本。
+        </Typography.Paragraph>
+        <pre
+          style={{
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            maxHeight: '65vh',
+            overflow: 'auto',
+            fontFamily: 'inherit',
+          }}
+        >
+          {sourceDocument?.content}
+        </pre>
       </Modal>
       <Modal
         title="编辑OTA业务模板"

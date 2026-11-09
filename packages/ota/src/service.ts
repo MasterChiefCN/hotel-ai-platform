@@ -32,6 +32,7 @@ import {
   type AdminOtaTemplate,
 } from '../../contracts/src/ota';
 import { compileOtaPrompt, parseOtaOutput } from './prompts';
+import { builtinRuleSource, readBuiltinRuleSource } from './builtin-rules';
 
 export function otaFail(message: string, status = 400): never {
   throw new BillingError(status, message);
@@ -777,6 +778,7 @@ export class Ota {
       revision: t.revision,
       draft: t.draft ? otaRuleConfigSchema.parse(t.draft) : null,
       currentVersionId: t.currentVersionId,
+      source: builtinRuleSource(t.key),
       versions: t.versions.map((v) => ({
         id: v.id,
         version: v.version,
@@ -814,6 +816,7 @@ export class Ota {
         if (!q.key || !q.platform || !q.kind || q.revision !== 0 || !q.config || action !== 'draft')
           otaFail('请填写规则标识、平台和内容');
         if (q.kind === 'NEWS') otaFail('平台资讯请在OTA平台信息中添加');
+        if (q.key.startsWith('builtin-')) otaFail('此标识保留给内置规则');
         if (await tx.otaRule.count({ where: { key: q.key } })) otaFail('规则标识已存在', 409);
         t = await tx.otaRule.create({
           data: {
@@ -845,9 +848,10 @@ export class Ota {
           if (t.kind === 'NEWS') otaFail('请将历史资讯整理为OTA平台信息草稿后发布');
           const config = readOta(otaRuleConfigSchema, t.draft);
           if (
-            (!config.sourceUrl && !config.assetIds.length) ||
-            !config.publishedDate ||
-            !config.effectiveFrom
+            !builtinRuleSource(t.key) &&
+            ((!config.sourceUrl && !config.assetIds.length) ||
+              !config.publishedDate ||
+              !config.effectiveFrom)
           )
             otaFail('发布前请核验来源，并填写发布日期和生效日期');
           if (!(config.guidance || config.content).trim()) otaFail('请填写业务判定依据');
@@ -904,6 +908,12 @@ export class Ota {
       });
     });
     return this.adminRules();
+  }
+  async ruleSource(id: string) {
+    const rule = await this.db.otaRule.findUnique({ where: { id } });
+    const source = rule ? await readBuiltinRuleSource(rule.key) : null;
+    if (!source) otaFail('内置来源资料不存在', 404);
+    return source;
   }
   async adminRuns(query: unknown) {
     const q = readOta(

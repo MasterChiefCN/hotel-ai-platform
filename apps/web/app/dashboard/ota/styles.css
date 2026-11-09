@@ -2,6 +2,103 @@
   max-width: 1320px;
   margin: auto;
 }
+.ota-upload-examples {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  margin-bottom: 24px;
+  font-size: 13px;
+}
+.ota-upload-examples p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.ota-upload-examples button {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.modal.ota-example-modal {
+  width: min(1000px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+}
+.ota-example-modal h2 {
+  margin: 0 40px 12px 0;
+  font-size: 21px;
+}
+.ota-example-modal p {
+  font-size: 13px;
+  line-height: 1.8;
+}
+.ota-example-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 22px 0 12px;
+}
+.ota-example-platforms button {
+  min-height: 44px;
+  padding: 8px 18px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.ota-example-platforms button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--panel);
+  border-color: var(--ink);
+}
+.ota-example-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.ota-example-toolbar button {
+  min-height: 44px;
+}
+.ota-example-image {
+  width: 100%;
+  max-height: 55vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.ota-example-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ota-example-image.zoom img {
+  width: auto;
+  max-width: none;
+}
+.ota-example-caption {
+  margin-bottom: 0;
+}
+@media (max-width: 480px) {
+  .ota-upload-examples {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ota-example-platforms button {
+    padding: 8px;
+  }
+  .ota-example-platforms {
+    gap: 6px;
+  }
+}
 .ota-nav {
   display: flex;
   gap: 22px;

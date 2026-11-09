@@ -893,6 +893,59 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       animations: 'disabled',
     });
     await page.getByRole('tab', { name: 'AI规则库', exact: true }).click();
+    const builtinRuleRow = page.getByRole('row').filter({ hasText: '携程差评申诉参考 · 内置v1' });
+    await expect(builtinRuleRow).toContainText('内置资料 v1');
+    await page.screenshot({
+      path: testInfo.outputPath('ota-builtin-rules-admin.png'),
+      fullPage: true,
+    });
+    await builtinRuleRow.getByRole('button', { name: '查看原始资料', exact: true }).click();
+    const sourceDialog = page.getByRole('dialog', { name: '差评规则.md' });
+    await expect(sourceDialog).toContainText('## 二、携程差评申诉规则');
+    await page.screenshot({
+      path: testInfo.outputPath('ota-builtin-source-admin.png'),
+      fullPage: true,
+    });
+    await sourceDialog.getByRole('button', { name: '关闭资料', exact: true }).click();
+    await builtinRuleRow.getByRole('button', { name: '编辑', exact: true }).click();
+    const builtinEditor = page.getByRole('dialog', { name: '编辑规则', exact: true });
+    await expect(builtinEditor).toContainText('官方发布日期可留空');
+    await builtinEditor
+      .getByText('场景参考案例（仅辅助分析，不是本次事件事实）', { exact: true })
+      .click();
+    await expect(builtinEditor.getByLabel('场景描述').first()).not.toHaveValue('');
+    const caseGuidance = builtinEditor.getByLabel('分析要点与待准备材料').first();
+    await caseGuidance.fill((await caseGuidance.inputValue()) + '修订需依据本次材料。');
+    await page.screenshot({
+      path: testInfo.outputPath('ota-builtin-editor-admin.png'),
+      fullPage: true,
+    });
+    const savedBuiltin = page.waitForResponse(
+      (r) =>
+        r.url().includes('/api/v1/admin/ota/rules/') &&
+        r.url().endsWith('/versions') &&
+        r.request().method() === 'POST',
+    );
+    await builtinEditor.getByRole('button', { name: '保存草稿', exact: true }).click();
+    const builtinDrafts = (await (await savedBuiltin).json()) as {
+      source: unknown;
+      platform: string;
+      kind: string;
+      draft: { examples: { guidance: string }[] };
+    }[];
+    const builtinDraft = builtinDrafts.find(
+      (r) => r.source && r.platform === 'ctrip' && r.kind === 'APPEAL',
+    )!.draft;
+    expect(builtinDraft.examples).toHaveLength(10);
+    expect(builtinDraft.examples[0]!.guidance).toContain('修订需依据本次材料');
+    await expect(
+      builtinEditor.getByRole('button', { name: '保存草稿', exact: true }),
+    ).not.toHaveClass(/ant-btn-loading/);
+    await builtinEditor.getByRole('button', { name: '关闭', exact: true }).click();
+    await builtinRuleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
+    await expect(builtinRuleRow).not.toContainText('有草稿');
+    await builtinRuleRow.getByRole('button', { name: '撤回', exact: true }).click();
+    await expect(builtinRuleRow).toContainText('已撤回');
     await page.getByRole('button', { name: '新增规则', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '新增规则' });
     await dialog.getByLabel('规则标识').fill('ota-browser-reference');
@@ -960,6 +1013,51 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(user.locator('.breadcrumb')).toContainText('OTA 运营');
     await expect(user.locator('.ota-information-row')).toHaveCount(1);
     await user.getByRole('link', { name: '返回OTA工作台', exact: true }).click();
+    await user.locator('.ota-nav').getByRole('button', { name: '差评管理', exact: true }).click();
+    await user.getByLabel('来源平台', { exact: true }).selectOption('feizhu');
+    await user.getByRole('button', { name: '查看示例', exact: true }).click();
+    const exampleDialog = user.getByRole('dialog', { name: '差评截图上传示例', exact: true });
+    await expect(exampleDialog.getByRole('button', { name: '飞猪', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    for (const [id, name] of [
+      ['ctrip', '携程'],
+      ['meituan', '美团'],
+      ['douyin', '抖音'],
+      ['feizhu', '飞猪'],
+    ]) {
+      await exampleDialog.getByRole('button', { name, exact: true }).click();
+      const image = exampleDialog.getByRole('img', { name: name + '差评截图示例' });
+      await expect(image).toHaveAttribute('src', '/ota/examples/' + id + '.png');
+      await expect
+        .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+        .toBe(true);
+    }
+    for (const width of [1440, 390, 320]) {
+      await user.setViewportSize({ width, height: 940 });
+      await exampleDialog.getByRole('button', { name: '放大查看', exact: true }).click();
+      await user.screenshot({
+        path: testInfo.outputPath('ota-upload-example-zoom-' + width + '.png'),
+        fullPage: true,
+      });
+      expect(
+        await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+      await exampleDialog.getByRole('button', { name: '适应窗口', exact: true }).click();
+      await user.screenshot({
+        path: testInfo.outputPath('ota-upload-example-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    await user.keyboard.press('Escape');
+    await expect(exampleDialog).toHaveCount(0);
+    await expect(user.getByLabel('来源平台', { exact: true })).toHaveValue('feizhu');
+    await expect(user.getByRole('button', { name: '查看示例', exact: true })).toBeFocused();
+    expect((await (await user.request.get(web + '/api/v1/materials')).json()).total).toBe(0);
+    expect((await (await user.request.get(web + '/api/v1/ota/creations')).json()).total).toBe(0);
+    await user.setViewportSize({ width: 1440, height: 940 });
+    await user.locator('.ota-nav').getByRole('button', { name: '工作台', exact: true }).click();
     const plan = (
       await write(page, admin, '/admin/billing/plans', {
         code: 'ota-browser-plan',

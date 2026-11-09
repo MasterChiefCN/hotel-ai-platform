@@ -26,6 +26,7 @@ import { Brand, ErrorNotice, Icon, PageHeading, Skeleton, date } from '../../ui'
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
 import { OtaInformationPreview } from './information';
+import ReviewUploadExamples from './upload-examples';
 
 type Tab = 'home' | 'history' | OtaScene;
 const styles = { business: '商务风', couple: '情侣风', fashion: '时尚风' };
@@ -644,6 +645,7 @@ export default function OtaWorkspace() {
           </div>
           <div className="ota-workspace" data-mobile={mobile}>
             <div className="panel ota-input-panel">
+              {tab === 'review' && <ReviewUploadExamples platform={form.platform} />}
               <fieldset disabled={busy || !!running} className="ota-fields">
                 <legend className="sr-only">{scene.name}设置</legend>
                 {tab !== 'listing' && (

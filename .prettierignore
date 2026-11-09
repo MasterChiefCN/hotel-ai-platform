@@ -7,3 +7,5 @@ playwright-report
 test-results
 prisma/migrations
 apps/web/next-env.d.ts
+# 用户原始规则文档保留原始字节用于来源校验。
+packages/ota/assets/rules/v1/*.md
