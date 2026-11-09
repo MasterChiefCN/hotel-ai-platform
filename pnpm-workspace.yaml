@@ -1,6 +1,7 @@
 packages:
   - apps/web
   - apps/admin
+  - packages/announcement-ui
 
 allowBuilds:
   '@nestjs/core': true

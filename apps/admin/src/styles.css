@@ -1702,20 +1702,82 @@ textarea:focus {
   gap: 12px;
   min-width: 0;
 }
-.announcement-editor-block {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line, #e5e5e5);
+.announcement-editor-content {
+  min-height: 260px;
+  padding: 20px;
+  border: 1px solid #deded9;
   border-radius: 8px;
   min-width: 0;
 }
-.announcement-editor-block .ant-image {
-  max-width: 100%;
+.announcement-editor-content:focus-visible {
+  outline: 2px solid #727272;
+  outline-offset: 2px;
 }
-.announcement-editor-block .ant-image-img {
-  max-height: 360px;
-  object-fit: contain;
+.announcement-editor-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid #e7e7e4;
+  border-radius: 8px;
+  background: #f7f7f5;
+}
+.announcement-color-picker {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.announcement-color-picker input {
+  width: 32px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid #deded9;
+  background: white;
+}
+.announcement-image-settings {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: #f7f7f5;
+  border-radius: 8px;
+}
+.announcement-image-settings .ant-input-number-group-wrapper {
+  width: 145px;
+}
+.announcement-image-node {
+  position: relative;
+}
+.announcement-image-node.is-selected {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+.announcement-image-resize {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: #171717;
+  color: white;
+  border: 0;
+  border-radius: 4px;
+  width: 30px;
+  height: 26px;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.announcement-preview-controls {
+  margin-bottom: 16px;
+}
+.announcement-limit-error {
+  color: #c93636;
+}
+@media (pointer: coarse) {
+  .announcement-editor-toolbar :is(button, input, .announcement-image-picker),
+  .announcement-image-resize {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 .announcement-image-picker {
   display: inline-flex;
@@ -1746,19 +1808,12 @@ textarea:focus {
 }
 .announcement-body-preview {
   overflow-wrap: anywhere;
+  padding: 16px;
+  border: 1px solid #e7e7e4;
+  border-radius: 8px;
 }
-.announcement-body-preview p {
-  white-space: pre-wrap;
-}
-.announcement-body-preview figure {
-  margin: 24px 0;
-}
-.announcement-body-preview img {
+.announcement-body-preview.is-mobile {
+  width: 390px;
   max-width: 100%;
-  height: auto;
-}
-.announcement-body-preview figcaption {
-  margin-top: 8px;
-  color: #777;
-  text-align: center;
+  margin: auto;
 }

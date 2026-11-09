@@ -22,6 +22,7 @@ import zhCN from 'antd/locale/zh_CN';
 import { api, ApiError, messageOf } from '../../../packages/client/src';
 import type { AuthOptions, LoginResult, UserView } from '../../../packages/contracts/src/identity';
 import './styles.css';
+import '@hotel/announcement-ui/styles.css';
 const Users = lazy(() => import('./users'));
 const Smtp = lazy(() => import('./smtp'));
 const Channels = lazy(() => import('./channels'));

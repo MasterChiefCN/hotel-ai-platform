@@ -10,6 +10,8 @@ import {
   type AnnouncementChannel,
   announcementBodySchema,
   announcementText,
+  announcementImages,
+  announcementFromText,
 } from '../../../../../packages/contracts/src/announcements';
 import { GenerationService } from '../generation/generation.service';
 import { prepareUpload } from '../../../../../packages/materials/src/images';
@@ -31,7 +33,12 @@ const fieldsSchema = z
       .refine((value) => /^https?:\/\//.test(value), '来源链接仅支持HTTP或HTTPS')
       .nullable(),
     title: z.string().trim().min(1).max(120),
-    content: z.string().trim().min(1).max(5000),
+    content: z
+      .string()
+      .trim()
+      .min(1)
+      .max(10000)
+      .refine((value) => Array.from(value).length <= 5000, '正文文字最多5000字'),
     body: announcementBodySchema.nullable(),
     published: z.boolean(),
     pinned: z.boolean(),
@@ -130,10 +137,16 @@ export class AnnouncementsService {
       });
       if (previous && value.channel !== previous.channel)
         throw new BadRequestException('不能更换公告栏目，请在对应栏目新建内容');
-      if (value.body && value.channel !== 'OTA')
-        throw new BadRequestException('系统公告仅支持纯文本');
+      const plainTextEdit =
+        previous &&
+        payload.body === undefined &&
+        payload.content !== undefined &&
+        payload.content !== previous.content;
+      const document = plainTextEdit
+        ? announcementFromText(value.content)
+        : (value.body ?? announcementFromText(value.content));
       const assetIds = [
-        ...new Set(value.body?.flatMap((b) => (b.type === 'image' ? [b.assetId] : [])) ?? []),
+        ...new Set(announcementImages(document).map((image) => image.assetId)),
       ].sort();
       for (const assetId of assetIds) {
         await tx.$queryRaw`SELECT id FROM "AnnouncementAsset" WHERE id=${assetId}::uuid FOR SHARE`;
@@ -158,8 +171,8 @@ export class AnnouncementsService {
         sourceName: value.sourceName,
         sourceUrl: value.sourceUrl,
         title: value.title,
-        content: value.body ? announcementText(value.body) : value.content,
-        body: value.body ? (value.body as Prisma.InputJsonValue) : Prisma.DbNull,
+        content: value.body && !plainTextEdit ? announcementText(document) : value.content,
+        body: document as unknown as Prisma.InputJsonValue,
         published: value.published,
         pinned: value.pinned,
         startsAt,
@@ -292,7 +305,13 @@ export class AnnouncementsService {
     const visible = async () =>
       !announcementId ||
       (await this.infra.database.announcementImage.count({
-        where: { announcementId, assetId, announcement: visibleWhere('OTA', new Date()) },
+        where: {
+          announcementId,
+          assetId,
+          announcement: {
+            OR: [visibleWhere('OTA', new Date()), visibleWhere('SYSTEM', new Date())],
+          },
+        },
       }));
     if (!(await visible())) throw new NotFoundException('图片不存在或信息已撤下');
     const asset = await this.infra.database.announcementAsset.findFirst({

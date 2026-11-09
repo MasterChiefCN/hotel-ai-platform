@@ -1,0 +1,78 @@
+.announcement-rich-body {
+  color: inherit;
+  font: inherit;
+  line-height: 1.8;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.announcement-rich-body > :first-child {
+  margin-top: 0;
+}
+.announcement-rich-body > :last-child {
+  margin-bottom: 0;
+}
+.announcement-rich-body p {
+  margin: 0.75em 0;
+  white-space: pre-wrap;
+}
+.announcement-rich-body h2 {
+  font-size: 1.4em;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 1.1em 0 0.6em;
+}
+.announcement-rich-body h3 {
+  font-size: 1.15em;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 1em 0 0.5em;
+}
+.announcement-rich-body :is(ul, ol) {
+  padding-left: 1.6em;
+  margin: 0.75em 0;
+}
+.announcement-rich-body li > p {
+  margin: 0.25em 0;
+}
+.announcement-rich-body blockquote {
+  margin: 1em 0;
+  border-left: 3px solid #c7c7c1;
+  padding: 0.2em 1em;
+  color: #64645e;
+}
+.announcement-rich-body a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+.announcement-rich-body img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+.announcement-rich-body figure {
+  margin-top: 1em;
+  margin-bottom: 1em;
+  max-width: 100%;
+}
+.announcement-rich-body figcaption {
+  font-size: 0.85em;
+  color: #727272;
+  text-align: center;
+  margin-top: 0.4em;
+  white-space: pre-wrap;
+}
+.announcement-rich-body .announcement-image-button {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: zoom-in;
+  border-radius: 6px;
+}
+.announcement-rich-body .announcement-image-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}

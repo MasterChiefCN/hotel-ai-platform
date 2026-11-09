@@ -11,6 +11,7 @@ ENV DATABASE_URL=postgresql://build:build@127.0.0.1/build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/admin/package.json ./apps/admin/package.json
+COPY packages/announcement-ui/package.json ./packages/announcement-ui/package.json
 COPY prisma/schema.prisma ./prisma/schema.prisma
 
 FROM manifests AS dependencies

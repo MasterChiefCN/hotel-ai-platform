@@ -166,7 +166,8 @@ test('管理员权限与状态调整直接执行，无重复密码输入或确�
   }
 });
 
-test('系统公告从后台发布到控制台，首页按钮和概览卡片随状态更新', async ({ page }) => {
+test('系统公告从后台发布到控制台，首页按钮和概览卡片随状态更新', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
@@ -176,16 +177,184 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
   await page.getByRole('button', { name: '新建公告' }).click();
   const dialog = page.getByRole('dialog', { name: '新建公告' });
   await dialog.getByLabel('标题').fill('平台公告浏览器验证');
-  await dialog.getByLabel('正文（纯文本）').fill('平台通知已发布。');
-  await expectTextFocus(dialog.getByLabel('正文（纯文本）'));
-  await dialog.getByRole('switch', { name: '发布' }).click();
-  await dialog.getByRole('button', { name: '保存公告' }).click();
+  const richText = dialog.getByRole('textbox', { name: '正文', exact: true });
+  await richText.fill('平台通知已发布。');
+  await richText.press('ControlOrMeta+a');
+  await dialog.getByRole('button', { name: '加粗', exact: true }).click();
+  await expect(richText.locator('strong')).toHaveText('平台通知已发布。');
+  await dialog.getByRole('combobox', { name: '段落样式', exact: true }).press('ArrowDown');
+  await page.getByRole('option', { name: '二级标题', exact: true }).click();
+  await expect(richText.locator('h2')).toHaveText('平台通知已发布。');
+  await dialog.getByLabel('文字颜色', { exact: true }).fill('#2563eb');
+  await dialog.getByRole('button', { name: '链接', exact: true }).click();
+  const linkDialog = page.getByRole('dialog', { name: '设置链接', exact: true });
+  await linkDialog.getByLabel('链接地址', { exact: true }).fill('https://example.com/announcement');
+  await linkDialog.getByRole('button', { name: '应用链接', exact: true }).click();
+  await expect(richText.locator('a')).toHaveAttribute('href', 'https://example.com/announcement');
+  await richText.press('End');
+  await richText.press('Enter');
+  const systemPng = await sharp({
+    create: { width: 900, height: 600, channels: 3, background: '#e6ded5' },
+  })
+    .png()
+    .toBuffer();
+  let releaseArticleUpload!: () => void;
+  const articleUploadHold = new Promise<void>((resolve) => {
+    releaseArticleUpload = resolve;
+  });
+  await page.route(
+    '**/api/v1/admin/announcements/assets',
+    async (route) => {
+      await articleUploadHold;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const articleUploading = page.waitForRequest('**/api/v1/admin/announcements/assets');
+  await richText.evaluate((element, encoded) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(
+        [Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))],
+        'system-announcement.png',
+        { type: 'image/png' },
+      ),
+    );
+    element.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
+    );
+  }, systemPng.toString('base64'));
+  try {
+    await articleUploading;
+    await expect(dialog.getByRole('button', { name: '保存草稿', exact: true })).toBeDisabled();
+    await expect(richText).toHaveAttribute('contenteditable', 'false');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+  } finally {
+    releaseArticleUpload();
+  }
+  await expect(richText.locator('img')).toHaveCount(1);
+  await richText.locator('img').click();
+  await dialog.getByLabel('图片说明', { exact: true }).fill('公告操作配图');
+  await dialog.getByLabel('图片宽度百分比').fill('75');
+  await dialog.getByLabel('图片宽度百分比').press('Tab');
+  await richText
+    .getByRole('button', { name: '拖动调整图片宽度，方向键微调', exact: true })
+    .press('ArrowRight');
+  await expect(dialog.getByLabel('图片宽度百分比')).toHaveValue('80');
+  const resizeHandle = await richText
+    .getByRole('button', { name: '拖动调整图片宽度，方向键微调', exact: true })
+    .boundingBox();
+  expect(resizeHandle).not.toBeNull();
+  await page.mouse.move(
+    resizeHandle!.x + resizeHandle!.width / 2,
+    resizeHandle!.y + resizeHandle!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(resizeHandle!.x - 25, resizeHandle!.y + resizeHandle!.height / 2, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number(await dialog.getByLabel('图片宽度百分比').inputValue()))
+    .toBeLessThan(80);
+  await dialog.getByLabel('图片宽度百分比').fill('80');
+  await dialog.getByLabel('图片宽度百分比').press('Tab');
+  await richText.evaluate((element, encoded) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(
+        [Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))],
+        'dropped-image.png',
+        { type: 'image/png' },
+      ),
+    );
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer: transfer,
+        bubbles: true,
+        cancelable: true,
+        clientX: bounds.left + 30,
+        clientY: bounds.bottom - 25,
+      }),
+    );
+  }, systemPng.toString('base64'));
+  await expect(richText.locator('img')).toHaveCount(2);
+  await richText.getByRole('img', { name: '正文图片', exact: true }).click();
+  await dialog.getByRole('button', { name: '删除图片', exact: true }).click();
+  await expect(richText.locator('img')).toHaveCount(1);
+  await dialog.getByRole('button', { name: '预览正文', exact: true }).click();
+  const systemPreview = page.getByRole('dialog', { name: '正文预览', exact: true });
+  await systemPreview.getByRole('button', { name: '手机预览', exact: true }).click();
+  await expect(systemPreview.getByRole('img', { name: '公告操作配图', exact: true })).toBeVisible();
+  await systemPreview.getByRole('button', { name: '关闭预览', exact: true }).click();
+  await dialog.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await page
+    .getByRole('row')
+    .filter({ hasText: '平台公告浏览器验证' })
+    .getByRole('button', { name: '编辑', exact: true })
+    .click();
+  const systemEdit = page.getByRole('dialog', { name: '编辑公告', exact: true });
+  await expect(systemEdit.locator('.tiptap strong')).toHaveText('平台通知已发布。');
+  await expect(systemEdit.locator('.tiptap figure')).toHaveAttribute('style', /width: 80%/);
+  await systemEdit.screenshot({
+    path: testInfo.outputPath('system-rich-editor.png'),
+    animations: 'disabled',
+  });
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const bounds = await systemEdit.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+    if (width === 390)
+      await systemEdit.screenshot({
+        path: testInfo.outputPath('system-rich-editor-390.png'),
+        animations: 'disabled',
+      });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await systemEdit.getByRole('button', { name: '发布公告', exact: true }).click();
+  await expect(systemEdit).toBeHidden();
 
   await page.goto(web);
   await expect(page.locator('.hero').getByRole('link', { name: /进入控制台/ })).toBeVisible();
   await page.goto(`${web}/dashboard`);
   await expect(page.locator('.announcement').getByText('平台公告浏览器验证')).toBeVisible();
+  await page.locator('.announcement').getByRole('link', { name: '查看全文', exact: true }).click();
+  await expect(page.locator('.announcement-article strong')).toHaveText('平台通知已发布。');
+  await expect(page.locator('.announcement-article h2')).toHaveText('平台通知已发布。');
+  await expect(
+    page.locator('.announcement-article a[href="https://example.com/announcement"]'),
+  ).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+  const systemImage = page
+    .locator('.announcement-article')
+    .getByRole('img', { name: '公告操作配图', exact: true });
+  await expect
+    .poll(() =>
+      systemImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 900),
+    )
+    .toBe(true);
+  await page.getByRole('button', { name: '放大图片：公告操作配图', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '图片预览', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    if (width === 390)
+      await page.screenshot({
+        path: testInfo.outputPath('system-rich-mobile.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+  }
+  await page.goto(`${web}/dashboard`);
   const firstStat = await page.locator('.stat-card').first().boundingBox();
   const lastStat = await page.locator('.stat-card').last().boundingBox();
   const usage = await page.locator('.usage-panel').boundingBox();
@@ -867,8 +1036,11 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .getByLabel('原文链接（可选）', { exact: true })
       .fill('https://example.com/ota-information');
     await informationDialog
-      .getByLabel('正文文字1')
+      .getByRole('textbox', { name: '正文', exact: true })
       .fill('这是管理员发布的OTA平台动态。\n正文中的<b>标签</b>按纯文本显示。');
+    const otaRichText = informationDialog.getByRole('textbox', { name: '正文', exact: true });
+    await otaRichText.press('ControlOrMeta+End');
+    await otaRichText.press('Enter');
     await informationDialog.getByLabel('置顶', { exact: true }).click();
     const articlePng = await sharp({
       create: { width: 1200, height: 700, channels: 3, background: '#d9e6ee' },
@@ -885,24 +1057,20 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       informationDialog.getByText('图片上传中断，请重试', { exact: true }),
     ).toBeVisible();
     await informationDialog.getByRole('button', { name: '重试上传', exact: true }).click();
-    await expect(informationDialog.getByLabel('图片说明2')).toBeVisible();
-    await informationDialog.getByLabel('图片说明2').fill('平台操作截图');
-    const imageBlock = informationDialog.getByRole('region', { name: '正文段落2', exact: true });
-    await imageBlock.getByRole('button', { name: '上移', exact: true }).click();
-    await informationDialog
-      .getByRole('region', { name: '正文段落1', exact: true })
-      .getByRole('button', { name: '下移', exact: true })
-      .click();
-    await informationDialog.getByLabel('替换图片2').setInputFiles({
+    await expect(otaRichText.locator('img')).toHaveCount(1);
+    await otaRichText.locator('img').click();
+    await informationDialog.getByLabel('图片说明', { exact: true }).fill('平台操作截图');
+    await informationDialog.getByLabel('替换正文图片', { exact: true }).setInputFiles({
       name: 'article-replacement.png',
       mimeType: 'image/png',
       buffer: articlePng,
     });
     await expect(
-      imageBlock.getByRole('button', { name: '下方添加文字', exact: true }),
+      informationDialog.getByRole('button', { name: '预览正文', exact: true }),
     ).toBeEnabled();
-    await imageBlock.getByRole('button', { name: '下方添加文字', exact: true }).click();
-    await informationDialog.getByLabel('正文文字3').fill('图片后面的补充说明。');
+    await otaRichText.press('ControlOrMeta+End');
+    await otaRichText.press('Enter');
+    await otaRichText.pressSequentially('图片后面的补充说明。');
     await informationDialog.getByRole('button', { name: '预览正文', exact: true }).click();
     const articlePreview = page.getByRole('dialog', { name: '正文预览', exact: true });
     await expect(
@@ -1071,10 +1239,10 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(
       user.getByRole('heading', { name: 'OTA浏览器平台信息', exact: true }),
     ).toBeVisible();
-    await expect(user.locator('.ota-information-content')).toContainText('<b>标签</b>');
-    await expect(user.locator('.ota-information-content')).toContainText('图片后面的补充说明。');
+    await expect(user.locator('.announcement-rich-body')).toContainText('<b>标签</b>');
+    await expect(user.locator('.announcement-rich-body')).toContainText('图片后面的补充说明。');
     const publishedImage = user
-      .locator('.ota-information-content')
+      .locator('.announcement-rich-body')
       .getByRole('img', { name: '平台操作截图', exact: true });
     await expect
       .poll(() =>

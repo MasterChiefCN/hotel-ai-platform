@@ -1,16 +1,17 @@
 'use client';
 import { useState } from 'react';
-import type { AnnouncementBlock } from '../../../../../packages/contracts/src/announcements';
-import Modal from '../../modal';
+import { AnnouncementBodyView } from '@hotel/announcement-ui';
+import type { AnnouncementBody } from '../../../../packages/contracts/src/announcements';
+import Modal from '../modal';
 
-function ArticleImage({ src, caption }: { src: string; caption: string }) {
+function ArticleImage({ src, caption, alt }: { src: string; caption: string; alt: string }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(false);
   const url = src + '?retry=' + attempt;
   return (
-    <figure>
+    <>
       {failed ? (
         <div role="alert">
           图片加载失败。
@@ -28,7 +29,7 @@ function ArticleImage({ src, caption }: { src: string; caption: string }) {
       ) : (
         <button
           type="button"
-          className="ota-article-image"
+          className="announcement-image-button"
           aria-label={'放大图片：' + (caption || '正文图片')}
           onClick={() => {
             setZoom(false);
@@ -37,15 +38,14 @@ function ArticleImage({ src, caption }: { src: string; caption: string }) {
         >
           <img
             src={url}
-            alt={caption || '正文图片'}
+            alt={alt || caption || '正文图片'}
             loading="lazy"
             onError={() => setFailed(true)}
           />
         </button>
       )}
-      {caption && <figcaption>{caption}</figcaption>}
       {open && (
-        <Modal title="图片预览" className="ota-example-modal" onClose={() => setOpen(false)}>
+        <Modal title="图片预览" className="announcement-image-modal" onClose={() => setOpen(false)}>
           <h2>图片预览</h2>
           <button
             type="button"
@@ -56,46 +56,45 @@ function ArticleImage({ src, caption }: { src: string; caption: string }) {
             {zoom ? '适应窗口' : '放大查看'}
           </button>
           <div
-            className={'ota-example-image' + (zoom ? ' zoom' : '')}
+            className={'announcement-image-full' + (zoom ? ' zoom' : '')}
             tabIndex={0}
             aria-label="正文图片，可滚动查看"
           >
-            <img src={url} alt={caption || '正文图片'} />
+            <img src={url} alt={alt || caption || '正文图片'} />
           </div>
           {caption && <p>{caption}</p>}
         </Modal>
       )}
-    </figure>
+    </>
   );
 }
 
-export default function InformationBody({
+export default function ArticleBody({
   id,
   content,
   body,
 }: {
   id: string;
   content: string;
-  body: AnnouncementBlock[] | null;
+  body: AnnouncementBody | null;
 }) {
   return (
-    <div className="ota-information-content">
-      {(body ?? [{ type: 'text', text: content }]).map((block, index) =>
-        block.type === 'text' ? (
-          <p key={index}>{block.text}</p>
-        ) : (
-          <ArticleImage
-            key={block.assetId + ':' + index}
-            src={
-              '/api/v1/announcements/' +
-              encodeURIComponent(id) +
-              '/images/' +
-              encodeURIComponent(block.assetId)
-            }
-            caption={block.caption}
-          />
-        ),
+    <AnnouncementBodyView
+      body={body}
+      content={content}
+      renderImage={(image) => (
+        <ArticleImage
+          key={image.assetId}
+          src={
+            '/api/v1/announcements/' +
+            encodeURIComponent(id) +
+            '/images/' +
+            encodeURIComponent(image.assetId)
+          }
+          caption={image.caption}
+          alt={image.alt}
+        />
       )}
-    </div>
+    />
   );
 }
