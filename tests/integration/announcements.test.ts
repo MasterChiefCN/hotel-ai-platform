@@ -1,6 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { fixturePassword, testApplication } from '../support/application';
+import { fixturePng } from '../support/upstream';
+import {
+  announcementDocument,
+  announcementFromText,
+  type AnnouncementBody,
+} from '../../packages/contracts/src/announcements';
 
 describe('系统公告（真实数据库与身份保护）', () => {
   let fixture: Awaited<ReturnType<typeof testApplication>>;
@@ -28,6 +35,15 @@ describe('系统公告（真实数据库与身份保护）', () => {
       .send(value)
       .expect(status);
   }
+  async function upload(client = admin, status = 201, bytes = Buffer.from(fixturePng, 'base64')) {
+    const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+    return client
+      .post('/api/v1/admin/announcements/assets')
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .attach('file', bytes, { filename: 'information.png', contentType: 'image/png' })
+      .expect(status);
+  }
   beforeAll(async () => {
     fixture = await testApplication();
     admin = request.agent(fixture.app.getHttpServer());
@@ -43,6 +59,297 @@ describe('系统公告（真实数据库与身份保护）', () => {
   });
   afterAll(async () => {
     await fixture?.close();
+  });
+
+  it('图文正文按顺序保存，图片跟随发布窗口授权，重开和撤下不暴露草稿图片', async () => {
+    await upload(user, 403);
+    await admin
+      .post('/api/v1/admin/announcements/assets')
+      .attach('file', Buffer.from(fixturePng, 'base64'), 'test.png')
+      .expect(403);
+    await upload(admin, 400, Buffer.from('<script>alert(1)</script>'));
+    const first = (await upload()).body.id as string;
+    const second = (await upload()).body.id as string;
+    const blocks = [
+      { type: 'text', text: '第一段\n<b>只作为文字</b>' },
+      { type: 'image', assetId: first, caption: '平台截图' },
+      { type: 'text', text: '第二段' },
+      { type: 'image', assetId: second, caption: '' },
+    ];
+    const value = {
+      ...body,
+      channel: 'OTA',
+      platform: 'ctrip',
+      content: '由服务端重建摘要',
+      body: blocks,
+      published: false,
+    };
+    const created = (await write(admin, 'post', '/admin/announcements', value)).body;
+    const imagePath = `/api/v1/announcements/${created.id}/images/${first}`;
+    expect(created.body).toEqual(announcementDocument(blocks));
+    expect(created.content).toBe('第一段\n<b>只作为文字</b>\n平台截图\n第二段');
+    expect(
+      await fixture.database.announcementImage.count({ where: { announcementId: created.id } }),
+    ).toBe(2);
+    await request(fixture.app.getHttpServer()).get(imagePath).expect(401);
+    await user.get(`/api/v1/admin/announcements/assets/${first}`).expect(403);
+    await admin
+      .get(`/api/v1/admin/announcements/assets/${first}`)
+      .expect(200)
+      .expect('Content-Type', /image\/png/);
+    await user.get(imagePath).expect(404);
+    const reopened = (
+      await admin.get('/api/v1/admin/announcements?channel=OTA').expect(200)
+    ).body.items.find((a: { id: string }) => a.id === created.id);
+    expect(reopened.body).toEqual(announcementDocument(blocks));
+    await write(admin, 'patch', `/admin/announcements/${created.id}`, { published: true });
+    expect(
+      (await user.get(`/api/v1/announcements/${created.id}?channel=OTA`).expect(200)).body.body,
+    ).toEqual(announcementDocument(blocks));
+    const image = await user
+      .get(imagePath)
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
+    expect(Buffer.isBuffer(image.body) && image.body.length > 0).toBe(true);
+    await user.get(`/api/v1/announcements/${randomUUID()}/images/${first}`).expect(404);
+    for (const window of [
+      { startsAt: '2100-01-01T00:00:00Z', endsAt: null },
+      { startsAt: null, endsAt: '2000-01-01T00:00:00Z' },
+      { startsAt: null, endsAt: null, published: false },
+    ]) {
+      await write(admin, 'patch', `/admin/announcements/${created.id}`, window);
+      await user.get(imagePath).expect(404);
+    }
+    await write(admin, 'patch', `/admin/announcements/${created.id}`, {
+      body: [blocks[2], blocks[1]],
+      published: true,
+    });
+    await user.get(imagePath).expect(200);
+    await user.get(`/api/v1/announcements/${created.id}/images/${second}`).expect(404);
+    await write(admin, 'delete', `/admin/announcements/${created.id}`);
+    await user.get(imagePath).expect(404);
+    expect(
+      await fixture.database.announcementImage.count({ where: { announcementId: created.id } }),
+    ).toBe(0);
+    expect(await fixture.database.material.count()).toBe(0);
+    expect(await fixture.database.aiRequest.count()).toBe(0);
+  });
+
+  it('图文校验拒绝不存在或失败的图片、外链和HTML节点；20张与5000字边界有效', async () => {
+    const image = (await upload()).body.id as string;
+    const value = {
+      ...body,
+      channel: 'OTA',
+      platform: 'all',
+      body: [{ type: 'image', assetId: image, caption: '' }],
+    };
+    for (const blocks of [
+      [],
+      [{ type: 'text', text: '  ' }],
+      [{ type: 'html', html: '<img onerror=alert(1)>' }],
+      [{ type: 'image', assetId: randomUUID(), caption: '' }],
+      [{ type: 'image', assetId: image, caption: '', url: 'https://example.com/image.png' }],
+      Array.from({ length: 21 }, () => value.body[0]),
+      [{ type: 'text', text: '字'.repeat(5001) }],
+    ])
+      await write(admin, 'post', '/admin/announcements', { ...value, body: blocks }, 400);
+    const system = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...value,
+        channel: 'SYSTEM',
+        platform: null,
+      })
+    ).body;
+    await user.get(`/api/v1/announcements/${system.id}/images/${image}`).expect(200);
+    await write(admin, 'delete', `/admin/announcements/${system.id}`);
+    await fixture.database.announcementAsset.update({
+      where: { id: image },
+      data: { state: 'FAILED' },
+    });
+    await write(admin, 'post', '/admin/announcements', value, 400);
+    await fixture.database.announcementAsset.update({
+      where: { id: image },
+      data: { state: 'READY' },
+    });
+    const valid = [
+      { type: 'text', text: '字'.repeat(5000) },
+      ...Array.from({ length: 20 }, () => value.body[0]),
+    ];
+    const created = (await write(admin, 'post', '/admin/announcements', { ...value, body: valid }))
+      .body;
+    expect(created.body).toEqual(announcementDocument(valid));
+    expect(created.content).toHaveLength(5000);
+    await write(admin, 'delete', `/admin/announcements/${created.id}`);
+    const imageOnly = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...value,
+        body: [{ type: 'text', text: ' \n ' }, value.body[0]],
+      })
+    ).body;
+    expect(imageOnly.content).toBe('图片信息');
+    await write(admin, 'delete', `/admin/announcements/${imageOnly.id}`);
+  });
+
+  it('两栏目富文本保存与重开保留格式和嵌套图片，摘要由服务端提取，部分更新保护正文', async () => {
+    const assetId = (await upload()).body.id as string;
+    const document: AnnouncementBody = {
+      schemaVersion: 1,
+      doc: {
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 2, textAlign: 'center' },
+            content: [{ type: 'text', text: '图文标题' }],
+          },
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: '正文重点',
+                marks: [
+                  { type: 'bold' },
+                  { type: 'italic' },
+                  { type: 'underline' },
+                  { type: 'textStyle', attrs: { color: '#2563eb' } },
+                  {
+                    type: 'link',
+                    attrs: {
+                      href: 'https://example.com',
+                      title: null,
+                      target: '_blank',
+                      rel: 'noopener noreferrer nofollow',
+                      class: null,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: 'blockquote',
+            content: [
+              {
+                type: 'image',
+                attrs: { assetId, width: 75, align: 'right', caption: '插图说明', alt: '替代文字' },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    for (const channel of ['SYSTEM', 'OTA']) {
+      const created = (
+        await write(admin, 'post', '/admin/announcements', {
+          ...body,
+          channel,
+          platform: channel === 'OTA' ? 'all' : null,
+          body: document,
+          content: '客户端伪造摘要',
+        })
+      ).body;
+      expect(created.body).toEqual(document);
+      expect(created.content).toBe('图文标题\n正文重点\n插图说明');
+      expect(
+        (await user.get(`/api/v1/announcements/${created.id}?channel=${channel}`).expect(200)).body
+          .body,
+      ).toEqual(document);
+      await user.get(`/api/v1/announcements/${created.id}/images/${assetId}`).expect(200);
+      await write(admin, 'patch', `/admin/announcements/${created.id}`, {
+        title: '只修改标题',
+        pinned: true,
+      });
+      expect(
+        (await user.get(`/api/v1/announcements/${created.id}?channel=${channel}`).expect(200)).body
+          .body,
+      ).toEqual(document);
+      await write(admin, 'patch', `/admin/announcements/${created.id}`, { published: false });
+      await user.get(`/api/v1/announcements/${created.id}/images/${assetId}`).expect(404);
+      await write(admin, 'delete', `/admin/announcements/${created.id}`);
+    }
+    for (const invalid of [
+      { ...document, schemaVersion: 2 },
+      {
+        schemaVersion: 1,
+        doc: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: '危险链接',
+                  marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        schemaVersion: 1,
+        doc: {
+          type: 'doc',
+          content: [
+            {
+              type: 'image',
+              attrs: {
+                assetId,
+                caption: '',
+                alt: '',
+                width: 100,
+                align: 'center',
+                url: 'https://external/image.png',
+              },
+            },
+          ],
+        },
+      },
+    ])
+      await write(admin, 'post', '/admin/announcements', { ...body, body: invalid }, 400);
+    const plain = (await write(admin, 'post', '/admin/announcements', body)).body;
+    expect(plain.body).toEqual(announcementFromText(body.content));
+    const legacyEdit = (
+      await write(admin, 'patch', `/admin/announcements/${plain.id}`, {
+        content: '旧接口修改正文\n保留换行',
+      })
+    ).body;
+    expect(legacyEdit.body).toEqual(announcementFromText('旧接口修改正文\n保留换行'));
+    expect(legacyEdit.content).toBe('旧接口修改正文\n保留换行');
+    await write(admin, 'delete', `/admin/announcements/${plain.id}`);
+  });
+
+  it('存储失败可重新上传，后续上传清理超24小时无引用图片并保护文章图片', async () => {
+    const put = vi
+      .spyOn(fixture.storage.local, 'put')
+      .mockRejectedValueOnce(new Error('disk unavailable'));
+    await upload(admin, 400);
+    put.mockRestore();
+    expect(
+      await fixture.database.announcementAsset.count({ where: { state: 'FAILED' } }),
+    ).toBeGreaterThan(0);
+    const stale = (await upload()).body.id as string;
+    const retained = (await upload()).body.id as string;
+    const created = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        channel: 'OTA',
+        platform: 'all',
+        body: [{ type: 'image', assetId: retained, caption: '' }],
+      })
+    ).body;
+    await fixture.database.announcementAsset.updateMany({
+      where: { id: { in: [stale, retained] } },
+      data: { createdAt: new Date(Date.now() - 2 * 86400000) },
+    });
+    await upload();
+    expect(
+      await fixture.database.announcementAsset.findUnique({ where: { id: stale } }),
+    ).toBeNull();
+    await user.get(`/api/v1/announcements/${created.id}/images/${retained}`).expect(200);
+    await write(admin, 'delete', `/admin/announcements/${created.id}`);
   });
 
   it('公告管理要求管理员身份和 CSRF，普通用户仅能读取已生效内容', async () => {
@@ -97,5 +404,113 @@ describe('系统公告（真实数据库与身份保护）', () => {
     await expect(
       fixture.database.announcement.create({ data: { title: '   ', content: '有效正文' } }),
     ).rejects.toThrow();
+  });
+
+  it('OTA信息与系统公告独立发布，普通用户无需订阅即可阅读，撤下后详情同步隐藏', async () => {
+    const system = (
+      await write(admin, 'post', '/admin/announcements', { ...body, title: '全站系统通知' })
+    ).body;
+    const otaBody = {
+      ...body,
+      channel: 'OTA',
+      platform: 'ctrip',
+      sourceName: '平台商家公告',
+      sourceUrl: 'https://example.com/ota-information',
+      title: '携程功能动态',
+      content: '由管理员整理并发布给酒店用户的信息。',
+    };
+    await write(user, 'post', '/admin/announcements', otaBody, 403);
+    const created = (await write(admin, 'post', '/admin/announcements', otaBody)).body;
+    expect(await fixture.database.subscription.count()).toBe(0);
+    const allSystem = (await user.get('/api/v1/announcements').expect(200)).body;
+    expect(allSystem.items.map((item: { id: string }) => item.id)).toEqual([system.id]);
+    const ota = (await user.get('/api/v1/announcements?channel=OTA').expect(200)).body;
+    expect(ota.items).toMatchObject([
+      { id: created.id, platform: 'ctrip', sourceName: otaBody.sourceName },
+    ]);
+    expect(
+      (await admin.get('/api/v1/admin/announcements?channel=OTA').expect(200)).body.total,
+    ).toBe(1);
+    await user.get(`/api/v1/announcements/${created.id}`).expect(404);
+    await user.get(`/api/v1/announcements/${system.id}?channel=OTA`).expect(404);
+    await request(fixture.app.getHttpServer())
+      .get(`/api/v1/announcements/${created.id}?channel=OTA`)
+      .expect(401);
+    const detail = (await user.get(`/api/v1/announcements/${created.id}?channel=OTA`).expect(200))
+      .body;
+    expect(detail).toMatchObject(otaBody);
+    await write(admin, 'patch', `/admin/announcements/${created.id}`, { published: false });
+    await user.get(`/api/v1/announcements/${created.id}?channel=OTA`).expect(404);
+    expect(
+      (await user.get('/api/v1/announcements?channel=OTA&status=draft').expect(200)).body.total,
+    ).toBe(0);
+    expect(
+      await fixture.database.announcement.findUnique({ where: { id: created.id } }),
+    ).toMatchObject({ title: otaBody.title, content: otaBody.content, published: false });
+    await write(admin, 'delete', `/admin/announcements/${system.id}`);
+  });
+
+  it('OTA草稿、未来与过期内容不能通过详情绕过展示窗口，置顶和分页只读取OTA信息', async () => {
+    const ota = { ...body, channel: 'OTA', platform: 'all' };
+    for (const hidden of [
+      { title: 'OTA草稿', published: false },
+      { title: 'OTA未来', startsAt: '2100-01-01T00:00:00Z' },
+      { title: 'OTA过期', endsAt: '2000-01-01T00:00:00Z' },
+    ]) {
+      const item = (await write(admin, 'post', '/admin/announcements', { ...ota, ...hidden })).body;
+      await user.get(`/api/v1/announcements/${item.id}?channel=OTA`).expect(404);
+    }
+    for (let i = 0; i < 11; i++)
+      await write(admin, 'post', '/admin/announcements', {
+        ...ota,
+        title: `平台信息${i}`,
+        pinned: i === 0,
+      });
+    const page = (await user.get('/api/v1/announcements?channel=OTA').expect(200)).body;
+    expect(page.total).toBe(11);
+    expect(page.items).toHaveLength(10);
+    expect(page.items[0]).toMatchObject({ title: '平台信息0', pinned: true });
+    const next = (await user.get('/api/v1/announcements?channel=OTA&page=2').expect(200)).body;
+    expect(next.items).toHaveLength(1);
+    expect(
+      new Set([...page.items, ...next.items].map((item: { id: string }) => item.id)).size,
+    ).toBe(11);
+  });
+
+  it('API与数据库约束OTA平台和来源，更新不能将内容改到其他栏目', async () => {
+    const ota = { ...body, channel: 'OTA', platform: 'feizhu' };
+    for (const invalid of [
+      { platform: null },
+      { platform: 'unknown' },
+      { sourceUrl: 'javascript:alert(1)' },
+      { sourceUrl: 'data:text/html,test' },
+      { sourceName: '  ' },
+      { startsAt: '2100-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z' },
+    ])
+      await write(admin, 'post', '/admin/announcements', { ...ota, ...invalid }, 400);
+    await write(admin, 'post', '/admin/announcements', { ...body, platform: 'ctrip' }, 400);
+    const created = (await write(admin, 'post', '/admin/announcements', ota)).body;
+    await write(
+      admin,
+      'patch',
+      `/admin/announcements/${created.id}`,
+      { channel: 'SYSTEM', platform: null },
+      400,
+    );
+    await user.get('/api/v1/announcements?channel=invalid').expect(400);
+    for (const invalid of [
+      { channel: 'OTA', platform: null },
+      { channel: 'OTA', platform: 'invalid' },
+      { channel: 'SYSTEM', platform: 'ctrip' },
+      { channel: 'OTHER' },
+      { channel: 'OTA', platform: 'ctrip', sourceUrl: 'javascript:alert(1)' },
+      { channel: 'OTA', platform: 'ctrip', sourceName: '  ' },
+    ]) {
+      await expect(
+        fixture.database.announcement.create({
+          data: { title: '约束验证', content: '正文', ...invalid },
+        }),
+      ).rejects.toThrow();
+    }
   });
 });

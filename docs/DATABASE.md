@@ -1,8 +1,16 @@
 # 数据库设计
 
-第三十五份 `202611090001_visual_saved_cards` 新增 VisualSavedCard，当前分支共35份迁移、80张业务表。私有卡片按 userId 隔离，以外键绑定历史自由创作模板版本；id、归属、模板版本与创建时间不可变，触发器拒绝非自由创作模板。保存描述/风格/比例/模型的表单密文，不保存参考素材，不关联作品或账务，删除不会影响历史创作。平台卡片新建复用 VisualTemplate/Version，无额外业务表。
+视图工厂新增 `202611060001_visual_action_cards`、`202611070001_visual_card_covers` 和 `202611090001_visual_saved_cards` 三份迁移。私有卡片按用户隔离并加密保存表单；管理员卡面保存在共享本地持久卷。合并主线后共有 41 份迁移、82 张业务表。
 
-第三十三份 `202611060001_visual_action_cards` 新增八张客房与空间动作卡；仅自动替换从未被管理员修改的内置模板，保留管理员启停、排序、草稿、发布版本与历史引用。第三十四份 `202611070001_visual_card_covers` 为 VisualTemplate 增加可空 coverBeforeKey/coverAfterKey，卡面独立于发布版本，即时更新。当前分支共34份迁移、79张业务表；未合并主线后续 OTA 迁移。卡面保存在共享本地持久卷，使用独立对象键与模板 revision 原子切换，失败请求不能覆盖现用图，不计入个人容量。
+第三十八份`202611090006_announcement_rich_text`统一两栏目的版本化富文本正文，旧纯文本和图文数组按顺序转换，原content、图片引用、资产位置、展示状态及元数据保留。SQL限定节点/标记/属性、HTTP/HTTPS链接、深度12、总节点2000、文字5000字和图片20张；图片属性仅包含资产ID、宽度10–100%、对齐、说明及替代文字。图片READY触发器支持SYSTEM和OTA，共81张表；正文函数固定search_path，服务端及两端同步更新。详见[公告图文](ANNOUNCEMENTS.md)。
+
+第三十六份`202611090004_ota_rule_standardization`仅为六份默认标题仍未修改的规则追加去后缀的当前快照，并复制截图引用；自定义标题/草稿、旧快照、启停和删除状态保留，重复执行不新增。第三十七份`202611090005_announcement_images`增加Announcement.body和AnnouncementAsset/AnnouncementImage两表，共81张表。body仅允许OTA栏目，SQL约束100个文字/图片块、5000字、20张图片及固定字段；引用要求图片READY，文章删除级联移除引用，文件删除受外键限制。正文存资产ID，content由文字和图片说明生成摘要；旧正文不改写、body保持NULL。
+
+第三十五份`202611090003_ota_rule_simplification`为OtaRule增加`deletedAt`，删除时必须禁用，删除标记及配置不可再改写，已删除规则不能追加发布快照。迁移移除四条旧待核验申诉规则并清理其余草稿的解读字段，六套内置v1、其他管理员规则、不可变发布快照及分析关联保留。后台只读当前发布内容和草稿，不返回历史版本；业务模型只使用规则原文。仍79张表，旧迁移不改写，详见[OTA运营](OTA.md)。
+
+第三十四份`202611090002_ota_builtin_rules`仅初始化六套用户指定的内置规则和不可变第一版配置，复用OtaRule/OtaRuleVersion，仍为79张表。平台/用途已有启用规则时保留原选择，未启用的旧草稿和历史版本均不覆盖；重复执行不会重新启用被撤下条目。案例与规则依据共同锁定到版本，原始来源按文件摘要固定追溯，无新表、账务变化或旧迁移改写，详见[OTA运营](OTA.md)。
+
+第三十三份`202611090001_ota_platform_information`为Announcement增加`channel`（SYSTEM/OTA，旧行默认SYSTEM）、`platform`、`sourceName`、`sourceUrl`，区分系统公告与OTA平台信息。SQL要求OTA信息选择有效平台，SYSTEM不带OTA元数据，来源名称非空且链接限HTTP/HTTPS；原标题、正文、展示窗口和发布状态约束保留。索引增加栏目前缀。仍为79张表，旧规则、版本、记录和账务不修改，不自动转发或发布历史NEWS；API和两端需同步更新，见[OTA运营](OTA.md)。
 
 第三十二份 `202611050005_review_advice` 为使用原内置提示词的差评模板追加新版本并切换当前指针，改为直接给申诉建议及参考分类。名称、默认模型、启停状态、自定义已发布提示词和自定义草稿保留；原模板版本及作品/请求/账务不改写。仅追加配置数据，仍为79张表；升级后同步更新服务端及两端，见 [OTA运营](OTA.md)。
 
@@ -36,17 +44,17 @@
 
 ## 实体
 
-| 领域       | 表                                                                                 |
-| ---------- | ---------------------------------------------------------------------------------- |
-| 用户账号   | User、Session                                                                      |
-| 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit  |
-| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion              |
-| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                |
-| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger |
-| 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                            |
-| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement                           |
-| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation           |
-| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                     |
+| 领域       | 表                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| 用户账号   | User、Session                                                                                  |
+| 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit              |
+| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                          |
+| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                            |
+| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger             |
+| 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                        |
+| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement、AnnouncementAsset、AnnouncementImage |
+| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation                       |
+| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                                 |
 
 ```mermaid
 erDiagram

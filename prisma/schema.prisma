@@ -172,19 +172,48 @@ model PlatformSettings {
 }
 
 model Announcement {
-  id          String    @id @default(uuid()) @db.Uuid
-  title       String    @db.VarChar(120)
-  content     String    @db.VarChar(5000)
-  published   Boolean   @default(false)
-  pinned      Boolean   @default(false)
-  startsAt    DateTime? @db.Timestamptz(3)
-  endsAt      DateTime? @db.Timestamptz(3)
-  publishedAt DateTime? @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  id              String              @id @default(uuid()) @db.Uuid
+  channel         String              @default("SYSTEM") @db.VarChar(20)
+  platform        String?             @db.VarChar(20)
+  sourceName      String?             @db.VarChar(100)
+  sourceUrl       String?             @db.VarChar(2048)
+  title           String              @db.VarChar(120)
+  content         String              @db.VarChar(5000)
+  body            Json?
+  published       Boolean             @default(false)
+  pinned          Boolean             @default(false)
+  startsAt        DateTime?           @db.Timestamptz(3)
+  endsAt          DateTime?           @db.Timestamptz(3)
+  publishedAt     DateTime?           @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @db.Timestamptz(3)
+  imageReferences AnnouncementImage[]
 
-  @@index([published, pinned, publishedAt])
-  @@index([updatedAt])
+  @@index([channel, published, pinned, publishedAt])
+  @@index([channel, updatedAt])
+}
+
+model AnnouncementAsset {
+  id            String              @id @default(uuid()) @db.Uuid
+  storageDriver String              @db.VarChar(10)
+  bucket        String
+  region        String
+  objectKey     String              @unique
+  contentType   String              @db.VarChar(30)
+  sizeBytes     BigInt
+  state         String              @default("PENDING") @db.VarChar(20)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  references    AnnouncementImage[]
+}
+
+model AnnouncementImage {
+  announcementId String            @db.Uuid
+  assetId        String            @db.Uuid
+  announcement   Announcement      @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  asset          AnnouncementAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@id([announcementId, assetId])
+  @@index([assetId])
 }
 
 model SmtpSettings {
@@ -1275,6 +1304,7 @@ model OtaRule {
   enabled          Boolean          @default(false)
   revision         Int              @default(1)
   draft            Json?
+  deletedAt        DateTime?        @db.Timestamptz(3)
   currentVersionId String?          @unique @db.Uuid
   currentVersion   OtaRuleVersion?  @relation("OtaRuleCurrent", fields: [currentVersionId, id], references: [id, ruleId], onDelete: Restrict)
   versions         OtaRuleVersion[] @relation("OtaRuleVersions")

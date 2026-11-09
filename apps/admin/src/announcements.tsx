@@ -1,20 +1,34 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Select, Space, Switch, Table, Tag } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
-import type {
-  AnnouncementPage,
-  AnnouncementView,
+import {
+  otaInformationPlatforms,
+  type AnnouncementChannel,
+  type OtaInformationPlatform,
+  type AnnouncementPage,
+  type AnnouncementView,
+  type AnnouncementBody,
+  announcementDocument,
+  announcementFromText,
+  announcementBodySchema,
+  announcementText,
 } from '../../../packages/contracts/src/announcements';
-import { Icon, PageHeading, StatusTag } from './ui';
+import AnnouncementEditor from './announcement-editor';
+import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
 
 type FormValues = {
+  platform?: OtaInformationPlatform;
+  sourceName?: string;
+  sourceUrl?: string;
   title: string;
   content: string;
+  body?: AnnouncementBody;
   published: boolean;
   pinned: boolean;
   startsAt?: string;
   endsAt?: string;
 };
+export type AnnouncementDraft = Pick<FormValues, 'title' | 'content' | 'platform' | 'sourceUrl'>;
 const beijingInput = (value: string | null) =>
   value ? new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 16) : '';
 const isoTime = (value?: string) => (value ? new Date(`${value}:00+08:00`).toISOString() : null);
@@ -30,7 +44,18 @@ const publicationStatus = (item: AnnouncementView) => {
   return '展示中';
 };
 
-export default function Announcements() {
+export default function Announcements({
+  channel = 'SYSTEM',
+  initialDraft,
+  onDraftConsumed,
+}: {
+  channel?: AnnouncementChannel;
+  initialDraft?: AnnouncementDraft;
+  onDraftConsumed?: () => void;
+}) {
+  const isOta = channel === 'OTA';
+  const noun = isOta ? '信息' : '公告';
+  const Heading = isOta ? SectionHeading : PageHeading;
   const [data, setData] = useState<AnnouncementPage>({ items: [], total: 0, page: 1 });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -38,6 +63,8 @@ export default function Announcements() {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [editorKey, setEditorKey] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<AnnouncementView | null | undefined>();
@@ -46,7 +73,7 @@ export default function Announcements() {
     let active = true;
     setLoading(true);
     api<AnnouncementPage>(
-      `/admin/announcements?page=${page}&status=${status}&search=${encodeURIComponent(search)}`,
+      `/admin/announcements?channel=${channel}&page=${page}&status=${status}&search=${encodeURIComponent(search)}`,
     )
       .then((value) => {
         if (active) {
@@ -63,9 +90,19 @@ export default function Announcements() {
     return () => {
       active = false;
     };
-  }, [page, search, status, revision]);
+  }, [channel, page, search, status, revision]);
+
+  useEffect(() => {
+    if (!initialDraft || !isOta) return;
+    open(null);
+    form.setFieldsValue(initialDraft);
+    form.setFieldValue('body', announcementFromText(initialDraft.content));
+    setNotice('已载入历史资讯，请核对正文和来源后保存草稿。');
+    onDraftConsumed?.();
+  }, [initialDraft]);
 
   function open(item: AnnouncementView | null) {
+    setEditorKey((value) => value + 1);
     form.resetFields();
     form.setFieldsValue(
       item
@@ -76,16 +113,39 @@ export default function Announcements() {
             pinned: item.pinned,
             startsAt: beijingInput(item.startsAt),
             endsAt: beijingInput(item.endsAt),
+            platform: item.platform ?? 'all',
+            sourceName: item.sourceName ?? '',
+            sourceUrl: item.sourceUrl ?? '',
           }
-        : { title: '', content: '', published: false, pinned: false, startsAt: '', endsAt: '' },
+        : {
+            title: '',
+            content: '',
+            published: false,
+            pinned: false,
+            startsAt: '',
+            endsAt: '',
+            platform: 'all',
+            sourceName: '',
+            sourceUrl: '',
+          },
+    );
+    form.setFieldValue(
+      'body',
+      item ? announcementDocument(item.body, item.content) : announcementFromText(''),
     );
     setEditing(item);
     setError('');
   }
   async function save(values: FormValues) {
+    if (busy || mediaBusy) return;
     const body = {
+      channel,
+      platform: isOta ? values.platform : null,
+      sourceName: isOta ? values.sourceName?.trim() || null : null,
+      sourceUrl: isOta ? values.sourceUrl?.trim() || null : null,
       title: values.title,
-      content: values.content,
+      content: announcementText(values.body ?? announcementFromText('')),
+      body: values.body,
       published: Boolean(values.published),
       pinned: Boolean(values.pinned),
       startsAt: isoTime(values.startsAt),
@@ -104,7 +164,7 @@ export default function Announcements() {
         body,
       );
       setEditing(undefined);
-      setNotice(editing ? '公告已更新' : '公告已创建');
+      setNotice(editing ? `${noun}已更新` : `${noun}已创建`);
       setRevision((v) => v + 1);
     } catch (cause) {
       setError(messageOf(cause));
@@ -118,8 +178,23 @@ export default function Announcements() {
     setError('');
     try {
       await api(`/admin/announcements/${item.id}`, 'DELETE');
-      setNotice('公告已删除');
+      setNotice(`${noun}已删除`);
+      if (data.items.length === 1 && page > 1) setPage((value) => value - 1);
       setRevision((v) => v + 1);
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function withdraw(item: AnnouncementView) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/admin/announcements/${item.id}`, 'PATCH', { published: false });
+      setNotice(`${noun}已撤下`);
+      setRevision((value) => value + 1);
     } catch (cause) {
       setError(messageOf(cause));
     } finally {
@@ -128,12 +203,16 @@ export default function Announcements() {
   }
   return (
     <>
-      <PageHeading
-        title="系统公告"
-        description="撰写、发布和安排控制台公告的展示时间。"
+      <Heading
+        title={isOta ? 'OTA平台信息' : '系统公告'}
+        description={
+          isOta
+            ? '发布OTA平台动态、功能更新与酒店经营提醒。'
+            : '撰写、发布和安排控制台公告的展示时间。'
+        }
         actions={
           <Button type="primary" icon={<Icon name="plus" size={17} />} onClick={() => open(null)}>
-            新建公告
+            新建{noun}
           </Button>
         }
       />
@@ -142,14 +221,14 @@ export default function Announcements() {
         {notice && (
           <Alert type="success" showIcon closable onClose={() => setNotice('')} message={notice} />
         )}
-        <section className="panel-surface list-panel" aria-label="公告列表">
+        <section className="panel-surface list-panel" aria-label={`${noun}列表`}>
           <div className="module-toolbar">
             <p>
-              公告列表 <span className="count-label">{data.total}</span>
+              {noun}列表 <span className="count-label">{data.total}</span>
             </p>
             <Space wrap>
               <Select
-                aria-label="筛选公告状态"
+                aria-label={`筛选${noun}状态`}
                 value={status}
                 style={{ width: 120 }}
                 onChange={(value) => {
@@ -163,7 +242,7 @@ export default function Announcements() {
                 ]}
               />
               <Input.Search
-                aria-label="搜索公告"
+                aria-label={`搜索${noun}`}
                 placeholder="搜索标题或正文"
                 allowClear
                 enterButton="搜索"
@@ -206,6 +285,16 @@ export default function Announcements() {
                 ),
               },
               { title: '内容摘要', dataIndex: 'content', ellipsis: true },
+              ...(isOta
+                ? [
+                    {
+                      title: '所属平台',
+                      dataIndex: 'platform',
+                      width: 100,
+                      render: (value: OtaInformationPlatform) => otaInformationPlatforms[value],
+                    },
+                  ]
+                : []),
               {
                 title: '状态',
                 width: 100,
@@ -227,13 +316,27 @@ export default function Announcements() {
               { title: '展示结束', dataIndex: 'endsAt', width: 160, render: displayTime },
               {
                 title: '操作',
-                width: 150,
+                width: 190,
                 render: (_: unknown, item: AnnouncementView) => (
                   <Space>
-                    <Button type="link" onClick={() => open(item)}>
+                    <Button type="link" disabled={busy || mediaBusy} onClick={() => open(item)}>
                       编辑
                     </Button>
-                    <Button type="link" danger disabled={busy} onClick={() => void remove(item)}>
+                    {item.published && (
+                      <Button
+                        type="link"
+                        disabled={busy || mediaBusy}
+                        onClick={() => void withdraw(item)}
+                      >
+                        撤下
+                      </Button>
+                    )}
+                    <Button
+                      type="link"
+                      danger
+                      disabled={busy || mediaBusy}
+                      onClick={() => void remove(item)}
+                    >
                       删除
                     </Button>
                   </Space>
@@ -244,23 +347,63 @@ export default function Announcements() {
         </section>
       </Space>
       <Modal
-        title={editing ? '编辑公告' : '新建公告'}
+        title={`${editing ? '编辑' : '新建'}${noun}`}
         open={editing !== undefined}
         onCancel={() => {
-          if (!busy) {
+          if (!busy && !mediaBusy) {
             setEditing(undefined);
             setError('');
           }
         }}
         onOk={() => form.submit()}
-        okText="保存公告"
+        okText={`保存${noun}`}
+        footer={
+          <Space wrap>
+            <Button
+              disabled={busy || mediaBusy}
+              onClick={() => {
+                setEditing(undefined);
+                setError('');
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              disabled={busy || mediaBusy}
+              onClick={() => {
+                form.setFieldValue('published', false);
+                form.submit();
+              }}
+            >
+              保存草稿
+            </Button>
+            <Button
+              type="primary"
+              aria-label={`发布${noun}`}
+              aria-busy={busy || mediaBusy}
+              loading={busy || mediaBusy}
+              onClick={() => {
+                form.setFieldValue('published', true);
+                form.submit();
+              }}
+            >
+              发布{noun}
+            </Button>
+          </Space>
+        }
         okButtonProps={{ loading: busy }}
-        cancelButtonProps={{ disabled: busy }}
-        width={680}
+        cancelButtonProps={{ disabled: busy || mediaBusy }}
+        width={900}
         forceRender
       >
         {error && <Alert type="error" showIcon message={error} className="page-feedback" />}
-        <Form form={form} layout="vertical" onFinish={save}>
+        <Form
+          name={`announcements-${channel.toLowerCase()}`}
+          form={form}
+          layout="vertical"
+          onFinish={save}
+          disabled={busy || mediaBusy}
+        >
           <Form.Item
             label="标题"
             name="title"
@@ -268,13 +411,53 @@ export default function Announcements() {
           >
             <Input maxLength={120} showCount />
           </Form.Item>
+          {isOta && (
+            <div className="form-grid">
+              <Form.Item
+                label="所属平台"
+                name="platform"
+                rules={[{ required: true, message: '请选择所属平台' }]}
+              >
+                <Select
+                  options={Object.entries(otaInformationPlatforms).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item label="信息来源" name="sourceName" rules={[{ max: 100 }]}>
+                <Input maxLength={100} placeholder="例如：携程商家后台" />
+              </Form.Item>
+            </div>
+          )}
           <Form.Item
-            label="正文（纯文本）"
-            name="content"
-            rules={[{ required: true, whitespace: true, message: '请输入公告内容' }, { max: 5000 }]}
+            label="正文"
+            name="body"
+            rules={[
+              {
+                validator: async (_, value) => {
+                  const result = announcementBodySchema.safeParse(value);
+                  if (!result.success)
+                    throw new Error(result.error.issues[0]?.message ?? '请填写正文');
+                },
+              },
+            ]}
           >
-            <Input.TextArea rows={7} maxLength={5000} showCount />
+            <AnnouncementEditor key={editorKey} disabled={busy} onBusyChange={setMediaBusy} />
           </Form.Item>
+          {isOta && (
+            <Form.Item
+              label="原文链接（可选）"
+              name="sourceUrl"
+              rules={[
+                { type: 'url', message: '请输入有效的链接' },
+                { pattern: /^https?:\/\//, message: '仅支持HTTP或HTTPS链接' },
+                { max: 2048 },
+              ]}
+            >
+              <Input placeholder="https://…" maxLength={2048} />
+            </Form.Item>
+          )}
           <div className="form-grid">
             <Form.Item label="展示开始（北京时间，可留空）" name="startsAt">
               <Input type="datetime-local" />
@@ -284,7 +467,7 @@ export default function Announcements() {
             </Form.Item>
           </div>
           <Space size="large" wrap>
-            <Form.Item label="发布" name="published" valuePropName="checked">
+            <Form.Item label="发布" name="published" valuePropName="checked" hidden>
               <Switch checkedChildren="已发布" unCheckedChildren="草稿" />
             </Form.Item>
             <Form.Item label="置顶" name="pinned" valuePropName="checked">

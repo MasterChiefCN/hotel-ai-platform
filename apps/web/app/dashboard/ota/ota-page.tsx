@@ -25,8 +25,10 @@ import { generationStatus } from '../../../../../packages/contracts/src/generati
 import { Brand, ErrorNotice, Icon, PageHeading, Skeleton, date } from '../../ui';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
+import { OtaInformationPreview } from './information';
+import ReviewUploadExamples from './upload-examples';
 
-type Tab = 'home' | 'rules' | 'history' | OtaScene;
+type Tab = 'home' | 'history' | OtaScene;
 const styles = { business: '商务风', couple: '情侣风', fashion: '时尚风' };
 const renderErrors: Record<string, string> = {
   RENDER_ACCESS_EXPIRED: '订阅已过期或账号不可用，请恢复订阅后重新排版。',
@@ -254,7 +256,7 @@ export default function OtaWorkspace() {
         if (q.get('creation')) await open(q.get('creation')!, q.get('version') ?? undefined);
         else if (q.get('tab')) {
           const next = q.get('tab') as Tab;
-          if (['home', 'rules', 'history', ...otaScenes.map((s) => s.id)].includes(next)) {
+          if (['home', 'history', ...otaScenes.map((s) => s.id)].includes(next)) {
             setTab(next);
             if (otaScenes.some((s) => s.id === next)) setForm(blankForm(c, next as OtaScene));
           } else window.history.replaceState(null, '', window.location.pathname);
@@ -462,10 +464,6 @@ export default function OtaWorkspace() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  async function openRuleAsset(id: string) {
-    const result = await api<{ url: string }>('/ota/rules/assets/' + id);
-    window.open(result.url, '_blank', 'noopener,noreferrer');
-  }
   function outputFields() {
     return [
       ['publicReply', '公开回复'],
@@ -485,10 +483,7 @@ export default function OtaWorkspace() {
   return (
     <section className="ota-page">
       <PageHeading
-        title={
-          scene?.name ??
-          (tab === 'rules' ? '平台规则' : tab === 'history' ? '运营记录' : 'OTA 运营')
-        }
+        title={scene?.name ?? (tab === 'history' ? '运营记录' : 'OTA 运营')}
         description={scene?.description ?? '处理评价与事件，制作清晰的酒店详情页。'}
       />
       <nav className="ota-nav" aria-label="OTA工具">
@@ -496,7 +491,6 @@ export default function OtaWorkspace() {
           [
             ['home', '工作台'],
             ...otaScenes.map((s) => [s.id, s.name]),
-            ['rules', '平台规则'],
             ['history', '运营记录'],
           ] as [Tab, string][]
         ).map(([id, name]) => (
@@ -520,6 +514,10 @@ export default function OtaWorkspace() {
       {!catalog && !error && <Skeleton label="正在加载OTA工具" />}
       {catalog && tab === 'home' && (
         <>
+          <OtaInformationPreview />
+          <div className="ota-section-heading">
+            <h2>运营工具</h2>
+          </div>
           <div className="ota-tools">
             {otaScenes.map((s) => {
               const template = catalog.templates.find((t) => t.scene === s.id);
@@ -548,28 +546,6 @@ export default function OtaWorkspace() {
             })}
           </div>
           <div className="ota-section-heading">
-            <h2>平台规则</h2>
-            <button className="text-button" onClick={() => navigate('rules')}>
-              查看规则库
-            </button>
-          </div>
-          {catalog.rules.length ? (
-            <div className="panel ota-rule-preview">
-              {catalog.rules.slice(0, 2).map((r) => (
-                <p key={r.id}>
-                  {otaPlatforms[r.platform]} · {r.config.title}{' '}
-                  <span className="badge">v{r.version}</span>
-                </p>
-              ))}
-            </div>
-          ) : (
-            <div className="panel">
-              <p className="muted">
-                暂无已发布且适用的规则。差评工具仍可生成公开回复，申诉条件需要有效规则支持。
-              </p>
-            </div>
-          )}
-          <div className="ota-section-heading">
             <h2>最近运营记录</h2>
             <button className="text-button" onClick={() => navigate('history')}>
               全部记录
@@ -585,61 +561,6 @@ export default function OtaWorkspace() {
           ))}
           {!records?.items.length && <p className="muted">还没有记录，从上方选择一个工具开始。</p>}
         </>
-      )}
-      {catalog && tab === 'rules' && (
-        <div className="ota-rules">
-          {catalog.rules.map((r) => (
-            <article className="panel" key={r.versionId}>
-              <div className="ota-line">
-                <span className="badge">
-                  {otaPlatforms[r.platform]} ·{' '}
-                  {r.kind === 'NEWS' ? '规则资讯' : r.kind === 'APPEAL' ? '申诉依据' : '报备分类'}
-                </span>
-                <span className="muted">v{r.version}</span>
-              </div>
-              <h2>{r.config.title}</h2>
-              <p className="muted">
-                发布于 {r.config.publishedDate} · 生效于 {r.config.effectiveFrom}
-                {r.config.effectiveUntil ? ' · 有效至 ' + r.config.effectiveUntil : ''}
-              </p>
-              <details>
-                <summary>查看原文与解读</summary>
-                <pre className="ota-text">{r.config.content}</pre>
-                {r.config.guidance && (
-                  <>
-                    <h3>审核后的解读</h3>
-                    <p className="ota-text">{r.config.guidance}</p>
-                  </>
-                )}
-                {r.config.sourceUrl && (
-                  <a
-                    href={r.config.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-button"
-                  >
-                    查看来源
-                  </a>
-                )}
-                {r.config.assetIds.map((id, i) => (
-                  <button
-                    className="text-button"
-                    key={id}
-                    onClick={() => void action(() => openRuleAsset(id))}
-                  >
-                    查看规则截图{i + 1}
-                  </button>
-                ))}
-              </details>
-            </article>
-          ))}
-          {!catalog.rules.length && (
-            <div className="panel">
-              <p>暂无已发布且适用的规则。</p>
-              <p className="muted">平台规则经管理员核验来源与有效日期后发布。</p>
-            </div>
-          )}
-        </div>
       )}
       {tab === 'history' && (
         <>
@@ -724,6 +645,7 @@ export default function OtaWorkspace() {
           </div>
           <div className="ota-workspace" data-mobile={mobile}>
             <div className="panel ota-input-panel">
+              {tab === 'review' && <ReviewUploadExamples platform={form.platform} />}
               <fieldset disabled={busy || !!running} className="ota-fields">
                 <legend className="sr-only">{scene.name}设置</legend>
                 {tab !== 'listing' && (
@@ -1327,27 +1249,6 @@ export default function OtaWorkspace() {
                   <Brand />
                   <p>填写左侧资料后开始，结果与版本将在这里保存。</p>
                 </div>
-              )}
-              {revision?.rules.length ? (
-                <details className="ota-rule-basis">
-                  <summary>本次使用的规则依据</summary>
-                  {revision.rules.map((r) => (
-                    <div key={r.versionId}>
-                      <p>
-                        {otaPlatforms[r.platform]} · {r.config.title} · v{r.version}
-                      </p>
-                      <p className="ota-help">
-                        生效于{r.config.effectiveFrom}，保留本次使用时的规则版本。
-                      </p>
-                    </div>
-                  ))}
-                </details>
-              ) : (
-                tab === 'review' && (
-                  <p className="ota-help">
-                    暂无适用参考规则，AI将结合评价和补充材料提供回复及申诉建议。
-                  </p>
-                )
               )}
               {work && (
                 <details className="ota-record-settings">

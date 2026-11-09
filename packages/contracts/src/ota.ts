@@ -112,6 +112,15 @@ export const otaConfigSchema = z
   })
   .strict();
 export type OtaConfig = z.infer<typeof otaConfigSchema>;
+export const otaRuleExampleSchema = z
+  .object({
+    id: text(30).min(1),
+    input: text(500).min(1),
+    category: text(100).min(1),
+    guidance: text(1000).min(1),
+  })
+  .strict();
+export type OtaRuleExample = z.infer<typeof otaRuleExampleSchema>;
 export const otaRuleConfigSchema = z
   .object({
     title: text(100).min(1),
@@ -122,12 +131,16 @@ export const otaRuleConfigSchema = z
     effectiveFrom: z.iso.date().nullable().default(null),
     effectiveUntil: z.iso.date().nullable().default(null),
     content: text(6000).min(1),
-    guidance: text(3000).default(''),
     assetIds: ids(3).default([]),
     categories: z
       .array(text(80).min(1))
       .max(40)
       .refine((v) => new Set(v).size === v.length)
+      .default([]),
+    examples: z
+      .array(otaRuleExampleSchema)
+      .max(50)
+      .refine((v) => new Set(v.map((e) => e.id)).size === v.length, '案例编号不能重复')
       .default([]),
   })
   .strict()
@@ -136,6 +149,15 @@ export const otaRuleConfigSchema = z
     '失效日期不能早于生效日期',
   );
 export type OtaRuleConfig = z.infer<typeof otaRuleConfigSchema>;
+// 旧发布快照不可改写；读取时忽略已移除的解读字段，新写入仍使用严格 schema。
+export function readOtaRuleConfig(value: unknown): OtaRuleConfig {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const { guidance, ...config } = value as Record<string, unknown>;
+    void guidance;
+    return otaRuleConfigSchema.parse(config);
+  }
+  return otaRuleConfigSchema.parse(value);
+}
 export interface OtaTemplate {
   id: string;
   scene: OtaScene;
@@ -159,7 +181,7 @@ export interface OtaRuleView {
   revision: number;
   draft: OtaRuleConfig | null;
   currentVersionId: string | null;
-  versions: { id: string; version: number; config: OtaRuleConfig; createdAt: string }[];
+  published: OtaRuleConfig | null;
 }
 export interface PublishedOtaRule {
   id: string;
@@ -188,7 +210,6 @@ export interface OtaRevision {
   formatError: boolean;
   instruction: string;
   template: OtaTemplate;
-  rules: PublishedOtaRule[];
   generation: GenerationView | null;
   renders: OtaRenderView[];
   createdAt: string;
@@ -208,5 +229,4 @@ export interface OtaPage {
 export interface OtaCatalog {
   templates: OtaTemplate[];
   models: GenerationModel[];
-  rules: PublishedOtaRule[];
 }

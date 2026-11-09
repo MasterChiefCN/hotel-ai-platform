@@ -27,6 +27,8 @@ import {
   type OtaRuleConfig,
 } from '../../../packages/contracts/src/ota';
 import type { GenerationModel } from '../../../packages/contracts/src/generation';
+import Announcements, { type AnnouncementDraft } from './announcements';
+import { PageHeading } from './ui';
 type RuleForm = OtaRuleConfig & {
   key: string;
   platform: keyof typeof otaPlatforms;
@@ -35,16 +37,16 @@ type RuleForm = OtaRuleConfig & {
 const emptyRule: RuleForm = {
   key: '',
   platform: 'ctrip',
-  kind: 'NEWS',
+  kind: 'APPEAL',
   title: '',
   sourceUrl: '',
   publishedDate: null,
   effectiveFrom: null,
   effectiveUntil: null,
   content: '',
-  guidance: '',
   assetIds: [],
   categories: [],
+  examples: [],
 };
 interface Runs {
   page: number;
@@ -65,7 +67,8 @@ export default function OtaAdmin() {
     [models, setModels] = useState<GenerationModel[]>([]),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
-    [tab, setTab] = useState('rules'),
+    [tab, setTab] = useState('information'),
+    [informationDraft, setInformationDraft] = useState<AnnouncementDraft>(),
     [ruleId, setRuleId] = useState<string | null>(),
     [templateId, setTemplateId] = useState<string>(),
     [progress, setProgress] = useState<number>(),
@@ -78,7 +81,7 @@ export default function OtaAdmin() {
   const selectedRuleKind = Form.useWatch('kind', ruleForm);
   const rule = rules.find((r) => r.id === ruleId),
     template = templates.find((t) => t.id === templateId);
-  const ruleKind = rule?.kind ?? selectedRuleKind ?? 'NEWS';
+  const ruleKind = rule?.kind ?? selectedRuleKind ?? 'APPEAL';
   async function load() {
     const [t, r, c] = await Promise.all([
       api<AdminOtaTemplate[]>('/admin/ota/templates'),
@@ -107,7 +110,7 @@ export default function OtaAdmin() {
   useEffect(() => {
     if (ruleId === null) ruleForm.setFieldsValue(emptyRule);
     else if (rule) {
-      const config = rule.draft ?? rule.versions[0]?.config;
+      const config = rule.draft ?? rule.published;
       ruleForm.setFieldsValue({
         ...emptyRule,
         ...config,
@@ -195,25 +198,34 @@ export default function OtaAdmin() {
   }
   return (
     <div className="module-stack">
-      <div className="module-heading">
-        <div>
-          <Typography.Title level={2}>OTA 运营</Typography.Title>
-          <Typography.Paragraph type="secondary">
-            统一管理业务模板、平台规则、长图风格与运行记录。
-          </Typography.Paragraph>
-        </div>
-        <Button onClick={() => void action(load)} loading={busy}>
-          刷新
-        </Button>
-      </div>
+      <PageHeading
+        title="OTA 运营"
+        description="发布平台信息，维护AI分析规则、业务模板、长图风格与运行记录。"
+        actions={
+          <Button onClick={() => void action(load)} loading={busy}>
+            刷新
+          </Button>
+        }
+      />
       {error && <Alert type="error" showIcon message={error} />}
       <Tabs
         activeKey={tab}
         onChange={setTab}
         items={[
           {
+            key: 'information',
+            label: 'OTA平台信息',
+            children: (
+              <Announcements
+                channel="OTA"
+                initialDraft={informationDraft}
+                onDraftConsumed={() => setInformationDraft(undefined)}
+              />
+            ),
+          },
+          {
             key: 'rules',
-            label: '平台规则',
+            label: 'AI规则库',
             children: (
               <Card
                 title="规则原文与审核发布"
@@ -232,12 +244,12 @@ export default function OtaAdmin() {
                 <Alert
                   type="info"
                   showIcon
-                  message="导入的旧申诉规则均为草稿。请核验来源、分类条件和有效日期后发布；AI解读不能自动替代正式依据。"
+                  message="规则原文用于AI分析。请核验来源和有效日期后发布；所有规则均支持编辑、撤回或删除。"
                 />
                 <Table
                   rowKey="id"
                   dataSource={rules}
-                  pagination={{ pageSize: 10 }}
+                  pagination={{ pageSize: 20 }}
                   scroll={{ x: 620 }}
                   columns={[
                     {
@@ -249,28 +261,56 @@ export default function OtaAdmin() {
                       title: '类型',
                       dataIndex: 'kind',
                       render: (v: string) =>
-                        v === 'NEWS' ? '规则资讯' : v === 'APPEAL' ? '申诉依据' : '报备分类',
+                        v === 'NEWS' ? '历史资讯' : v === 'APPEAL' ? '申诉依据' : '报备分类',
                     },
                     {
                       title: '标题',
-                      render: (_, r: OtaRuleView) => r.draft?.title ?? r.versions[0]?.config.title,
+                      render: (_, r: OtaRuleView) => r.draft?.title ?? r.published?.title,
                     },
                     {
                       title: '状态',
                       render: (_, r: OtaRuleView) => (
                         <Tag>
-                          {r.enabled ? '已发布' : r.versions.length ? '已撤回' : '草稿'}
+                          {r.kind === 'NEWS'
+                            ? '待整理'
+                            : r.enabled
+                              ? '已发布'
+                              : r.currentVersionId
+                                ? '已撤回'
+                                : '草稿'}
                           {r.draft ? ' · 有草稿' : ''}
                         </Tag>
                       ),
+                    },
+                    {
+                      title: '来源',
+                      render: () => '管理员添加',
                     },
                     {
                       title: '操作',
                       render: (_, r: OtaRuleView) => (
                         <Space wrap>
                           <Button onClick={() => setRuleId(r.id)}>编辑</Button>
+                          {r.kind === 'NEWS' && (
+                            <Button
+                              disabled={busy}
+                              onClick={() => {
+                                const config = r.draft ?? r.published;
+                                if (!config) return;
+                                setInformationDraft({
+                                  title: config.title,
+                                  content: config.content,
+                                  platform: r.platform,
+                                  sourceUrl: config.sourceUrl ?? '',
+                                });
+                                setTab('information');
+                              }}
+                            >
+                              整理为平台信息
+                            </Button>
+                          )}
                           <Button
-                            disabled={busy || !r.draft}
+                            disabled={busy || !r.draft || r.kind === 'NEWS'}
                             onClick={() =>
                               void action(async () => {
                                 setRules(
@@ -300,6 +340,23 @@ export default function OtaAdmin() {
                               撤回
                             </Button>
                           )}
+                          <Button
+                            danger
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                setRules(
+                                  await api('/admin/ota/rules/' + r.id, 'DELETE', {
+                                    revision: r.revision,
+                                  }),
+                                );
+                                if (ruleId === r.id) setRuleId(undefined);
+                                message.success('规则已删除');
+                              })
+                            }
+                          >
+                            删除
+                          </Button>
                         </Space>
                       ),
                     },
@@ -487,7 +544,13 @@ export default function OtaAdmin() {
           </Space>
         }
       >
-        <Form form={ruleForm} layout="vertical" initialValues={emptyRule} disabled={busy}>
+        <Form
+          name="ota-rule"
+          form={ruleForm}
+          layout="vertical"
+          initialValues={emptyRule}
+          disabled={busy}
+        >
           {ruleId === null && (
             <>
               <Form.Item
@@ -517,7 +580,6 @@ export default function OtaAdmin() {
                   <Select
                     style={{ width: 200 }}
                     options={[
-                      { value: 'NEWS', label: '规则资讯' },
                       { value: 'APPEAL', label: '申诉判定依据' },
                       { value: 'INCIDENT', label: '异常报备分类' },
                     ]}
@@ -525,23 +587,6 @@ export default function OtaAdmin() {
                 </Form.Item>
               </Space>
             </>
-          )}
-          {rule && rule.versions.length > 0 && (
-            <Form.Item label="历史版本（载入为编辑内容）">
-              <Select
-                allowClear
-                placeholder="查看历史版本"
-                options={rule.versions.map((v) => ({
-                  value: v.id,
-                  label:
-                    'v' + v.version + ' · ' + new Date(v.createdAt).toLocaleDateString('zh-CN'),
-                }))}
-                onChange={(id) => {
-                  const v = rule.versions.find((v) => v.id === id);
-                  if (v) ruleForm.setFieldsValue(v.config);
-                }}
-              />
-            </Form.Item>
           )}
           <Form.Item label="规则标题" name="title" rules={[{ required: true, max: 100 }]}>
             <Input maxLength={100} />
@@ -563,17 +608,10 @@ export default function OtaAdmin() {
           <Form.Item
             label="规则原文与分类条件"
             name="content"
+            extra="发布后将完整原文提供给AI分析，最多6000字。"
             rules={[{ required: true, max: 6000 }]}
           >
             <Input.TextArea rows={8} maxLength={6000} showCount />
-          </Form.Item>
-          <Form.Item
-            label="审核后的解读 / AI分析依据"
-            name="guidance"
-            extra="业务规则传入模型的依据最多3000字，必须完整保留适用条件与证据要求。"
-            rules={[{ max: 3000 }]}
-          >
-            <Input.TextArea rows={5} maxLength={3000} showCount />
           </Form.Item>
           <Form.Item
             label={ruleKind === 'INCIDENT' ? '审核后的报备分类' : '参考分类（选填）'}
@@ -589,6 +627,66 @@ export default function OtaAdmin() {
           <Form.Item name="assetIds" hidden>
             <Select mode="multiple" />
           </Form.Item>
+          <details style={{ marginBottom: 20 }}>
+            <summary>场景参考案例（仅辅助分析，不是本次事件事实）</summary>
+            <Form.List name="examples">
+              {(fields, { add, remove }) => (
+                <>
+                  <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 8 }}>
+                    {fields.map((field) => (
+                      <Card
+                        key={field.key}
+                        size="small"
+                        style={{ marginTop: 12 }}
+                        title={'案例 ' + (field.name + 1)}
+                        extra={
+                          <Button type="text" onClick={() => remove(field.name)}>
+                            移除案例
+                          </Button>
+                        }
+                      >
+                        <Form.Item
+                          name={[field.name, 'id']}
+                          label="案例编号"
+                          rules={[{ required: true, max: 30 }]}
+                        >
+                          <Input maxLength={30} />
+                        </Form.Item>
+                        <Form.Item
+                          name={[field.name, 'input']}
+                          label="场景描述"
+                          rules={[{ required: true, max: 500 }]}
+                        >
+                          <Input.TextArea rows={2} maxLength={500} />
+                        </Form.Item>
+                        <Form.Item
+                          name={[field.name, 'category']}
+                          label="参考分类"
+                          rules={[{ required: true, max: 100 }]}
+                        >
+                          <Input maxLength={100} />
+                        </Form.Item>
+                        <Form.Item
+                          name={[field.name, 'guidance']}
+                          label="分析要点与待准备材料"
+                          rules={[{ required: true, max: 1000 }]}
+                        >
+                          <Input.TextArea rows={3} maxLength={1000} />
+                        </Form.Item>
+                      </Card>
+                    ))}
+                  </div>
+                  <Button
+                    style={{ marginTop: 12 }}
+                    disabled={fields.length >= 50}
+                    onClick={() => add({ id: '', input: '', category: '', guidance: '' })}
+                  >
+                    添加参考案例
+                  </Button>
+                </>
+              )}
+            </Form.List>
+          </details>
           <Form.Item label="规则截图（最多3张）">
             <input
               aria-label="上传规则截图"
@@ -631,6 +729,7 @@ export default function OtaAdmin() {
           </Form.Item>
         </Form>
       </Modal>
+
       <Modal
         title="编辑OTA业务模板"
         open={!!templateId}

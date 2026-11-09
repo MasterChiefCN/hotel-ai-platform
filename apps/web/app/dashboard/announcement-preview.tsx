@@ -14,9 +14,15 @@ export function AnnouncementItem({ item }: { item: AnnouncementView }) {
     <article className="announcement-item">
       <h3>
         {item.pinned && <span className="announcement-pin">置顶</span>}
-        {item.title}
+        <Link href={'/dashboard/announcements/' + encodeURIComponent(item.id)}>{item.title}</Link>
       </h3>
-      <p>{item.content}</p>
+      <p>
+        {Array.from(item.content).slice(0, 160).join('')}
+        {Array.from(item.content).length > 160 ? '…' : ''}
+      </p>
+      <Link className="text-link" href={'/dashboard/announcements/' + encodeURIComponent(item.id)}>
+        查看全文
+      </Link>
       <small>{date(item.publishedAt ?? item.createdAt)} 发布</small>
     </article>
   );

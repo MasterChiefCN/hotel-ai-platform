@@ -31,12 +31,6 @@ export class OtaController {
   @Get('catalog') catalog() {
     return this.service.ota.catalog();
   }
-  @Get('rules') rules() {
-    return this.service.ota.rules();
-  }
-  @Get('rules/assets/:id') asset(@Param('id') id: string) {
-    return this.service.ota.ruleAsset(uuid(id));
-  }
   @Get('creations') list(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.ota.list(req.identity.user.id, query);
   }
@@ -194,6 +188,19 @@ export class AdminOtaController {
       body,
     );
   }
+  @Delete('rules/:id') async deleteRule(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.ota.deleteRule(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Post('rule-assets')
   @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(
@@ -210,6 +217,6 @@ export class AdminOtaController {
     );
   }
   @Get('rule-assets/:id') asset(@Param('id') id: string) {
-    return this.service.ota.ruleAsset(uuid(id), true);
+    return this.service.ota.ruleAsset(uuid(id));
   }
 }

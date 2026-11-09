@@ -58,6 +58,10 @@ export default function DashboardShell({
 }) {
   const router = useRouter();
   const path = usePathname();
+  const activeLink = links.find(
+    (link) =>
+      path === link.href || (link.href !== '/dashboard' && path.startsWith(link.href + '/')),
+  );
   const [user, setUser] = useState<UserView>();
   const [summary, setSummary] = useState<BillingSummary>();
   const [error, setError] = useState('');
@@ -165,7 +169,7 @@ export default function DashboardShell({
             href={link.href}
             key={link.href}
             className={link.href === '/dashboard/billing' ? 'billing-nav' : ''}
-            aria-current={path === link.href ? 'page' : undefined}
+            aria-current={activeLink?.href === link.href ? 'page' : undefined}
             onClick={(event) => {
               if (
                 isAgent &&
@@ -221,7 +225,7 @@ export default function DashboardShell({
       </div>
     </>
   );
-  const label = links.find((link) => link.href === path)?.label ?? '账号设置';
+  const label = activeLink?.label ?? '账号设置';
   return (
     <DashboardContext.Provider
       value={{

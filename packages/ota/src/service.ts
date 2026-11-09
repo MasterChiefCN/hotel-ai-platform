@@ -20,6 +20,7 @@ import {
   otaSceneSchema,
   otaPlatformSchema,
   otaRuleConfigSchema,
+  readOtaRuleConfig,
   listingMaterialIds,
   type OtaCatalog,
   type OtaCreation,
@@ -105,7 +106,7 @@ export function ruleView(t: OtaRule, v: OtaRuleVersion): PublishedOtaRule {
     version: v.version,
     platform: otaPlatformSchema.parse(t.platform),
     kind: t.kind,
-    config: otaRuleConfigSchema.parse(v.config),
+    config: readOtaRuleConfig(v.config),
   };
 }
 function ruleApplicable(rule: PublishedOtaRule) {
@@ -135,14 +136,14 @@ export class Ota {
   }
   async rules(): Promise<PublishedOtaRule[]> {
     const rows = await this.db.otaRule.findMany({
-      where: { enabled: true, currentVersionId: { not: null } },
+      where: { enabled: true, deletedAt: null, currentVersionId: { not: null } },
       include: { currentVersion: true },
       orderBy: { key: 'asc' },
     });
     return rows.map((t) => ruleView(t, t.currentVersion!)).filter(ruleApplicable);
   }
   async catalog(): Promise<OtaCatalog> {
-    const [templates, models, rules] = await Promise.all([
+    const [templates, models] = await Promise.all([
       this.db.otaTemplate.findMany({
         where: {
           enabled: true,
@@ -153,12 +154,10 @@ export class Ota {
         orderBy: { scene: 'asc' },
       }),
       this.engine.models(),
-      this.rules(),
     ]);
     return {
       templates: templates.map((t) => templateView(t, t.currentVersion!)),
       models: models.filter((m) => m.kind === 'text'),
-      rules,
     };
   }
   async detail(userId: string, id: string): Promise<OtaCreation> {
@@ -228,7 +227,6 @@ export class Ota {
       formatError: generation?.status === 'SUCCEEDED' && !output,
       instruction: snap.instruction,
       template: templateView(row.templateVersion.template, row.templateVersion),
-      rules,
       generation,
       renders: row.renders.map((r) => ({
         id: r.id,
@@ -342,6 +340,7 @@ export class Ota {
           await tx.$queryRaw`SELECT id FROM "OtaRule" WHERE id=${rule.id}::uuid FOR SHARE`;
           const current = await tx.otaRule.findUniqueOrThrow({ where: { id: rule.id } });
           if (
+            current.deletedAt ||
             !current.enabled ||
             current.currentVersionId !== rule.versionId ||
             !ruleApplicable(rule)
@@ -426,7 +425,8 @@ export class Ota {
         q.instruction,
       parent ? JSON.stringify(parent.output ?? parent.rawText).slice(0, 1400) : '',
     );
-    if (prompt.length > 8000) otaFail('资料与规则过长，请精简补充说明或规则分析摘要');
+    const promptLimit = scene === 'listing' ? 8000 : 20000;
+    if (prompt.length > promptLimit) otaFail('资料与规则过长，请精简补充说明或规则原文');
     const generation = await this.engine.create(
       userId,
       sessionId,
@@ -443,6 +443,7 @@ export class Ota {
       {
         kind: 'text',
         fingerprint: 'ota:' + fingerprint,
+        ...(scene !== 'listing' ? { maxPromptChars: 20000 as const } : {}),
         validate,
         attach: async (tx, requestId) => {
           if (await tx.otaRevision.count({ where: { userId, idempotencyKey: q.idempotencyKey } }))
@@ -769,7 +770,8 @@ export class Ota {
   }
   async adminRules(): Promise<OtaRuleView[]> {
     const rows = await this.db.otaRule.findMany({
-      include: { versions: { orderBy: { version: 'desc' } } },
+      where: { deletedAt: null },
+      include: { currentVersion: true },
       orderBy: { key: 'asc' },
     });
     return rows.map((t) => ({
@@ -778,14 +780,9 @@ export class Ota {
       kind: t.kind as OtaRuleView['kind'],
       enabled: t.enabled,
       revision: t.revision,
-      draft: t.draft ? otaRuleConfigSchema.parse(t.draft) : null,
+      draft: t.draft ? readOtaRuleConfig(t.draft) : null,
       currentVersionId: t.currentVersionId,
-      versions: t.versions.map((v) => ({
-        id: v.id,
-        version: v.version,
-        config: otaRuleConfigSchema.parse(v.config),
-        createdAt: v.createdAt.toISOString(),
-      })),
+      published: t.currentVersion ? readOtaRuleConfig(t.currentVersion.config) : null,
     }));
   }
   async ruleWrite(
@@ -816,6 +813,7 @@ export class Ota {
       if (!id) {
         if (!q.key || !q.platform || !q.kind || q.revision !== 0 || !q.config || action !== 'draft')
           otaFail('请填写规则标识、平台和内容');
+        if (q.kind === 'NEWS') otaFail('平台资讯请在OTA平台信息中添加');
         if (await tx.otaRule.count({ where: { key: q.key } })) otaFail('规则标识已存在', 409);
         t = await tx.otaRule.create({
           data: {
@@ -829,7 +827,7 @@ export class Ota {
       } else {
         await tx.$queryRaw`SELECT id FROM "OtaRule" WHERE id=${id}::uuid FOR UPDATE`;
         const old = await tx.otaRule.findUnique({ where: { id } });
-        if (!old) otaFail('规则不存在', 404);
+        if (!old || old.deletedAt) otaFail('规则不存在', 404);
         t = old;
         if (t.revision !== q.revision) otaFail('规则已变化，请刷新', 409);
         if (action === 'draft') {
@@ -844,18 +842,16 @@ export class Ota {
             data: { enabled: false, revision: { increment: 1 } },
           });
         else {
-          const config = readOta(otaRuleConfigSchema, t.draft);
+          if (t.kind === 'NEWS') otaFail('请将历史资讯整理为OTA平台信息草稿后发布');
+          if (!t.draft) otaFail('请先保存规则草稿');
+          const config = readOtaRuleConfig(t.draft);
           if (
             (!config.sourceUrl && !config.assetIds.length) ||
             !config.publishedDate ||
             !config.effectiveFrom
           )
             otaFail('发布前请核验来源，并填写发布日期和生效日期');
-          if (t.kind !== 'NEWS' && !(config.guidance || config.content).trim())
-            otaFail('请填写业务判定依据');
           if (t.kind === 'INCIDENT' && !config.categories.length) otaFail('请填写审核后的报备分类');
-          if (t.kind !== 'NEWS' && (config.guidance || config.content).length > 3000)
-            otaFail('业务规则分析依据最多3000字，请填写审核后的精简依据');
           if (
             config.assetIds.length &&
             (await tx.otaRuleAsset.count({
@@ -864,10 +860,9 @@ export class Ota {
           )
             otaFail('规则截图不存在或尚未上传完成');
           if (
-            t.kind !== 'NEWS' &&
-            (await tx.otaRule.count({
+            await tx.otaRule.count({
               where: { platform: t.platform, kind: t.kind, enabled: true, id: { not: t.id } },
-            }))
+            })
           )
             otaFail('该平台已有启用的同类业务规则，请先撤回旧规则', 409);
           const last = await tx.otaRuleVersion.findFirst({
@@ -902,6 +897,30 @@ export class Ota {
           action: 'ota.rule.' + action,
           targetType: 'OtaRule',
           targetId: t.id,
+          detail: { revision: q.revision },
+        },
+      });
+    });
+    return this.adminRules();
+  }
+  async deleteRule(userId: string, sessionId: string, id: string, body: unknown) {
+    const q = readOta(z.object({ revision: z.number().int().positive() }).strict(), body);
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      await tx.$queryRaw`SELECT id FROM "OtaRule" WHERE id=${id}::uuid FOR UPDATE`;
+      const rule = await tx.otaRule.findUnique({ where: { id } });
+      if (!rule || rule.deletedAt) otaFail('规则不存在', 404);
+      if (rule.revision !== q.revision) otaFail('规则已变化，请刷新', 409);
+      await tx.otaRule.update({
+        where: { id },
+        data: { deletedAt: new Date(), enabled: false, revision: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'ota.rule.delete',
+          targetType: 'OtaRule',
+          targetId: id,
           detail: { revision: q.revision },
         },
       });
@@ -1001,13 +1020,9 @@ export class Ota {
     }
     return { id };
   }
-  async ruleAsset(id: string, admin = false) {
+  async ruleAsset(id: string) {
     const asset = await this.db.otaRuleAsset.findFirst({ where: { id, state: 'READY' } });
     if (!asset) otaFail('规则截图不存在', 404);
-    if (!admin) {
-      const published = await this.rules();
-      if (!published.some((r) => r.config.assetIds.includes(id))) otaFail('规则截图未公开', 404);
-    }
     const store = await this.engine.storage.forAsset(asset);
     return { url: await store.signedDownloadUrl(asset.objectKey, 300) };
   }

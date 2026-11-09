@@ -8,6 +8,7 @@ import {
   otaOutputSchema,
   otaConfigSchema,
   otaRuleConfigSchema,
+  readOtaRuleConfig,
   type ListingForm,
 } from '../../packages/contracts/src/ota';
 import { renderListing } from '../../packages/ota/src/renderer';
@@ -15,6 +16,33 @@ import { inspectImage } from '../../packages/materials/src/images';
 import { compileOtaPrompt, defaultPrompts, parseOtaOutput } from '../../packages/ota/src/prompts';
 
 describe('OTA业务边界与原版三风格排版', () => {
+  it('只接受规则原文；读取旧快照忽略解读，完整6000字原文进入模型', () => {
+    const content = '原文条件'.repeat(1500);
+    const legacy = { title: '规则', content, guidance: '旧解读不应进入模型' };
+    expect(otaRuleConfigSchema.safeParse(legacy).success).toBe(false);
+    const config = readOtaRuleConfig(legacy);
+    expect(config).not.toHaveProperty('guidance');
+    expect(otaRuleConfigSchema.safeParse({ ...config, content: content + '超' }).success).toBe(
+      false,
+    );
+    const prompt = compileOtaPrompt(
+      'review',
+      otaConfigSchema.parse({ name: '差评', description: '', prompt: defaultPrompts.review }),
+      otaFormSchema.parse({ templateVersionId: randomUUID() }),
+      [
+        {
+          id: randomUUID(),
+          versionId: randomUUID(),
+          version: 1,
+          platform: 'ctrip',
+          kind: 'APPEAL',
+          config,
+        },
+      ],
+    );
+    expect(prompt).toContain(content);
+    expect(prompt).not.toContain(legacy.guidance);
+  });
   it('长图最多22图独立于30张模型输入，并拒绝同区重复和重复模块', () => {
     const listing = listingSchema.parse({
       title: '测试',
