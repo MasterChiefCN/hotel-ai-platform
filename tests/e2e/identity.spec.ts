@@ -867,9 +867,52 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .getByLabel('原文链接（可选）', { exact: true })
       .fill('https://example.com/ota-information');
     await informationDialog
-      .getByLabel('正文（纯文本）')
+      .getByLabel('正文文字1')
       .fill('这是管理员发布的OTA平台动态。\n正文中的<b>标签</b>按纯文本显示。');
     await informationDialog.getByLabel('置顶', { exact: true }).click();
+    const articlePng = await sharp({
+      create: { width: 1200, height: 700, channels: 3, background: '#d9e6ee' },
+    })
+      .png()
+      .toBuffer();
+    await page.route('**/api/v1/admin/announcements/assets', (route) => route.abort(), {
+      times: 1,
+    });
+    await informationDialog
+      .getByLabel('上传正文图片', { exact: true })
+      .setInputFiles({ name: 'article.png', mimeType: 'image/png', buffer: articlePng });
+    await expect(
+      informationDialog.getByText('图片上传中断，请重试', { exact: true }),
+    ).toBeVisible();
+    await informationDialog.getByRole('button', { name: '重试上传', exact: true }).click();
+    await expect(informationDialog.getByLabel('图片说明2')).toBeVisible();
+    await informationDialog.getByLabel('图片说明2').fill('平台操作截图');
+    const imageBlock = informationDialog.getByRole('region', { name: '正文段落2', exact: true });
+    await imageBlock.getByRole('button', { name: '上移', exact: true }).click();
+    await informationDialog
+      .getByRole('region', { name: '正文段落1', exact: true })
+      .getByRole('button', { name: '下移', exact: true })
+      .click();
+    await informationDialog.getByLabel('替换图片2').setInputFiles({
+      name: 'article-replacement.png',
+      mimeType: 'image/png',
+      buffer: articlePng,
+    });
+    await expect(
+      imageBlock.getByRole('button', { name: '下方添加文字', exact: true }),
+    ).toBeEnabled();
+    await imageBlock.getByRole('button', { name: '下方添加文字', exact: true }).click();
+    await informationDialog.getByLabel('正文文字3').fill('图片后面的补充说明。');
+    await informationDialog.getByRole('button', { name: '预览正文', exact: true }).click();
+    const articlePreview = page.getByRole('dialog', { name: '正文预览', exact: true });
+    await expect(
+      articlePreview.getByRole('img', { name: '平台操作截图', exact: true }),
+    ).toBeVisible();
+    await articlePreview.screenshot({
+      path: testInfo.outputPath('ota-information-body-preview.png'),
+    });
+    await articlePreview.getByRole('button', { name: '关闭预览', exact: true }).click();
+    await expect(articlePreview).toBeHidden();
     let releaseInformationSave!: () => void;
     const informationSaveHold = new Promise<void>((resolve) => {
       releaseInformationSave = resolve;
@@ -923,23 +966,22 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     });
     await page.getByRole('tab', { name: 'AI规则库', exact: true }).click();
     await expect(page.getByText(/申诉规则（待核验）/)).toHaveCount(0);
-    const builtinRuleRow = page.getByRole('row').filter({ hasText: '携程差评申诉参考 · 内置v1' });
-    await expect(builtinRuleRow).toContainText('内置资料 v1');
+    const builtinRuleRow = page.getByRole('row').filter({ hasText: '携程差评申诉参考' });
+    await expect(builtinRuleRow).toContainText('管理员添加');
+    await expect(page.getByText(/内置资料|内置v1/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '查看原始资料', exact: true })).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath('ota-builtin-rules-admin.png'),
       fullPage: true,
     });
-    await builtinRuleRow.getByRole('button', { name: '查看原始资料', exact: true }).click();
-    const sourceDialog = page.getByRole('dialog', { name: '差评规则.md' });
-    await expect(sourceDialog).toContainText('## 二、携程差评申诉规则');
-    await page.screenshot({
-      path: testInfo.outputPath('ota-builtin-source-admin.png'),
-      fullPage: true,
-    });
-    await sourceDialog.getByRole('button', { name: '关闭资料', exact: true }).click();
     await builtinRuleRow.getByRole('button', { name: '编辑', exact: true }).click();
     const builtinEditor = page.getByRole('dialog', { name: '编辑规则', exact: true });
-    await expect(builtinEditor).toContainText('官方发布日期可留空');
+    await expect(builtinEditor).not.toContainText('内置');
+    await builtinEditor
+      .getByLabel('来源链接（或上传原文截图）')
+      .fill('https://example.com/review-policy');
+    await builtinEditor.getByLabel('发布日期', { exact: true }).fill('2026-01-01');
+    await builtinEditor.getByLabel('生效日期', { exact: true }).fill('2026-01-01');
     await expect(builtinEditor.getByLabel('历史版本（载入为编辑内容）')).toHaveCount(0);
     await expect(builtinEditor.getByLabel('审核后的解读 / AI分析依据')).toHaveCount(0);
     await builtinEditor
@@ -960,13 +1002,12 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     );
     await builtinEditor.getByRole('button', { name: '保存草稿', exact: true }).click();
     const builtinDrafts = (await (await savedBuiltin).json()) as {
-      source: unknown;
       platform: string;
       kind: string;
       draft: { examples: { guidance: string }[] };
     }[];
     const builtinDraft = builtinDrafts.find(
-      (r) => r.source && r.platform === 'ctrip' && r.kind === 'APPEAL',
+      (r) => r.platform === 'ctrip' && r.kind === 'APPEAL',
     )!.draft;
     expect(builtinDraft.examples).toHaveLength(10);
     expect(builtinDraft.examples[0]!.guidance).toContain('修订需依据本次材料');
@@ -1031,6 +1072,24 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       user.getByRole('heading', { name: 'OTA浏览器平台信息', exact: true }),
     ).toBeVisible();
     await expect(user.locator('.ota-information-content')).toContainText('<b>标签</b>');
+    await expect(user.locator('.ota-information-content')).toContainText('图片后面的补充说明。');
+    const publishedImage = user
+      .locator('.ota-information-content')
+      .getByRole('img', { name: '平台操作截图', exact: true });
+    await expect
+      .poll(() =>
+        publishedImage.evaluate(
+          (img: HTMLImageElement) => img.complete && img.naturalWidth === 1200,
+        ),
+      )
+      .toBe(true);
+    await user.getByRole('button', { name: '放大图片：平台操作截图', exact: true }).click();
+    await expect(user.getByRole('dialog', { name: '图片预览', exact: true })).toBeVisible();
+    await user.keyboard.press('Escape');
+    await expect(
+      user.getByRole('button', { name: '放大图片：平台操作截图', exact: true }),
+    ).toBeFocused();
+
     await expect(user.getByRole('link', { name: '查看原文', exact: true })).toHaveAttribute(
       'href',
       'https://example.com/ota-information',

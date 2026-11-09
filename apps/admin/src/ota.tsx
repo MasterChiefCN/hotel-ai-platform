@@ -72,7 +72,6 @@ export default function OtaAdmin() {
     [ruleId, setRuleId] = useState<string | null>(),
     [templateId, setTemplateId] = useState<string>(),
     [progress, setProgress] = useState<number>(),
-    [sourceDocument, setSourceDocument] = useState<{ name: string; content: string }>(),
     [runs, setRuns] = useState<Runs>(),
     [runPage, setRunPage] = useState(1),
     [runKind, setRunKind] = useState('AI');
@@ -245,7 +244,7 @@ export default function OtaAdmin() {
                 <Alert
                   type="info"
                   showIcon
-                  message="规则原文用于AI分析。内置v1为用户提供的业务资料，未核验为平台当前官方政策，支持编辑、撤回或删除；其他规则须核验来源和有效日期后发布。"
+                  message="规则原文用于AI分析。请核验来源和有效日期后发布；所有规则均支持编辑、撤回或删除。"
                 />
                 <Table
                   rowKey="id"
@@ -285,27 +284,7 @@ export default function OtaAdmin() {
                     },
                     {
                       title: '来源',
-                      render: (_, r: OtaRuleView) =>
-                        r.source ? (
-                          <Space direction="vertical" size={2}>
-                            <Tag>内置资料 {r.source.version}</Tag>
-                            <Button
-                              type="link"
-                              size="small"
-                              onClick={() =>
-                                void action(async () => {
-                                  setSourceDocument(
-                                    await api('/admin/ota/rules/' + r.id + '/source'),
-                                  );
-                                })
-                              }
-                            >
-                              查看原始资料
-                            </Button>
-                          </Space>
-                        ) : (
-                          '管理员添加'
-                        ),
+                      render: () => '管理员添加',
                     },
                     {
                       title: '操作',
@@ -572,15 +551,6 @@ export default function OtaAdmin() {
           initialValues={emptyRule}
           disabled={busy}
         >
-          {rule?.source && (
-            <Alert
-              type="info"
-              showIcon
-              style={{ marginBottom: 18 }}
-              message={'来源：' + rule.source.name + ' · 内置' + rule.source.version}
-              description="本资料未核验为平台当前官方政策。官方发布日期可留空；修改后保存草稿并发布即可用于新的AI分析。"
-            />
-          )}
           {ruleId === null && (
             <>
               <Form.Item
@@ -759,28 +729,7 @@ export default function OtaAdmin() {
           </Form.Item>
         </Form>
       </Modal>
-      <Modal
-        title={sourceDocument?.name ?? '内置来源资料'}
-        open={!!sourceDocument}
-        width={900}
-        onCancel={() => setSourceDocument(undefined)}
-        footer={<Button onClick={() => setSourceDocument(undefined)}>关闭资料</Button>}
-      >
-        <Typography.Paragraph type="secondary">
-          用户提供的第一版业务资料，未核验为平台当前官方政策。原文用于追溯，实际分析使用对应规则的发布版本。
-        </Typography.Paragraph>
-        <pre
-          style={{
-            whiteSpace: 'pre-wrap',
-            overflowWrap: 'anywhere',
-            maxHeight: '65vh',
-            overflow: 'auto',
-            fontFamily: 'inherit',
-          }}
-        >
-          {sourceDocument?.content}
-        </pre>
-      </Modal>
+
       <Modal
         title="编辑OTA业务模板"
         open={!!templateId}

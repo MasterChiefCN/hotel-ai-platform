@@ -7,7 +7,11 @@ import {
   type OtaInformationPlatform,
   type AnnouncementPage,
   type AnnouncementView,
+  type AnnouncementBlock,
+  announcementBodySchema,
+  announcementText,
 } from '../../../packages/contracts/src/announcements';
+import AnnouncementEditor from './announcement-editor';
 import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
 
 type FormValues = {
@@ -16,6 +20,7 @@ type FormValues = {
   sourceUrl?: string;
   title: string;
   content: string;
+  body?: AnnouncementBlock[];
   published: boolean;
   pinned: boolean;
   startsAt?: string;
@@ -56,6 +61,8 @@ export default function Announcements({
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [editorKey, setEditorKey] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<AnnouncementView | null | undefined>();
@@ -87,17 +94,20 @@ export default function Announcements({
     if (!initialDraft || !isOta) return;
     open(null);
     form.setFieldsValue(initialDraft);
+    form.setFieldValue('body', [{ type: 'text', text: initialDraft.content }]);
     setNotice('已载入历史资讯，请核对正文和来源后保存草稿。');
     onDraftConsumed?.();
   }, [initialDraft]);
 
   function open(item: AnnouncementView | null) {
+    setEditorKey((value) => value + 1);
     form.resetFields();
     form.setFieldsValue(
       item
         ? {
             title: item.title,
             content: item.content,
+            body: item.body ?? [{ type: 'text', text: item.content }],
             published: item.published,
             pinned: item.pinned,
             startsAt: beijingInput(item.startsAt),
@@ -109,6 +119,7 @@ export default function Announcements({
         : {
             title: '',
             content: '',
+            body: [{ type: 'text', text: '' }],
             published: false,
             pinned: false,
             startsAt: '',
@@ -122,13 +133,15 @@ export default function Announcements({
     setError('');
   }
   async function save(values: FormValues) {
+    if (busy || mediaBusy) return;
     const body = {
       channel,
       platform: isOta ? values.platform : null,
       sourceName: isOta ? values.sourceName?.trim() || null : null,
       sourceUrl: isOta ? values.sourceUrl?.trim() || null : null,
       title: values.title,
-      content: values.content,
+      content: isOta ? announcementText(values.body ?? []) : values.content,
+      ...(isOta ? { body: values.body } : {}),
       published: Boolean(values.published),
       pinned: Boolean(values.pinned),
       startsAt: isoTime(values.startsAt),
@@ -302,15 +315,24 @@ export default function Announcements({
                 width: 190,
                 render: (_: unknown, item: AnnouncementView) => (
                   <Space>
-                    <Button type="link" disabled={busy} onClick={() => open(item)}>
+                    <Button type="link" disabled={busy || mediaBusy} onClick={() => open(item)}>
                       编辑
                     </Button>
                     {item.published && (
-                      <Button type="link" disabled={busy} onClick={() => void withdraw(item)}>
+                      <Button
+                        type="link"
+                        disabled={busy || mediaBusy}
+                        onClick={() => void withdraw(item)}
+                      >
                         撤下
                       </Button>
                     )}
-                    <Button type="link" danger disabled={busy} onClick={() => void remove(item)}>
+                    <Button
+                      type="link"
+                      danger
+                      disabled={busy || mediaBusy}
+                      onClick={() => void remove(item)}
+                    >
                       删除
                     </Button>
                   </Space>
@@ -324,7 +346,7 @@ export default function Announcements({
         title={`${editing ? '编辑' : '新建'}${noun}`}
         open={editing !== undefined}
         onCancel={() => {
-          if (!busy) {
+          if (!busy && !mediaBusy) {
             setEditing(undefined);
             setError('');
           }
@@ -335,7 +357,7 @@ export default function Announcements({
           isOta ? (
             <Space>
               <Button
-                disabled={busy}
+                disabled={busy || mediaBusy}
                 onClick={() => {
                   setEditing(undefined);
                   setError('');
@@ -344,7 +366,7 @@ export default function Announcements({
                 取消
               </Button>
               <Button
-                disabled={busy}
+                disabled={busy || mediaBusy}
                 onClick={() => {
                   form.setFieldValue('published', false);
                   form.submit();
@@ -355,8 +377,8 @@ export default function Announcements({
               <Button
                 type="primary"
                 aria-label="发布信息"
-                aria-busy={busy}
-                loading={busy}
+                aria-busy={busy || mediaBusy}
+                loading={busy || mediaBusy}
                 onClick={() => {
                   form.setFieldValue('published', true);
                   form.submit();
@@ -369,7 +391,7 @@ export default function Announcements({
         }
         okButtonProps={{ loading: busy }}
         cancelButtonProps={{ disabled: busy }}
-        width={680}
+        width={isOta ? 860 : 680}
         forceRender
       >
         {error && <Alert type="error" showIcon message={error} className="page-feedback" />}
@@ -405,13 +427,34 @@ export default function Announcements({
               </Form.Item>
             </div>
           )}
-          <Form.Item
-            label="正文（纯文本）"
-            name="content"
-            rules={[{ required: true, whitespace: true, message: '请输入公告内容' }, { max: 5000 }]}
-          >
-            <Input.TextArea rows={7} maxLength={5000} showCount />
-          </Form.Item>
+          {isOta ? (
+            <Form.Item
+              label="正文"
+              name="body"
+              rules={[
+                {
+                  validator: async (_, value) => {
+                    const result = announcementBodySchema.safeParse(value);
+                    if (!result.success)
+                      throw new Error(result.error.issues[0]?.message ?? '请填写正文');
+                  },
+                },
+              ]}
+            >
+              <AnnouncementEditor key={editorKey} disabled={busy} onBusyChange={setMediaBusy} />
+            </Form.Item>
+          ) : (
+            <Form.Item
+              label="正文（纯文本）"
+              name="content"
+              rules={[
+                { required: true, whitespace: true, message: '请输入公告内容' },
+                { max: 5000 },
+              ]}
+            >
+              <Input.TextArea rows={7} maxLength={5000} showCount />
+            </Form.Item>
+          )}
           {isOta && (
             <Form.Item
               label="原文链接（可选）"

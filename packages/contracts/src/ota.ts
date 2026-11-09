@@ -181,7 +181,6 @@ export interface OtaRuleView {
   revision: number;
   draft: OtaRuleConfig | null;
   currentVersionId: string | null;
-  source: { name: string; version: string; sha256: string } | null;
   published: OtaRuleConfig | null;
 }
 export interface PublishedOtaRule {

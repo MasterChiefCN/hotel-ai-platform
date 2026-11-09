@@ -9,6 +9,7 @@ import {
 } from '../../../../../packages/contracts/src/announcements';
 import { ErrorNotice, Icon, PageHeading, Skeleton, date } from '../../ui';
 import { useDashboard } from '../shell';
+import InformationBody from './information-body';
 
 const informationPath = '/dashboard/ota/information';
 const publishedDay = (item: AnnouncementView) =>
@@ -105,7 +106,7 @@ function InformationDetail({ id }: { id: string }) {
             <span>{date(data.publishedAt ?? data.createdAt)} 发布</span>
             {data.sourceName && <span>来源：{data.sourceName}</span>}
           </div>
-          <p className="ota-information-content">{data.content}</p>
+          <InformationBody id={data.id} content={data.content} body={data.body} />
           {data.sourceUrl && (
             <a
               className="text-link ota-information-source"

@@ -1,5 +1,7 @@
 # 数据库设计
 
+第三十六份`202611090004_ota_rule_standardization`仅为六份默认标题仍未修改的规则追加去后缀的当前快照，并复制截图引用；自定义标题/草稿、旧快照、启停和删除状态保留，重复执行不新增。第三十七份`202611090005_announcement_images`增加Announcement.body和AnnouncementAsset/AnnouncementImage两表，共81张表。body仅允许OTA栏目，SQL约束100个文字/图片块、5000字、20张图片及固定字段；引用要求图片READY，文章删除级联移除引用，文件删除受外键限制。正文存资产ID，content由文字和图片说明生成摘要；旧正文不改写、body保持NULL。
+
 第三十五份`202611090003_ota_rule_simplification`为OtaRule增加`deletedAt`，删除时必须禁用，删除标记及配置不可再改写，已删除规则不能追加发布快照。迁移移除四条旧待核验申诉规则并清理其余草稿的解读字段，六套内置v1、其他管理员规则、不可变发布快照及分析关联保留。后台只读当前发布内容和草稿，不返回历史版本；业务模型只使用规则原文。仍79张表，旧迁移不改写，详见[OTA运营](OTA.md)。
 
 第三十四份`202611090002_ota_builtin_rules`仅初始化六套用户指定的内置规则和不可变第一版配置，复用OtaRule/OtaRuleVersion，仍为79张表。平台/用途已有启用规则时保留原选择，未启用的旧草稿和历史版本均不覆盖；重复执行不会重新启用被撤下条目。案例与规则依据共同锁定到版本，原始来源按文件摘要固定追溯，无新表、账务变化或旧迁移改写，详见[OTA运营](OTA.md)。
@@ -38,17 +40,17 @@
 
 ## 实体
 
-| 领域       | 表                                                                                 |
-| ---------- | ---------------------------------------------------------------------------------- |
-| 用户账号   | User、Session                                                                      |
-| 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit  |
-| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion              |
-| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                |
-| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger |
-| 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                            |
-| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement                           |
-| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation           |
-| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                     |
+| 领域       | 表                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| 用户账号   | User、Session                                                                                  |
+| 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit              |
+| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                          |
+| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                            |
+| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger             |
+| 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                        |
+| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement、AnnouncementAsset、AnnouncementImage |
+| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation                       |
+| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                                 |
 
 ```mermaid
 erDiagram

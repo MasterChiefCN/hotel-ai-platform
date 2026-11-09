@@ -116,6 +116,7 @@ export class SecurityService {
         '/api/v1/generations/references',
         '/api/v1/materials',
         '/api/v1/admin/ota/rule-assets',
+        '/api/v1/admin/announcements/assets',
       ].includes(req.path) &&
       /^multipart\/form-data;\s*boundary=/i.test(req.get('content-type') ?? '');
     if (!isReferenceUpload && !/^application\/json(?:;|$)/i.test(req.get('content-type') ?? ''))

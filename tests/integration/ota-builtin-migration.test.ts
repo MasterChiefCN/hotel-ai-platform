@@ -29,9 +29,10 @@ it('六套内置规则随升级可用；保留管理员规则及草稿，撤下�
     expect(rows).toHaveLength(6);
     expect(rows.filter((r) => r.enabled)).toHaveLength(5);
     for (const r of rows) {
-      expect(readOtaRuleConfig(r.config)).toEqual(
-        builtinRules.find((b) => b.key === r.key)!.config,
-      );
+      expect(readOtaRuleConfig(r.config)).toEqual({
+        ...builtinRules.find((b) => b.key === r.key)!.config,
+        title: builtinRules.find((b) => b.key === r.key)!.config.title + ' · 内置v1',
+      });
       if (r.key === 'builtin-ctrip-appeal-v1') expect(r.enabled).toBe(false);
     }
     expect(
