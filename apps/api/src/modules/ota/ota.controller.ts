@@ -191,6 +191,19 @@ export class AdminOtaController {
       body,
     );
   }
+  @Delete('rules/:id') async deleteRule(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.ota.deleteRule(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Post('rule-assets')
   @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(

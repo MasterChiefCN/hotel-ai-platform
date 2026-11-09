@@ -44,7 +44,6 @@ const emptyRule: RuleForm = {
   effectiveFrom: null,
   effectiveUntil: null,
   content: '',
-  guidance: '',
   assetIds: [],
   categories: [],
   examples: [],
@@ -112,7 +111,7 @@ export default function OtaAdmin() {
   useEffect(() => {
     if (ruleId === null) ruleForm.setFieldsValue(emptyRule);
     else if (rule) {
-      const config = rule.draft ?? rule.versions[0]?.config;
+      const config = rule.draft ?? rule.published;
       ruleForm.setFieldsValue({
         ...emptyRule,
         ...config,
@@ -246,7 +245,7 @@ export default function OtaAdmin() {
                 <Alert
                   type="info"
                   showIcon
-                  message="规则仅供AI分析使用。内置v1为用户提供的业务资料，未核验为平台当前官方政策，支持修订或撤下；其他规则仍须核验来源和有效日期后发布。"
+                  message="规则原文用于AI分析。内置v1为用户提供的业务资料，未核验为平台当前官方政策，支持编辑、撤回或删除；其他规则须核验来源和有效日期后发布。"
                 />
                 <Table
                   rowKey="id"
@@ -267,7 +266,7 @@ export default function OtaAdmin() {
                     },
                     {
                       title: '标题',
-                      render: (_, r: OtaRuleView) => r.draft?.title ?? r.versions[0]?.config.title,
+                      render: (_, r: OtaRuleView) => r.draft?.title ?? r.published?.title,
                     },
                     {
                       title: '状态',
@@ -277,7 +276,7 @@ export default function OtaAdmin() {
                             ? '待整理'
                             : r.enabled
                               ? '已发布'
-                              : r.versions.length
+                              : r.currentVersionId
                                 ? '已撤回'
                                 : '草稿'}
                           {r.draft ? ' · 有草稿' : ''}
@@ -317,7 +316,7 @@ export default function OtaAdmin() {
                             <Button
                               disabled={busy}
                               onClick={() => {
-                                const config = r.draft ?? r.versions[0]?.config;
+                                const config = r.draft ?? r.published;
                                 if (!config) return;
                                 setInformationDraft({
                                   title: config.title,
@@ -362,6 +361,23 @@ export default function OtaAdmin() {
                               撤回
                             </Button>
                           )}
+                          <Button
+                            danger
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                setRules(
+                                  await api('/admin/ota/rules/' + r.id, 'DELETE', {
+                                    revision: r.revision,
+                                  }),
+                                );
+                                if (ruleId === r.id) setRuleId(undefined);
+                                message.success('规则已删除');
+                              })
+                            }
+                          >
+                            删除
+                          </Button>
                         </Space>
                       ),
                     },
@@ -562,7 +578,7 @@ export default function OtaAdmin() {
               showIcon
               style={{ marginBottom: 18 }}
               message={'来源：' + rule.source.name + ' · 内置' + rule.source.version}
-              description="本资料未核验为平台当前官方政策。官方发布日期可留空；保存草稿后发布为新的规则版本，原版本及其分析记录保留。"
+              description="本资料未核验为平台当前官方政策。官方发布日期可留空；修改后保存草稿并发布即可用于新的AI分析。"
             />
           )}
           {ruleId === null && (
@@ -602,23 +618,6 @@ export default function OtaAdmin() {
               </Space>
             </>
           )}
-          {rule && rule.versions.length > 0 && (
-            <Form.Item label="历史版本（载入为编辑内容）">
-              <Select
-                allowClear
-                placeholder="查看历史版本"
-                options={rule.versions.map((v) => ({
-                  value: v.id,
-                  label:
-                    'v' + v.version + ' · ' + new Date(v.createdAt).toLocaleDateString('zh-CN'),
-                }))}
-                onChange={(id) => {
-                  const v = rule.versions.find((v) => v.id === id);
-                  if (v) ruleForm.setFieldsValue(v.config);
-                }}
-              />
-            </Form.Item>
-          )}
           <Form.Item label="规则标题" name="title" rules={[{ required: true, max: 100 }]}>
             <Input maxLength={100} />
           </Form.Item>
@@ -639,17 +638,10 @@ export default function OtaAdmin() {
           <Form.Item
             label="规则原文与分类条件"
             name="content"
+            extra="发布后将完整原文提供给AI分析，最多6000字。"
             rules={[{ required: true, max: 6000 }]}
           >
             <Input.TextArea rows={8} maxLength={6000} showCount />
-          </Form.Item>
-          <Form.Item
-            label="审核后的解读 / AI分析依据"
-            name="guidance"
-            extra="业务规则传入模型的依据最多3000字，必须完整保留适用条件与证据要求。"
-            rules={[{ max: 3000 }]}
-          >
-            <Input.TextArea rows={5} maxLength={3000} showCount />
           </Form.Item>
           <Form.Item
             label={ruleKind === 'INCIDENT' ? '审核后的报备分类' : '参考分类（选填）'}

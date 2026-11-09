@@ -20,6 +20,7 @@ import {
   otaSceneSchema,
   otaPlatformSchema,
   otaRuleConfigSchema,
+  readOtaRuleConfig,
   listingMaterialIds,
   type OtaCatalog,
   type OtaCreation,
@@ -106,7 +107,7 @@ export function ruleView(t: OtaRule, v: OtaRuleVersion): PublishedOtaRule {
     version: v.version,
     platform: otaPlatformSchema.parse(t.platform),
     kind: t.kind,
-    config: otaRuleConfigSchema.parse(v.config),
+    config: readOtaRuleConfig(v.config),
   };
 }
 function ruleApplicable(rule: PublishedOtaRule) {
@@ -136,7 +137,7 @@ export class Ota {
   }
   async rules(): Promise<PublishedOtaRule[]> {
     const rows = await this.db.otaRule.findMany({
-      where: { enabled: true, currentVersionId: { not: null } },
+      where: { enabled: true, deletedAt: null, currentVersionId: { not: null } },
       include: { currentVersion: true },
       orderBy: { key: 'asc' },
     });
@@ -340,6 +341,7 @@ export class Ota {
           await tx.$queryRaw`SELECT id FROM "OtaRule" WHERE id=${rule.id}::uuid FOR SHARE`;
           const current = await tx.otaRule.findUniqueOrThrow({ where: { id: rule.id } });
           if (
+            current.deletedAt ||
             !current.enabled ||
             current.currentVersionId !== rule.versionId ||
             !ruleApplicable(rule)
@@ -424,7 +426,8 @@ export class Ota {
         q.instruction,
       parent ? JSON.stringify(parent.output ?? parent.rawText).slice(0, 1400) : '',
     );
-    if (prompt.length > 8000) otaFail('资料与规则过长，请精简补充说明或规则分析摘要');
+    const promptLimit = scene === 'listing' ? 8000 : 20000;
+    if (prompt.length > promptLimit) otaFail('资料与规则过长，请精简补充说明或规则原文');
     const generation = await this.engine.create(
       userId,
       sessionId,
@@ -441,6 +444,7 @@ export class Ota {
       {
         kind: 'text',
         fingerprint: 'ota:' + fingerprint,
+        ...(scene !== 'listing' ? { maxPromptChars: 20000 as const } : {}),
         validate,
         attach: async (tx, requestId) => {
           if (await tx.otaRevision.count({ where: { userId, idempotencyKey: q.idempotencyKey } }))
@@ -767,7 +771,8 @@ export class Ota {
   }
   async adminRules(): Promise<OtaRuleView[]> {
     const rows = await this.db.otaRule.findMany({
-      include: { versions: { orderBy: { version: 'desc' } } },
+      where: { deletedAt: null },
+      include: { currentVersion: true },
       orderBy: { key: 'asc' },
     });
     return rows.map((t) => ({
@@ -776,15 +781,10 @@ export class Ota {
       kind: t.kind as OtaRuleView['kind'],
       enabled: t.enabled,
       revision: t.revision,
-      draft: t.draft ? otaRuleConfigSchema.parse(t.draft) : null,
+      draft: t.draft ? readOtaRuleConfig(t.draft) : null,
       currentVersionId: t.currentVersionId,
       source: builtinRuleSource(t.key),
-      versions: t.versions.map((v) => ({
-        id: v.id,
-        version: v.version,
-        config: otaRuleConfigSchema.parse(v.config),
-        createdAt: v.createdAt.toISOString(),
-      })),
+      published: t.currentVersion ? readOtaRuleConfig(t.currentVersion.config) : null,
     }));
   }
   async ruleWrite(
@@ -830,7 +830,7 @@ export class Ota {
       } else {
         await tx.$queryRaw`SELECT id FROM "OtaRule" WHERE id=${id}::uuid FOR UPDATE`;
         const old = await tx.otaRule.findUnique({ where: { id } });
-        if (!old) otaFail('规则不存在', 404);
+        if (!old || old.deletedAt) otaFail('规则不存在', 404);
         t = old;
         if (t.revision !== q.revision) otaFail('规则已变化，请刷新', 409);
         if (action === 'draft') {
@@ -846,7 +846,8 @@ export class Ota {
           });
         else {
           if (t.kind === 'NEWS') otaFail('请将历史资讯整理为OTA平台信息草稿后发布');
-          const config = readOta(otaRuleConfigSchema, t.draft);
+          if (!t.draft) otaFail('请先保存规则草稿');
+          const config = readOtaRuleConfig(t.draft);
           if (
             !builtinRuleSource(t.key) &&
             ((!config.sourceUrl && !config.assetIds.length) ||
@@ -854,10 +855,7 @@ export class Ota {
               !config.effectiveFrom)
           )
             otaFail('发布前请核验来源，并填写发布日期和生效日期');
-          if (!(config.guidance || config.content).trim()) otaFail('请填写业务判定依据');
           if (t.kind === 'INCIDENT' && !config.categories.length) otaFail('请填写审核后的报备分类');
-          if ((config.guidance || config.content).length > 3000)
-            otaFail('业务规则分析依据最多3000字，请填写审核后的精简依据');
           if (
             config.assetIds.length &&
             (await tx.otaRuleAsset.count({
@@ -909,8 +907,32 @@ export class Ota {
     });
     return this.adminRules();
   }
+  async deleteRule(userId: string, sessionId: string, id: string, body: unknown) {
+    const q = readOta(z.object({ revision: z.number().int().positive() }).strict(), body);
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      await tx.$queryRaw`SELECT id FROM "OtaRule" WHERE id=${id}::uuid FOR UPDATE`;
+      const rule = await tx.otaRule.findUnique({ where: { id } });
+      if (!rule || rule.deletedAt) otaFail('规则不存在', 404);
+      if (rule.revision !== q.revision) otaFail('规则已变化，请刷新', 409);
+      await tx.otaRule.update({
+        where: { id },
+        data: { deletedAt: new Date(), enabled: false, revision: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'ota.rule.delete',
+          targetType: 'OtaRule',
+          targetId: id,
+          detail: { revision: q.revision },
+        },
+      });
+    });
+    return this.adminRules();
+  }
   async ruleSource(id: string) {
-    const rule = await this.db.otaRule.findUnique({ where: { id } });
+    const rule = await this.db.otaRule.findFirst({ where: { id, deletedAt: null } });
     const source = rule ? await readBuiltinRuleSource(rule.key) : null;
     if (!source) otaFail('内置来源资料不存在', 404);
     return source;

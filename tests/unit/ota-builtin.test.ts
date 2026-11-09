@@ -38,7 +38,7 @@ describe('第一版内置规则与场景引用', () => {
       expect(source?.sha256).toBe(r.source.sha256);
       expect(source?.content).toContain('# 酒店');
       expect(r.config.publishedDate).toBeNull();
-      expect(r.config.guidance).toContain('未核验为平台当前官方政策');
+      expect(r.config).not.toHaveProperty('guidance');
     }
     expect(incidentCategories.ctrip).toHaveLength(8);
     expect(incidentCategories.meituan).toHaveLength(6);

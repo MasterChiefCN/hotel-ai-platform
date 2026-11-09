@@ -39,6 +39,7 @@ type Tx = Prisma.TransactionClient;
 export interface GenerationExtension {
   kind: 'text' | 'image-generation';
   fingerprint: string;
+  maxPromptChars?: 20000;
   conversation?: AgentConversation;
   validate(tx: Tx): Promise<void>;
   attach(tx: Tx, requestId: string): Promise<void>;
@@ -87,6 +88,9 @@ const createSchema = generationInput
       .optional(),
   })
   .strict();
+const extendedPromptCreateSchema = createSchema.extend({
+  prompt: z.string().trim().min(1).max(20000),
+});
 function invalid(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -236,7 +240,9 @@ export class GenerationEngine {
     admin = false,
     extension?: GenerationExtension,
   ) {
-    const parsed = createSchema.safeParse(body);
+    const parsed = (
+      extension?.maxPromptChars === 20000 ? extendedPromptCreateSchema : createSchema
+    ).safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
     const { idempotencyKey, materialIds, ...input } = parsed.data;
     const conversation = extension?.conversation

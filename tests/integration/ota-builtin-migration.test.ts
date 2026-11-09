@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { migrationFolders } from '../support/migrations';
 import { builtinRules } from '../../packages/ota/src/builtin-rules';
-import { otaRuleConfigSchema } from '../../packages/contracts/src/ota';
+import { readOtaRuleConfig } from '../../packages/contracts/src/ota';
 
 it('六套内置规则随升级可用；保留管理员规则及草稿，撤下后重跑不复活，版本保持不可变', async () => {
   const db = await PGlite.create();
@@ -29,7 +29,7 @@ it('六套内置规则随升级可用；保留管理员规则及草稿，撤下�
     expect(rows).toHaveLength(6);
     expect(rows.filter((r) => r.enabled)).toHaveLength(5);
     for (const r of rows) {
-      expect(otaRuleConfigSchema.parse(r.config)).toEqual(
+      expect(readOtaRuleConfig(r.config)).toEqual(
         builtinRules.find((b) => b.key === r.key)!.config,
       );
       if (r.key === 'builtin-ctrip-appeal-v1') expect(r.enabled).toBe(false);

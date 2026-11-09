@@ -922,6 +922,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       animations: 'disabled',
     });
     await page.getByRole('tab', { name: 'AI规则库', exact: true }).click();
+    await expect(page.getByText(/申诉规则（待核验）/)).toHaveCount(0);
     const builtinRuleRow = page.getByRole('row').filter({ hasText: '携程差评申诉参考 · 内置v1' });
     await expect(builtinRuleRow).toContainText('内置资料 v1');
     await page.screenshot({
@@ -939,6 +940,8 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await builtinRuleRow.getByRole('button', { name: '编辑', exact: true }).click();
     const builtinEditor = page.getByRole('dialog', { name: '编辑规则', exact: true });
     await expect(builtinEditor).toContainText('官方发布日期可留空');
+    await expect(builtinEditor.getByLabel('历史版本（载入为编辑内容）')).toHaveCount(0);
+    await expect(builtinEditor.getByLabel('审核后的解读 / AI分析依据')).toHaveCount(0);
     await builtinEditor
       .getByText('场景参考案例（仅辅助分析，不是本次事件事实）', { exact: true })
       .click();
@@ -996,6 +999,15 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     const ruleRow = page.getByRole('row').filter({ hasText: 'OTA浏览器规则' });
     await ruleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
     await expect(ruleRow).toContainText('已发布');
+    const ruleDeleted = page.waitForResponse(
+      (r) => r.url().includes('/api/v1/admin/ota/rules/') && r.request().method() === 'DELETE',
+    );
+    await ruleRow.getByRole('button', { name: '删除', exact: true }).click();
+    expect((await ruleDeleted).status()).toBe(200);
+    await expect(ruleRow).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('tab', { name: 'AI规则库', exact: true }).click();
+    await expect(ruleRow).toHaveCount(0);
     await register(user, 'ota_browser_user');
     await user.goto(web + '/dashboard/ota?tab=rules');
     await expect(user).toHaveURL(web + '/dashboard/ota');

@@ -131,7 +131,6 @@ export const otaRuleConfigSchema = z
     effectiveFrom: z.iso.date().nullable().default(null),
     effectiveUntil: z.iso.date().nullable().default(null),
     content: text(6000).min(1),
-    guidance: text(3000).default(''),
     assetIds: ids(3).default([]),
     categories: z
       .array(text(80).min(1))
@@ -150,6 +149,15 @@ export const otaRuleConfigSchema = z
     '失效日期不能早于生效日期',
   );
 export type OtaRuleConfig = z.infer<typeof otaRuleConfigSchema>;
+// 旧发布快照不可改写；读取时忽略已移除的解读字段，新写入仍使用严格 schema。
+export function readOtaRuleConfig(value: unknown): OtaRuleConfig {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const { guidance, ...config } = value as Record<string, unknown>;
+    void guidance;
+    return otaRuleConfigSchema.parse(config);
+  }
+  return otaRuleConfigSchema.parse(value);
+}
 export interface OtaTemplate {
   id: string;
   scene: OtaScene;
@@ -174,7 +182,7 @@ export interface OtaRuleView {
   draft: OtaRuleConfig | null;
   currentVersionId: string | null;
   source: { name: string; version: string; sha256: string } | null;
-  versions: { id: string; version: number; config: OtaRuleConfig; createdAt: string }[];
+  published: OtaRuleConfig | null;
 }
 export interface PublishedOtaRule {
   id: string;
