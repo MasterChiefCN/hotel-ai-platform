@@ -1632,6 +1632,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     });
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await subscriber.getByRole('button', { name: '新建自定义卡片', exact: true }).click();
     await subscriber.getByLabel('创作描述').fill('清晨的酒店庭院');
     await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -1892,6 +1893,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     expect(reference.expiresAt).toBeNull();
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await subscriber.getByRole('button', { name: '新建自定义卡片', exact: true }).click();
     await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -2562,6 +2564,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   }
   await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeHidden();
   await page.getByRole('button', { name: /自由创作/ }).click();
+  await page.getByRole('button', { name: '新建自定义卡片', exact: true }).click();
   await expect(page.getByLabel('生成模型')).toBeVisible();
   const referenceUpload = page.getByLabel('上传参考图', { exact: true });
   await expect(page.getByRole('button', { name: '上传图片', exact: true })).toBeVisible();
