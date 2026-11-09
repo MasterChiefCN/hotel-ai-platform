@@ -1,0 +1,243 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import { testApplication, fixturePassword } from '../support/application';
+import type {
+  AdminVisualTemplate,
+  VisualCatalog,
+  VisualConfig,
+  VisualForm,
+  VisualSavedCard,
+} from '../../packages/contracts/src/visual-factory';
+type Agent = ReturnType<typeof request.agent>;
+
+describe('视图工厂新建平台卡片与用户私有卡片', () => {
+  let f: Awaited<ReturnType<typeof testApplication>>, admin: Agent, user: Agent, other: Agent;
+  let ownerId = '',
+    otherId = '',
+    savedId = '';
+  let form: VisualForm;
+  const createdId = randomUUID();
+  const config: VisualConfig = {
+    name: '自建灯光修正',
+    description: '调整房间灯光',
+    prompt: '服务端卡片提示词，不向用户暴露',
+    category: '客房',
+    styles: ['自然通透'],
+    defaultStyle: '自然通透',
+    defaultModelId: null,
+  };
+  async function write(agent: Agent, path: string, body: object, status = 201, method = 'post') {
+    const csrf = (await agent.get('/api/v1/auth/csrf')).body.csrfToken as string;
+    const req =
+      method === 'delete'
+        ? agent.delete('/api/v1' + path)
+        : method === 'patch'
+          ? agent.patch('/api/v1' + path)
+          : agent.post('/api/v1' + path);
+    return (
+      await req
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .send(body)
+        .expect(status)
+    ).body;
+  }
+  async function templates(): Promise<AdminVisualTemplate[]> {
+    return (await admin.get('/api/v1/admin/visual-factory/templates').expect(200)).body;
+  }
+  beforeAll(async () => {
+    f = await testApplication();
+    admin = request.agent(f.app.getHttpServer());
+    user = request.agent(f.app.getHttpServer());
+    other = request.agent(f.app.getHttpServer());
+    await write(admin, '/auth/setup', { username: 'cards_admin', password: fixturePassword });
+    ownerId = (
+      await write(user, '/auth/register', { username: 'cards_user', password: fixturePassword })
+    ).user.id;
+    otherId = (
+      await write(other, '/auth/register', { username: 'cards_other', password: fixturePassword })
+    ).user.id;
+    const catalog = (await user.get('/api/v1/visual-factory/templates').expect(200))
+      .body as VisualCatalog;
+    const t = catalog.templates.find((t) => t.key === 'free-general')!;
+    form = {
+      templateVersionId: t.versionId,
+      modelId: '',
+      description: '只属于我的酒店图片创作要求',
+      style: t.defaultStyle,
+      size: 'auto',
+      headline: '',
+      copy: '',
+      instruction: '',
+      materialIds: [randomUUID()],
+    };
+  });
+  afterAll(async () => {
+    await f?.close();
+  });
+  it('只有管理员能创建，草稿不出现在公共目录，发布并启用后生效且不泄露提示词', async () => {
+    const body = { id: createdId, scene: 'room', config };
+    await write(user, '/admin/visual-factory/templates', body, 403);
+    const created = (
+      (await write(admin, '/admin/visual-factory/templates', body)) as AdminVisualTemplate[]
+    ).find((t) => t.id === createdId)!;
+    expect(created.enabled).toBe(false);
+    expect(created.currentVersionId).toBeNull();
+    expect(created.draft).toEqual(config);
+    await write(
+      admin,
+      '/admin/visual-factory/templates/' + createdId,
+      { revision: created.revision, enabled: true, sort: created.sort },
+      409,
+      'patch',
+    );
+    let catalog = (await user.get('/api/v1/visual-factory/templates').expect(200))
+      .body as VisualCatalog;
+    expect(catalog.templates.some((t) => t.id === createdId)).toBe(false);
+    await write(
+      admin,
+      '/admin/visual-factory/templates/' + createdId + '/publish',
+      { revision: created.revision },
+      409,
+    );
+    const png = await sharp({
+      create: { width: 700, height: 500, channels: 3, background: '#b0b8a0' },
+    })
+      .png()
+      .toBuffer();
+    for (const slot of ['before', 'after']) {
+      const head = (await templates()).find((t) => t.id === createdId)!;
+      const csrf = (await admin.get('/api/v1/auth/csrf')).body.csrfToken as string;
+      await admin
+        .post('/api/v1/admin/visual-factory/templates/' + createdId + '/covers/' + slot)
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .field('revision', String(head.revision))
+        .attach('file', png, 'cover.png')
+        .expect(201);
+      if (slot === 'before')
+        await write(
+          admin,
+          '/admin/visual-factory/templates/' + createdId + '/publish',
+          { revision: (await templates()).find((t) => t.id === createdId)!.revision },
+          409,
+        );
+    }
+    await write(admin, '/admin/visual-factory/templates/' + createdId + '/publish', {
+      revision: (await templates()).find((t) => t.id === createdId)!.revision,
+    });
+    await write(
+      admin,
+      '/admin/visual-factory/templates',
+      { ...body, id: randomUUID(), scene: 'free' },
+      400,
+    );
+    expect((await templates()).some((t) => t.scene === 'free')).toBe(false);
+    const published = (await templates()).find((t) => t.id === createdId)!;
+    await write(
+      admin,
+      '/admin/visual-factory/templates/' + createdId,
+      { revision: published.revision, sort: published.sort, enabled: true },
+      200,
+      'patch',
+    );
+    catalog = (await user.get('/api/v1/visual-factory/templates').expect(200)).body;
+    expect(catalog.templates.find((t) => t.id === createdId)).toMatchObject({
+      name: config.name,
+      category: '客房',
+    });
+    expect(JSON.stringify(catalog)).not.toContain(config.prompt);
+    const active = (await templates()).find((t) => t.id === createdId)!;
+    const csrf = (await admin.get('/api/v1/auth/csrf')).body.csrfToken as string;
+    await admin
+      .delete('/api/v1/admin/visual-factory/templates/' + createdId + '/covers/before')
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .query({ revision: active.revision })
+      .send({})
+      .expect(409);
+    await write(admin, '/admin/visual-factory/templates', body, 409);
+  });
+  it('私有卡片加密保存且不带参考图片，其他用户与管理员看不到，也不会触发生图或收费', async () => {
+    const cards = (await write(user, '/visual-factory/cards', {
+      name: '我的周末海报',
+      form,
+    })) as VisualSavedCard[];
+    expect(cards).toHaveLength(1);
+    savedId = cards[0]!.id;
+    expect(cards[0]!.form).toMatchObject({
+      description: form.description,
+      materialIds: [],
+      instruction: '',
+    });
+    expect((await other.get('/api/v1/visual-factory/cards').expect(200)).body).toEqual([]);
+    expect((await admin.get('/api/v1/visual-factory/cards').expect(200)).body).toEqual([]);
+    const row = await f.database.visualSavedCard.findUniqueOrThrow({ where: { id: savedId } });
+    expect(row.userId).toBe(ownerId);
+    expect(row.encryptedForm).not.toContain(form.description);
+    expect(await f.database.aiRequest.count()).toBe(0);
+    expect(await f.database.creditLedger.count({ where: { kind: 'SETTLE' } })).toBe(0);
+    await write(other, '/visual-factory/cards/' + savedId, {}, 404, 'delete');
+    expect(await f.database.visualSavedCard.count({ where: { id: savedId } })).toBe(1);
+  });
+  it('数据库阻止更换私有卡片归属以及引用非自由创作模板', async () => {
+    await expect(
+      f.database.visualSavedCard.update({ where: { id: savedId }, data: { userId: otherId } }),
+    ).rejects.toThrow();
+    const room = (await templates()).find((t) => t.key === 'room-daylight')!;
+    await expect(
+      f.database.visualSavedCard.create({
+        data: {
+          id: randomUUID(),
+          userId: ownerId,
+          templateVersionId: room.currentVersionId!,
+          name: '非法卡片',
+          encryptedForm: 'test',
+        },
+      }),
+    ).rejects.toThrow();
+    await write(
+      user,
+      '/visual-factory/cards',
+      { name: '空描述', form: { ...form, description: '' } },
+      400,
+    );
+    await write(
+      user,
+      '/visual-factory/cards',
+      { name: '错误用途', form: { ...form, templateVersionId: room.currentVersionId } },
+      409,
+    );
+  });
+  it('复用时采用当前已发布自由模板，删除私有卡片不影响平台模板或历史版本', async () => {
+    const free = await f.database.visualTemplate.findUniqueOrThrow({
+      where: { key: 'free-general' },
+      include: { currentVersion: true },
+    });
+    // 自由创作底层模板不属于后台卡片清单；模拟后续系统版本升级。
+    const live = free.currentVersion!;
+    const config = live.config as unknown as VisualConfig;
+    const fresh = await f.database.visualTemplateVersion.create({
+      data: {
+        templateId: free.id,
+        version: 2,
+        config: { ...config, styles: ['新风格'], defaultStyle: '新风格' },
+      },
+    });
+    await f.database.visualTemplate.update({
+      where: { id: free.id },
+      data: { currentVersionId: fresh.id, revision: { increment: 1 } },
+    });
+    const cards = (await user.get('/api/v1/visual-factory/cards').expect(200))
+      .body as VisualSavedCard[];
+    expect(cards[0]!.form.templateVersionId).toBe(fresh.id);
+    expect(cards[0]!.form.style).toBe('新风格');
+    expect(cards[0]!.form.description).toBe(form.description);
+    expect(await write(user, '/visual-factory/cards/' + savedId, {}, 200, 'delete')).toEqual([]);
+    expect(await f.database.visualTemplateVersion.count({ where: { templateId: free.id } })).toBe(
+      2,
+    );
+  });
+});

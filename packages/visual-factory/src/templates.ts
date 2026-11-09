@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import type { VisualConfig, VisualForm, VisualScene } from '../../contracts/src/visual-factory';
 
+export { retiredVisualTemplateKeys } from '../../contracts/src/visual-factory';
+
 export const sceneSchema = z.enum(['room', 'food', 'promo', 'free']);
 export const visualConfigSchema = z
   .object({
@@ -16,6 +18,8 @@ export const visualConfigSchema = z
       .refine((a) => new Set(a).size === a.length),
     defaultStyle: z.string().trim().min(1).max(30),
     defaultModelId: z.uuid().nullable(),
+    // 旧库里没有这个键，必填会让每次 catalog() 解析历史版本直接抛错，所以可选。
+    category: z.string().trim().min(1).max(20).optional(),
   })
   .strict()
   .refine((v) => v.styles.includes(v.defaultStyle), '默认风格必须在风格选项内');
@@ -36,6 +40,10 @@ export const visualFormSchema = z
     instruction: z.string().trim().max(1200).default(''),
   })
   .strict();
+// 保存常用描述不发起生成，没有可用模型时也可先保存；正式提交仍使用 visualFormSchema。
+export const visualSavedFormSchema = visualFormSchema.extend({
+  modelId: z.union([z.uuid(), z.literal('')]),
+});
 export const visualSubmitSchema = z
   .object({
     form: visualFormSchema,

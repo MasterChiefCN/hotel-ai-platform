@@ -44,7 +44,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       .send(body)
       .expect(status);
   }
-  function input(key = 'room-guest', patch: Partial<VisualForm> = {}) {
+  function input(key = 'room-daylight', patch: Partial<VisualForm> = {}) {
     const t = catalog.templates.find((t) => t.key === key)!;
     return {
       form: {
@@ -161,8 +161,8 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     await f?.close();
     await upstream?.close();
   });
-  it('四个场景十个预设，用户拿不到系统提示词或草稿；认证、角色及 CSRF 生效', async () => {
-    expect(catalog.templates).toHaveLength(10);
+  it('四个场景的动作卡片，用户拿不到系统提示词或草稿；认证、角色及 CSRF 生效', async () => {
+    expect(catalog.templates).toHaveLength(15);
     expect(new Set(catalog.templates.map((t) => t.scene)).size).toBe(4);
     expect(JSON.stringify(catalog)).not.toContain('不改写招牌');
     await request(f.app.getHttpServer()).get('/api/v1/visual-factory/templates').expect(401);
@@ -172,7 +172,12 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       .set('Origin', 'http://localhost:3000')
       .send(input())
       .expect(403);
-    await write(user, '/visual-factory/creations', input('room-guest', { materialIds: [] }), 400);
+    await write(
+      user,
+      '/visual-factory/creations',
+      input('room-daylight', { materialIds: [] }),
+      400,
+    );
     await write(user, '/visual-factory/creations', input('free-general', { description: '' }), 400);
     expect(await f.database.visualCreation.count()).toBe(0);
     expect(upstream.state.calls).toHaveLength(0);
@@ -223,7 +228,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     const r = (await work()).revisions[0]!,
       base = r.generation.assets[0]!.id;
     const body = {
-      ...input('room-guest', { materialIds: [base], instruction: '只让光线更柔和' }),
+      ...input('room-daylight', { materialIds: [base], instruction: '只让光线更柔和' }),
       parentId: r.id,
     };
     second = (
@@ -271,7 +276,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       user,
       '/visual-factory/creations/' + first.creationId + '/revisions',
       {
-        ...input('room-guest', { instruction: '改变光线', materialIds: [materialId] }),
+        ...input('room-daylight', { instruction: '改变光线', materialIds: [materialId] }),
         parentId: current.id,
       },
       409,
@@ -283,7 +288,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     await write(
       user,
       '/visual-factory/creations',
-      input('room-guest', { materialIds: [materialId, current.generation.assets[0]!.id] }),
+      input('room-daylight', { materialIds: [materialId, current.generation.assets[0]!.id] }),
       400,
     );
     await f.database.providerModel.update({
@@ -334,7 +339,9 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     let t = (
       (await admin.get('/api/v1/admin/visual-factory/templates').expect(200))
         .body as AdminVisualTemplate[]
-    ).find((t) => t.key === 'room-guest')!;
+    ).find((t) => t.key === 'room-daylight')!;
+    // 后台列表的名字和表单读的都是这个指针；指针不在版本列表里就等于给用户显示另一张卡。
+    expect(t.versions.map((v) => v.id)).toContain(t.currentVersionId);
     const count = upstream.state.calls.length,
       config = { ...t.versions[0]!.config, prompt: '新的客房模板', defaultModelId: modelId };
     const preview = await write(admin, '/admin/visual-factory/templates/preview', {
@@ -366,6 +373,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       ).body as AdminVisualTemplate[]
     ).find((v) => v.id === t.id)!;
     expect(updated.versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(updated.currentVersionId).toBe(updated.versions[0]!.id);
     await write(user, '/visual-factory/creations', input(), 409);
     expect((await write(user, '/visual-factory/creations', firstBody)).body.creationId).toBe(
       first.creationId,
@@ -383,7 +391,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     );
     expect(
       (await user.get('/api/v1/visual-factory/templates')).body.templates.some(
-        (v: { key: string }) => v.key === 'room-guest',
+        (v: { key: string }) => v.key === 'room-daylight',
       ),
     ).toBe(false);
   });
@@ -413,7 +421,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       user,
       '/visual-factory/creations/' + first.creationId + '/revisions',
       {
-        ...input('room-lobby', { instruction: '继续调整', materialIds: [base] }),
+        ...input('lobby-floor', { instruction: '继续调整', materialIds: [base] }),
         parentId: first.revisionId,
       },
       400,
@@ -515,7 +523,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     expect(upstream.state.calls).toHaveLength(calls);
     const available = before[3]![1]!.requestId;
     const generation = await engine.view(available, userId);
-    const template = catalog.templates.find((t) => t.key === 'room-guest')!;
+    const template = catalog.templates.find((t) => t.key === 'room-daylight')!;
     const published = await f.database.visualTemplate.findUniqueOrThrow({
       where: { id: template.id },
     });
@@ -524,7 +532,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       user,
       path + '/revisions',
       {
-        ...input('room-guest', {
+        ...input('room-daylight', {
           templateVersionId: published.currentVersionId!,
           materialIds: [generation.assets[0]!.id],
           instruction: '不能继续已删除作品',

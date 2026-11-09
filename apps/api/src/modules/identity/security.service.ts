@@ -112,12 +112,16 @@ export class SecurityService {
       );
     const isReferenceUpload =
       req.method === 'POST' &&
-      [
+      /^multipart\/form-data;\s*boundary=/i.test(req.get('content-type') ?? '') &&
+      ([
         '/api/v1/generations/references',
         '/api/v1/materials',
         '/api/v1/admin/ota/rule-assets',
-      ].includes(req.path) &&
-      /^multipart\/form-data;\s*boundary=/i.test(req.get('content-type') ?? '');
+        // 卡面图的路径里带模板标识与位置，只能按模式放行。
+      ].includes(req.path) ||
+        /^\/api\/v1\/admin\/visual-factory\/templates\/[\da-f-]{36}\/covers\/(before|after)$/.test(
+          req.path,
+        ));
     if (!isReferenceUpload && !/^application\/json(?:;|$)/i.test(req.get('content-type') ?? ''))
       throw new ForbiddenException('请求必须使用 JSON');
     if (!token || !safeEqual(token, cookie(req, CSRF_COOKIE)))

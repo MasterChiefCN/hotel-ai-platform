@@ -28,13 +28,18 @@ export const visualScenes = [
   {
     id: 'free',
     name: '自由创作',
-    description: '直接描述想法，自由生成图片',
-    tags: ['文生图', '参考图'],
+    description: '建立自己的创作卡片，随时复用',
+    tags: ['自定义卡片', '仅自己可见'],
     example: '描述你想生成的画面',
     refineExample: '例如：整体色调更暖，构图保持不变',
   },
 ] as const;
+export const visualPlatformScenes = visualScenes.filter((scene) => scene.id !== 'free');
 export type VisualScene = (typeof visualScenes)[number]['id'];
+/** 卡片所属板块；后台留空就按场景分组，前台与后台都走这一个回落，不各写一份。 */
+export function visualCategoryName(scene: VisualScene, category?: string | null) {
+  return category?.trim() || visualScenes.find((s) => s.id === scene)!.name;
+}
 export interface VisualConfig {
   name: string;
   description: string;
@@ -42,11 +47,13 @@ export interface VisualConfig {
   styles: string[];
   defaultStyle: string;
   defaultModelId: string | null;
+  category?: string;
 }
 export interface VisualTemplateView {
   id: string;
   key: string;
   scene: VisualScene;
+  category: string;
   versionId: string;
   version: number;
   name: string;
@@ -55,6 +62,9 @@ export interface VisualTemplateView {
   defaultStyle: string;
   defaultModelId: string | null;
   requiresReference: boolean;
+  /** 后台换上的卡面图签名地址；只有前台卡片墙用，没有上传时前端回落到仓库内置图。 */
+  coverBeforeUrl?: string | null;
+  coverAfterUrl?: string | null;
 }
 export interface VisualCatalog {
   templates: VisualTemplateView[];
@@ -102,6 +112,22 @@ export interface VisualCreationPage {
   page: number;
   total: number;
 }
+export const visualCoverSlots = ['before', 'after'] as const;
+export type VisualCoverSlot = (typeof visualCoverSlots)[number];
+
+/** 列表、分组和排序使用生效配置；未发布时才回退草稿和最新历史版本。 */
+export function visualDisplayConfig<C>(template: {
+  currentVersionId: string | null;
+  draft: C | null;
+  versions: { id: string; config: C }[];
+}) {
+  return (
+    template.versions.find((v) => v.id === template.currentVersionId)?.config ??
+    template.draft ??
+    template.versions[0]?.config ??
+    null
+  );
+}
 export interface AdminVisualTemplate {
   id: string;
   key: string;
@@ -110,5 +136,20 @@ export interface AdminVisualTemplate {
   sort: number;
   revision: number;
   draft: VisualConfig | null;
+  currentVersionId: string | null;
+  /** 卡面图当前用的是后台上传的还是内置默认图；换图即时生效，不进版本。 */
+  covers: Record<VisualCoverSlot, string | null>;
   versions: { id: string; version: number; config: VisualConfig; createdAt: string }[];
 }
+
+export interface VisualSavedCard {
+  id: string;
+  name: string;
+  revision: number;
+  form: VisualForm;
+  available: boolean;
+  createdAt: string;
+}
+
+/** 已由动作卡替代的旧位置模板，只保留历史引用。 */
+export const retiredVisualTemplateKeys = ['room-guest', 'room-lobby', 'room-facade'];

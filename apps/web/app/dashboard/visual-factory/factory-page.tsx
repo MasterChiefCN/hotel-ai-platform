@@ -9,13 +9,16 @@ import { asReference } from '../../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 import {
   visualScenes,
+  retiredVisualTemplateKeys,
   type VisualCatalog,
   type VisualCreationView,
   type VisualForm,
   type VisualRevisionView,
   type VisualScene,
   type VisualTemplateView,
+  type VisualSavedCard,
 } from '../../../../../packages/contracts/src/visual-factory';
+import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { imageSizeLabel } from '../../../../../packages/contracts/src/images';
 import { BrandMark, ErrorNotice, PageHeading, Skeleton, date } from '../../ui';
@@ -36,12 +39,85 @@ const blank: VisualForm = {
   materialIds: [],
   instruction: '',
 };
+/** 卡片价格取可用图片模型里最低的那一档，所以写「起」；显示原字符串，不做小数换算。 */
+function cheapestImageCredits(c?: VisualCatalog) {
+  const priced = (c?.models ?? [])
+    .flatMap((m) => (m.rates.kind === 'image-generation' ? [m.rates.creditsPerImage] : []))
+    .sort((a, b) =>
+      parseCredits(a) < parseCredits(b) ? -1 : parseCredits(a) > parseCredits(b) ? 1 : 0,
+    );
+  return priced[0] ?? '';
+}
+/** 每一侧独立回退：后台图 → 内置动作图 → 场景图。 */
+function CoverFrame({ sources, before = false }: { sources: string[]; before?: boolean }) {
+  const [index, setIndex] = useState(0);
+  return (
+    <img
+      alt=""
+      className={'vf-card-frame' + (before ? ' vf-card-before' : '')}
+      loading="lazy"
+      src={sources[index]}
+      onError={() => setIndex((i) => Math.min(i + 1, sources.length - 1))}
+    />
+  );
+}
+function CardMedia({ card }: { card: VisualTemplateView }) {
+  const sources = (slot: 'before' | 'after') =>
+    [
+      slot === 'before' ? card.coverBeforeUrl : card.coverAfterUrl,
+      '/visual-factory/' + card.key + (slot === 'before' ? '-before' : '') + '.webp',
+      '/visual-factory/' + card.scene + '.webp',
+    ].filter((v): v is string => !!v);
+  return (
+    <span className="vf-card-media">
+      <CoverFrame key={card.key + (card.coverAfterUrl ?? '')} sources={sources('after')} />
+      <CoverFrame
+        key={card.key + (card.coverBeforeUrl ?? '') + '-before'}
+        sources={sources('before')}
+        before
+      />
+      <span aria-hidden="true" className="vf-card-label vf-card-label-after">
+        修后
+      </span>
+      <span aria-hidden="true" className="vf-card-label vf-card-label-before">
+        修前
+      </span>
+    </span>
+  );
+}
+function WallCard({
+  card,
+  credits,
+  onOpen,
+}: {
+  card: VisualTemplateView;
+  credits: string;
+  onOpen(): void;
+}) {
+  return (
+    <button className="vf-scene-card" onClick={onOpen}>
+      <CardMedia card={card} />
+      <span className="vf-scene-body">
+        <strong>{card.name}</strong>
+        <span className="muted">{card.description}</span>
+        {!!credits && <span className="vf-card-price">{credits} 积分 起</span>}
+      </span>
+    </button>
+  );
+}
 export default function FactoryPage() {
   const [operationSource, setOperationSource] = useState('');
+  const [savedCards, setSavedCards] = useState<VisualSavedCard[]>([]);
+  const [cardName, setCardName] = useState('');
+  const [savingCard, setSavingCard] = useState(false);
+  const [cardNotice, setCardNotice] = useState('');
   const { refresh, summary } = useDashboard();
   const [catalog, setCatalog] = useState<VisualCatalog>(),
     [scene, setScene] = useState<VisualScene>(),
-    [tab, setTab] = useState('start');
+    // 第 1 层是四个板块卡，第 2 层是 board 选中的那个板块的卡片墙，scene 一旦有值就是第 3 层表单。
+    [board, setBoard] = useState<VisualScene | ''>(''),
+    [tab, setTab] = useState('start'),
+    [category, setCategory] = useState('');
   const [work, setWork] = useState<VisualCreationView>(),
     [selected, setSelected] = useState(''),
     [form, setForm] = useState<VisualForm>(blank),
@@ -69,6 +145,15 @@ export default function FactoryPage() {
     (revision?.template.versionId === form.templateVersionId ? revision.template : undefined);
   const model = catalog?.models.find((m) => m.id === form.modelId);
   const sceneCopy = visualScenes.find((s) => s.id === scene);
+  const boardCards =
+      board && board !== 'free' ? (catalog?.templates ?? []).filter((t) => t.scene === board) : [],
+    // 标签行由卡片自带的板块生成，顺序跟着卡片的显示顺序；只有一个板块时不画标签行。
+    boardTabs = Array.from(new Set(boardCards.map((t) => t.category))),
+    shownCategory = boardTabs.includes(category) ? category : '',
+    shownCards = shownCategory
+      ? boardCards.filter((t) => t.category === shownCategory)
+      : boardCards,
+    cardCredits = cheapestImageCredits(catalog);
   const limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0),
     active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
   const readonly = !!work && !refining;
@@ -78,6 +163,10 @@ export default function FactoryPage() {
   }
   function url(query: string) {
     window.history.pushState(null, '', '/dashboard/visual-factory' + (query ? '?' + query : ''));
+  }
+  // 切「开始创作 / 最近创作」时留住板块，回到这一页还在刚才那面墙前面。
+  function wallUrl(boardId: VisualScene | '', history: boolean) {
+    url([boardId && 'board=' + boardId, history && 'history=1'].filter(Boolean).join('&'));
   }
   function baseForm(t: VisualTemplateView, c: VisualCatalog): VisualForm {
     const compatible = c.models.filter((m) => !t.requiresReference || m.maxReferenceImages > 0);
@@ -92,8 +181,15 @@ export default function FactoryPage() {
       modelId,
     };
   }
-  function start(s: VisualScene, c = catalogRef.current, keep?: Partial<VisualForm>) {
+  function start(
+    s: VisualScene,
+    c = catalogRef.current,
+    keep?: Partial<VisualForm>,
+    pick?: VisualTemplateView,
+  ) {
     setOperationSource('');
+    setCardName('');
+    setCardNotice('');
     if (!c) return;
     serial.current++;
     setError('');
@@ -106,8 +202,61 @@ export default function FactoryPage() {
     setScene(s);
     setMobileTab('settings');
     submitKey.current = '';
-    const t = c.templates.find((t) => t.scene === s);
-    setForm(t ? { ...baseForm(t, c), ...keep } : blank);
+    const t = pick ?? c.templates.find((t) => t.scene === s);
+    setForm(t ? { ...baseForm(t, c), description: t.description, ...keep } : blank);
+  }
+  async function savePersonalCard() {
+    if (savingCard || scene !== 'free') return;
+    setSavingCard(true);
+    setCardNotice('');
+    setError('');
+    try {
+      setSavedCards(
+        await api<VisualSavedCard[]>('/visual-factory/cards', 'POST', {
+          name: cardName.trim(),
+          form,
+        }),
+      );
+      setCardName('');
+      setCardNotice('已保存到自由创作的“我的卡片”，仅你可见');
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setSavingCard(false);
+    }
+  }
+  async function deletePersonalCard(id: string) {
+    if (savingCard) return;
+    setSavingCard(true);
+    setError('');
+    try {
+      setSavedCards(await api<VisualSavedCard[]>('/visual-factory/cards/' + id, 'DELETE'));
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setSavingCard(false);
+    }
+  }
+  function reusePersonalCard(card: VisualSavedCard, updateUrl = true) {
+    const c = catalogRef.current;
+    if (!c || !card.available) return;
+    const t = c.templates.find((t) => t.versionId === card.form.templateVersionId);
+    if (!t) {
+      setError('模板已变化，请刷新后重试');
+      return;
+    }
+    start(
+      'free',
+      c,
+      {
+        ...card.form,
+        modelId: c.models.some((m) => m.id === card.form.modelId) ? card.form.modelId : '',
+        materialIds: [],
+        instruction: '',
+      },
+      t,
+    );
+    if (updateUrl) url('card=' + encodeURIComponent(card.id));
   }
   async function hydrate(r: VisualRevisionView, version: number) {
     setForm(r.form);
@@ -154,6 +303,20 @@ export default function FactoryPage() {
   }
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
+    if (q.get('card')) {
+      const token = ++serial.current;
+      try {
+        const cards = await api<VisualSavedCard[]>('/visual-factory/cards');
+        if (!alive.current || serial.current !== token) return;
+        setSavedCards(cards);
+        const card = cards.find((row) => row.id === q.get('card'));
+        if (!card || !card.available) throw new Error('卡片不存在或原模板已停用');
+        reusePersonalCard(card, false);
+      } catch (e) {
+        if (serial.current === token) setError(messageOf(e));
+      }
+      return;
+    }
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     if (q.get('operation')) {
       start('promo', c);
@@ -209,25 +372,46 @@ export default function FactoryPage() {
       }
       return;
     }
-    const s = q.get('scene');
-    if (visualScenes.some((v) => v.id === s)) start(s as VisualScene, c);
+    const s = q.get('scene'),
+      b = q.get('board'),
+      pick = q.get('template') ? c.templates.find((t) => t.key === q.get('template')) : undefined;
+    if (pick) start(pick.scene, c, undefined, pick);
+    else if (visualScenes.some((v) => v.id === s)) start(s as VisualScene, c);
     else {
       serial.current++;
       setScene(undefined);
       setWork(undefined);
       setLoading(false);
       setTab(q.get('history') ? 'history' : 'start');
+      setBoard(visualScenes.some((v) => v.id === b) ? (b as VisualScene) : '');
     }
   }
+  useEffect(() => {
+    let current = true;
+    void api<VisualSavedCard[]>('/visual-factory/cards')
+      .then((rows) => {
+        if (current) setSavedCards(rows);
+      })
+      .catch((e) => {
+        if (current) setError(messageOf(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
   useEffect(() => {
     alive.current = true;
     const token = ++bootstrap.current;
     void api<VisualCatalog>('/visual-factory/templates')
       .then((c) => {
         if (alive.current && token === bootstrap.current) {
-          setCatalog(c);
-          catalogRef.current = c;
-          void restore(c);
+          const active = {
+            ...c,
+            templates: c.templates.filter((t) => !retiredVisualTemplateKeys.includes(t.key)),
+          };
+          setCatalog(active);
+          catalogRef.current = active;
+          void restore(active);
         }
       })
       .catch((e) => {
@@ -300,6 +484,10 @@ export default function FactoryPage() {
     } catch (e) {
       if (version === serial.current) setError(messageOf(e));
     }
+  }
+  function openCard(t: VisualTemplateView, c: VisualCatalog) {
+    url('template=' + t.key);
+    start(t.scene, c, undefined, t);
   }
   async function submit() {
     if (submitLock.current || busy || uploading || !template) return;
@@ -391,7 +579,7 @@ export default function FactoryPage() {
     try {
       await api('/visual-factory/creations/' + work.id, 'DELETE');
       if (alive.current) {
-        url('history=1');
+        wallUrl(board, true);
         await restore(catalog!);
       }
     } catch (e) {
@@ -421,7 +609,7 @@ export default function FactoryPage() {
               <button
                 className="outline"
                 onClick={() => {
-                  url('history=1');
+                  wallUrl(board, true);
                   setTab('history');
                 }}
               >
@@ -433,7 +621,7 @@ export default function FactoryPage() {
             <button
               className={tab === 'start' ? 'active' : ''}
               onClick={() => {
-                url('');
+                wallUrl(board, false);
                 setTab('start');
               }}
             >
@@ -442,14 +630,14 @@ export default function FactoryPage() {
             <button
               className={tab === 'history' ? 'active' : ''}
               onClick={() => {
-                url('history=1');
+                wallUrl(board, true);
                 setTab('history');
               }}
             >
               最近创作
             </button>
           </div>
-          {tab === 'start' && (
+          {tab === 'start' && !board && (
             <>
               <h2 className="vf-start-title">今天，想创作什么？</h2>
               <div className="vf-scene-grid">
@@ -459,8 +647,9 @@ export default function FactoryPage() {
                     key={s.id}
                     disabled={!catalog || !catalog.templates.some((t) => t.scene === s.id)}
                     onClick={() => {
-                      url('scene=' + s.id);
-                      start(s.id);
+                      url('board=' + s.id);
+                      setCategory('');
+                      setBoard(s.id);
                     }}
                   >
                     <img src={'/visual-factory/' + s.id + '.webp'} alt="" loading="lazy" />
@@ -484,6 +673,101 @@ export default function FactoryPage() {
               </div>
             </>
           )}
+          {tab === 'start' && board && (
+            <>
+              <button
+                className="outline vf-board-back"
+                onClick={() => {
+                  url('');
+                  setBoard('');
+                }}
+              >
+                ← 返回全部板块
+              </button>
+              <h2 className="vf-start-title">{visualScenes.find((s) => s.id === board)!.name}</h2>
+              {boardTabs.length > 1 && (
+                <div className="tabs vf-category-tabs">
+                  {['', ...boardTabs].map((c) => (
+                    <button
+                      className={c === shownCategory ? 'active' : ''}
+                      key={c || 'all'}
+                      onClick={() => setCategory(c)}
+                    >
+                      {c || '全部'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!!catalog && board !== 'free' && !boardCards.length && (
+                <p className="vf-field-note">管理员尚未发布这个板块的卡片，请稍后再来。</p>
+              )}
+              {board === 'free' && (
+                <section className="vf-saved-cards" aria-label="我的卡片">
+                  <p className="muted">这里的卡片仅自己可见，保存常用描述和设置，下次直接复用。</p>
+                  <div className="vf-scene-grid vf-action-grid">
+                    <button
+                      className="vf-scene-card vf-new-card"
+                      disabled={!catalog?.templates.some((t) => t.scene === 'free')}
+                      onClick={() => {
+                        const t =
+                          catalog!.templates.find((t) => t.key === 'free-general') ??
+                          catalog!.templates.find((t) => t.scene === 'free');
+                        if (t) openCard(t, catalog!);
+                      }}
+                    >
+                      <img alt="" loading="lazy" src="/visual-factory/free.webp" />
+                      <span className="vf-scene-body">
+                        <strong>新建自定义卡片</strong>
+                        <span className="muted">填写自己的创作描述和设置，保存后反复使用。</span>
+                        <span className="vf-card-action">
+                          新建卡片 <span aria-hidden>＋</span>
+                        </span>
+                      </span>
+                    </button>
+                    {savedCards.map((card) => (
+                      <article className="vf-scene-card vf-personal-card" key={card.id}>
+                        <span className="vf-personal-icon" aria-hidden>
+                          ✦
+                        </span>
+                        <div className="vf-scene-body">
+                          <h3>{card.name}</h3>
+                          <p className="muted">{card.form.description}</p>
+                          <div className="vf-saved-actions">
+                            <button
+                              className="outline"
+                              disabled={savingCard || !card.available}
+                              onClick={() => reusePersonalCard(card)}
+                            >
+                              {card.available ? '使用卡片' : '暂不可用'}
+                            </button>
+                            <button
+                              className="text-link"
+                              disabled={savingCard}
+                              onClick={() => void deletePersonalCard(card.id)}
+                            >
+                              删除卡片
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {board !== 'free' && (
+                <div className="vf-scene-grid vf-action-grid">
+                  {shownCards.map((t) => (
+                    <WallCard
+                      card={t}
+                      credits={cardCredits}
+                      key={t.id}
+                      onOpen={() => openCard(t, catalog!)}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
           {catalog && (
             // reload 会重跑整个 bootstrap 冲掉表单，所以列表用独立计数，两者只增
             <VisualHistory
@@ -500,7 +784,7 @@ export default function FactoryPage() {
             className="text-link vf-back"
             disabled={busy || uploading}
             onClick={() => {
-              url('');
+              url('board=' + scene);
               void restore(catalog!);
             }}
           >
@@ -516,7 +800,7 @@ export default function FactoryPage() {
                 className="outline"
                 disabled={busy || uploading}
                 onClick={() => {
-                  url('history=1');
+                  wallUrl(scene, true);
                   void restore(catalog!);
                 }}
               >
@@ -582,30 +866,64 @@ export default function FactoryPage() {
               <section className="panel vf-settings">
                 <h2>{refining ? '继续调整' : '创作设置'}</h2>
                 {readonly && <p className="muted">以下为本版提交时的设置。</p>}
-                <fieldset disabled={busy || uploading || readonly}>
-                  <label>
-                    图片用途
-                    <select
-                      value={form.templateVersionId}
-                      disabled={refining}
-                      onChange={(e) => {
-                        const t = catalog!.templates.find((t) => t.versionId === e.target.value)!;
-                        update({ templateVersionId: t.versionId, style: t.defaultStyle });
-                      }}
+                {scene === 'free' && !refining && (
+                  <div className="vf-save-card">
+                    <label>
+                      卡片名称
+                      <input
+                        maxLength={80}
+                        disabled={savingCard}
+                        value={cardName}
+                        onChange={(e) => setCardName(e.target.value)}
+                        placeholder="例如：酒店周末宣传图"
+                      />
+                    </label>
+                    <button
+                      className="outline"
+                      disabled={
+                        busy ||
+                        uploading ||
+                        savingCard ||
+                        !cardName.trim() ||
+                        !form.description.trim() ||
+                        !form.templateVersionId
+                      }
+                      onClick={() => void savePersonalCard()}
                     >
-                      {!catalog?.templates.some((t) => t.versionId === form.templateVersionId) &&
-                        template && (
-                          <option value={template.versionId}>{template.name} · 历史版本</option>
-                        )}
-                      {catalog?.templates
-                        .filter((t) => t.scene === scene)
-                        .map((t) => (
-                          <option key={t.versionId} value={t.versionId}>
-                            {t.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                      保存为我的卡片
+                    </button>
+                    <p className="vf-field-note">
+                      仅自己可见，保存描述、风格、比例和模型；参考照片每次重新选择。
+                    </p>
+                    {cardNotice && <p role="status">{cardNotice}</p>}
+                  </div>
+                )}
+                <fieldset disabled={busy || uploading || readonly}>
+                  {scene !== 'free' && (
+                    <label>
+                      图片用途
+                      <select
+                        value={form.templateVersionId}
+                        disabled={refining}
+                        onChange={(e) => {
+                          const t = catalog!.templates.find((t) => t.versionId === e.target.value)!;
+                          update({ templateVersionId: t.versionId, style: t.defaultStyle });
+                        }}
+                      >
+                        {!catalog?.templates.some((t) => t.versionId === form.templateVersionId) &&
+                          template && (
+                            <option value={template.versionId}>{template.name} · 历史版本</option>
+                          )}
+                        {catalog?.templates
+                          .filter((t) => t.scene === scene)
+                          .map((t) => (
+                            <option key={t.versionId} value={t.versionId}>
+                              {t.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
                   {refining && (
                     <p className="vf-base-note">
                       当前基准：
@@ -652,6 +970,13 @@ export default function FactoryPage() {
                       <textarea
                         rows={4}
                         maxLength={2500}
+                        aria-label={
+                          scene === 'promo'
+                            ? '宣传主题'
+                            : scene === 'free'
+                              ? '创作描述'
+                              : '补充要求'
+                        }
                         value={form.description}
                         placeholder={sceneCopy?.example}
                         onChange={(e) => update({ description: e.target.value })}

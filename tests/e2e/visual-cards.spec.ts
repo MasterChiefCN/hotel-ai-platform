@@ -1,0 +1,186 @@
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { fixturePassword } from '../support/constants';
+import { fork } from 'node:child_process';
+import { resolve } from 'node:path';
+import sharp from 'sharp';
+
+const web = 'http://127.0.0.1:3000';
+const admin = 'http://127.0.0.1:3001';
+
+test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复用/删除', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  // 独立后端与临时库；只把本次浏览器上下文的 API 请求送到它，不重建正在预览的数据库。
+  const server = fork(resolve(__dirname, '../support/visual-cards-server.ts'), {
+    execArgv: ['--import', 'tsx'],
+    silent: true,
+    windowsHide: true,
+  });
+  const port = await new Promise<number>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      server.kill();
+      reject(new Error('隔离测试服务启动超时'));
+    }, 60000);
+    server.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    server.once('exit', (code) => {
+      clearTimeout(timeout);
+      if (code) reject(new Error('隔离测试服务启动失败'));
+    });
+    server.once('message', (message) => {
+      clearTimeout(timeout);
+      const ready = message as { port?: number };
+      if (ready.port) resolve(ready.port);
+      else reject(new Error('隔离测试服务启动失败'));
+    });
+  });
+  const api = 'http://127.0.0.1:' + port;
+  const contexts: BrowserContext[] = [];
+  async function pageFor() {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    contexts.push(context);
+    await context.route('**/api/v1/**', async (route) => {
+      const original = new URL(route.request().url());
+      const headers = { ...route.request().headers() };
+      if (original.port === '3001') headers['x-hotel-client'] = 'admin';
+      const response = await route.fetch({
+        url: api + original.pathname + original.search,
+        headers,
+      });
+      await route.fulfill({ response });
+    });
+    return context.newPage();
+  }
+  async function write(page: Page, path: string, data: object, origin = web) {
+    const clientHeaders: Record<string, string> =
+      origin === admin ? { 'x-hotel-client': 'admin' } : {};
+    const token = await (
+      await page.request.get(api + '/api/v1/auth/csrf', {
+        headers: { Origin: origin, ...clientHeaders },
+      })
+    ).json();
+    const response = await page.request.post(api + '/api/v1' + path, {
+      headers: { Origin: origin, 'x-csrf-token': token.csrfToken, ...clientHeaders },
+      data,
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  try {
+    const manager = await pageFor(),
+      user = await pageFor(),
+      other = await pageFor();
+    await write(manager, '/auth/setup', {
+      username: 'cards_browser_admin',
+      password: fixturePassword,
+    });
+    await write(
+      manager,
+      '/auth/login',
+      { identifier: 'cards_browser_admin', password: fixturePassword },
+      admin,
+    );
+    await write(user, '/auth/register', {
+      username: 'cards_browser_user',
+      password: fixturePassword,
+    });
+    await write(other, '/auth/register', {
+      username: 'cards_browser_other',
+      password: fixturePassword,
+    });
+    await manager.goto(admin + '/#visual-factory');
+    await expect(manager.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
+    await expect(
+      manager.locator('.visual-template-item strong').filter({ hasText: /^(客房|大堂|门头)$/ }),
+    ).toHaveCount(0);
+    await manager.getByRole('button', { name: '新建卡片', exact: true }).click();
+    const modal = manager.getByRole('dialog', { name: '新建动作卡片' });
+    await manager.screenshot({ path: info.outputPath('new-card-dialog.png'), fullPage: true });
+    await expect(modal).toBeVisible({ timeout: 10000 });
+    await modal.getByLabel('板块', { exact: true }).fill('会议室');
+    await modal.getByLabel('卡片名称', { exact: true }).fill('浏览器新建动作');
+    await modal.getByLabel('预填描述', { exact: true }).fill('调整会议室桌面光线');
+    await modal
+      .getByLabel('卡片提示词', { exact: true })
+      .fill('只调整会议室桌面光线，其他设施保持原样。');
+    await modal.getByRole('button', { name: '创建草稿', exact: true }).click();
+    await expect(modal.getByText('请上传修前和修后两张示例图', { exact: true })).toBeVisible();
+    const png = await sharp({
+      create: { width: 700, height: 500, channels: 3, background: '#9da58e' },
+    })
+      .png()
+      .toBuffer();
+    await modal
+      .getByLabel('新卡片修前示例图', { exact: true })
+      .setInputFiles({ name: 'before.png', mimeType: 'image/png', buffer: png });
+    await modal
+      .getByLabel('新卡片修后示例图', { exact: true })
+      .setInputFiles({ name: 'after.png', mimeType: 'image/png', buffer: png });
+    await modal.getByRole('button', { name: '创建草稿', exact: true }).click();
+    await expect(modal).toBeHidden();
+    await expect(
+      manager.getByText('卡片草稿与两张示例图已保存，发布后启用', { exact: true }),
+    ).toBeVisible();
+    await manager.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
+    await expect(manager.getByText('新版本已发布', { exact: true })).toBeVisible();
+    await manager.getByRole('switch', { name: '启用此卡片' }).click();
+    await expect(manager.getByRole('switch', { name: '启用此卡片' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(manager.getByText('模板已启用', { exact: true })).toBeVisible();
+    await user.goto(web + '/dashboard/visual-factory?board=room');
+    await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(9);
+    await user.getByRole('button', { name: /浏览器新建动作/ }).click();
+    await expect(user.getByLabel('补充要求')).toHaveValue('调整会议室桌面光线');
+    await user.goto(web + '/dashboard/visual-factory?board=free');
+    await expect(user.getByRole('heading', { name: '平台卡片', exact: true })).toHaveCount(0);
+    await user.getByRole('button', { name: /新建自定义卡片/ }).click();
+    await expect(user.getByLabel('创作描述', { exact: true })).toBeVisible({ timeout: 10000 });
+    await user.getByLabel('创作描述', { exact: true }).fill('常用庭院宣传图，清晨光线，保留留白');
+    await user.getByLabel('卡片名称', { exact: true }).fill('我的庭院卡片');
+    await user.getByRole('button', { name: '保存为我的卡片', exact: true }).click();
+    await expect(user.getByRole('status').filter({ hasText: '已保存到自由创作' })).toBeVisible();
+    await user.getByRole('button', { name: /返回视图工厂/ }).click();
+    const mine = user
+      .getByRole('region', { name: '我的卡片' })
+      .locator('article')
+      .filter({ hasText: '我的庭院卡片' });
+    await expect(mine).toBeVisible();
+    await other.goto(web + '/dashboard/visual-factory?board=free');
+    await expect(other.getByText('我的庭院卡片', { exact: true })).toHaveCount(0);
+    await mine.getByRole('button', { name: '使用卡片', exact: true }).click();
+    await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
+      '常用庭院宣传图，清晨光线，保留留白',
+    );
+    await expect(user).toHaveURL(/card=/);
+    await user.reload();
+    await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
+      '常用庭院宣传图，清晨光线，保留留白',
+    );
+    await user.goBack();
+    await expect(mine).toBeVisible();
+    await user.setViewportSize({ width: 390, height: 844 });
+    expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await user.screenshot({ path: info.outputPath('private-cards-390.png'), fullPage: true });
+    await mine.getByRole('button', { name: '删除卡片', exact: true }).click();
+    await expect(mine).toHaveCount(0);
+    await user.reload();
+    await expect(user.getByText('我的庭院卡片', { exact: true })).toHaveCount(0);
+    await manager.screenshot({ path: info.outputPath('admin-cards-1440.png'), fullPage: true });
+    const requests = await new Promise<number>((resolve) => {
+      server.once('message', (message) => resolve((message as { requests: number }).requests));
+      server.send('counts');
+    });
+    expect(requests).toBe(0);
+  } finally {
+    await Promise.allSettled(contexts.map((context) => context.close()));
+    const closed = new Promise<void>((resolve) => server.once('exit', () => resolve()));
+    if (server.connected) server.send('close');
+    else server.kill();
+    await closed;
+  }
+});

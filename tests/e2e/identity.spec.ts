@@ -1680,7 +1680,16 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       reason: '视图工厂验收测试收款',
     });
     await subscriber.goto(web + '/dashboard/visual-factory');
+    // 第 1 层仍是四张板块卡，点进板块才看到第 2 层的标签行与卡片墙。
     await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('factory-home-1440.png'),
+      fullPage: true,
+    });
+    await subscriber.getByRole('button', { name: /客房与空间/ }).click();
+    await expect(subscriber.locator('.vf-category-tabs > button')).toHaveCount(5);
+    await expect(subscriber.locator('.vf-category-tabs > button').first()).toHaveText('全部');
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(8);
     await expect
       .poll(() =>
         subscriber
@@ -1688,11 +1697,37 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
           .evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).naturalWidth > 0)),
       )
       .toBe(true);
+    await expect(subscriber.locator('.vf-card-price').first()).toContainText('积分 起');
     await subscriber.screenshot({
-      path: testInfo.outputPath('factory-home-1440.png'),
+      path: testInfo.outputPath('factory-board-1440.png'),
       fullPage: true,
     });
-    await subscriber.getByRole('button', { name: /客房与空间/ }).click();
+    const daylight = subscriber.getByRole('button', { name: /白天补光/ });
+    const beforeFrame = daylight.locator('.vf-card-before');
+    await expect(beforeFrame).toHaveCSS('opacity', '0');
+    await daylight.hover();
+    await expect(beforeFrame).toHaveCSS('opacity', '1');
+    await subscriber.getByRole('heading', { name: '客房与空间', exact: true }).hover();
+    await expect(beforeFrame).toHaveCSS('opacity', '0');
+    await daylight.focus();
+    await expect(beforeFrame).toHaveCSS('opacity', '1');
+    await subscriber.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await subscriber.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('factory-board-390.png'),
+      fullPage: true,
+    });
+    await subscriber.setViewportSize({ width: 1440, height: 900 });
+    await subscriber.locator('.vf-category-tabs').getByRole('button', { name: '外立面' }).click();
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(2);
+    await subscriber.locator('.vf-category-tabs').getByRole('button', { name: '客房' }).click();
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(3);
+    await subscriber.getByRole('button', { name: /白天补光/ }).click();
+    await expect(subscriber.getByLabel('补充要求')).toHaveValue(
+      '窗外过曝、室内发暗，把采光调均匀，家具布局不动',
+    );
     await expect(subscriber.getByRole('button', { name: /生成图片/ })).toBeDisabled();
     const png = await sharp({
       create: { width: 32, height: 64, channels: 3, background: '#2463cc' },
@@ -1848,7 +1883,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await page.getByRole('menuitem', { name: '创作模板', exact: true }).click();
     await expect(page.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
     await page
-      .getByLabel('场景提示词', { exact: true })
+      .getByLabel('卡片提示词', { exact: true })
       .fill('优化客房采光与细节，保持酒店实景摄影质感。');
     await page.getByRole('button', { name: '预览提示词', exact: true }).click();
     await expect(page.getByRole('heading', { name: '组装预览' })).toBeVisible();
@@ -2068,6 +2103,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     await expect.poll(() => interceptedModels).toBeGreaterThan(1);
     await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeVisible();
     await expect(page.getByLabel('生成模型')).toHaveCount(0);
+    // 第 1 层的四张板块卡是写死的，目录没回来时全部禁用，加载提示由上面的骨架承担。
     await expect(page.locator('.vf-scene-card:disabled')).toHaveCount(4);
   } finally {
     releaseModels();
