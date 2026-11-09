@@ -870,15 +870,44 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .getByLabel('正文（纯文本）')
       .fill('这是管理员发布的OTA平台动态。\n正文中的<b>标签</b>按纯文本显示。');
     await informationDialog.getByLabel('置顶', { exact: true }).click();
-    await informationDialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+    let releaseInformationSave!: () => void;
+    const informationSaveHold = new Promise<void>((resolve) => {
+      releaseInformationSave = resolve;
+    });
+    await page.route(
+      '**/api/v1/admin/announcements',
+      async (route) => {
+        await informationSaveHold;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const informationSaved = page.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/admin/announcements') && r.request().method() === 'POST',
+    );
+    try {
+      await informationDialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+      // 装饰性 loading 图标不能改变按钮名称；处理中状态单独向辅助技术公开。
+      const publish = informationDialog.getByRole('button', { name: '发布信息', exact: true });
+      await expect(publish).toBeVisible();
+      await expect(publish).toHaveAttribute('aria-busy', 'true');
+    } finally {
+      releaseInformationSave();
+    }
+    expect((await informationSaved).status()).toBe(201);
     await expect(informationDialog).toBeHidden();
     const informationRow = page.getByRole('row').filter({ hasText: 'OTA浏览器平台信息' });
     await expect(informationRow).toContainText('草稿');
     await informationRow.getByRole('button', { name: '编辑', exact: true }).click();
-    await page
+    const publishInformation = page
       .getByRole('dialog', { name: '编辑信息', exact: true })
-      .getByRole('button', { name: '发布信息', exact: true })
-      .click();
+      .getByRole('button', { name: '发布信息', exact: true });
+    await expect(publishInformation).toHaveAttribute('aria-busy', 'false');
+    const informationPublished = page.waitForResponse(
+      (r) => r.url().includes('/api/v1/admin/announcements/') && r.request().method() === 'PATCH',
+    );
+    await publishInformation.click();
+    expect((await informationPublished).status()).toBe(200);
     await expect(page.getByRole('dialog', { name: '编辑信息', exact: true })).toBeHidden();
     await expect(informationRow).toContainText('展示中');
     for (const width of [390, 768, 1440]) {

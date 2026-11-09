@@ -354,6 +354,8 @@ export default function Announcements({
               </Button>
               <Button
                 type="primary"
+                aria-label="发布信息"
+                aria-busy={busy}
                 loading={busy}
                 onClick={() => {
                   form.setFieldValue('published', true);
