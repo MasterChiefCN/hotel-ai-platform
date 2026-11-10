@@ -1,3 +1,4 @@
+import { readApi } from '../support/read-api';
 import { parseCredits } from '../../packages/contracts/src/credits';
 import {
   test,
@@ -98,7 +99,7 @@ async function logout(page: Page) {
   await expect(page.getByLabel('用户名或邮箱')).toBeVisible();
 }
 async function mailCode(page: Page, email: string) {
-  const inbox = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+  const inbox = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json()) as {
     messages: { to: string; text: string }[];
   };
   const code = inbox.messages
@@ -112,7 +113,7 @@ async function recoveryCode(page: Page, email: string) {
   let code = '';
   await expect
     .poll(async () => {
-      const inbox = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+      const inbox = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json()) as {
         messages: { to: string; text: string }[];
       };
       code =
@@ -437,7 +438,9 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   );
   expect(Math.abs((await firstAction.boundingBox())!.x - labelLeft)).toBeLessThan(2);
   await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
-  const { channelFixture } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+  const { channelFixture } = (await (
+    await readApi(page.request, 'http://127.0.0.1:43401')
+  ).json()) as {
     channelFixture: { baseUrl: string; apiKey: string };
   };
   await page.getByRole('button', { name: '新增渠道', exact: true }).click();
@@ -747,7 +750,8 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
   const context = await browser.newContext();
   const subscriber = await context.newPage();
   async function write(client: Page, origin: string, path: string, data: object) {
-    const csrf = (await (await client.request.get(`${origin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const csrf = (await (await readApi(client.request, `${origin}/api/v1/auth/csrf`)).json())
+      .csrfToken;
     const result = await client.request.post(`${origin}/api/v1${path}`, {
       headers: { Origin: origin, 'x-csrf-token': csrf },
       data,
@@ -757,7 +761,7 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
   }
   try {
     await register(subscriber, 'upgrade_browser_user');
-    const plans = await (await subscriber.request.get(`${web}/api/v1/billing/plans`)).json();
+    const plans = await (await readApi(subscriber.request, `${web}/api/v1/billing/plans`)).json();
     const low = plans.find((p: { code: string }) => p.code === 'browser_starter');
     for (let i = 0; i < 2; i++) {
       const order = await write(subscriber, web, '/billing/orders', {
@@ -789,8 +793,9 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
     await dialog.getByRole('button', { name: '提交订阅申请', exact: true }).click();
     await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
     await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
-    const orders = (await (await subscriber.request.get(`${web}/api/v1/billing/orders`)).json())
-      .items;
+    const orders = (
+      await (await readApi(subscriber.request, `${web}/api/v1/billing/orders`)).json()
+    ).items;
     const upgrade = orders.find(
       (o: { kind: string; status: string }) => o.kind === 'UPGRADE' && o.status === 'PENDING',
     );
@@ -802,7 +807,9 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
     await expect(subscriber.getByTestId('available-credits')).toHaveText('1,000.00');
     await expect(subscriber.locator('.next-period')).toContainText('浏览器入门套餐');
     await expect(subscriber.getByRole('button', { name: '下期已续订' })).toBeDisabled();
-    const summary = await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json();
+    const summary = await (
+      await readApi(subscriber.request, `${web}/api/v1/billing/summary`)
+    ).json();
     expect(summary.subscription.nextPeriod.startsAt).toBe(summary.subscription.endsAt);
     expect(summary.periodUsed).toBe('0.00');
     await subscriber.setViewportSize({ width: 1440, height: 1000 });
@@ -827,7 +834,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   await page.context().addCookies(billingAdminState!.cookies);
   await page.goto(admin);
   async function write(p: Page, origin: string, path: string, data: object, method = 'POST') {
-    const csrf = (await (await p.request.get(`${origin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const csrf = (await (await readApi(p.request, `${origin}/api/v1/auth/csrf`)).json()).csrfToken;
     const response = await p.request.fetch(`${origin}/api/v1${path}`, {
       method,
       headers: { Origin: origin, 'x-csrf-token': csrf },
@@ -850,10 +857,10 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   await page.getByText('上架', { exact: true }).last().click();
   await page.getByRole('button', { name: '保存套餐', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '新增套餐' })).toBeHidden();
-  const plans = await (await page.request.get(`${admin}/api/v1/admin/billing/plans`)).json();
+  const plans = await (await readApi(page.request, `${admin}/api/v1/admin/billing/plans`)).json();
   const plan = plans.find((p: { code: string }) => p.code === 'decimal_browser');
   expect(plan.versions[0].periodCredits).toBe('1.50');
-  const models = await (await page.request.get(`${admin}/api/v1/admin/models`)).json();
+  const models = await (await readApi(page.request, `${admin}/api/v1/admin/models`)).json();
   const source = models.find(
     (m: { kind: string; routes: unknown[] }) => m.kind === 'text' && m.routes.length > 0,
   );
@@ -910,7 +917,8 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
     await user.reload();
     await expect(user.getByTestId('available-credits')).toHaveText('1.50');
     async function writeText(id: string) {
-      const csrf = (await (await user.request.get(`${web}/api/v1/auth/csrf`)).json()).csrfToken;
+      const csrf = (await (await readApi(user.request, `${web}/api/v1/auth/csrf`)).json())
+        .csrfToken;
       const response = await user.request.post(`${web}/api/v1/generations/${id}/stream`, {
         headers: { Origin: web, 'x-csrf-token': csrf },
         data: {},
@@ -926,7 +934,8 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
     await expect
       .poll(
         async () =>
-          (await (await user.request.get(`${web}/api/v1/generations/${paid.id}`)).json()).status,
+          (await (await readApi(user.request, `${web}/api/v1/generations/${paid.id}`)).json())
+            .status,
       )
       .toBe('SUCCEEDED');
     await page.getByRole('button', { name: '路由与价格 小数回归文本', exact: true }).click();
@@ -949,11 +958,12 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
     await expect
       .poll(
         async () =>
-          (await (await user.request.get(`${web}/api/v1/generations/${free.id}`)).json()).status,
+          (await (await readApi(user.request, `${web}/api/v1/generations/${free.id}`)).json())
+            .status,
       )
       .toBe('SUCCEEDED');
     expect(
-      (await (await user.request.get(`${web}/api/v1/generations/${free.id}`)).json()).charged,
+      (await (await readApi(user.request, `${web}/api/v1/generations/${free.id}`)).json()).charged,
     ).toBe('0.00');
     await user.goto(`${web}/dashboard/billing`);
     await expect(user.getByTestId('available-credits')).toHaveText('0.00');
@@ -1004,7 +1014,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
   await page.context().addCookies(billingAdminState!.cookies);
   await page.goto(admin);
   async function write(p: Page, origin: string, path: string, data: object, method = 'POST') {
-    const csrf = (await (await p.request.get(origin + '/api/v1/auth/csrf')).json()).csrfToken;
+    const csrf = (await (await readApi(p.request, origin + '/api/v1/auth/csrf')).json()).csrfToken;
     const response = await p.request.fetch(origin + '/api/v1' + path, {
       method,
       headers: { Origin: origin, 'x-csrf-token': csrf },
@@ -1013,12 +1023,12 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   }
-  const channels = await (await page.request.get(admin + '/api/v1/admin/channels')).json();
+  const channels = await (await readApi(page.request, admin + '/api/v1/admin/channels')).json();
   const channel = await (
-    await page.request.get(admin + '/api/v1/admin/channels/' + channels[0].id)
+    await readApi(page.request, admin + '/api/v1/admin/channels/' + channels[0].id)
   ).json();
   const original = channel.models.find((m: { upstreamId: string }) => m.upstreamId === 'auto');
-  const source = (await (await page.request.get(admin + '/api/v1/admin/models')).json()).find(
+  const source = (await (await readApi(page.request, admin + '/api/v1/admin/models')).json()).find(
     (m: { kind: string; enabled: boolean; routes: { providerModelId: string }[] }) =>
       m.kind === 'text' && m.enabled && m.routes.some((r) => r.providerModelId === original.id),
   );
@@ -1348,8 +1358,10 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(exampleDialog).toHaveCount(0);
     await expect(user.getByLabel('来源平台', { exact: true })).toHaveValue('feizhu');
     await expect(user.getByRole('button', { name: '查看示例', exact: true })).toBeFocused();
-    expect((await (await user.request.get(web + '/api/v1/materials')).json()).total).toBe(0);
-    expect((await (await user.request.get(web + '/api/v1/ota/creations')).json()).total).toBe(0);
+    expect((await (await readApi(user.request, web + '/api/v1/materials')).json()).total).toBe(0);
+    expect((await (await readApi(user.request, web + '/api/v1/ota/creations')).json()).total).toBe(
+      0,
+    );
     await user.setViewportSize({ width: 1440, height: 940 });
     await user.locator('.ota-nav').getByRole('button', { name: '工作台', exact: true }).click();
     const plan = (
@@ -1523,7 +1535,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     });
     await user.locator('.ota-nav').getByRole('button', { name: '运营记录', exact: true }).click();
     await expect(user.locator('.ota-records article')).toHaveCount(3);
-    expect((await user.request.get(web + '/api/v1/ota/rules')).status()).toBe(404);
+    expect((await readApi(user.request, web + '/api/v1/ota/rules')).status()).toBe(404);
     await page.getByRole('tab', { name: 'OTA平台信息', exact: true }).click();
     await informationRow.getByRole('button', { name: '撤下', exact: true }).click();
     await expect(informationRow).toContainText('草稿');
@@ -1538,7 +1550,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     });
   } finally {
     const current = await (
-      await page.request.get(admin + '/api/v1/admin/channels/' + channel.id)
+      await readApi(page.request, admin + '/api/v1/admin/channels/' + channel.id)
     ).json();
     await write(
       page,
@@ -1572,7 +1584,8 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
   await expect(page.getByRole('menuitem', { name: '渠道与模型', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '生成工作台', exact: true })).toHaveCount(0);
   async function write(path: string, body: object, method = 'POST') {
-    const csrf = (await (await page.request.get(`${admin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const csrf = (await (await readApi(page.request, `${admin}/api/v1/auth/csrf`)).json())
+      .csrfToken;
     const res = await page.request.fetch(`${admin}/api/v1${path}`, {
       method,
       headers: { Origin: admin, 'x-csrf-token': csrf, 'Content-Type': 'application/json' },
@@ -1581,9 +1594,9 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     expect(res.ok()).toBe(true);
     return res.json();
   }
-  const channels = await (await page.request.get(`${admin}/api/v1/admin/channels`)).json();
+  const channels = await (await readApi(page.request, `${admin}/api/v1/admin/channels`)).json();
   const channel = await (
-    await page.request.get(`${admin}/api/v1/admin/channels/${channels[0].id}`)
+    await readApi(page.request, `${admin}/api/v1/admin/channels/${channels[0].id}`)
   ).json();
   const upstreamImage = channel.models.find(
     (m: { upstreamId: string }) => m.upstreamId === 'gpt-image-2',
@@ -1601,7 +1614,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     },
     'PATCH',
   );
-  const models = await (await page.request.get(`${admin}/api/v1/admin/models`)).json();
+  const models = await (await readApi(page.request, `${admin}/api/v1/admin/models`)).json();
   const imageModel = models.find((m: { slug: string }) => m.slug === 'hotel-image');
   await write(`/admin/models/${imageModel.id}/routes`, {
     providerModelId: upstreamImage.id,
@@ -1609,7 +1622,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     enabled: true,
   });
   await write(`/admin/models/${imageModel.id}`, { enabled: true }, 'PATCH');
-  const plans = await (await page.request.get(`${admin}/api/v1/billing/plans`)).json();
+  const plans = await (await readApi(page.request, `${admin}/api/v1/billing/plans`)).json();
   const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
   const order = await write('/billing/orders', {
     planVersionId: plan.versions[0].id,
@@ -1679,7 +1692,8 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     expect(submitted[1]!.size).toBe('auto');
     const image = imageResult.getByRole('img', { name: '本次生成的图片' });
     await expect(image).toBeVisible();
-    const downloadResponse = await subscriber.request.get(
+    const downloadResponse = await readApi(
+      subscriber.request,
       new URL((await image.getAttribute('src'))!, web).href,
       { timeout: 5000 },
     );
@@ -1692,14 +1706,15 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
       path: testInfo.outputPath('image-generation.png'),
       fullPage: true,
     });
-    const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    const history = await (await readApi(subscriber.request, `${web}/api/v1/generations`)).json();
     const imageRequest = history.items.find((r: { kind: string }) => r.kind === 'image-generation');
     expect(imageRequest.charged).toBe('50.00');
     const anonymous = await browser.newContext();
     try {
       expect(
         (
-          await anonymous.request.get(
+          await readApi(
+            anonymous.request,
             `${web}/api/v1/generations/assets/${imageRequest.assets[0].id}/download`,
           )
         ).status(),
@@ -1707,7 +1722,9 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     } finally {
       await anonymous.close();
     }
-    const balance = await (await subscriber.request.get(`${web}/api/v1/billing/summary`)).json();
+    const balance = await (
+      await readApi(subscriber.request, `${web}/api/v1/billing/summary`)
+    ).json();
     expect(balance.available).toBe('49.99');
     await subscriber.setViewportSize({ width: 390, height: 844 });
     expect(
@@ -1745,10 +1762,10 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
       ).toBe(true);
     }
     expect(
-      await (await subscriber.request.get(`${web}/api/v1/generations/${failedId}`)).json(),
+      await (await readApi(subscriber.request, `${web}/api/v1/generations/${failedId}`)).json(),
     ).toMatchObject({ status: 'FAILED', charged: '0.00' });
     const beforeRetry = await (
-      await subscriber.request.get(`${web}/api/v1/billing/summary`)
+      await readApi(subscriber.request, `${web}/api/v1/billing/summary`)
     ).json();
     expect(beforeRetry.available).toBe('49.99');
     const retried = subscriber.waitForResponse(
@@ -1765,7 +1782,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
         async () =>
           (
             await (
-              await subscriber.request.get(`${web}/api/v1/generations/${retry.generation.id}`)
+              await readApi(subscriber.request, `${web}/api/v1/generations/${retry.generation.id}`)
             ).json()
           ).status,
       )
@@ -1780,7 +1797,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
       '暂无待核对请求',
     );
     expect(
-      (await (await page.request.get(`${admin}/api/v1/billing/summary`)).json()).available,
+      (await (await readApi(page.request, `${admin}/api/v1/billing/summary`)).json()).available,
     ).toBe('100.00');
   } finally {
     await context.close();
@@ -1860,7 +1877,8 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
   const context = await browser.newContext();
   const subscriber = await context.newPage();
   async function write(path: string, body: object) {
-    const csrf = (await (await page.request.get(`${admin}/api/v1/auth/csrf`)).json()).csrfToken;
+    const csrf = (await (await readApi(page.request, `${admin}/api/v1/auth/csrf`)).json())
+      .csrfToken;
     const response = await page.request.post(`${admin}/api/v1${path}`, {
       headers: { Origin: admin, 'x-csrf-token': csrf },
       data: body,
@@ -1870,9 +1888,10 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
   }
   try {
     await register(subscriber, 'reference_browser_user');
-    const plans = await (await subscriber.request.get(`${web}/api/v1/billing/plans`)).json();
+    const plans = await (await readApi(subscriber.request, `${web}/api/v1/billing/plans`)).json();
     const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
-    const csrf = (await (await subscriber.request.get(`${web}/api/v1/auth/csrf`)).json()).csrfToken;
+    const csrf = (await (await readApi(subscriber.request, `${web}/api/v1/auth/csrf`)).json())
+      .csrfToken;
     const order = await (
       await subscriber.request.post(`${web}/api/v1/billing/orders`, {
         headers: { Origin: web, 'x-csrf-token': csrf },
@@ -1920,7 +1939,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(result).toContainText('已完成');
     await expect(result).toContainText('参考图 1');
     await expect(result).toContainText('已结算 0.01 积分');
-    const history = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    const history = await (await readApi(subscriber.request, `${web}/api/v1/generations`)).json();
     expect(history.items[0].references).toHaveLength(9);
     const reference = history.items[0].references[0];
     expect(reference.expiresAt).toBeNull();
@@ -1969,7 +1988,9 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(imageResult.getByText('已完成', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(imageResult.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
     await expect(imageResult.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
-    const imageHistory = await (await subscriber.request.get(`${web}/api/v1/generations`)).json();
+    const imageHistory = await (
+      await readApi(subscriber.request, `${web}/api/v1/generations`)
+    ).json();
     expect(imageHistory.items[0].charged).toBe('10.00');
     for (const width of [360, 390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
@@ -1989,7 +2010,9 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(subscriber.getByRole('heading', { name: '素材库', exact: true })).toBeVisible();
     await expect(subscriber.locator('.material-card')).toHaveCount(10);
     const capacity = subscriber.getByRole('region', { name: '素材库容量', exact: true });
-    const usage = await (await subscriber.request.get(web + '/api/v1/materials/summary')).json();
+    const usage = await (
+      await readApi(subscriber.request, web + '/api/v1/materials/summary')
+    ).json();
     await expect(capacity).toContainText('10 张素材');
     await expect(capacity.locator('dd')).toHaveText([
       storageSize(usage.uploadBytes),
@@ -2085,7 +2108,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect
       .poll(
         async () =>
-          (await (await subscriber.request.get(`${web}/api/v1/materials?source=AIGC`)).json())
+          (await (await readApi(subscriber.request, `${web}/api/v1/materials?source=AIGC`)).json())
             .total,
       )
       .toBe(0);
@@ -2142,7 +2165,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       retiredRequests.push(request.url());
   });
   async function write(p: Page, origin: string, path: string, body: object, method = 'POST') {
-    const csrf = (await (await p.request.get(origin + '/api/v1/auth/csrf')).json()).csrfToken;
+    const csrf = (await (await readApi(p.request, origin + '/api/v1/auth/csrf')).json()).csrfToken;
     const response = await p.request.fetch(origin + '/api/v1' + path, {
       method,
       headers: { Origin: origin, 'x-csrf-token': csrf },
@@ -2153,7 +2176,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
   }
   try {
     await register(subscriber, 'visual_browser_user');
-    const plans = await (await subscriber.request.get(web + '/api/v1/billing/plans')).json();
+    const plans = await (await readApi(subscriber.request, web + '/api/v1/billing/plans')).json();
     const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
     const order = await write(subscriber, web, '/billing/orders', {
       planVersionId: plan.versions[0].id,
@@ -2314,7 +2337,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       timeout: 15000,
     });
     const work = await (
-      await subscriber.request.get(web + '/api/v1/visual-factory/creations/' + creationId)
+      await readApi(subscriber.request, web + '/api/v1/visual-factory/creations/' + creationId)
     ).json();
     expect(work.revisions.map((r: { parentId: string | null }) => r.parentId)).toEqual([
       null,
@@ -2416,7 +2439,9 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       });
       if (scene === 'food') await compareImages(true);
     }
-    const balance = await (await subscriber.request.get(web + '/api/v1/billing/summary')).json();
+    const balance = await (
+      await readApi(subscriber.request, web + '/api/v1/billing/summary')
+    ).json();
     expect(balance.available).toBe('40.00');
     await write(
       subscriber,
@@ -2458,10 +2483,10 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       });
     }
     const materialsBefore = await (
-      await subscriber.request.get(web + '/api/v1/materials/summary')
+      await readApi(subscriber.request, web + '/api/v1/materials/summary')
     ).json();
     const billingBefore = await (
-      await subscriber.request.get(web + '/api/v1/billing/summary')
+      await readApi(subscriber.request, web + '/api/v1/billing/summary')
     ).json();
     const removal = subscriber.waitForResponse(
       (r) =>
@@ -2478,7 +2503,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await expect(subscriber.getByRole('button', { name: /客房采光优化/ })).toHaveCount(0);
     expect(
       (
-        await subscriber.request.get(web + '/api/v1/visual-factory/creations/' + creationId)
+        await readApi(subscriber.request, web + '/api/v1/visual-factory/creations/' + creationId)
       ).status(),
     ).toBe(404);
     // 详情入口也可删除；与列表按钮共用同一服务端语义。
@@ -2487,12 +2512,12 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
     await subscriber.getByRole('button', { name: '删除记录', exact: true }).click();
     await expect(subscriber.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
-    expect(await (await subscriber.request.get(web + '/api/v1/materials/summary')).json()).toEqual(
-      materialsBefore,
-    );
-    expect(await (await subscriber.request.get(web + '/api/v1/billing/summary')).json()).toEqual(
-      billingBefore,
-    );
+    expect(
+      await (await readApi(subscriber.request, web + '/api/v1/materials/summary')).json(),
+    ).toEqual(materialsBefore);
+    expect(
+      await (await readApi(subscriber.request, web + '/api/v1/billing/summary')).json(),
+    ).toEqual(billingBefore);
     await subscriber.reload();
     await expect(history.getByRole('combobox', { name: '创作场景', exact: true })).toBeVisible();
     await expect(history.getByRole('button', { name: '我的创作', exact: true })).toHaveCount(0);
@@ -2521,7 +2546,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     .getByRole('link', { name: '套餐订阅' })
     .click();
   await expect(page.getByRole('article', { name: '浏览器进阶套餐' })).toContainText('1,000');
-  expect((await page.request.get(`${web}/api/v1/billing/summary`)).status()).toBe(401);
+  expect((await readApi(page.request, `${web}/api/v1/billing/summary`)).status()).toBe(401);
   await page.screenshot({ path: testInfo.outputPath('pricing-desktop.png'), fullPage: true });
   for (const route of ['login', 'register']) {
     await page.goto(`${web}/${route}`);
@@ -2765,10 +2790,12 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   const toggle = page.getByRole('switch', { name: '启用腾讯云 COS', exact: true });
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeDisabled();
-  const { localDownload } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+  const { localDownload } = (await (
+    await readApi(page.request, 'http://127.0.0.1:43401')
+  ).json()) as {
     localDownload: string;
   };
-  const localFile = await page.request.get(`${web}${localDownload}`);
+  const localFile = await readApi(page.request, `${web}${localDownload}`);
   expect(localFile.status()).toBe(200);
   expect(await localFile.text()).toBe('browser-local-storage');
   expect(localFile.headers()['content-disposition']).toBe('attachment');
@@ -2802,7 +2829,7 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByLabel('COS SecretKey', { exact: true })).toHaveValue('');
   expect(
-    (await (await page.request.get(`${admin}/api/v1/admin/storage`)).json()).cdnDomain,
+    (await (await readApi(page.request, `${admin}/api/v1/admin/storage`)).json()).cdnDomain,
   ).toBeNull();
   await page
     .getByLabel('CDN 加速域名（可选）', { exact: true })
@@ -2880,7 +2907,7 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
     await saveRequest;
     await expect(saveButton).toBeDisabled();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    const unchanged = await (await page.request.get(storageUrl)).json();
+    const unchanged = await (await readApi(page.request, storageUrl)).json();
     expect(unchanged.cdnDomain).toBe('https://cdn.example.com');
     expect(unchanged.testedAt).not.toBeNull();
   } finally {
@@ -2894,7 +2921,7 @@ test('后台默认本地存储，必填 Endpoint、可选公开 CDN、COS 测试
     testedAt: null,
     enabled: false,
   });
-  const cleared = await (await page.request.get(`${admin}/api/v1/admin/storage`)).json();
+  const cleared = await (await readApi(page.request, `${admin}/api/v1/admin/storage`)).json();
   expect(cleared).toMatchObject({ endpoint, cdnDomain: null, testedAt: null, enabled: false });
   await page.reload();
   await expect(page.getByLabel('Endpoint 域名', { exact: true })).toHaveValue(endpoint);
@@ -2914,7 +2941,8 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('tab', { name: '支付接入', exact: true }).click();
-  const fixture = (await (await page.request.get('http://127.0.0.1:43401')).json()).wechatFixture;
+  const fixture = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json())
+    .wechatFixture;
   await page.getByRole('button', { name: '配置微信 Native', exact: true }).click();
   const configuration = page.getByRole('dialog', { name: '配置微信 Native', exact: true });
   for (const [label, value] of [
@@ -2971,7 +2999,7 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
     await subscriber.setViewportSize({ width: 390, height: 844 });
     expect((await pay.boundingBox())!.width).toBeLessThanOrEqual(390);
     await subscriber.screenshot({ path: testInfo.outputPath('wechat-native-mobile.png') });
-    const orders = await (await subscriber.request.get(`${web}/api/v1/billing/orders`)).json();
+    const orders = await (await readApi(subscriber.request, `${web}/api/v1/billing/orders`)).json();
     const id = orders.items[0].id;
     expect(
       (await subscriber.request.post(`http://127.0.0.1:43401/wechat/pay/${id}`)).status(),
@@ -3058,7 +3086,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   browser,
 }, testInfo) => {
   test.setTimeout(90000);
-  const fixture = (await (await page.request.get('http://127.0.0.1:43401')).json())
+  const fixture = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json())
     .wechatLoginFixture as { appId: string; appSecret: string };
   let subject = 'wechat_config_browser';
   await page.context().route('https://open.weixin.qq.com/connect/qrconnect*', async (route) => {
@@ -3095,7 +3123,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
     .getByRole('link', { name: '测试微信确认授权' })
     .click();
   await expect(testPage.getByRole('heading', { name: '扫码验证通过' })).toBeVisible();
-  expect((await testPage.request.get(`${web}/api/v1/auth/me`)).status()).toBe(200);
+  expect((await readApi(testPage.request, `${web}/api/v1/auth/me`)).status()).toBe(200);
   // 同源测试保留原管理员 Cookie；扫码测试本身没有改变正式会话。
   await expect(page.getByText('扫码验证通过，可以启用微信登录。', { exact: true })).toBeVisible({
     timeout: 12000,
@@ -3122,7 +3150,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
     .getByRole('link', { name: '测试微信确认授权' })
     .click();
   await expect(page.getByRole('heading', { name: '关联你的平台账号' })).toBeVisible();
-  expect((await page.request.get(`${web}/api/v1/auth/me`)).status()).toBe(401);
+  expect((await readApi(page.request, `${web}/api/v1/auth/me`)).status()).toBe(401);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByText(/不能解绑|永久关联|更换微信或转移/)).toHaveCount(0);
   await expect(page.getByLabel('绑定邮箱（原账号无邮箱时填写）')).toHaveCount(0);
@@ -3169,7 +3197,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   const other = await context.newPage();
   try {
     await register(other, 'wechat_existing_browser');
-    const original = (await (await other.request.get(`${web}/api/v1/auth/me`)).json()) as {
+    const original = (await (await readApi(other.request, `${web}/api/v1/auth/me`)).json()) as {
       id: string;
     };
     await logout(other);
@@ -3199,7 +3227,9 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
     await expect(
       other.getByRole('heading', { name: '你好，wechat_existing_browser' }),
     ).toBeVisible();
-    expect((await (await other.request.get(`${web}/api/v1/auth/me`)).json()).id).toBe(original.id);
+    expect((await (await readApi(other.request, `${web}/api/v1/auth/me`)).json()).id).toBe(
+      original.id,
+    );
   } finally {
     await context.close();
   }
@@ -3256,7 +3286,8 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
       'WECHAT_LINKED',
       'SMTP_TEST',
     ]) {
-      const preview = await page.request.get(
+      const preview = await readApi(
+        page.request,
         `${admin}/api/v1/admin/smtp/preview?template=${template}`,
       );
       expect(preview.status()).toBe(200);
@@ -3282,7 +3313,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   } finally {
     await sample.close();
   }
-  const { smtpConfig } = (await (await page.request.get('http://127.0.0.1:43401')).json()) as {
+  const { smtpConfig } = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json()) as {
     smtpConfig: { port: number };
   };
   await page.getByLabel('SMTP 服务器', { exact: true }).fill('127.0.0.1');
@@ -3413,7 +3444,7 @@ test('SMTP 开启时注册验证邮箱，密码登录及微信登录和关联均
   await page.getByRole('button', { name: '验证并关联', exact: true }).click();
   expect((await response).status()).toBe(201);
   await expect(page.getByRole('heading', { name: '你好，wechat_smtp_browser' })).toBeVisible();
-  expect((await page.request.get(`${web}/api/v1/auth/me`)).status()).toBe(200);
+  expect((await readApi(page.request, `${web}/api/v1/auth/me`)).status()).toBe(200);
   await logout(page);
   await scan();
   await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
@@ -3499,7 +3530,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       )
         calls.push(path);
     });
-    const before = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())
+    const before = (await (await readApi(user.request, `${web}/api/v1/billing/summary`)).json())
       .available;
     await user
       .locator('.operation-scene')
@@ -3562,7 +3593,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await expect(result.getByRole('heading', { name: '酒店营销方案', exact: true })).toBeVisible();
     const creationId = new URL(user.url()).searchParams.get('creation')!;
     const savedWork = await (
-      await user.request.get(`${web}/api/v1/operations/creations/${creationId}`)
+      await readApi(user.request, `${web}/api/v1/operations/creations/${creationId}`)
     ).json();
     expect(savedWork.revisions[0].form.facts).toBe('真实亲子房，含双早；没有接送和赠品。');
     await expect(result.locator('.operation-stream')).toHaveCount(0);
@@ -3571,7 +3602,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       .toBe(true);
     await user.setViewportSize({ width: 1440, height: 1000 });
     expect(calls).toHaveLength(1);
-    const charged = (await (await user.request.get(`${web}/api/v1/billing/summary`)).json())
+    const charged = (await (await readApi(user.request, `${web}/api/v1/billing/summary`)).json())
       .available;
     expect(parseCredits(before) - parseCredits(charged)).toBe(1n);
     await result.getByRole('button', { name: '手动编辑', exact: true }).click();
@@ -3584,9 +3615,9 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       result.getByRole('heading', { name: '亲子活动方案 · 编辑版', exact: true }),
     ).toBeVisible();
     expect(calls).toHaveLength(1);
-    expect((await (await user.request.get(`${web}/api/v1/billing/summary`)).json()).available).toBe(
-      charged,
-    );
+    expect(
+      (await (await readApi(user.request, `${web}/api/v1/billing/summary`)).json()).available,
+    ).toBe(charged);
     await user.reload();
     await expect(
       user.getByRole('heading', { name: '亲子活动方案 · 编辑版', exact: true }),
@@ -3612,7 +3643,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
           animations: 'disabled',
         });
     }
-    const prior = (await (await user.request.get(`${web}/api/v1/generations`)).json()).total;
+    const prior = (await (await readApi(user.request, `${web}/api/v1/generations`)).json()).total;
     await result.getByRole('link', { name: '去制作配图 →' }).first().click();
     await user.waitForURL(/\/dashboard\/visual-factory\?operation=/);
     await expect(user.getByRole('textbox', { name: '宣传主题', exact: true })).toHaveValue(
@@ -3628,7 +3659,9 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
     expect(new URL(user.url()).searchParams.get('operation')).toBe(sourceQuery.get('operation'));
     expect(new URL(user.url()).searchParams.get('idea')).toBe(sourceQuery.get('idea'));
-    expect((await (await user.request.get(`${web}/api/v1/generations`)).json()).total).toBe(prior);
+    expect((await (await readApi(user.request, `${web}/api/v1/generations`)).json()).total).toBe(
+      prior,
+    );
     await user.goto(`${web}/dashboard/operations?scene=video`);
     await user.getByLabel('创作主题').fill('晨光里的酒店周末');
     await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
@@ -3655,9 +3688,9 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     }
     await user.getByRole('button', { name: '删除记录', exact: true }).click();
     await expect(user.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
-    expect((await user.request.get(`${web}/api/v1/operations/creations/${videoId}`)).status()).toBe(
-      404,
-    );
+    expect(
+      (await readApi(user.request, `${web}/api/v1/operations/creations/${videoId}`)).status(),
+    ).toBe(404);
     await user.goto(`${web}/dashboard/operations?creation=${creationId}`);
     await expect(user.getByRole('region', { name: '内容结果' })).toContainText('V3');
     expect(calls).toHaveLength(scriptCalls + 1);
@@ -3688,12 +3721,12 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   }
   await page.getByRole('menuitem', { name: '智能助手', exact: true }).click();
   const settings = (await (
-    await page.request.get(admin + '/api/v1/admin/agent/settings')
+    await readApi(page.request, admin + '/api/v1/admin/agent/settings')
   ).json()) as { models: { id: string; name: string; kind: string }[] };
   const text = settings.models.find((m) => m.kind === 'text')!,
     image = settings.models.find((m) => m.kind === 'image-generation')!;
   // Keep this multi-step UI case within the fixture account's remaining credits.
-  const csrf = (await (await page.request.get(admin + '/api/v1/auth/csrf')).json()).csrfToken;
+  const csrf = (await (await readApi(page.request, admin + '/api/v1/auth/csrf')).json()).csrfToken;
   const price = await page.request.post(admin + '/api/v1/admin/models/' + image.id + '/prices', {
     headers: { Origin: admin, 'x-csrf-token': csrf },
     data: {
@@ -3711,7 +3744,9 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   await page.getByLabel('启用智能助手').click();
   await page.getByRole('button', { name: '发布配置', exact: true }).click();
   await expect(page.getByText('助手配置已发布', { exact: true })).toBeVisible();
-  const published = await (await page.request.get(admin + '/api/v1/admin/agent/settings')).json();
+  const published = await (
+    await readApi(page.request, admin + '/api/v1/admin/agent/settings')
+  ).json();
   expect(published.versions[0].config).toMatchObject({
     plannerModelId: text.id,
     copyModelId: text.id,
@@ -3721,7 +3756,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('agent-admin.png'), fullPage: true });
   await page.getByRole('tab', { name: '联网搜索', exact: true }).click();
-  const searchFixture = (await (await page.request.get('http://127.0.0.1:43401')).json())
+  const searchFixture = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json())
     .searchFixture;
   await page.getByLabel('DeepSeek API Key', { exact: true }).fill(searchFixture.apiKey);
   await page.getByRole('switch', { name: '启用联网搜索', exact: true }).click();
@@ -4104,7 +4139,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(historyPanel).toBeHidden();
     await expect(user).toHaveURL(taskUrl);
     await expect(user.locator('.agent-artifact')).toHaveCount(3);
-    const ledger = await (await user.request.get(web + '/api/v1/billing/ledger')).json();
+    const ledger = await (await readApi(user.request, web + '/api/v1/billing/ledger')).json();
     expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
@@ -4189,7 +4224,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     }
     await page.getByRole('button', { name: '重置密码', exact: true }).click();
     await expect(page.getByRole('heading', { name: '密码已重置' })).toBeVisible();
-    expect((await oldDevice.request.get(`${web}/api/v1/auth/me`)).status()).toBe(401);
+    expect((await readApi(oldDevice.request, `${web}/api/v1/auth/me`)).status()).toBe(401);
     await page.getByRole('link', { name: '返回登录' }).click();
     await page.getByLabel('用户名或邮箱').fill('recovery-browser@example.test');
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
