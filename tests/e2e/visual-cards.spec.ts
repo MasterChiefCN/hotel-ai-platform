@@ -1,3 +1,4 @@
+import { readApi } from '../support/read-api';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import { fork } from 'node:child_process';
@@ -56,7 +57,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     const clientHeaders: Record<string, string> =
       origin === admin ? { 'x-hotel-client': 'admin' } : {};
     const token = await (
-      await page.request.get(api + '/api/v1/auth/csrf', {
+      await readApi(page.request, api + '/api/v1/auth/csrf', {
         headers: { Origin: origin, ...clientHeaders },
       })
     ).json();
