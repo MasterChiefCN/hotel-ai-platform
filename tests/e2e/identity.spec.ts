@@ -2156,12 +2156,18 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     });
     const daylight = subscriber.getByRole('button', { name: /白天补光/ });
     const beforeFrame = daylight.locator('.vf-card-before');
+    // 切换板块后鼠标可能正好位于新卡片上，先明确退出悬停再验证默认状态。
+    await subscriber.getByRole('heading', { name: '客房与空间', exact: true }).hover();
     await expect(beforeFrame).toHaveCSS('opacity', '0');
     await daylight.hover();
     await expect(beforeFrame).toHaveCSS('opacity', '1');
     await subscriber.getByRole('heading', { name: '客房与空间', exact: true }).hover();
     await expect(beforeFrame).toHaveCSS('opacity', '0');
+    // 使用真实键盘导航触发 :focus-visible，鼠标操作后的脚本 focus 不代表键盘焦点。
     await daylight.focus();
+    await subscriber.keyboard.press('Tab');
+    await subscriber.keyboard.press('Shift+Tab');
+    await expect(daylight).toBeFocused();
     await expect(beforeFrame).toHaveCSS('opacity', '1');
     await subscriber.setViewportSize({ width: 390, height: 844 });
     expect(

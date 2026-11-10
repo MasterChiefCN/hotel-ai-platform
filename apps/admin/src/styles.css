@@ -1661,8 +1661,18 @@ textarea:focus {
   gap: 16px;
 }
 .visual-cover-slot {
+  min-width: 0;
   display: grid;
   gap: 8px;
+}
+.visual-cover-slot .ant-space,
+.visual-cover-slot .ant-space-item,
+.visual-cover-slot input[type='file'] {
+  min-width: 0;
+  max-width: 100%;
+}
+.visual-cover-slot input[type='file'] {
+  width: 100%;
 }
 .visual-cover-slot h4 {
   margin: 0;
@@ -1714,6 +1724,9 @@ textarea:focus {
   }
 }
 @media (max-width: 560px) {
+  .visual-cover-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .visual-template-list {
     grid-template-columns: 1fr;
   }
