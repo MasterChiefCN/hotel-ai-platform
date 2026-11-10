@@ -1181,7 +1181,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     expect(builtinDraft.examples[0]!.guidance).toContain('修订需依据本次材料');
     await expect(
       builtinEditor.getByRole('button', { name: '保存草稿', exact: true }),
-    ).not.toHaveClass(/ant-btn-loading/);
+    ).toHaveAttribute('aria-busy', 'false');
     await builtinEditor.getByRole('button', { name: '关闭', exact: true }).click();
     await builtinRuleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
     await expect(builtinRuleRow).not.toContainText('有草稿');
@@ -1198,12 +1198,29 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     const savedRule = page.waitForResponse(
       (r) => r.url().endsWith('/api/v1/admin/ota/rules') && r.request().method() === 'POST',
     );
-    await dialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+    // 暂停保存请求，验证加载图标出现时按钮名称仍稳定，且明确标记忙碌状态。
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const ruleSaveRoute = '**/api/v1/admin/ota/rules';
+    await page.route(ruleSaveRoute, async (route) => {
+      if (route.request().method() === 'POST') await saveGate;
+      await route.continue();
+    });
+    try {
+      const save = dialog.getByRole('button', { name: '保存草稿', exact: true });
+      await save.click();
+      await expect(save).toHaveAttribute('aria-busy', 'true');
+    } finally {
+      releaseSave();
+    }
     expect((await savedRule).status()).toBe(201);
+    await page.unroute(ruleSaveRoute);
     const editedDialog = page.getByRole('dialog', { name: '编辑规则' });
     await expect(
       editedDialog.getByRole('button', { name: '保存草稿', exact: true }),
-    ).not.toHaveClass(/ant-btn-loading/);
+    ).toHaveAttribute('aria-busy', 'false');
     await editedDialog.getByRole('button', { name: '关闭', exact: true }).click();
     const ruleRow = page.getByRole('row').filter({ hasText: 'OTA浏览器规则' });
     await ruleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
@@ -1632,6 +1649,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     });
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await subscriber.getByRole('button', { name: /新建自定义卡片/ }).click();
     await subscriber.getByLabel('创作描述').fill('清晨的酒店庭院');
     await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -1892,6 +1910,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     expect(reference.expiresAt).toBeNull();
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await subscriber.getByRole('button', { name: /新建自定义卡片/ }).click();
     await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -2130,7 +2149,16 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       reason: '视图工厂验收测试收款',
     });
     await subscriber.goto(web + '/dashboard/visual-factory');
+    // 第 1 层仍是四张板块卡，点进板块才看到第 2 层的标签行与卡片墙。
     await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('factory-home-1440.png'),
+      fullPage: true,
+    });
+    await subscriber.getByRole('button', { name: /客房与空间/ }).click();
+    await expect(subscriber.locator('.vf-category-tabs > button')).toHaveCount(5);
+    await expect(subscriber.locator('.vf-category-tabs > button').first()).toHaveText('全部');
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(8);
     await expect
       .poll(() =>
         subscriber
@@ -2138,11 +2166,43 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
           .evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).naturalWidth > 0)),
       )
       .toBe(true);
+    await expect(subscriber.locator('.vf-card-price').first()).toContainText('积分 起');
     await subscriber.screenshot({
-      path: testInfo.outputPath('factory-home-1440.png'),
+      path: testInfo.outputPath('factory-board-1440.png'),
       fullPage: true,
     });
-    await subscriber.getByRole('button', { name: /客房与空间/ }).click();
+    const daylight = subscriber.getByRole('button', { name: /白天补光/ });
+    const beforeFrame = daylight.locator('.vf-card-before');
+    // 切换板块后鼠标可能正好位于新卡片上，先明确退出悬停再验证默认状态。
+    await subscriber.getByRole('heading', { name: '客房与空间', exact: true }).hover();
+    await expect(beforeFrame).toHaveCSS('opacity', '0');
+    await daylight.hover();
+    await expect(beforeFrame).toHaveCSS('opacity', '1');
+    await subscriber.getByRole('heading', { name: '客房与空间', exact: true }).hover();
+    await expect(beforeFrame).toHaveCSS('opacity', '0');
+    // 使用真实键盘导航触发 :focus-visible，鼠标操作后的脚本 focus 不代表键盘焦点。
+    await daylight.focus();
+    await subscriber.keyboard.press('Tab');
+    await subscriber.keyboard.press('Shift+Tab');
+    await expect(daylight).toBeFocused();
+    await expect(beforeFrame).toHaveCSS('opacity', '1');
+    await subscriber.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await subscriber.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await subscriber.screenshot({
+      path: testInfo.outputPath('factory-board-390.png'),
+      fullPage: true,
+    });
+    await subscriber.setViewportSize({ width: 1440, height: 900 });
+    await subscriber.locator('.vf-category-tabs').getByRole('button', { name: '外立面' }).click();
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(2);
+    await subscriber.locator('.vf-category-tabs').getByRole('button', { name: '客房' }).click();
+    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(3);
+    await subscriber.getByRole('button', { name: /白天补光/ }).click();
+    await expect(subscriber.getByLabel('补充要求')).toHaveValue(
+      '窗外过曝、室内发暗，把采光调均匀，家具布局不动',
+    );
     await expect(subscriber.getByRole('button', { name: /生成图片/ })).toBeDisabled();
     const png = await sharp({
       create: { width: 32, height: 64, channels: 3, background: '#2463cc' },
@@ -2298,7 +2358,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await page.getByRole('menuitem', { name: '创作模板', exact: true }).click();
     await expect(page.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
     await page
-      .getByLabel('场景提示词', { exact: true })
+      .getByLabel('卡片提示词', { exact: true })
       .fill('优化客房采光与细节，保持酒店实景摄影质感。');
     await page.getByRole('button', { name: '预览提示词', exact: true }).click();
     await expect(page.getByRole('heading', { name: '组装预览' })).toBeVisible();
@@ -2518,6 +2578,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     await expect.poll(() => interceptedModels).toBeGreaterThan(1);
     await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeVisible();
     await expect(page.getByLabel('生成模型')).toHaveCount(0);
+    // 第 1 层的四张板块卡是写死的，目录没回来时全部禁用，加载提示由上面的骨架承担。
     await expect(page.locator('.vf-scene-card:disabled')).toHaveCount(4);
   } finally {
     releaseModels();
@@ -2526,6 +2587,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   }
   await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeHidden();
   await page.getByRole('button', { name: /自由创作/ }).click();
+  await page.getByRole('button', { name: /新建自定义卡片/ }).click();
   await expect(page.getByLabel('生成模型')).toBeVisible();
   const referenceUpload = page.getByLabel('上传参考图', { exact: true });
   await expect(page.getByRole('button', { name: '上传图片', exact: true })).toBeVisible();
@@ -3540,6 +3602,16 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await expect(user.getByRole('textbox', { name: '宣传主题', exact: true })).toHaveValue(
       /使用真实客房照片/,
     );
+    const sourceQuery = new URL(user.url()).searchParams;
+    const sourceDescription = await user.getByLabel('宣传主题', { exact: true }).inputValue();
+    await user.getByLabel('图片用途').selectOption({ label: '品牌' });
+    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+    await expect(user).toHaveURL(/template=promo-brand/);
+    await user.reload();
+    await expect(user.getByLabel('图片用途').locator('option:checked')).toHaveText('品牌');
+    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+    expect(new URL(user.url()).searchParams.get('operation')).toBe(sourceQuery.get('operation'));
+    expect(new URL(user.url()).searchParams.get('idea')).toBe(sourceQuery.get('idea'));
     expect((await (await user.request.get(`${web}/api/v1/generations`)).json()).total).toBe(prior);
     await user.goto(`${web}/dashboard/operations?scene=video`);
     await user.getByLabel('创作主题').fill('晨光里的酒店周末');

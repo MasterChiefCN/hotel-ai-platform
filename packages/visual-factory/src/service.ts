@@ -5,19 +5,27 @@ import { GenerationEngine, type GenerationExtension } from '../../generation/src
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
-import type {
-  VisualCatalog,
-  VisualCreationPage,
-  VisualCreationView,
-  VisualForm,
-  VisualTemplateView,
-  AdminVisualTemplate,
+import {
+  visualCategoryName,
+  visualPlatformScenes,
+  visualDisplayConfig,
+  type AdminVisualTemplate,
+  type VisualCatalog,
+  type VisualCoverSlot,
+  type VisualCreationPage,
+  type VisualCreationView,
+  type VisualForm,
+  type VisualSavedCard,
+  type VisualTemplateView,
 } from '../../contracts/src/visual-factory';
+import { coverKey, prepareCardCover } from './covers';
 import {
   compileVisualPrompt,
   requiresReference,
+  retiredVisualTemplateKeys,
   visualConfigSchema,
   visualFormSchema,
+  visualSavedFormSchema,
   visualSubmitSchema,
   sceneSchema,
 } from './templates';
@@ -29,7 +37,11 @@ function read<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!q.success) fail('创作参数无效，请检查输入');
   return q.data;
 }
-function templateView(t: VisualTemplate, v: VisualTemplateVersion): VisualTemplateView {
+function templateView(
+  t: VisualTemplate,
+  v: VisualTemplateVersion,
+  covers?: Record<VisualCoverSlot, string | null>,
+): VisualTemplateView {
   const c = visualConfigSchema.parse(v.config);
   const config = {
     name: c.name,
@@ -43,12 +55,15 @@ function templateView(t: VisualTemplate, v: VisualTemplateVersion): VisualTempla
     id: t.id,
     key: t.key,
     scene,
+    category: visualCategoryName(scene, c.category),
     versionId: v.id,
     version: v.version,
     ...config,
     requiresReference: requiresReference(scene),
+    ...(covers ? { coverBeforeUrl: covers.before, coverAfterUrl: covers.after } : {}),
   };
 }
+type CoverRow = Pick<VisualTemplate, 'coverBeforeKey' | 'coverAfterKey'>;
 export class VisualFactory {
   constructor(readonly engine: GenerationEngine) {}
   get db() {
@@ -70,14 +85,43 @@ export class VisualFactory {
   }
   async catalog(): Promise<VisualCatalog> {
     const rows = await this.db.visualTemplate.findMany({
-      where: { enabled: true, currentVersionId: { not: null } },
+      where: {
+        enabled: true,
+        currentVersionId: { not: null },
+        key: { notIn: retiredVisualTemplateKeys },
+      },
       include: { currentVersion: true },
       orderBy: [{ sort: 'asc' }, { key: 'asc' }],
     });
+    const cover = await this.coverSigner(rows);
     return {
-      templates: rows.map((t) => templateView(t, t.currentVersion!)),
+      templates: rows.map((t) => templateView(t, t.currentVersion!, cover(t))),
       models: (await this.engine.models()).filter((m) => m.kind === 'image-generation'),
     };
+  }
+  /** 卡面图挂在头行、不进版本，所以每次读列表现签；一批卡片只取一次存储配置，返回按行取地址的函数。 */
+  private async coverSigner(
+    rows: CoverRow[],
+  ): Promise<(row: CoverRow) => Record<VisualCoverSlot, string | null>> {
+    const keys = [
+      ...new Set(rows.flatMap((r) => [r.coverBeforeKey, r.coverAfterKey]).filter((k) => !!k)),
+    ] as string[];
+    if (!keys.length) return () => ({ before: null, after: null });
+    const signed = new Map(
+      await Promise.all(
+        keys.map(async (key) => {
+          try {
+            return [key, await this.engine.storage.local.signedDownloadUrl(key, 300)] as const;
+          } catch {
+            return [key, null] as const;
+          }
+        }),
+      ),
+    );
+    return (row: CoverRow) => ({
+      before: row.coverBeforeKey ? (signed.get(row.coverBeforeKey) ?? null) : null,
+      after: row.coverAfterKey ? (signed.get(row.coverAfterKey) ?? null) : null,
+    });
   }
   private async thumbnail(userId: string, requestId: string) {
     const material = await this.db.material.findFirst({
@@ -200,7 +244,11 @@ export class VisualFactory {
           const head = await tx.visualTemplate.findUniqueOrThrow({
             where: { id: version.templateId },
           });
-          if (!head.enabled || head.currentVersionId !== source.templateVersionId)
+          if (
+            retiredVisualTemplateKeys.includes(head.key) ||
+            !head.enabled ||
+            head.currentVersionId !== source.templateVersionId
+          )
             fail('模板已更新或停用，请重新选择创作设置', 409);
 
           if (
@@ -334,7 +382,11 @@ export class VisualFactory {
           const head = await tx.visualTemplate.findUniqueOrThrow({
             where: { id: version.templateId },
           });
-          if (!head.enabled || head.currentVersionId !== version.id)
+          if (
+            retiredVisualTemplateKeys.includes(head.key) ||
+            !head.enabled ||
+            head.currentVersionId !== version.id
+          )
             fail('模板已更新或停用，请刷新并重新选择', 409);
           if (creationId && q.parentId) {
             const parent = await tx.visualRevision.findFirst({
@@ -442,11 +494,149 @@ export class VisualFactory {
     });
     return { message: '创作记录已删除' };
   }
+  async savedCards(userId: string): Promise<VisualSavedCard[]> {
+    const rows = await this.db.visualSavedCard.findMany({
+      where: { userId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      include: {
+        templateVersion: { include: { template: { include: { currentVersion: true } } } },
+      },
+    });
+    return rows.map((row) => {
+      const template = row.templateVersion.template;
+      const form = visualSavedFormSchema.parse(
+        JSON.parse(
+          decryptSecret(
+            row.encryptedForm,
+            this.engine.env.CHANNEL_ENCRYPTION_KEY,
+            'visual-saved-card:' + row.id + ':v1',
+          ),
+        ),
+      );
+      const live = template.currentVersion;
+      const config = live ? visualConfigSchema.parse(live.config) : null;
+      return {
+        id: row.id,
+        name: row.name,
+        revision: row.revision,
+        createdAt: row.createdAt.toISOString(),
+        available: template.enabled && !!live && !retiredVisualTemplateKeys.includes(template.key),
+        form: {
+          ...form,
+          templateVersionId: live?.id ?? form.templateVersionId,
+          style: config && !config.styles.includes(form.style) ? config.defaultStyle : form.style,
+          materialIds: [],
+          instruction: '',
+        },
+      };
+    });
+  }
+  async saveCard(userId: string, sessionId: string, body: unknown) {
+    const q = read(
+      z.object({ name: z.string().trim().min(1).max(80), form: visualSavedFormSchema }).strict(),
+      body,
+    );
+    if (!q.form.description.trim()) fail('请先填写创作描述');
+    const id = randomUUID();
+    const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
+    const encryptedForm = encryptSecret(
+      JSON.stringify(form),
+      this.engine.env.CHANNEL_ENCRYPTION_KEY,
+      'visual-saved-card:' + id + ':v1',
+    );
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
+      const version = await tx.visualTemplateVersion.findUnique({
+        where: { id: form.templateVersionId },
+        include: { template: true },
+      });
+      if (!version || version.template.scene !== 'free' || !version.template.enabled)
+        fail('请选择可用的自由创作模板', 409);
+      if (!visualConfigSchema.parse(version.config).styles.includes(form.style))
+        fail('所选风格不属于此模板');
+      await tx.visualSavedCard.create({
+        data: { id, userId, templateVersionId: version.id, name: q.name, encryptedForm },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'visual.card.created',
+          targetType: 'VisualSavedCard',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    return this.savedCards(userId);
+  }
+  async removeCard(userId: string, sessionId: string, id: string) {
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
+      const row = await tx.visualSavedCard.findFirst({ where: { id, userId } });
+      if (!row) fail('卡片不存在', 404);
+      await tx.visualSavedCard.delete({ where: { id: row.id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'visual.card.deleted',
+          targetType: 'VisualSavedCard',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    return this.savedCards(userId);
+  }
+  async adminCreate(userId: string, sessionId: string, body: unknown) {
+    const q = read(
+      z
+        .object({
+          id: z.uuid(),
+          scene: z.enum(visualPlatformScenes.map((s) => s.id)),
+          config: visualConfigSchema,
+        })
+        .strict(),
+      body,
+    );
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      const existing = await tx.visualTemplate.findUnique({ where: { id: q.id } });
+      if (existing) fail('卡片已创建，请刷新列表', 409);
+      const last = await tx.visualTemplate.findFirst({
+        where: { scene: q.scene },
+        orderBy: { sort: 'desc' },
+      });
+      await tx.visualTemplate.create({
+        data: {
+          id: q.id,
+          key: 'custom-' + q.id.replaceAll('-', ''),
+          scene: q.scene,
+          enabled: false,
+          sort: Math.min(1000, (last?.sort ?? -1) + 1),
+          draft: q.config as Prisma.InputJsonValue,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'visual.template.created',
+          targetType: 'VisualTemplate',
+          targetId: q.id,
+          detail: { scene: q.scene },
+        },
+      });
+    });
+    return this.adminTemplates();
+  }
   async adminTemplates(): Promise<AdminVisualTemplate[]> {
     const rows = await this.db.visualTemplate.findMany({
+      where: { key: { notIn: retiredVisualTemplateKeys }, scene: { not: 'free' } },
       include: { versions: { orderBy: { version: 'desc' } } },
       orderBy: [{ sort: 'asc' }, { key: 'asc' }],
     });
+    const cover = await this.coverSigner(rows);
     return rows.map((t) => ({
       id: t.id,
       key: t.key,
@@ -455,6 +645,8 @@ export class VisualFactory {
       sort: t.sort,
       revision: t.revision,
       draft: t.draft ? visualConfigSchema.parse(t.draft) : null,
+      currentVersionId: t.currentVersionId,
+      covers: cover(t),
       versions: t.versions.map((v) => ({
         id: v.id,
         version: v.version,
@@ -467,9 +659,10 @@ export class VisualFactory {
     userId: string,
     sessionId: string,
     id: string,
-    action: 'draft' | 'publish' | 'settings',
+    action: 'draft' | 'publish' | 'settings' | 'reorder',
     body: unknown,
   ) {
+    if (action === 'reorder') return this.adminReorder(userId, sessionId, id, body);
     const revision = z.number().int().positive();
     const q =
       action === 'draft'
@@ -487,7 +680,8 @@ export class VisualFactory {
         await this.engine.authorize(tx, userId, sessionId, true);
         await tx.$queryRaw`SELECT id FROM "VisualTemplate" WHERE id=${id}::uuid FOR UPDATE`;
         const head = await tx.visualTemplate.findUnique({ where: { id } });
-        if (!head) fail('模板不存在', 404);
+        if (!head || head.scene === 'free' || retiredVisualTemplateKeys.includes(head.key))
+          fail('模板不存在', 404);
         if (head.revision !== q.revision) fail('模板已变化，请刷新', 409);
         if (action === 'draft' && 'config' in q) {
           await tx.visualTemplate.update({
@@ -501,12 +695,20 @@ export class VisualFactory {
               .strict(),
             body,
           );
+          if (
+            settings.enabled &&
+            head.key.startsWith('custom-') &&
+            (!head.currentVersionId || !head.coverBeforeKey || !head.coverAfterKey)
+          )
+            fail('请先上传两张示例图并发布卡片，再启用', 409);
           await tx.visualTemplate.update({
             where: { id },
             data: { enabled: settings.enabled, sort: settings.sort, revision: { increment: 1 } },
           });
         } else {
           if (!head.draft) fail('请先保存模板草稿', 409);
+          if (head.key.startsWith('custom-') && (!head.coverBeforeKey || !head.coverAfterKey))
+            fail('请先上传修前和修后示例图，再发布', 409);
           const config = visualConfigSchema.parse(head.draft);
           if (config.defaultModelId) {
             const model = (await this.engine.models(tx)).find(
@@ -546,6 +748,125 @@ export class VisualFactory {
       },
       { timeout: 10000 },
     );
+    return this.adminTemplates();
+  }
+  private async adminReorder(userId: string, sessionId: string, id: string, body: unknown) {
+    const q = read(
+      z
+        .object({
+          revision: z.number().int().positive(),
+          targetId: z.uuid(),
+          targetRevision: z.number().int().positive(),
+        })
+        .strict(),
+      body,
+    );
+    await this.db.$transaction(
+      async (tx) => {
+        await this.engine.authorize(tx, userId, sessionId, true);
+        const head = await tx.visualTemplate.findUnique({ where: { id } });
+        if (!head || head.scene === 'free' || retiredVisualTemplateKeys.includes(head.key))
+          fail('模板不存在', 404);
+        // 整个场景按固定顺序加锁，一次提交完成排序，避免两次 PATCH 只成功一半。
+        await tx.$queryRaw`SELECT id FROM "VisualTemplate" WHERE scene=${head.scene} ORDER BY id FOR UPDATE`;
+        const rows = await tx.visualTemplate.findMany({
+          where: { scene: head.scene, key: { notIn: retiredVisualTemplateKeys } },
+          include: { versions: { orderBy: { version: 'desc' } } },
+          orderBy: [{ sort: 'asc' }, { key: 'asc' }],
+        });
+        const from = rows.findIndex((t) => t.id === id),
+          to = rows.findIndex((t) => t.id === q.targetId);
+        if (from < 0 || to < 0 || from === to) fail('请选择同一板块的相邻卡片');
+        if (rows[from]!.revision !== q.revision || rows[to]!.revision !== q.targetRevision)
+          fail('模板已变化，请刷新', 409);
+        const category = (t: (typeof rows)[number]) =>
+          visualCategoryName(
+            sceneSchema.parse(t.scene),
+            visualConfigSchema.parse(visualDisplayConfig(t)).category,
+          );
+        const group = category(rows[from]!);
+        if (
+          category(rows[to]!) !== group ||
+          rows.slice(Math.min(from, to) + 1, Math.max(from, to)).some((t) => category(t) === group)
+        )
+          fail('请选择同一板块的相邻卡片', 409);
+        [rows[from], rows[to]] = [rows[to]!, rows[from]!];
+        for (const [sort, row] of rows.entries()) {
+          if (row.sort !== sort)
+            await tx.visualTemplate.update({
+              where: { id: row.id },
+              data: { sort, revision: { increment: 1 } },
+            });
+        }
+        await tx.auditLog.create({
+          data: {
+            actorId: userId,
+            action: 'visual.template.reorder',
+            targetType: 'VisualTemplate',
+            targetId: id,
+            detail: { targetId: q.targetId },
+          },
+        });
+      },
+      { timeout: 10000 },
+    );
+    return this.adminTemplates();
+  }
+  /** 换卡面图：即时生效，不进版本序列，也不碰草稿。没有 bytes 就是清掉、回落到仓库内置图。 */
+  async adminCover(
+    userId: string,
+    sessionId: string,
+    id: string,
+    slot: VisualCoverSlot,
+    body: unknown,
+    bytes?: Buffer,
+  ) {
+    // multipart 的文本字段是字符串，所以这里按数字强制转换后再校验。
+    const q = read(z.object({ revision: z.coerce.number().int().positive() }).strict(), body);
+    const head = await this.db.visualTemplate.findUnique({ where: { id } });
+    if (!head || head.scene === 'free' || retiredVisualTemplateKeys.includes(head.key))
+      fail('模板不存在', 404);
+    if (head.revision !== q.revision) fail('模板已变化，请刷新', 409);
+    const store = this.engine.storage.local;
+    const cover = bytes ? await prepareCardCover(bytes) : null;
+    const key = cover ? coverKey(head.key, slot) : null;
+    if (cover && key) await store.put(key, cover.bytes, cover.contentType);
+    let previous: string | null = null;
+    try {
+      await this.db.$transaction(
+        async (tx) => {
+          await this.engine.authorize(tx, userId, sessionId, true);
+          await tx.$queryRaw`SELECT id FROM "VisualTemplate" WHERE id=${id}::uuid FOR UPDATE`;
+          const row = await tx.visualTemplate.findUniqueOrThrow({ where: { id } });
+          if (row.revision !== q.revision) fail('模板已变化，请刷新', 409);
+          if (!cover && row.key.startsWith('custom-') && row.enabled && row.currentVersionId)
+            fail('启用中的卡片须保留修前和修后图，请先停用再清除', 409);
+          previous = slot === 'before' ? row.coverBeforeKey : row.coverAfterKey;
+          await tx.visualTemplate.update({
+            where: { id },
+            data:
+              slot === 'before'
+                ? { coverBeforeKey: key, revision: { increment: 1 } }
+                : { coverAfterKey: key, revision: { increment: 1 } },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId: userId,
+              action: 'visual.template.cover',
+              targetType: 'VisualTemplate',
+              targetId: id,
+              detail: { slot, cleared: !cover, sha256: cover?.sha256 ?? null },
+            },
+          });
+        },
+        { timeout: 10000 },
+      );
+    } catch (error) {
+      if (key) await store.delete(key).catch(() => undefined);
+      throw error;
+    }
+    // 指针已提交后再删旧图；清理失败不把已成功的配置更新伪装成失败。
+    if (previous) await store.delete(previous).catch(() => undefined);
     return this.adminTemplates();
   }
   preview(body: unknown) {

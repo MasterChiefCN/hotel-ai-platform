@@ -47,3 +47,34 @@ export async function waitForProxies(urls: string[], timeoutMs = 30000, interval
   }
   if (pending.size) throw new Error(`Proxy readiness timed out: ${[...pending].join(', ')}`);
 }
+
+// 部署探针只提交一次任务；读取持久化状态，避免把丢失完成通知误判为 Worker 失败。
+export async function waitForJobResult<T>(
+  read: () => Promise<{ state: string; result?: T; failedReason?: string }>,
+  timeoutMs = 20000,
+  intervalMs = 200,
+): Promise<T | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  let state = 'unknown';
+  const timedOut = () => new Error(`Worker probe timed out (last state: ${state})`);
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(timedOut()), timeoutMs);
+  });
+  async function poll() {
+    while (Date.now() < deadline) {
+      const current = await read();
+      state = current.state;
+      if (state === 'completed') return current.result;
+      if (state === 'failed') throw new Error(`Worker probe failed: ${current.failedReason ?? ''}`);
+      if (state === 'missing') throw new Error('Worker probe job is missing');
+      if (Date.now() < deadline) await delay(Math.min(intervalMs, deadline - Date.now()));
+    }
+    throw timedOut();
+  }
+  try {
+    return await Promise.race([poll(), timeout]);
+  } finally {
+    clearTimeout(timer!);
+  }
+}

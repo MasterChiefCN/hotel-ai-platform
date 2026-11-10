@@ -57,6 +57,7 @@ model User {
   sessions           Session[]
   requests           AiRequest[]
   visualCreations    VisualCreation[]
+  visualSavedCards   VisualSavedCard[]
   operationCreations OperationCreation[]
   otaCreations       OtaCreation[]
   operationProfile   OperationsProfile?
@@ -521,6 +522,8 @@ model VisualTemplate {
   sort             Int                     @default(0)
   revision         Int                     @default(1)
   draft            Json?
+  coverBeforeKey   String?                 @db.VarChar(200)
+  coverAfterKey    String?                 @db.VarChar(200)
   currentVersionId String?                 @unique @db.Uuid
   currentVersion   VisualTemplateVersion?  @relation("PublishedTemplate", fields: [currentVersionId, id], references: [id, templateId], onDelete: Restrict)
   versions         VisualTemplateVersion[] @relation("TemplateVersions")
@@ -537,9 +540,25 @@ model VisualTemplateVersion {
   template   VisualTemplate   @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Restrict)
   published  VisualTemplate?  @relation("PublishedTemplate")
   revisions  VisualRevision[]
+  savedCards VisualSavedCard[]
 
   @@unique([templateId, version])
   @@unique([id, templateId])
+}
+
+model VisualSavedCard {
+  id                String                @id @default(uuid()) @db.Uuid
+  userId            String                @db.Uuid
+  templateVersionId String                @db.Uuid
+  name              String                @db.VarChar(80)
+  encryptedForm     String
+  revision          Int                   @default(1)
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  templateVersion   VisualTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
 }
 
 model VisualCreation {

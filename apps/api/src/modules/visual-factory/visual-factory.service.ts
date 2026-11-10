@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { GenerationService } from '../generation/generation.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
+import type { VisualCoverSlot } from '../../../../../packages/contracts/src/visual-factory';
 import { VisualFactory } from '../../../../../packages/visual-factory/src/service';
 @Injectable()
 export class VisualFactoryService {
@@ -18,10 +19,22 @@ export class VisualFactoryService {
   async admin(
     req: AuthRequest,
     id: string,
-    action: 'draft' | 'publish' | 'settings',
+    action: 'draft' | 'publish' | 'settings' | 'reorder',
     body: unknown,
   ) {
     await this.security.limit('visual-config', req.identity.user.id, 60, 3600);
     return this.factory.adminWrite(req.identity.user.id, req.identity.session.id, id, action, body);
+  }
+  // 卡面图即时生效，和草稿/发布共用同一份限流与模板行锁。
+  async cover(req: AuthRequest, id: string, slot: VisualCoverSlot, body: unknown, bytes?: Buffer) {
+    await this.security.limit('visual-config', req.identity.user.id, 60, 3600);
+    return this.factory.adminCover(
+      req.identity.user.id,
+      req.identity.session.id,
+      id,
+      slot,
+      body,
+      bytes,
+    );
   }
 }

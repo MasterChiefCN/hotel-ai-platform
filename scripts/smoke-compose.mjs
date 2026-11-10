@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { Queue, QueueEvents } from 'bullmq';
+import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { LocalObjectStore } from '../dist/packages/storage/src/index.js';
-import { waitForProxies } from '../dist/packages/deployment/src/index.js';
+import { waitForJobResult, waitForProxies } from '../dist/packages/deployment/src/index.js';
 
 await waitForProxies([
   'http://web:3000/api/v1/health/ready',
@@ -71,20 +71,22 @@ for (const url of [
 
 const connection = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: null });
 connection.on('error', () => console.error('Smoke test Redis connection failed.'));
-const eventsConnection = connection.duplicate();
 const queue = new Queue('hotel-maintenance', { connection });
-const events = new QueueEvents('hotel-maintenance', { connection: eventsConnection });
 let job;
 try {
-  await events.waitUntilReady();
   job = await queue.add('heartbeat', { kind: 'heartbeat' }, { jobId: `smoke-${randomUUID()}` });
-  const result = await job.waitUntilFinished(events, 20000);
+  const result = await waitForJobResult(async () => {
+    const state = await job.getState();
+    if (state !== 'completed' && state !== 'failed') return { state };
+    // 完成后重新读取，不能使用提交任务时缓存的 returnvalue。
+    const finished = await queue.getJob(job.id);
+    if (!finished) return { state: 'missing' };
+    return { state, result: finished.returnvalue, failedReason: finished.failedReason };
+  });
   assert.deepEqual(result, { status: 'ok' });
   console.log('Compose Redis → BullMQ → Worker round trip passed.');
 } finally {
   if (job) await job.remove();
-  await events.close();
   await queue.close();
   connection.disconnect();
-  eventsConnection.disconnect();
 }

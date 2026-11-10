@@ -538,7 +538,13 @@ export default function OtaAdmin() {
         footer={
           <Space>
             <Button onClick={() => setRuleId(undefined)}>关闭</Button>
-            <Button type="primary" loading={busy} onClick={() => void action(saveRule)}>
+            <Button
+              type="primary"
+              aria-label="保存草稿"
+              aria-busy={busy}
+              loading={busy}
+              onClick={() => void action(saveRule)}
+            >
               保存草稿
             </Button>
           </Space>
