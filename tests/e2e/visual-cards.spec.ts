@@ -122,6 +122,20 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(
       manager.getByText('卡片草稿与两张示例图已保存，发布后启用', { exact: true }),
     ).toBeVisible();
+    const draftCard = manager
+      .locator('.visual-template-item')
+      .filter({ hasText: '浏览器新建动作' });
+    const meetingCards = manager
+      .locator('.visual-template-cluster')
+      .filter({ has: draftCard })
+      .locator('.visual-template-item strong');
+    await expect(meetingCards).toHaveText(['桌面清空', '白天换夜景', '浏览器新建动作']);
+    await manager.getByRole('button', { name: '上移', exact: true }).click();
+    await expect(meetingCards).toHaveText(['桌面清空', '浏览器新建动作', '白天换夜景']);
+    await manager.locator('.visual-template-item').filter({ hasText: '白天换夜景' }).click();
+    await manager.getByRole('button', { name: '上移', exact: true }).click();
+    await expect(meetingCards).toHaveText(['桌面清空', '白天换夜景', '浏览器新建动作']);
+    await draftCard.click();
     await manager.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
     await expect(manager.getByText('新版本已发布', { exact: true })).toBeVisible();
     await manager.getByRole('switch', { name: '启用此卡片' }).click();
@@ -132,6 +146,22 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(manager.getByText('模板已启用', { exact: true })).toBeVisible();
     await user.goto(web + '/dashboard/visual-factory?board=room');
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(9);
+    await user.getByRole('button', { name: /白天补光/ }).click();
+    await user.getByLabel('图片用途').selectOption({ label: '床品铺平' });
+    await expect(user.getByLabel('补充要求')).toHaveValue(
+      '床品有褶皱和压痕，铺平整，房间其他细节不动',
+    );
+    await expect(user).toHaveURL(/template=room-bedding/);
+    await user.reload();
+    await expect(user.getByLabel('图片用途').locator('option:checked')).toHaveText('床品铺平');
+    await expect(user.getByLabel('补充要求')).toHaveValue(
+      '床品有褶皱和压痕，铺平整，房间其他细节不动',
+    );
+    await user.getByLabel('补充要求').fill('保留我自己填写的要求');
+    await user.getByLabel('图片用途').selectOption({ label: '白天补光' });
+    await expect(user.getByLabel('补充要求')).toHaveValue('保留我自己填写的要求');
+    await expect(user).toHaveURL(/template=room-daylight/);
+    await user.goto(web + '/dashboard/visual-factory?board=room');
     await user.getByRole('button', { name: /浏览器新建动作/ }).click();
     await expect(user.getByLabel('补充要求')).toHaveValue('调整会议室桌面光线');
     await user.goto(web + '/dashboard/visual-factory?board=free');

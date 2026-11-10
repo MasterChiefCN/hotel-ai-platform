@@ -3602,6 +3602,16 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await expect(user.getByRole('textbox', { name: '宣传主题', exact: true })).toHaveValue(
       /使用真实客房照片/,
     );
+    const sourceQuery = new URL(user.url()).searchParams;
+    const sourceDescription = await user.getByLabel('宣传主题', { exact: true }).inputValue();
+    await user.getByLabel('图片用途').selectOption({ label: '品牌' });
+    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+    await expect(user).toHaveURL(/template=promo-brand/);
+    await user.reload();
+    await expect(user.getByLabel('图片用途').locator('option:checked')).toHaveText('品牌');
+    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+    expect(new URL(user.url()).searchParams.get('operation')).toBe(sourceQuery.get('operation'));
+    expect(new URL(user.url()).searchParams.get('idea')).toBe(sourceQuery.get('idea'));
     expect((await (await user.request.get(`${web}/api/v1/generations`)).json()).total).toBe(prior);
     await user.goto(`${web}/dashboard/operations?scene=video`);
     await user.getByLabel('创作主题').fill('晨光里的酒店周末');

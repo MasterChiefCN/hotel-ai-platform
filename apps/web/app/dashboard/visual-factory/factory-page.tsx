@@ -303,6 +303,9 @@ export default function FactoryPage() {
   }
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
+    const pick = q.get('template')
+      ? c.templates.find((t) => t.key === q.get('template'))
+      : undefined;
     if (q.get('card')) {
       const token = ++serial.current;
       try {
@@ -319,7 +322,8 @@ export default function FactoryPage() {
     }
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     if (q.get('operation')) {
-      start('promo', c);
+      const target = pick?.scene === 'promo' ? pick : c.templates.find((t) => t.scene === 'promo');
+      start('promo', c, undefined, target);
       const version = serial.current;
       try {
         const source = await api<OperationBrief>(
@@ -328,7 +332,6 @@ export default function FactoryPage() {
             '/brief?idea=' +
             encodeURIComponent(q.get('idea') ?? '0'),
         );
-        const target = c.templates.find((t) => t.scene === 'promo');
         if (!target) throw new Error('营销宣传模板已停用，请先启用模板');
         const model = c.models.find(
           (m) =>
@@ -373,8 +376,7 @@ export default function FactoryPage() {
       return;
     }
     const s = q.get('scene'),
-      b = q.get('board'),
-      pick = q.get('template') ? c.templates.find((t) => t.key === q.get('template')) : undefined;
+      b = q.get('board');
     if (pick) start(pick.scene, c, undefined, pick);
     else if (visualScenes.some((v) => v.id === s)) start(s as VisualScene, c);
     else {
@@ -907,7 +909,17 @@ export default function FactoryPage() {
                         disabled={refining}
                         onChange={(e) => {
                           const t = catalog!.templates.find((t) => t.versionId === e.target.value)!;
-                          update({ templateVersionId: t.versionId, style: t.defaultStyle });
+                          update({
+                            templateVersionId: t.versionId,
+                            style: t.defaultStyle,
+                            description:
+                              form.description === template?.description
+                                ? t.description
+                                : form.description,
+                          });
+                          const query = new URLSearchParams(window.location.search);
+                          query.set('template', t.key);
+                          url(query.toString());
                         }}
                       >
                         {!catalog?.templates.some((t) => t.versionId === form.templateVersionId) &&

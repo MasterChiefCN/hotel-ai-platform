@@ -59,13 +59,8 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
           name: s.name,
           count: rows.length,
           enabled: rows.filter((t) => t.enabled).length,
-          clusters: clusters.map((c) => ({
-            // 没有生效版本的卡在前台墙上根本不出现，所以沉到小标题末尾，不混在中间。
-            ...c,
-            items: c.items
-              .filter((t) => liveVersion(t))
-              .concat(c.items.filter((t) => !liveVersion(t))),
-          })),
+          // 草稿也保留服务端的排序，确保上下移动的相邻项与后端校验一致。
+          clusters,
         };
       })
       .filter((g) => g.clusters.length),
