@@ -150,6 +150,7 @@ export interface OperationForm {
   templateVersionId: string;
   modelId: string;
   facts: string;
+  preferences?: string[];
   style: string;
   length: string;
   platform: string;

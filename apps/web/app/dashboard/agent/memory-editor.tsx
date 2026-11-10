@@ -1,4 +1,5 @@
 'use client';
+import './memory-editor.css';
 import { useEffect, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { AgentMemoryView } from '../../../../../packages/contracts/src/agent';
@@ -9,7 +10,7 @@ import { asReference } from '../../../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 export default function MemoryEditor({
-  value,
+  value: initialValue,
   onClose,
   onSaved,
 }: {
@@ -17,6 +18,8 @@ export default function MemoryEditor({
   onClose(): void;
   onSaved(v: AgentMemoryView): void;
 }) {
+  // 编辑期间固定字段和版本，后台刷新不能给旧输入换上新版本号。
+  const [value] = useState(initialValue);
   const [groups, setGroups] = useState(['', '', '']);
   const [extra, setExtra] = useState(value.facts),
     [preferences, setPreferences] = useState(value.preferences.join('\n')),
@@ -85,7 +88,7 @@ export default function MemoryEditor({
     >
       <h2>酒店资料与偏好</h2>
       <p className="muted">
-        告诉助手酒店的位置、特色和客群，仅在智能助手中使用。所有项目均可留空。
+        酒店资料和创作偏好由智能助手与运营策划共用，在任一页面修改都会同步生效。所有项目均可留空。
       </p>
       {error && <ErrorNotice message={error} />}
       <section className="agent-logo-editor" aria-label="酒店 Logo 设置">

@@ -130,6 +130,7 @@ export default function AgentWorkspace() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [loadingMemory, setLoadingMemory] = useState(false);
   const [editor, setEditor] = useState(false),
     [target, setTarget] = useState(savedView.current.target),
     [selectedId, setSelectedId] = useState(savedView.current.selectedId),
@@ -204,6 +205,21 @@ export default function AgentWorkspace() {
     window.history.pushState({}, '', id ? '?task=' + encodeURIComponent(id) : '/dashboard/agent');
     switchTask(id);
     if (!id) requestAnimationFrame(() => input.current?.focus());
+  }
+  async function openMemory() {
+    if (loadingMemory) return;
+    setLoadingMemory(true);
+    try {
+      const current = await api<AgentMemoryView>('/agent/memory');
+      if (alive.current) {
+        setMemory(current);
+        setEditor(true);
+      }
+    } catch (e) {
+      if (alive.current) setError(messageOf(e));
+    } finally {
+      if (alive.current) setLoadingMemory(false);
+    }
   }
   useEffect(() => {
     latestView.current = {
@@ -589,8 +605,8 @@ export default function AgentWorkspace() {
         </div>
         <button
           className="text-button agent-memory-trigger"
-          onClick={() => setEditor(true)}
-          disabled={!memory}
+          onClick={() => void openMemory()}
+          disabled={!memory || loadingMemory}
         >
           <Icon name="document" size={17} />
           酒店资料与偏好
@@ -944,7 +960,7 @@ export default function AgentWorkspace() {
                       <h3>让助手更了解你的酒店</h3>
                       <p>补充位置、特色与客群，创作时会自动参考。</p>
                     </div>
-                    <button className="text-button" onClick={() => setEditor(true)}>
+                    <button className="text-button" onClick={() => void openMemory()}>
                       完善酒店资料
                     </button>
                     <button

@@ -199,7 +199,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     expect(saved.revision).toBe(1);
     expect((await other.get('/api/v1/operations/profile')).body.facts).toBe('');
     expect(
-      (await f.database.operationsProfile.findUniqueOrThrow({ where: { userId } })).encryptedFacts,
+      (await f.database.agentMemory.findUniqueOrThrow({ where: { userId } })).encryptedFacts,
     ).not.toContain('双早');
     await write(user, '/operations/profile', { facts: '过期修改', revision: 0 }, 409, 'patch');
   });
@@ -277,7 +277,9 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       200,
       'patch',
     );
-    expect((await detail(first.creationId)).revisions[0]!.form.facts).toContain('示例客房');
+    expect((await detail(first.creationId)).revisions[0]!.form.facts).toBe('含双早，不含接送。');
+    const replay = (await write(user, '/operations/creations', original)).body;
+    expect(replay.generation.id).toBe(first.generation.id);
   });
   it('基于选定版本继续调整与分镜分别创建新请求，页面查询不隐含生成', async () => {
     const first = works.get('video')!,

@@ -15,7 +15,6 @@ import {
   type OperationsCatalog,
   type OperationCreation,
   type OperationPage,
-  type OperationsProfile,
   type OperationOutput,
   type OperationRevision,
   type OperationNode,
@@ -30,6 +29,8 @@ import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
 import OperationContent from './content';
+import MemoryEditor from '../agent/memory-editor';
+import type { AgentMemoryView } from '../../../../../packages/contracts/src/agent';
 const empty: OperationForm = {
   templateVersionId: '',
   modelId: '',
@@ -85,9 +86,15 @@ export default function OperationsPage() {
   const { refresh, summary } = useDashboard();
   const [catalog, setCatalog] = useState<OperationsCatalog>(),
     [rail, setRail] = useState<MarketingNode[]>(),
-    [profile, setProfile] = useState<OperationsProfile>({ facts: '', revision: 0 }),
-    [profileOpen, setProfileOpen] = useState(false),
-    [profileFacts, setProfileFacts] = useState('');
+    [profile, setProfile] = useState<AgentMemoryView>({
+      facts: '',
+      preferences: [],
+      revision: 0,
+      profileRevision: 0,
+      logoMaterialId: null,
+      onboardingDismissed: false,
+    }),
+    [profileOpen, setProfileOpen] = useState(false);
   const [scene, setScene] = useState<OperationScene>(),
     [form, setForm] = useState<OperationForm>(empty),
     [work, setWork] = useState<OperationCreation>(),
@@ -283,7 +290,7 @@ export default function OperationsPage() {
     const token = ++bootstrap.current;
     void Promise.all([
       api<OperationsCatalog>('/operations/templates'),
-      api<OperationsProfile>('/operations/profile'),
+      api<AgentMemoryView>('/agent/memory'),
     ])
       .then(([c, p]) => {
         if (!alive.current || token !== bootstrap.current) return;
@@ -490,12 +497,15 @@ export default function OperationsPage() {
           <button
             className="button outline"
             disabled={busy}
-            onClick={() => {
-              setProfileFacts(profile.facts);
-              setProfileOpen(true);
-            }}
+            onClick={() =>
+              void action(async () => {
+                const current = await api<AgentMemoryView>('/agent/memory');
+                setProfile(current);
+                setProfileOpen(true);
+              })
+            }
           >
-            常用资料
+            酒店资料与偏好
           </button>
           <button
             className="button outline"
@@ -776,9 +786,9 @@ export default function OperationsPage() {
             <section className="panel operation-settings">
               <h2>{work ? '下一版创作设置' : '创作设置'}</h2>
               <p className="operation-settings-note">
-                {profile.facts
-                  ? '内容基于常用资料生成，资料没写的不编。'
-                  : '还没有填写常用资料，点右上角的「常用资料」补充。'}
+                {profile.facts || profile.preferences.length
+                  ? '内容基于酒店资料与偏好生成，资料没写的不编。'
+                  : '还没有填写酒店资料，点右上角的「酒店资料与偏好」补充。'}
               </p>
               {!template ? (
                 <p>此场景已停用，仍可查看和编辑历史内容。</p>
@@ -1193,38 +1203,16 @@ export default function OperationsPage() {
         </>
       )}
       {profileOpen && (
-        <Modal title="常用资料" busy={busy} onClose={() => setProfileOpen(false)}>
-          <h2>常用资料</h2>
-          <p className="muted">保存一次，之后每次创作都直接使用。</p>
-          <label>
-            酒店资料
-            <textarea
-              rows={8}
-              maxLength={1600}
-              value={profileFacts}
-              disabled={busy}
-              onChange={(e) => setProfileFacts(e.target.value)}
-            />
-          </label>
-          <button
-            className="button full-width"
-            disabled={busy}
-            onClick={() =>
-              void action(async () => {
-                const p = await api<OperationsProfile>('/operations/profile', 'PATCH', {
-                  facts: profileFacts,
-                  revision: profile.revision,
-                });
-                invalidate();
-                setProfile(p);
-                setProfileOpen(false);
-                setNotice('常用资料已保存');
-              })
-            }
-          >
-            保存资料
-          </button>
-        </Modal>
+        <MemoryEditor
+          value={profile}
+          onClose={() => setProfileOpen(false)}
+          onSaved={(current) => {
+            invalidate();
+            setProfile(current);
+            setProfileOpen(false);
+            setNotice('酒店资料与创作偏好已保存');
+          }}
+        />
       )}
       {rename && work && (
         <Modal title="重命名创作" busy={busy} onClose={() => setRename(false)}>

@@ -143,7 +143,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     await f?.close();
     await u?.close();
   });
-  it('首次引导可跳过；助手与运营资料隔离、版本检查和免费表单', async () => {
+  it('助手与运营共用资料、用户隔离、版本检查和免费表单', async () => {
     await write(
       user,
       '/operations/profile',
@@ -152,9 +152,9 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       200,
     );
     const m = (await user.get('/api/v1/agent/memory').expect(200)).body as AgentMemoryView;
-    expect(m.facts).toBe('');
-    expect(m.profileRevision).toBe(0);
-    expect(m.onboardingDismissed).toBe(false);
+    expect(m.facts).toBe('运营常用资料：深圳商务酒店');
+    expect(m.profileRevision).toBe(1);
+    expect(m.onboardingDismissed).toBe(true);
     const n = (
       await write(
         user,
@@ -170,8 +170,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       )
     ).body;
     expect((await user.get('/api/v1/operations/profile')).body).toEqual({
-      facts: '运营常用资料：深圳商务酒店',
-      revision: 1,
+      facts: '杭州精品酒店，有庭院',
+      revision: 2,
     });
     expect(
       (await f.database.agentMemory.findUniqueOrThrow({ where: { userId } })).encryptedFacts,
@@ -179,7 +179,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(u.state.calls).toHaveLength(0);
     await write(user, '/agent/memory', { ...m, onboardingDismissed: true }, 'patch', 409);
     expect((await other.get('/api/v1/agent/memory')).body.facts).toBe('');
-    expect(n.revision).toBe(1);
+    expect(n.revision).toBe(m.revision + 1);
+    expect(await f.database.operationsProfile.count({ where: { userId } })).toBe(0);
     await user.get('/api/v1/admin/agent/settings').expect(403);
   });
   it('真实Pi执行工具循环，文案和配图复用现有作品与积分', async () => {
@@ -239,7 +240,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(await f.database.creditLedger.count({ where: { userId, kind: 'SETTLE' } })).toBe(6);
     await other.get('/api/v1/agent/tasks/' + task.id).expect(404);
   });
-  it('独立运营及图片首版/调整请求不携带助手资料或偏好', async () => {
+  it('运营首版和调整使用共享资料及偏好，独立图片保持只使用本次表单', async () => {
     const memory = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
     const templates = (await user.get('/api/v1/operations/templates')).body.templates;
     const t = templates.find((v: { scene: string }) => v.scene === 'free');
@@ -268,8 +269,9 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       })
     ).body;
     await write(user, '/generations/' + op.generation.id + '/stream', {}, 'post', 200);
-    assertIsolated(u.state.calls.at(-1)!.body);
-    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(operationForm.facts);
+    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(memory.facts);
+    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(memory.preferences[0]);
+    expect(JSON.stringify(u.state.calls.at(-1)!.body)).not.toContain(operationForm.facts);
     const refined = (
       await write(user, '/operations/creations/' + op.creationId + '/revisions', {
         idempotencyKey: randomUUID(),
@@ -280,7 +282,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       })
     ).body;
     await write(user, '/generations/' + refined.generation.id + '/stream', {}, 'post', 200);
-    assertIsolated(u.state.calls.at(-1)!.body);
+    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(memory.facts);
+    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(memory.preferences[0]);
     const visualTemplates = (await user.get('/api/v1/visual-factory/templates')).body.templates;
     const v = visualTemplates.find((v: { scene: string }) => v.scene === 'free');
     const form = {
@@ -313,7 +316,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     assertIsolated(u.state.calls.at(-1)!.body);
     expect((await user.get('/api/v1/agent/memory')).body).toEqual(memory);
   });
-  it('修改运营常用资料不会改变助手快照或中止排队任务', async () => {
+  it('从运营入口修改共享资料会更新助手版本并停止使用旧资料的排队任务', async () => {
     const memory = (await user.get('/api/v1/agent/memory')).body;
     const pending = (
       await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '查看我的资料' })
@@ -326,13 +329,16 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       'patch',
       200,
     );
-    expect((await user.get('/api/v1/agent/memory')).body).toEqual(memory);
+    const next = (await user.get('/api/v1/agent/memory')).body;
+    expect(next.facts).toBe('运营更新：北京会议酒店');
+    expect(next.preferences).toEqual(memory.preferences);
+    expect(next.revision).toBe(memory.revision + 1);
+    const beforeCalls = u.state.calls.length;
     await a.runner.process(pending.runs[0]!.id);
     const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: pending.runs[0]!.id } });
-    expect(run.status).toBe('SUCCEEDED');
-    expect(run.stopRequested).toBe(false);
-    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(memory.facts);
-    expect(JSON.stringify(u.state.calls.at(-1)!.body)).not.toContain('北京会议酒店');
+    expect(run.status).toBe('STOPPED');
+    expect(run.stopRequested).toBe(true);
+    expect(u.state.calls).toHaveLength(beforeCalls);
   });
   it('仅改文案不产生图片调用；定向版本追加', async () => {
     const target = task.artifacts.find((v) => v.operation)!;
@@ -370,7 +376,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const planning = u.state.calls
       .filter((c) => Array.isArray((c.body as { tools?: unknown })?.tools))
       .at(-1)!;
-    expect(JSON.stringify(planning.body)).toContain('一张周末亲子宣传图，不写价格');
+    expect(JSON.stringify(planning.body)).not.toContain('一张周末亲子宣传图，不写价格');
+    expect(JSON.stringify(planning.body)).toContain('北京会议酒店');
   });
   it('删除记忆后新任务不注入旧资料；清空不删除已有成果', async () => {
     const m = (await user.get('/api/v1/agent/memory')).body;

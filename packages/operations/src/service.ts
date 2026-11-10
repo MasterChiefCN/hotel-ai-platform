@@ -5,6 +5,7 @@ import { GenerationEngine, type GenerationExtension } from '../../generation/src
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
+import { HotelProfile } from '../../agent/src/memory';
 import { readOperationsProfile } from './profile';
 import type {
   AdminOperationTemplate,
@@ -137,27 +138,17 @@ export class Operations {
     };
   }
   async profile(userId: string): Promise<OperationsProfile> {
-    return readOperationsProfile(this.db, this.engine.env.CHANNEL_ENCRYPTION_KEY, userId);
+    return readOperationsProfile(this.engine, userId);
   }
   async saveProfile(userId: string, sessionId: string, body: unknown) {
     const q = read(
       z.object({ facts: z.string().trim().max(1600), revision: z.number().int().min(0) }).strict(),
       body,
     );
-    await this.db.$transaction(async (tx) => {
-      await this.engine.authorize(tx, userId, sessionId);
-      await lockAccount(tx, userId);
-      const p = await tx.operationsProfile.findUnique({ where: { userId } });
-      if ((p?.revision ?? 0) !== q.revision) fail('常用资料已变化，请刷新', 409);
-      await tx.operationsProfile.upsert({
-        where: { userId },
-        create: { userId, encryptedFacts: this.encode('profile:' + userId, q.facts) },
-        update: {
-          encryptedFacts: this.encode('profile:' + userId, q.facts),
-          revision: { increment: 1 },
-        },
-      });
-    });
+    const shared = new HotelProfile(this.engine);
+    const memory = await shared.read(userId);
+    if (memory.profileRevision !== q.revision) fail('酒店资料已变化，请刷新', 409);
+    await shared.save(userId, sessionId, { ...memory, facts: q.facts });
     return this.profile(userId);
   }
   async detail(userId: string, id: string): Promise<OperationCreation> {
@@ -370,10 +361,19 @@ export class Operations {
         (parent.generation && parent.generation.status !== 'SUCCEEDED'))
     )
       fail('基准版本尚未完成或用途不匹配', 409);
+    // 重复提交沿用原请求的资料快照；新提交读取共享资料，不信任旧页面缓存。
+    const previous = await this.db.operationRevision.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
+    });
+    const memory = previous ? null : await new HotelProfile(this.engine).read(userId);
+    const profileForm = previous
+      ? snapshotSchema.parse(this.decode(previous.id, previous.encryptedSnapshot)).form
+      : { facts: memory!.facts, preferences: memory!.preferences };
+    const form = { ...q.form, facts: profileForm.facts, preferences: profileForm.preferences };
     const prompt = compileOperationPrompt(
       scene,
       config,
-      q.form,
+      form,
       q.action === 'refine' && parent?.output?.shots.length ? 'storyboard' : q.action,
       q.instruction,
       parent ? baseText(parent.output, parent.rawText) : '',
@@ -411,6 +411,14 @@ export class Operations {
           .digest('hex'),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
+          if (memory) {
+            const current = await new HotelProfile(this.engine).read(userId, tx);
+            if (
+              current.revision !== memory.revision ||
+              current.profileRevision !== memory.profileRevision
+            )
+              fail('酒店资料已变化，请重新提交', 409);
+          }
           const occupied = await tx.operationRevision.findUnique({
             where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
           });
@@ -454,7 +462,7 @@ export class Operations {
               source: 'AI',
               action: q.action,
               encryptedSnapshot: this.encode(rid, {
-                form: q.form,
+                form,
                 instruction: q.instruction,
                 output: null,
               }),

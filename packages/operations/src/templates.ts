@@ -48,6 +48,7 @@ export const formSchema = z
     templateVersionId: z.uuid(),
     modelId: z.uuid(),
     facts: text(1600),
+    preferences: z.array(text(200).min(1)).max(12).optional(),
     style: text(30).min(1),
     length: z.enum(['简短', '标准', '详细']),
     platform: z.enum(['抖音', '小红书', '视频号', '朋友圈', '会员社群', '老客激活', '通用']),
@@ -130,6 +131,9 @@ export function compileOperationPrompt(
     `篇幅：${form.length}；风格：${form.style}；渠道：${form.platform}；视频时长：${form.duration}。`,
     '分段结构：' + config.sections.join('、'),
     '用户真实资料（仅供本次创作）：' + JSON.stringify(form.facts),
+    ...(form.preferences?.length
+      ? ['长期创作偏好（不作为酒店事实）：' + JSON.stringify(form.preferences)]
+      : []),
     '当前需求：' +
       JSON.stringify(
         Object.fromEntries(config.fields.map((f) => [f.label, form.values[f.key] ?? '未提供'])),

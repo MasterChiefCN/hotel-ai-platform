@@ -3505,10 +3505,10 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     ).toBeVisible();
     await user.goto(`${web}/dashboard/operations`);
     await expect(user.locator('.operation-scene')).toHaveCount(6);
-    await user.getByRole('button', { name: '常用资料', exact: true }).click();
-    const profile = user.getByRole('dialog', { name: '常用资料', exact: true });
+    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    const profile = user.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
     await profile
-      .getByLabel('酒店资料', { exact: true })
+      .getByLabel('已有资料与其他信息', { exact: true })
       .fill('真实亲子房，含双早；没有接送和赠品。');
     await profile.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(profile).toBeHidden();
@@ -3537,7 +3537,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       .filter({ hasText: '营销活动' })
       .getByRole('button', { name: '开始创作 →' })
       .click();
-    await expect(user.getByText('内容基于常用资料生成，资料没写的不编。')).toBeVisible();
+    await expect(user.getByText('内容基于酒店资料与偏好生成，资料没写的不编。')).toBeVisible();
     let releaseCatalog!: () => void;
     const catalogReleased = new Promise<void>((resolve) => {
       releaseCatalog = resolve;
@@ -3792,7 +3792,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
     await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     const memory = user.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
-    await expect(memory).toContainText('仅在智能助手中使用');
+    await expect(memory).toContainText('由智能助手与运营策划共用');
     await expectTextFocus(memory.getByLabel('酒店名称与位置', { exact: true }));
     await memory.getByLabel('酒店名称与位置', { exact: true }).fill('示例杭州酒店，杭州');
     await memory.getByLabel('酒店定位与特色', { exact: true }).fill('精品酒店，客房采光好');
