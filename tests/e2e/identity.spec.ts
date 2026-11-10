@@ -1181,7 +1181,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     expect(builtinDraft.examples[0]!.guidance).toContain('修订需依据本次材料');
     await expect(
       builtinEditor.getByRole('button', { name: '保存草稿', exact: true }),
-    ).not.toHaveClass(/ant-btn-loading/);
+    ).toHaveAttribute('aria-busy', 'false');
     await builtinEditor.getByRole('button', { name: '关闭', exact: true }).click();
     await builtinRuleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();
     await expect(builtinRuleRow).not.toContainText('有草稿');
@@ -1198,12 +1198,29 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     const savedRule = page.waitForResponse(
       (r) => r.url().endsWith('/api/v1/admin/ota/rules') && r.request().method() === 'POST',
     );
-    await dialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+    // 暂停保存请求，验证加载图标出现时按钮名称仍稳定，且明确标记忙碌状态。
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const ruleSaveRoute = '**/api/v1/admin/ota/rules';
+    await page.route(ruleSaveRoute, async (route) => {
+      if (route.request().method() === 'POST') await saveGate;
+      await route.continue();
+    });
+    try {
+      const save = dialog.getByRole('button', { name: '保存草稿', exact: true });
+      await save.click();
+      await expect(save).toHaveAttribute('aria-busy', 'true');
+    } finally {
+      releaseSave();
+    }
     expect((await savedRule).status()).toBe(201);
+    await page.unroute(ruleSaveRoute);
     const editedDialog = page.getByRole('dialog', { name: '编辑规则' });
     await expect(
       editedDialog.getByRole('button', { name: '保存草稿', exact: true }),
-    ).not.toHaveClass(/ant-btn-loading/);
+    ).toHaveAttribute('aria-busy', 'false');
     await editedDialog.getByRole('button', { name: '关闭', exact: true }).click();
     const ruleRow = page.getByRole('row').filter({ hasText: 'OTA浏览器规则' });
     await ruleRow.getByRole('button', { name: '发布已审核规则', exact: true }).click();

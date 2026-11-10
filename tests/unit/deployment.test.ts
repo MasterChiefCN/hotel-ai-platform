@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
-import { waitForProxies } from '../../packages/deployment/src';
+import { waitForJobResult, waitForProxies } from '../../packages/deployment/src';
 describe('部署代理就绪收敛', () => {
   let port = 0;
   let mode = 'recover';
@@ -51,5 +51,41 @@ describe('部署代理就绪收敛', () => {
     mode = 'denied';
     await expect(waitForProxies(urls(), 1000, 5)).rejects.toThrow('HTTP 403');
     expect(calls).toBe(1);
+  });
+});
+
+describe('部署 Worker 探针读取持久化结果', () => {
+  it('没有完成通知也能读到已完成任务的真实返回值', async () => {
+    const states = ['waiting', 'active', 'completed'];
+    let reads = 0;
+    const result = await waitForJobResult(
+      async () => {
+        const state = states[reads++]!;
+        return { state, ...(state === 'completed' ? { result: { status: 'ok' } } : {}) };
+      },
+      1000,
+      1,
+    );
+    expect(result).toEqual({ status: 'ok' });
+    expect(reads).toBe(3);
+  });
+  it('任务已经完成时不依赖事件订阅时机', async () => {
+    expect(await waitForJobResult(async () => ({ state: 'completed', result: 42 }))).toBe(42);
+  });
+  it('Worker 失败或任务消失立即报错', async () => {
+    await expect(
+      waitForJobResult(async () => ({ state: 'failed', failedReason: 'processor failed' })),
+    ).rejects.toThrow('processor failed');
+    await expect(waitForJobResult(async () => ({ state: 'missing' }))).rejects.toThrow(
+      'job is missing',
+    );
+  });
+  it('持续未完成仍在期限内失败并报告最后状态', async () => {
+    await expect(waitForJobResult(async () => ({ state: 'waiting' }), 40, 5)).rejects.toThrow(
+      'timed out (last state: waiting)',
+    );
+  });
+  it('状态读取不返回时也保留探针总超时', async () => {
+    await expect(waitForJobResult(() => new Promise(() => {}), 40, 5)).rejects.toThrow('timed out');
   });
 });
