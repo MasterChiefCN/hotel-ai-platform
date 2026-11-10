@@ -24,10 +24,21 @@ async function expectTextFocus(field: Locator) {
   await expect(field).toHaveCSS('outline-style', 'none');
   await expect(field).toHaveCSS('box-shadow', 'none');
 }
-async function closePaymentResult(dialog: Locator) {
+async function waitForDialogMotion(dialog: Locator) {
   // AntD's paused opening frame can appear stable before the zoom animation starts.
   await expect(dialog).toBeVisible();
   await expect(dialog).not.toHaveClass(/\bant-zoom-(?:appear|enter)(?:-start|-active)?\b/);
+}
+async function selectModelPriceTab(page: Page, modelName: string) {
+  const dialog = page.getByRole('dialog', { name: `路由与价格 · ${modelName}`, exact: true });
+  await waitForDialogMotion(dialog);
+  const prices = dialog.getByRole('tab', { name: '积分价格', exact: true });
+  await prices.click();
+  await expect(prices).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('tabpanel', { name: '积分价格', exact: true })).toBeVisible();
+}
+async function closePaymentResult(dialog: Locator) {
+  await waitForDialogMotion(dialog);
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(dialog).toBeHidden();
 }
@@ -531,8 +542,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.getByText('auto', { exact: true }).last().click();
   await page.getByRole('button', { name: '保存路由' }).click();
   await expect(page.getByText('路由已保存。', { exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店文本' })).toBeVisible();
-  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  await selectModelPriceTab(page, '酒店文本');
   await page.getByLabel('每百万输入 Token 积分').fill('100');
   await page.getByLabel('每百万缓存输入 Token 积分').fill('10');
   await page.getByLabel('每百万输出 Token 积分').fill('200');
@@ -575,8 +585,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.getByLabel('平台模型能力').press('ArrowDown');
   await page.getByText('图片生成', { exact: true }).last().click();
   await page.getByRole('button', { name: '创建平台模型', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toBeVisible();
-  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  await selectModelPriceTab(page, '酒店图片');
   await page.getByLabel('每张图片积分').fill('50');
   await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
   await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
@@ -861,7 +870,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   await page.getByRole('button', { name: '路由与价格 小数回归文本', exact: true }).click();
-  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  await selectModelPriceTab(page, '小数回归文本');
   async function prices(input: string, cached: string, output: string) {
     await page.getByLabel('每百万输入 Token 积分').fill(input);
     await page.getByLabel('每百万缓存输入 Token 积分').fill(cached);
@@ -921,7 +930,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
       )
       .toBe('SUCCEEDED');
     await page.getByRole('button', { name: '路由与价格 小数回归文本', exact: true }).click();
-    await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+    await selectModelPriceTab(page, '小数回归文本');
     await prices('0', '0', '0');
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -1820,8 +1829,15 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(page.getByRole('dialog', { name: '上游模型配置' })).toBeHidden();
   }
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
+  const slowPriceModalMotion = await page.addStyleTag({
+    content:
+      '.model-settings-modal.ant-zoom-appear, .model-settings-modal.ant-zoom-enter { animation-delay: 200ms !important; animation-duration: 800ms !important; }',
+  });
   await page.getByRole('button', { name: '路由与价格 酒店图片', exact: true }).click();
-  await page.getByRole('tab', { name: '积分价格', exact: true }).click();
+  await selectModelPriceTab(page, '酒店图片');
+  await slowPriceModalMotion.evaluate((element) => {
+    element.parentNode?.removeChild(element);
+  });
   await expect(page.getByLabel('参考图生成积分（可选）')).toHaveCount(0);
   await page.getByLabel('每张图片积分').fill('10');
   await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
