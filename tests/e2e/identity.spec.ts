@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
+import type { VisualCreationView } from '../../packages/contracts/src/visual-factory';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -3646,22 +3647,56 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     const prior = (await (await readApi(user.request, `${web}/api/v1/generations`)).json()).total;
     await result.getByRole('link', { name: '去制作配图 →' }).first().click();
     await user.waitForURL(/\/dashboard\/visual-factory\?operation=/);
-    await expect(user.getByRole('textbox', { name: '宣传主题', exact: true })).toHaveValue(
+    await expect(user.getByRole('textbox', { name: '创作描述', exact: true })).toHaveValue(
       /使用真实客房照片/,
     );
+    const operationImageUrl = user.url();
     const sourceQuery = new URL(user.url()).searchParams;
-    const sourceDescription = await user.getByLabel('宣传主题', { exact: true }).inputValue();
-    await user.getByLabel('图片用途').selectOption({ label: '品牌' });
-    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
-    await expect(user).toHaveURL(/template=promo-brand/);
+    const sourceDescription = await user.getByLabel('创作描述', { exact: true }).inputValue();
+    const sourceTitle = await user.getByLabel('指定标题（可选）', { exact: true }).inputValue();
+    await expect(user.getByLabel('图片用途')).toHaveCount(0);
     await user.reload();
-    await expect(user.getByLabel('图片用途').locator('option:checked')).toHaveText('品牌');
-    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+    await expect(user.getByLabel('图片用途')).toHaveCount(0);
+    await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(sourceDescription);
+    await expect(user.getByLabel('指定标题（可选）', { exact: true })).toHaveValue(sourceTitle);
     expect(new URL(user.url()).searchParams.get('operation')).toBe(sourceQuery.get('operation'));
     expect(new URL(user.url()).searchParams.get('idea')).toBe(sourceQuery.get('idea'));
     expect((await (await readApi(user.request, `${web}/api/v1/generations`)).json()).total).toBe(
       prior,
     );
+    for (const key of ['free-general', 'promo-meal-offer']) {
+      if (key !== 'free-general') {
+        await user.goto(operationImageUrl + '&template=' + key);
+        await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+      }
+      const submitted = user.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          new URL(request.url()).pathname === '/api/v1/visual-factory/creations',
+      );
+      await user.getByRole('button', { name: /生成图片/ }).click();
+      expect((await submitted).postDataJSON().sourceOperationRevisionId).toBe(
+        sourceQuery.get('operation'),
+      );
+      await user.waitForURL(/visual-factory\?creation=/);
+      await expect(user.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
+        timeout: 15000,
+      });
+      const creationId = new URL(user.url()).searchParams.get('creation')!;
+      const creation = (await (
+        await readApi(user.request, `${web}/api/v1/visual-factory/creations/${creationId}`)
+      ).json()) as VisualCreationView;
+      expect(creation.sourceOperationRevisionId).toBe(sourceQuery.get('operation'));
+      expect(creation.revisions[0]!.template.key).toBe(key);
+      expect(creation.revisions[0]!.form.description).toBe(sourceDescription);
+      expect(creation.revisions[0]!.form.headline).toBe(sourceTitle);
+      await user.reload();
+      await expect(user.getByLabel('指定标题（可选）', { exact: true })).toHaveValue(sourceTitle);
+    }
+    await user.goto(operationImageUrl + '&template=brand-collage');
+    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
+    await expect(user.getByText('至少上传两张图片，所有参考图共同参与合成。')).toBeVisible();
+    await expect(user.getByRole('button', { name: /生成图片/ })).toBeDisabled();
     await user.goto(`${web}/dashboard/operations?scene=video`);
     await user.getByLabel('创作主题').fill('晨光里的酒店周末');
     await user.getByRole('button', { name: '开始生成 →', exact: true }).click();

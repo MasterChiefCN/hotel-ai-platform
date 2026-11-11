@@ -1587,6 +1587,19 @@ textarea:focus {
   display: grid;
   gap: 22px;
 }
+.visual-template-filters {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.visual-template-filters label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.visual-template-filters .ant-select {
+  width: 100%;
+}
 .visual-template-group {
   display: flex;
   justify-content: space-between;
@@ -1611,6 +1624,8 @@ textarea:focus {
 .visual-template-list {
   display: grid;
   gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 .visual-template-item {
   display: flex;
@@ -1714,6 +1729,35 @@ textarea:focus {
 .visual-published-preview {
   margin-top: 20px;
   color: #666;
+}
+@media (min-width: 1001px) {
+  .visual-template-sidebar {
+    align-self: stretch;
+    min-width: 0;
+  }
+  .visual-template-sidebar > .ant-card-body {
+    position: sticky;
+    top: 88px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 104px);
+  }
+  .visual-template-sidebar .visual-template-filters {
+    flex-shrink: 0;
+  }
+  .visual-template-sidebar .visual-template-groups,
+  .visual-template-sidebar > .ant-card-body > .visual-template-list {
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 4px;
+    margin: -4px;
+  }
+  .visual-template-sidebar .visual-template-groups .visual-template-list {
+    max-height: none;
+    overflow: visible;
+  }
 }
 @media (max-width: 1000px) {
   .visual-admin-layout {

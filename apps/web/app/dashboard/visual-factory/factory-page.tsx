@@ -9,6 +9,7 @@ import { asReference } from '../../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 import {
   visualScenes,
+  visualFreeTemplate,
   retiredVisualTemplateKeys,
   type VisualCatalog,
   type VisualCreationView,
@@ -169,7 +170,8 @@ export default function FactoryPage() {
     url([boardId && 'board=' + boardId, history && 'history=1'].filter(Boolean).join('&'));
   }
   function baseForm(t: VisualTemplateView, c: VisualCatalog): VisualForm {
-    const compatible = c.models.filter((m) => !t.requiresReference || m.maxReferenceImages > 0);
+    const minimum = t.minReferenceImages ?? (t.requiresReference ? 1 : 0);
+    const compatible = c.models.filter((m) => m.maxReferenceImages >= minimum);
     const modelId = t.defaultModelId
       ? (compatible.find((m) => m.id === t.defaultModelId)?.id ?? '')
       : (compatible[0]?.id ?? '');
@@ -322,9 +324,14 @@ export default function FactoryPage() {
     }
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     if (q.get('operation')) {
-      const target = pick?.scene === 'promo' ? pick : c.templates.find((t) => t.scene === 'promo');
-      start('promo', c, undefined, target);
+      const target = pick?.scene === 'promo' ? pick : visualFreeTemplate(c.templates);
+      start(target?.scene ?? 'free', c, undefined, target);
       const version = serial.current;
+      if (!target) {
+        setForm(blank);
+        setError('配图模板不可用，请刷新后重试');
+        return;
+      }
       try {
         const source = await api<OperationBrief>(
           '/operations/revisions/' +
@@ -332,11 +339,11 @@ export default function FactoryPage() {
             '/brief?idea=' +
             encodeURIComponent(q.get('idea') ?? '0'),
         );
-        if (!target) throw new Error('营销宣传模板已停用，请先启用模板');
+        const minimum = target.minReferenceImages ?? (target.requiresReference ? 1 : 0);
         const model = c.models.find(
           (m) =>
             (!target.defaultModelId || m.id === target.defaultModelId) &&
-            m.maxReferenceImages >= source.materialIds.length,
+            m.maxReferenceImages >= Math.max(minimum, source.materialIds.length),
         );
         if (!model) throw new Error('当前没有兼容这些参考图的图片模型，请先配置模型');
         const refs = await Promise.all(
@@ -596,7 +603,8 @@ export default function FactoryPage() {
     !!template &&
     references.length <= limit &&
     references.every((r) => r.available) &&
-    (!template.requiresReference || references.length > 0) &&
+    references.length >=
+      (refining ? 1 : (template.minReferenceImages ?? (template.requiresReference ? 1 : 0))) &&
     (refining
       ? !!form.instruction.trim()
       : !!form.description.trim() || !!template.requiresReference);
@@ -901,41 +909,6 @@ export default function FactoryPage() {
                   </div>
                 )}
                 <fieldset disabled={busy || uploading || readonly}>
-                  {scene !== 'free' && (
-                    <label>
-                      图片用途
-                      <select
-                        value={form.templateVersionId}
-                        disabled={refining}
-                        onChange={(e) => {
-                          const t = catalog!.templates.find((t) => t.versionId === e.target.value)!;
-                          update({
-                            templateVersionId: t.versionId,
-                            style: t.defaultStyle,
-                            description:
-                              form.description === template?.description
-                                ? t.description
-                                : form.description,
-                          });
-                          const query = new URLSearchParams(window.location.search);
-                          query.set('template', t.key);
-                          url(query.toString());
-                        }}
-                      >
-                        {!catalog?.templates.some((t) => t.versionId === form.templateVersionId) &&
-                          template && (
-                            <option value={template.versionId}>{template.name} · 历史版本</option>
-                          )}
-                        {catalog?.templates
-                          .filter((t) => t.scene === scene)
-                          .map((t) => (
-                            <option key={t.versionId} value={t.versionId}>
-                              {t.name}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                  )}
                   {refining && (
                     <p className="vf-base-note">
                       当前基准：
@@ -957,9 +930,13 @@ export default function FactoryPage() {
                       />
                       {template?.requiresReference && (
                         <p className="vf-field-note">
-                          {scene === 'food'
-                            ? '首张图作为菜品依据，保留菜品与盛器。'
-                            : '首张图作为场景依据，保留空间与设施。'}
+                          {refining
+                            ? '以当前成图为基准，按本轮要求继续调整。'
+                            : template.minReferenceImages === 2
+                              ? '至少上传两张图片，所有参考图共同参与合成。'
+                              : scene === 'food'
+                                ? '按卡片任务处理餐品或环境，未要求更改的内容保持原样。'
+                                : '首张图作为场景依据，保留空间与设施。'}
                         </p>
                       )}
                     </div>
@@ -995,27 +972,28 @@ export default function FactoryPage() {
                       />
                     </label>
                   )}
-                  {scene === 'promo' && !refining && (
-                    <>
-                      <label>
-                        指定标题（可选）
-                        <input
-                          maxLength={100}
-                          value={form.headline}
-                          onChange={(e) => update({ headline: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        指定正文（可选）
-                        <textarea
-                          rows={2}
-                          maxLength={800}
-                          value={form.copy}
-                          onChange={(e) => update({ copy: e.target.value })}
-                        />
-                      </label>
-                    </>
-                  )}
+                  {(scene === 'promo' || !!operationSource || !!work?.sourceOperationRevisionId) &&
+                    !refining && (
+                      <>
+                        <label>
+                          指定标题（可选）
+                          <input
+                            maxLength={100}
+                            value={form.headline}
+                            onChange={(e) => update({ headline: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          指定正文（可选）
+                          <textarea
+                            rows={2}
+                            maxLength={800}
+                            value={form.copy}
+                            onChange={(e) => update({ copy: e.target.value })}
+                          />
+                        </label>
+                      </>
+                    )}
                   <label>
                     画面风格
                     <select value={form.style} onChange={(e) => update({ style: e.target.value })}>

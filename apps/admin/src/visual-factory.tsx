@@ -34,6 +34,7 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
     [form] = Form.useForm<Values>();
   const serial = useRef(0);
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
   const [newCovers, setNewCovers] = useState<Partial<Record<VisualCoverSlot, File>>>({});
   const [createForm] = Form.useForm<{
     scene: VisualScene;
@@ -69,6 +70,18 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
     position = siblings.findIndex((t) => t.id === selected),
     above = position > 0 ? siblings[position - 1] : undefined,
     below = position >= 0 ? siblings[position + 1] : undefined;
+  const activeGroup = groups.find((g) => g.id === current?.scene) ?? groups[0];
+  const activeCluster = cluster ?? activeGroup?.clusters[0];
+  const query = search.trim().toLocaleLowerCase();
+  const matchesSearch = (t: AdminVisualTemplate) => {
+    const c = displayConfig(t);
+    return !query || `${c?.name ?? ''} ${c?.description ?? ''}`.toLocaleLowerCase().includes(query);
+  };
+  function selectCard(id: string) {
+    setSelected(id);
+    setNotice('');
+    setError('');
+  }
   async function move(dir: -1 | 1) {
     const target = dir === -1 ? above : below;
     if (!current || !target) return;
@@ -95,11 +108,16 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
         api<GenerationModel[]>('/generations/models'),
       ]);
       if (token === serial.current) {
-        setTemplates(
-          t.filter((row) => row.scene !== 'free' && !retiredVisualTemplateKeys.includes(row.key)),
+        const visible = t.filter(
+          (row) => row.scene !== 'free' && !retiredVisualTemplateKeys.includes(row.key),
         );
+        setTemplates(visible);
         setModels(m.filter((m) => m.kind === 'image-generation'));
-        setSelected((id) => (t.some((t) => t.id === id) ? id : (t[0]?.id ?? '')));
+        setSelected((id) =>
+          visible.some((t) => t.id === id)
+            ? id
+            : (visible.find((t) => t.scene === 'room')?.id ?? visible[0]?.id ?? ''),
+        );
       }
     } catch (e) {
       if (token === serial.current) setError(messageOf(e));
@@ -258,6 +276,7 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
       });
       setTemplates(rows);
       setSelected(id);
+      setSearch('');
       setCreating(false);
       createForm.resetFields();
       for (const [slot, file] of [
@@ -298,6 +317,10 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
           disabled={busy}
           onClick={() => {
             createForm.resetFields();
+            createForm.setFieldsValue({
+              scene: activeGroup?.id ?? 'room',
+              category: activeCluster?.name,
+            });
             setNewCovers({});
             setError('');
             setCreating(true);
@@ -373,59 +396,110 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
         </Form>
       </Modal>
       <div className="visual-admin-layout">
-        <Card title="卡片清单" loading={!templates.length}>
+        <Card className="visual-template-sidebar" title="卡片清单" loading={!templates.length}>
+          <div className="visual-template-filters">
+            <label>
+              板块
+              <Select
+                aria-label="筛选板块"
+                disabled={busy}
+                value={activeGroup?.id}
+                options={groups.map((g) => ({ value: g.id, label: `${g.name}（${g.count}）` }))}
+                onChange={(id) => {
+                  selectCard(groups.find((g) => g.id === id)?.clusters[0]?.items[0]?.id ?? '');
+                  setSearch('');
+                }}
+              />
+            </label>
+            <label>
+              分类
+              <Select
+                aria-label="筛选分类"
+                disabled={busy}
+                value={activeCluster?.name}
+                options={activeGroup?.clusters.map((c) => ({
+                  value: c.name,
+                  label: `${c.name}（${c.items.length}）`,
+                }))}
+                onChange={(name) => {
+                  selectCard(
+                    activeGroup?.clusters.find((c) => c.name === name)?.items[0]?.id ?? '',
+                  );
+                  setSearch('');
+                }}
+              />
+            </label>
+            <Input.Search
+              type="search"
+              aria-label="搜索当前分类卡片"
+              placeholder="搜索当前分类卡片"
+              allowClear
+              disabled={busy}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
           <div className="visual-template-groups">
-            {groups.map((g) => (
-              <section key={g.name}>
-                <h3 className="visual-template-group">
-                  {g.name}
-                  <small>
-                    启用 {g.enabled} / 共 {g.count}
-                  </small>
-                </h3>
-                {g.clusters.map((c) => (
-                  <div className="visual-template-cluster" key={c.name}>
-                    {g.clusters.length > 1 && <h4>{c.name}</h4>}
-                    <div className="visual-template-list">
-                      {c.items.map((t) => {
-                        const v = liveVersion(t);
-                        return (
-                          <button
-                            key={t.id}
-                            disabled={busy}
-                            className={
-                              'visual-template-item' +
-                              (selected === t.id ? ' selected' : '') +
-                              (t.enabled ? '' : ' off')
-                            }
-                            onClick={() => {
-                              setSelected(t.id);
-                              setNotice('');
-                              setError('');
-                            }}
-                          >
-                            <span>
-                              <strong>{displayConfig(t)?.name ?? '未发布'}</strong>
-                              <small>
-                                {visualCategoryName(t.scene, displayConfig(t)?.category)}
-                                {v ? ' · v' + v.version : ''}
-                                {t.enabled ? '' : ' · 前台不显示'}
-                              </small>
-                            </span>
-                            <span className="visual-template-badges">
-                              <Tag color={t.enabled ? 'success' : 'default'}>
-                                {t.enabled ? '已启用' : '已停用'}
-                              </Tag>
-                              {t.draft && <Tag>有草稿</Tag>}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </section>
-            ))}
+            {groups
+              .filter((g) => g.id === activeGroup?.id)
+              .map((g) => (
+                <section key={g.name}>
+                  <h3 className="visual-template-group">
+                    {g.name}
+                    <small>
+                      启用 {g.enabled} / 共 {g.count}
+                    </small>
+                  </h3>
+                  {g.clusters
+                    .filter((c) => c.name === activeCluster?.name)
+                    .map((c) => (
+                      <div className="visual-template-cluster" key={c.name}>
+                        <h4>
+                          {c.name} · {c.items.filter(matchesSearch).length} 张
+                        </h4>
+                        <div className="visual-template-list">
+                          {!c.items.some(matchesSearch) && (
+                            <p className="settings-note" role="status">
+                              当前分类没有匹配的卡片
+                            </p>
+                          )}
+                          {c.items.filter(matchesSearch).map((t) => {
+                            const v = liveVersion(t);
+                            return (
+                              <button
+                                key={t.id}
+                                disabled={busy}
+                                className={
+                                  'visual-template-item' +
+                                  (selected === t.id ? ' selected' : '') +
+                                  (t.enabled ? '' : ' off')
+                                }
+                                onClick={() => {
+                                  selectCard(t.id);
+                                }}
+                              >
+                                <span>
+                                  <strong>{displayConfig(t)?.name ?? '未发布'}</strong>
+                                  <small>
+                                    {visualCategoryName(t.scene, displayConfig(t)?.category)}
+                                    {v ? ' · v' + v.version : ''}
+                                    {t.enabled ? '' : ' · 前台不显示'}
+                                  </small>
+                                </span>
+                                <span className="visual-template-badges">
+                                  <Tag color={t.enabled ? 'success' : 'default'}>
+                                    {t.enabled ? '已启用' : '已停用'}
+                                  </Tag>
+                                  {t.draft && <Tag>有草稿</Tag>}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                </section>
+              ))}
           </div>
         </Card>
         {current && (
@@ -478,6 +552,16 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
                   rules={[{ max: 200 }]}
                 >
                   <Input maxLength={200} />
+                </Form.Item>
+                <Form.Item name="referenceMode" label="参考图使用方式">
+                  <Select
+                    allowClear
+                    placeholder="以首张图片为基准"
+                    options={[
+                      { value: 'primary', label: '以首张图片为基准' },
+                      { value: 'compose', label: '多张图片共同合成（首轮至少两张）' },
+                    ]}
+                  />
                 </Form.Item>
                 <Form.Item
                   name="prompt"

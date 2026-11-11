@@ -134,7 +134,7 @@ export default function OperationsAdmin() {
         <span className="settings-note">预览仅组装文本；发布不会调用模型。</span>
       </Space>
       <div className="visual-admin-layout">
-        <Card title="运营场景" loading={!templates.length}>
+        <Card className="visual-template-sidebar" title="运营场景" loading={!templates.length}>
           <div className="visual-template-list">
             {templates.map((t) => (
               <button

@@ -482,7 +482,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     expect(upstream.state.calls).toHaveLength(calls);
     await other.get('/api/v1/operations/revisions/' + first.revisionId + '/brief').expect(404);
     const visual = (await user.get('/api/v1/visual-factory/templates')).body as VisualCatalog,
-      t = visual.templates.find((t) => t.key === 'promo-activity')!;
+      t = visual.templates.find((t) => t.key === 'free-general')!;
     const body = {
       form: {
         templateVersionId: t.versionId,
@@ -501,6 +501,11 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     const result = (await write(user, '/visual-factory/creations', body)).body;
     expect(upstream.state.calls).toHaveLength(calls);
     await engine.execute(result.generation.id);
+    expect(upstream.state.calls.at(-1)!.body?.prompt).not.toContain('制作酒店客房促销海报');
+    expect(
+      (await f.database.visualCreation.findUniqueOrThrow({ where: { id: result.creationId } }))
+        .scene,
+    ).toBe('free');
     expect(
       (await f.database.visualCreation.findUniqueOrThrow({ where: { id: result.creationId } }))
         .sourceOperationRevisionId,
