@@ -9,6 +9,7 @@ import { asReference } from '../../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 import {
   visualScenes,
+  visualFreeTemplate,
   retiredVisualTemplateKeys,
   type VisualCatalog,
   type VisualCreationView,
@@ -323,9 +324,14 @@ export default function FactoryPage() {
     }
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     if (q.get('operation')) {
-      const target = pick?.scene === 'promo' ? pick : c.templates.find((t) => t.scene === 'promo');
-      start('promo', c, undefined, target);
+      const target = pick?.scene === 'promo' ? pick : visualFreeTemplate(c.templates);
+      start(target?.scene ?? 'free', c, undefined, target);
       const version = serial.current;
+      if (!target) {
+        setForm(blank);
+        setError('配图模板不可用，请刷新后重试');
+        return;
+      }
       try {
         const source = await api<OperationBrief>(
           '/operations/revisions/' +
@@ -333,11 +339,11 @@ export default function FactoryPage() {
             '/brief?idea=' +
             encodeURIComponent(q.get('idea') ?? '0'),
         );
-        if (!target) throw new Error('营销宣传模板已停用，请先启用模板');
+        const minimum = target.minReferenceImages ?? (target.requiresReference ? 1 : 0);
         const model = c.models.find(
           (m) =>
             (!target.defaultModelId || m.id === target.defaultModelId) &&
-            m.maxReferenceImages >= source.materialIds.length,
+            m.maxReferenceImages >= Math.max(minimum, source.materialIds.length),
         );
         if (!model) throw new Error('当前没有兼容这些参考图的图片模型，请先配置模型');
         const refs = await Promise.all(
@@ -966,27 +972,28 @@ export default function FactoryPage() {
                       />
                     </label>
                   )}
-                  {scene === 'promo' && !refining && (
-                    <>
-                      <label>
-                        指定标题（可选）
-                        <input
-                          maxLength={100}
-                          value={form.headline}
-                          onChange={(e) => update({ headline: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        指定正文（可选）
-                        <textarea
-                          rows={2}
-                          maxLength={800}
-                          value={form.copy}
-                          onChange={(e) => update({ copy: e.target.value })}
-                        />
-                      </label>
-                    </>
-                  )}
+                  {(scene === 'promo' || !!operationSource || !!work?.sourceOperationRevisionId) &&
+                    !refining && (
+                      <>
+                        <label>
+                          指定标题（可选）
+                          <input
+                            maxLength={100}
+                            value={form.headline}
+                            onChange={(e) => update({ headline: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          指定正文（可选）
+                          <textarea
+                            rows={2}
+                            maxLength={800}
+                            value={form.copy}
+                            onChange={(e) => update({ copy: e.target.value })}
+                          />
+                        </label>
+                      </>
+                    )}
                   <label>
                     画面风格
                     <select value={form.style} onChange={(e) => update({ style: e.target.value })}>

@@ -770,4 +770,53 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       (await f.database.aiRequest.findUniqueOrThrow({ where: { id: step.requestId! } })).status,
     ).toBe('FAILED');
   });
+  it.each([
+    ['默认排序', '制作一张中秋餐饮套餐宣传图，不要客房和住宿促销'],
+    ['多图组合排首位', '制作一张婚宴服务宣传图，不要客房促销'],
+    ['全部停用', '制作一张菜品照片，不加文字或酒店Logo'],
+  ])('自动配图使用中性模板，不受营销卡%s影响', async (mode, description) => {
+    const heads = await f.database.visualTemplate.findMany({ where: { scene: 'promo' } });
+    u.state.agentResponses.length = 0;
+    try {
+      if (mode === '多图组合排首位')
+        await f.database.visualTemplate.update({
+          where: { key: 'brand-collage' },
+          data: { sort: 0 },
+        });
+      if (mode === '全部停用')
+        await f.database.visualTemplate.updateMany({
+          where: { scene: 'promo' },
+          data: { enabled: false },
+        });
+      u.state.agentResponses.push(
+        {
+          tools: [{ name: 'generate_image', arguments: { description, size: 'auto' } }],
+        },
+        { content: '已完成。' },
+      );
+      const created = (
+        await write(user, '/agent/tasks', {
+          idempotencyKey: randomUUID(),
+          message: description,
+          materialIds: [],
+        })
+      ).body as AgentTaskView;
+      const completed = await settle(created.id);
+      expect(completed.runs[0]!.status, JSON.stringify(completed.runs)).toBe('SUCCEEDED');
+      const image = completed.artifacts.find((artifact) => artifact.visual)!.visual!;
+      expect(image.template.key).toBe('free-general');
+      expect(image.generation.charged).toBe('5.00');
+      const prompt = u.state.calls.filter((call) => call.endpoint === 'images/generations').at(-1)!
+        .body!.prompt;
+      expect(prompt).toContain(description);
+      expect(prompt).not.toContain('制作酒店客房促销海报');
+      expect(prompt).not.toContain('所有参考图共同参与合成');
+    } finally {
+      for (const head of heads)
+        await f.database.visualTemplate.update({
+          where: { id: head.id },
+          data: { sort: head.sort, enabled: head.enabled },
+        });
+    }
+  });
 });

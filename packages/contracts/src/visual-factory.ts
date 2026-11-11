@@ -76,6 +76,10 @@ export interface VisualTemplateView {
   coverBeforeUrl?: string | null;
   coverAfterUrl?: string | null;
 }
+/** 未指定动作卡的配图使用中性模板，不能由营销卡片排序决定用途。 */
+export function visualFreeTemplate(templates: readonly VisualTemplateView[]) {
+  return templates.find((t) => t.key === 'free-general' && t.scene === 'free');
+}
 export interface VisualCatalog {
   templates: VisualTemplateView[];
   models: GenerationModel[];

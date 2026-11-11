@@ -14,6 +14,7 @@ import { lockAccount } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { taskHistory } from './history';
 import { imageReferences, omitsHotelLogo } from './image-references';
+import { visualFreeTemplate } from '../../contracts/src/visual-factory';
 
 // Keep native ESM imports intact in this CommonJS build and under the tsx dev loader.
 // Vitest's VM cannot perform native dynamic imports; Node 24 can load the same graph there.
@@ -522,8 +523,8 @@ export class AgentRunner {
       let referenceGuidance: string;
       if (name === 'generate_image') {
         const a = toolSchemas.generate_image.parse(args),
-          t = catalog.templates.find((t) => t.scene === 'promo');
-        if (!t) fail('营销配图模板未发布或已停用', 409);
+          t = visualFreeTemplate(catalog.templates);
+        if (!t) fail('自由创作模板不可用，请稍后重试', 409);
         const refs = await imageReferences(
           this.p,
           userId,

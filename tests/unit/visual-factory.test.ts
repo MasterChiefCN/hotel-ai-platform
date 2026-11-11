@@ -37,6 +37,7 @@ describe('酒店场景模板编译', () => {
     expect(prompt).toContain('指定标题：周末度假');
     expect(prompt).toContain('指定正文：双人套餐');
     expect(prompt).toContain('不自行编造活动价格');
+    expect(compileVisualPrompt('free', config, form, false)).toContain('不自行编造活动价格');
     const food = compileVisualPrompt('food', config, form, false);
     expect(food).toContain('食材、份量');
     expect(food).toContain('按卡片任务和用户明确要求更换背景、餐具');
