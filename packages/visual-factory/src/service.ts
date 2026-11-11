@@ -9,6 +9,7 @@ import {
   visualCategoryName,
   visualPlatformScenes,
   visualDisplayConfig,
+  visualReferenceMinimum,
   type AdminVisualTemplate,
   type VisualCatalog,
   type VisualCoverSlot,
@@ -21,7 +22,6 @@ import {
 import { coverKey, prepareCardCover } from './covers';
 import {
   compileVisualPrompt,
-  requiresReference,
   retiredVisualTemplateKeys,
   visualConfigSchema,
   visualFormSchema,
@@ -59,7 +59,8 @@ function templateView(
     versionId: v.id,
     version: v.version,
     ...config,
-    requiresReference: requiresReference(scene),
+    requiresReference: visualReferenceMinimum(scene, c) > 0,
+    minReferenceImages: visualReferenceMinimum(scene, c),
     ...(covers ? { coverBeforeUrl: covers.before, coverAfterUrl: covers.after } : {}),
   };
 }
@@ -314,10 +315,10 @@ export class VisualFactory {
     const config = visualConfigSchema.parse(version.config);
     const scene = sceneSchema.parse(version.template.scene);
     if (!config.styles.includes(q.form.style)) fail('所选风格不属于此模板');
-    if (!q.parentId && requiresReference(scene) && !q.form.materialIds.length)
-      fail('此用途至少需要一张参考图片');
-    if (!q.parentId && !requiresReference(scene) && !q.form.description)
-      fail('请填写创作主题或描述');
+    const minimum = visualReferenceMinimum(scene, config);
+    if (!q.parentId && q.form.materialIds.length < minimum)
+      fail(minimum === 2 ? '此用途至少需要两张参考图片' : '此用途至少需要一张参考图片');
+    if (!q.parentId && !minimum && !q.form.description) fail('请填写创作主题或描述');
     if (q.parentId && !q.form.instruction) fail('请填写本轮调整要求');
     // Only the assistant's internal tool call can supply its memory context.
     // Standalone HTTP submissions use the explicit form and template alone.
@@ -716,7 +717,8 @@ export class VisualFactory {
             );
             if (
               !model ||
-              (requiresReference(sceneSchema.parse(head.scene)) && model.maxReferenceImages === 0)
+              model.maxReferenceImages <
+                visualReferenceMinimum(sceneSchema.parse(head.scene), config)
             )
               fail('默认模型不可用或不支持参考图', 409);
           }

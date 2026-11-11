@@ -20,6 +20,7 @@ export const visualConfigSchema = z
     defaultModelId: z.uuid().nullable(),
     // 旧库里没有这个键，必填会让每次 catalog() 解析历史版本直接抛错，所以可选。
     category: z.string().trim().min(1).max(20).optional(),
+    referenceMode: z.enum(['primary', 'compose']).optional(),
   })
   .strict()
   .refine((v) => v.styles.includes(v.defaultStyle), '默认风格必须在风格选项内');
@@ -61,22 +62,29 @@ export function compileVisualPrompt(
   form: VisualForm,
   refinement: boolean,
 ) {
+  const composing = config.referenceMode === 'compose' && !refinement;
   const protection =
     scene === 'room'
       ? '以第一张参考图为主要场景依据。保留原有空间布局、建筑结构、家具、固定设施、招牌文字、品牌标志和真实窗景，不添加不存在的设施，不凭空扩大空间。'
       : scene === 'food'
-        ? '以第一张参考图为主要依据。保留真实菜品数量、食材、份量与摆盘；环境图片保留空间和固定设施，不虚构菜品或服务。'
+        ? (composing
+            ? '逐张识别所有参考图中的真实菜品，每张图中的菜品都作为合成依据，保留各自食材、份量与细节，不遗漏、重复或虚构菜品。'
+            : '以第一张参考图为主要依据。保留真实食材、份量与菜品细节；按卡片任务和用户明确要求更换背景、餐具或去除指定物品，其余内容保留。保持原图画幅、拍摄视角与透视，不扩图。') +
+          '环境图片保留空间、装修和固定设施，不虚构菜品或服务。'
         : scene === 'promo'
           ? '按用户提供的主题组织宣传画面；指定文字按原文呈现，不自行编造活动价格、日期或优惠。'
           : '根据用户描述创作，已有参考图按输入顺序理解。';
   return [
     config.prompt,
     protection,
+    composing ? '所有参考图共同参与合成，按当前卡片任务安排素材关系与版式，统一画面风格。' : '',
     refinement
       ? '本轮以第一张已生成图片为基准，优先执行调整要求。除要求明确涉及的部分外，保留主体、构图、光线、色彩与已有文字。'
       : '',
     '画面风格：' + form.style + '。',
-    form.materialIds.length > 1 ? '第二张及后续图片为补充参考，不要拼接成多宫格。' : '',
+    form.materialIds.length > 1 && !composing
+      ? '第二张及后续图片为补充参考，不要拼接成多宫格。'
+      : '',
     form.description ? '创作主题与补充要求：' + form.description : '',
     form.headline ? '指定标题：' + form.headline : '',
     form.copy ? '指定正文：' + form.copy : '',

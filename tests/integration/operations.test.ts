@@ -482,7 +482,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     expect(upstream.state.calls).toHaveLength(calls);
     await other.get('/api/v1/operations/revisions/' + first.revisionId + '/brief').expect(404);
     const visual = (await user.get('/api/v1/visual-factory/templates')).body as VisualCatalog,
-      t = visual.templates.find((t) => t.key === 'promo-activity')!;
+      t = visual.templates.find((t) => t.key === 'promo-room-offer')!;
     const body = {
       form: {
         templateVersionId: t.versionId,

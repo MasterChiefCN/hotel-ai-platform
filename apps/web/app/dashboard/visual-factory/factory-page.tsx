@@ -169,7 +169,8 @@ export default function FactoryPage() {
     url([boardId && 'board=' + boardId, history && 'history=1'].filter(Boolean).join('&'));
   }
   function baseForm(t: VisualTemplateView, c: VisualCatalog): VisualForm {
-    const compatible = c.models.filter((m) => !t.requiresReference || m.maxReferenceImages > 0);
+    const minimum = t.minReferenceImages ?? (t.requiresReference ? 1 : 0);
+    const compatible = c.models.filter((m) => m.maxReferenceImages >= minimum);
     const modelId = t.defaultModelId
       ? (compatible.find((m) => m.id === t.defaultModelId)?.id ?? '')
       : (compatible[0]?.id ?? '');
@@ -596,7 +597,8 @@ export default function FactoryPage() {
     !!template &&
     references.length <= limit &&
     references.every((r) => r.available) &&
-    (!template.requiresReference || references.length > 0) &&
+    references.length >=
+      (refining ? 1 : (template.minReferenceImages ?? (template.requiresReference ? 1 : 0))) &&
     (refining
       ? !!form.instruction.trim()
       : !!form.description.trim() || !!template.requiresReference);
@@ -957,9 +959,13 @@ export default function FactoryPage() {
                       />
                       {template?.requiresReference && (
                         <p className="vf-field-note">
-                          {scene === 'food'
-                            ? '首张图作为菜品依据，保留菜品与盛器。'
-                            : '首张图作为场景依据，保留空间与设施。'}
+                          {refining
+                            ? '以当前成图为基准，按本轮要求继续调整。'
+                            : template.minReferenceImages === 2
+                              ? '至少上传两张图片，所有参考图共同参与合成。'
+                              : scene === 'food'
+                                ? '按卡片任务处理餐品或环境，未要求更改的内容保持原样。'
+                                : '首张图作为场景依据，保留空间与设施。'}
                         </p>
                       )}
                     </div>

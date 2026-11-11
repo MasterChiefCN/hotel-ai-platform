@@ -52,7 +52,7 @@ describe('视图工厂动作卡片升级：八张新卡上线，内置卡片补�
       await embedded.exec(`CREATE SCHEMA "${schema}"; SET search_path TO "${schema}"`);
     }
     const folders = await migrationFolders();
-    for (const folder of folders.filter((f) => f !== upgrade))
+    for (const folder of folders.filter((f) => f < upgrade))
       await execute(await readFile(`prisma/migrations/${folder}/migration.sql`, 'utf8'));
     // 模拟线上管理员已经做过的三种改动：发布第 2 版、改启停与排序、留未发布草稿。
     await rows(

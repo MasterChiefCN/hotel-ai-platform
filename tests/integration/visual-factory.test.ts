@@ -162,7 +162,16 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     await upstream?.close();
   });
   it('四个场景的动作卡片，用户拿不到系统提示词或草稿；认证、角色及 CSRF 生效', async () => {
-    expect(catalog.templates).toHaveLength(15);
+    expect(catalog.templates).toHaveLength(31);
+    expect(catalog.templates.filter((t) => t.scene === 'food')).toHaveLength(10);
+    expect(catalog.templates.filter((t) => t.scene === 'promo')).toHaveLength(12);
+    expect([
+      ...new Set(catalog.templates.filter((t) => t.scene === 'food').map((t) => t.category)),
+    ]).toEqual(['餐品', '环境']);
+    expect([
+      ...new Set(catalog.templates.filter((t) => t.scene === 'promo').map((t) => t.category)),
+    ]).toEqual(['活动海报', '节日营销', '品牌宣传']);
+    expect(catalog.templates.some((t) => t.name.includes('节日祝福'))).toBe(false);
     expect(new Set(catalog.templates.map((t) => t.scene)).size).toBe(4);
     expect(JSON.stringify(catalog)).not.toContain('不改写招牌');
     await request(f.app.getHttpServer()).get('/api/v1/visual-factory/templates').expect(401);
@@ -179,6 +188,16 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       400,
     );
     await write(user, '/visual-factory/creations', input('free-general', { description: '' }), 400);
+    for (const key of ['food-meal-compose', 'brand-collage']) {
+      expect(catalog.templates.find((t) => t.key === key)?.minReferenceImages).toBe(2);
+      const result = await write(
+        user,
+        '/visual-factory/creations',
+        input(key, { materialIds: [materialId] }),
+        400,
+      );
+      expect(result.body.message).toBe('此用途至少需要两张参考图片');
+    }
     expect(await f.database.visualCreation.count()).toBe(0);
     expect(upstream.state.calls).toHaveLength(0);
   });
@@ -640,5 +659,54 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         data: { visualHistoryDeletedAt: null },
       }),
     ).rejects.toThrow();
+  });
+  it('套餐合成把两张真实参考图传入原生成链，后续可只用成图继续调整', async () => {
+    const png = await sharp({
+      create: { width: 20, height: 20, channels: 3, background: '#b34032' },
+    })
+      .png()
+      .toBuffer();
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    const extra = (
+      await user
+        .post('/api/v1/materials')
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .attach('file', png, { filename: 'dish.png', contentType: 'image/png' })
+        .expect(201)
+    ).body.id as string;
+    const body = input('food-meal-compose', {
+      materialIds: [materialId, extra],
+      description: '两道菜合成套餐照片',
+    });
+    const calls = upstream.state.calls.length;
+    const created = (await write(user, '/visual-factory/creations', body)).body;
+    expect((await write(user, '/visual-factory/creations', body)).body.creationId).toBe(
+      created.creationId,
+    );
+    await engine.execute(created.generation.id);
+    const call = upstream.state.calls.at(-1)!;
+    expect(call.body?.images).toHaveLength(2);
+    expect(
+      new Set((call.body!.images as { image_url: string }[]).map((image) => image.image_url)).size,
+    ).toBe(2);
+    expect(call.body?.prompt).toContain('所有参考图共同参与合成');
+    expect(call.body?.prompt).not.toContain('后续图片为补充参考');
+    const initial = (await work(created.creationId)).revisions[0]!;
+    expect(initial.generation.charged).toBe('5.00');
+    const refinement = (
+      await write(user, '/visual-factory/creations/' + created.creationId + '/revisions', {
+        ...input('food-meal-compose', {
+          materialIds: [initial.generation.assets[0]!.id],
+          instruction: '只调亮桌面',
+        }),
+        parentId: initial.id,
+      })
+    ).body;
+    await engine.execute(refinement.generation.id);
+    expect(upstream.state.calls).toHaveLength(calls + 2);
+    expect(upstream.state.calls.at(-1)!.body?.images).toHaveLength(1);
+    expect(upstream.state.calls.at(-1)!.body?.prompt).toContain('本轮以第一张已生成图片为基准');
+    expect((await work(created.creationId)).revisions).toHaveLength(2);
   });
 });

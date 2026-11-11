@@ -92,6 +92,53 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     });
     await manager.goto(admin + '/#visual-factory');
     await expect(manager.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
+    const cards = manager.locator('.visual-template-item');
+    const choose = async (label: string, option: string) => {
+      const select = manager.getByRole('combobox', { name: label, exact: true });
+      await select.focus();
+      await select.press('ArrowDown');
+      await manager
+        .locator('.ant-select-dropdown:visible .ant-select-item-option')
+        .filter({ hasText: option })
+        .click();
+    };
+    await expect(cards).toHaveCount(3);
+    await choose('筛选板块', '餐饮美食（10）');
+    await expect(cards).toHaveCount(5);
+    await expect(cards.locator('strong')).toContainText([
+      '更换菜品背景',
+      '更换盘子餐具',
+      '多图合成套餐',
+    ]);
+    await choose('筛选分类', '环境（5）');
+    await expect(cards).toHaveCount(5);
+    await manager.getByRole('searchbox', { name: '搜索当前分类卡片' }).fill('反光');
+    await expect(cards.locator('strong')).toHaveText(['玻璃桌面去反光']);
+    await manager.getByRole('searchbox', { name: '搜索当前分类卡片' }).fill('不存在的卡片');
+    await expect(manager.getByRole('status')).toHaveText('当前分类没有匹配的卡片');
+    await choose('筛选板块', '营销宣传（12）');
+    await expect(cards).toHaveCount(5);
+    await choose('筛选分类', '节日营销（3）');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.locator('strong')).toHaveText([
+      '节日优惠促销',
+      '节日限定套餐',
+      '节日主题入住宣传',
+    ]);
+    await choose('筛选分类', '品牌宣传（4）');
+    await expect(cards).toHaveCount(4);
+    for (const width of [390, 768, 1440]) {
+      await manager.setViewportSize({ width, height: 1000 });
+      await manager.evaluate(() => window.scrollTo(0, 0));
+      await expect
+        .poll(() => manager.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await manager.screenshot({
+        path: info.outputPath(`admin-filtered-${width}.png`),
+        fullPage: false,
+      });
+    }
+    await choose('筛选板块', '客房与空间（8）');
     await expect(
       manager.locator('.visual-template-item strong').filter({ hasText: /^(客房|大堂|门头)$/ }),
     ).toHaveCount(0);
@@ -145,6 +192,17 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       'true',
     );
     await expect(manager.getByText('模板已启用', { exact: true })).toBeVisible();
+    await user.goto(web + '/dashboard/visual-factory?board=food');
+    await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(10);
+    await user.getByRole('button', { name: '餐品', exact: true }).click();
+    await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(5);
+    await user.getByRole('button', { name: '环境', exact: true }).click();
+    await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(5);
+    await user.goto(web + '/dashboard/visual-factory?board=promo');
+    await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(12);
+    await user.getByRole('button', { name: '节日营销', exact: true }).click();
+    await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(3);
+    await expect(user.getByText('节日祝福', { exact: true })).toHaveCount(0);
     await user.goto(web + '/dashboard/visual-factory?board=room');
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(9);
     await user.getByRole('button', { name: /白天补光/ }).click();

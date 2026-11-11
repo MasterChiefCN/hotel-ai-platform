@@ -13,9 +13,9 @@ export const visualScenes = [
     id: 'food',
     name: '餐饮美食',
     description: '让菜品与套餐更有吸引力',
-    tags: ['菜品', '套餐', '环境'],
-    example: '例如：突出菜品与套餐，保留摆盘与餐具',
-    refineExample: '例如：让菜品颜色更鲜亮，保留盛器与桌面',
+    tags: ['餐品', '环境'],
+    example: '例如：更换菜品背景，保留食材与份量',
+    refineExample: '例如：让光线更自然，保留未要求修改的细节',
   },
   {
     id: 'promo',
@@ -48,6 +48,15 @@ export interface VisualConfig {
   defaultStyle: string;
   defaultModelId: string | null;
   category?: string;
+  referenceMode?: 'primary' | 'compose';
+}
+export function visualReferenceMinimum(
+  scene: VisualScene,
+  config: VisualConfig,
+  refinement = false,
+) {
+  if (refinement) return 1;
+  return config.referenceMode === 'compose' ? 2 : scene === 'room' || scene === 'food' ? 1 : 0;
 }
 export interface VisualTemplateView {
   id: string;
@@ -62,6 +71,7 @@ export interface VisualTemplateView {
   defaultStyle: string;
   defaultModelId: string | null;
   requiresReference: boolean;
+  minReferenceImages?: number;
   /** 后台换上的卡面图签名地址；只有前台卡片墙用，没有上传时前端回落到仓库内置图。 */
   coverBeforeUrl?: string | null;
   coverAfterUrl?: string | null;
@@ -151,5 +161,15 @@ export interface VisualSavedCard {
   createdAt: string;
 }
 
-/** 已由动作卡替代的旧位置模板，只保留历史引用。 */
-export const retiredVisualTemplateKeys = ['room-guest', 'room-lobby', 'room-facade'];
+/** 已由细分动作卡替代的旧通用模板，只保留历史引用。 */
+export const retiredVisualTemplateKeys = [
+  'room-guest',
+  'room-lobby',
+  'room-facade',
+  'food-dish',
+  'food-meal',
+  'food-space',
+  'promo-activity',
+  'promo-festival',
+  'promo-brand',
+];

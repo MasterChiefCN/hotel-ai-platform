@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { visualReferenceMinimum } from '../../packages/contracts/src/visual-factory';
 import {
   compileVisualPrompt,
   visualConfigSchema,
@@ -36,7 +37,33 @@ describe('酒店场景模板编译', () => {
     expect(prompt).toContain('指定标题：周末度假');
     expect(prompt).toContain('指定正文：双人套餐');
     expect(prompt).toContain('不自行编造活动价格');
-    expect(compileVisualPrompt('food', config, form, false)).toContain('份量与摆盘');
+    const food = compileVisualPrompt('food', config, form, false);
+    expect(food).toContain('食材、份量');
+    expect(food).toContain('按卡片任务和用户明确要求更换背景、餐具');
+    expect(food).toContain('不扩图');
+  });
+  it('多图合成使用所有菜品参考，继续调整则只要求当前成图', () => {
+    const compose = { ...config, referenceMode: 'compose' as const };
+    const refs = {
+      ...form,
+      materialIds: [...form.materialIds, '40000000-0000-4000-8000-000000000002'],
+    };
+    const prompt = compileVisualPrompt('food', compose, refs, false);
+    expect(prompt).toContain('每张图中的菜品都作为合成依据');
+    expect(prompt).toContain('所有参考图共同参与合成');
+    expect(prompt).not.toContain('第一张参考图为主要依据');
+    expect(prompt).not.toContain('后续图片为补充参考');
+    expect(visualReferenceMinimum('food', compose)).toBe(2);
+    expect(visualReferenceMinimum('promo', compose)).toBe(2);
+    expect(visualReferenceMinimum('food', compose, true)).toBe(1);
+    const refinement = compileVisualPrompt('food', compose, refs, true);
+    expect(refinement).toContain('本轮以第一张已生成图片为基准');
+    expect(refinement).not.toContain('所有参考图共同参与合成');
+  });
+  it('旧卡片保持原来的参考图要求，无效合成模式不能发布', () => {
+    expect(visualReferenceMinimum('food', config)).toBe(1);
+    expect(visualReferenceMinimum('promo', config)).toBe(0);
+    expect(visualConfigSchema.safeParse({ ...config, referenceMode: 'all' }).success).toBe(false);
   });
   it('新版本使用基准与本轮指令，不假定遮罩编辑', () => {
     const prompt = compileVisualPrompt(
