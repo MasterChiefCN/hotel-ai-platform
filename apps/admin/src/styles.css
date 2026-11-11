@@ -1730,6 +1730,35 @@ textarea:focus {
   margin-top: 20px;
   color: #666;
 }
+@media (min-width: 1001px) {
+  .visual-template-sidebar {
+    align-self: stretch;
+    min-width: 0;
+  }
+  .visual-template-sidebar > .ant-card-body {
+    position: sticky;
+    top: 88px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 104px);
+  }
+  .visual-template-sidebar .visual-template-filters {
+    flex-shrink: 0;
+  }
+  .visual-template-sidebar .visual-template-groups,
+  .visual-template-sidebar > .ant-card-body > .visual-template-list {
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 4px;
+    margin: -4px;
+  }
+  .visual-template-sidebar .visual-template-groups .visual-template-list {
+    max-height: none;
+    overflow: visible;
+  }
+}
 @media (max-width: 1000px) {
   .visual-admin-layout {
     grid-template-columns: 1fr;

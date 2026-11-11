@@ -3651,11 +3651,9 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     );
     const sourceQuery = new URL(user.url()).searchParams;
     const sourceDescription = await user.getByLabel('宣传主题', { exact: true }).inputValue();
-    await user.getByLabel('图片用途').selectOption({ label: '酒店整体形象' });
-    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
-    await expect(user).toHaveURL(/template=brand-image/);
+    await expect(user.getByLabel('图片用途')).toHaveCount(0);
     await user.reload();
-    await expect(user.getByLabel('图片用途').locator('option:checked')).toHaveText('酒店整体形象');
+    await expect(user.getByLabel('图片用途')).toHaveCount(0);
     await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
     expect(new URL(user.url()).searchParams.get('operation')).toBe(sourceQuery.get('operation'));
     expect(new URL(user.url()).searchParams.get('idea')).toBe(sourceQuery.get('idea'));

@@ -139,13 +139,17 @@
   display: grid;
   grid-template-columns: minmax(280px, 350px) minmax(0, 1fr);
   gap: 24px;
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
 }
 .operation-settings,
 .operation-result {
   padding: 28px;
   min-width: 0;
+}
+.operation-result {
+  display: flex;
+  flex-direction: column;
 }
 .operation-settings > h2,
 .operation-result-heading h2 {
@@ -353,6 +357,7 @@
   line-height: 1.9;
 }
 .operation-empty {
+  flex: 1;
   min-height: 400px;
   display: flex;
   flex-direction: column;
@@ -373,6 +378,24 @@
 }
 .operations-page .danger {
   color: #c43d30;
+}
+@media (min-width: 901px) {
+  .operation-workspace {
+    height: clamp(420px, calc(100dvh - 320px), 720px);
+  }
+  .operation-settings,
+  .operation-result {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 28px;
+  }
+  .operation-result > * {
+    flex-shrink: 0;
+  }
+  .operation-empty {
+    min-height: 0;
+  }
 }
 @media (max-width: 1200px) {
   .operation-scenes {

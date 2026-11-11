@@ -903,41 +903,6 @@ export default function FactoryPage() {
                   </div>
                 )}
                 <fieldset disabled={busy || uploading || readonly}>
-                  {scene !== 'free' && (
-                    <label>
-                      图片用途
-                      <select
-                        value={form.templateVersionId}
-                        disabled={refining}
-                        onChange={(e) => {
-                          const t = catalog!.templates.find((t) => t.versionId === e.target.value)!;
-                          update({
-                            templateVersionId: t.versionId,
-                            style: t.defaultStyle,
-                            description:
-                              form.description === template?.description
-                                ? t.description
-                                : form.description,
-                          });
-                          const query = new URLSearchParams(window.location.search);
-                          query.set('template', t.key);
-                          url(query.toString());
-                        }}
-                      >
-                        {!catalog?.templates.some((t) => t.versionId === form.templateVersionId) &&
-                          template && (
-                            <option value={template.versionId}>{template.name} · 历史版本</option>
-                          )}
-                        {catalog?.templates
-                          .filter((t) => t.scene === scene)
-                          .map((t) => (
-                            <option key={t.versionId} value={t.versionId}>
-                              {t.name}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                  )}
                   {refining && (
                     <p className="vf-base-note">
                       当前基准：

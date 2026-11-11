@@ -8,6 +8,30 @@ import sharp from 'sharp';
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
 
+async function expectBuiltInCovers(page: Page, scene: 'food' | 'promo') {
+  const source =
+    scene === 'food'
+      ? /^\/visual-factory\/(?:food-|dining-)[a-z-]+\.webp$/
+      : /^\/visual-factory\/(?:promo-|festival-|brand-)[a-z-]+\.webp$/;
+  for (const card of await page.locator('.vf-action-grid .vf-scene-card').all()) {
+    await card.scrollIntoViewIfNeeded();
+    const images = card.locator('.vf-card-frame');
+    await expect(images).toHaveCount(2);
+    for (const image of await images.all()) {
+      await expect(image).toHaveAttribute('src', source);
+      await expect
+        .poll(() =>
+          image.evaluate((element: HTMLImageElement) => ({
+            width: element.naturalWidth,
+            height: element.naturalHeight,
+            complete: element.complete,
+          })),
+        )
+        .toEqual({ width: 700, height: 500, complete: true });
+    }
+  }
+}
+
 test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复用/删除', async ({ browser }, info) => {
   test.setTimeout(120000);
   // 独立后端与临时库；只把本次浏览器上下文的 API 请求送到它，不重建正在预览的数据库。
@@ -92,7 +116,8 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     });
     await manager.goto(admin + '/#visual-factory');
     await expect(manager.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
-    const cards = manager.locator('.visual-template-item');
+    const imagePanel = manager.getByRole('tabpanel', { name: '图片模板', exact: true });
+    const cards = imagePanel.locator('.visual-template-item');
     const choose = async (label: string, option: string) => {
       const select = manager.getByRole('combobox', { name: label, exact: true });
       await select.focus();
@@ -110,6 +135,24 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       '更换盘子餐具',
       '多图合成套餐',
     ]);
+    const sidebar = imagePanel.locator('.visual-template-sidebar');
+    const editor = imagePanel.locator('.visual-admin-layout > .module-stack');
+    await expect
+      .poll(async () => {
+        const left = await sidebar.boundingBox();
+        const right = await editor.boundingBox();
+        return left && right ? Math.abs(left.height - right.height) : Infinity;
+      })
+      .toBeLessThan(1);
+    await manager.setViewportSize({ width: 1440, height: 720 });
+    await editor.getByText('显示顺序', { exact: true }).scrollIntoViewIfNeeded();
+    await expect(manager.getByRole('combobox', { name: '筛选板块', exact: true })).toBeInViewport();
+    await cards.last().scrollIntoViewIfNeeded();
+    await expect(cards.last()).toBeInViewport();
+    await expect(manager.getByRole('combobox', { name: '筛选分类', exact: true })).toBeInViewport();
+    await manager.screenshot({ path: info.outputPath('admin-sidebar-scrolled.png') });
+    await manager.setViewportSize({ width: 1440, height: 1000 });
+    await manager.evaluate(() => window.scrollTo(0, 0));
     await choose('筛选分类', '环境（5）');
     await expect(cards).toHaveCount(5);
     await manager.getByRole('searchbox', { name: '搜索当前分类卡片' }).fill('反光');
@@ -138,6 +181,36 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
         fullPage: false,
       });
     }
+    await manager.getByRole('tab', { name: '运营模板', exact: true }).click();
+    const operationPanel = manager.getByRole('tabpanel', { name: '运营模板', exact: true });
+    const operationCards = operationPanel.locator('.visual-template-item');
+    await expect(operationCards).toHaveCount(6);
+    await expect
+      .poll(async () => {
+        const left = await operationPanel.locator('.visual-template-sidebar').boundingBox();
+        const right = await operationPanel
+          .locator('.visual-admin-layout > .module-stack')
+          .boundingBox();
+        return left && right ? Math.abs(left.height - right.height) : Infinity;
+      })
+      .toBeLessThan(1);
+    await manager.setViewportSize({ width: 1440, height: 720 });
+    await operationPanel.getByLabel('运营模板排序').scrollIntoViewIfNeeded();
+    await expect(operationCards.first()).toBeInViewport();
+    await operationCards.last().scrollIntoViewIfNeeded();
+    await expect(operationCards.last()).toBeInViewport();
+    await manager.screenshot({ path: info.outputPath('operations-sidebar-scrolled.png') });
+    await operationCards.last().click();
+    await expect(operationPanel.getByLabel('场景名称', { exact: true })).toHaveValue('自由文案');
+    for (const width of [390, 768, 1440]) {
+      await manager.setViewportSize({ width, height: 1000 });
+      await manager.evaluate(() => window.scrollTo(0, 0));
+      await expect
+        .poll(() => manager.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await manager.screenshot({ path: info.outputPath(`operations-layout-${width}.png`) });
+    }
+    await manager.getByRole('tab', { name: '图片模板', exact: true }).click();
     await choose('筛选板块', '客房与空间（8）');
     await expect(
       manager.locator('.visual-template-item strong').filter({ hasText: /^(客房|大堂|门头)$/ }),
@@ -194,32 +267,37 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(manager.getByText('模板已启用', { exact: true })).toBeVisible();
     await user.goto(web + '/dashboard/visual-factory?board=food');
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(10);
+    await expectBuiltInCovers(user, 'food');
     await user.getByRole('button', { name: '餐品', exact: true }).click();
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(5);
     await user.getByRole('button', { name: '环境', exact: true }).click();
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(5);
     await user.goto(web + '/dashboard/visual-factory?board=promo');
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(12);
+    await expectBuiltInCovers(user, 'promo');
     await user.getByRole('button', { name: '节日营销', exact: true }).click();
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(3);
     await expect(user.getByText('节日祝福', { exact: true })).toHaveCount(0);
     await user.goto(web + '/dashboard/visual-factory?board=room');
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(9);
     await user.getByRole('button', { name: /白天补光/ }).click();
-    await user.getByLabel('图片用途').selectOption({ label: '床品铺平' });
+    await expect(user.getByLabel('图片用途')).toHaveCount(0);
+    await expect(user).toHaveURL(/template=room-daylight/);
+    const daylightDescription = await user.getByLabel('补充要求').inputValue();
+    await user.reload();
+    await expect(user.getByLabel('补充要求')).toHaveValue(daylightDescription);
+    await user.getByRole('button', { name: /返回视图工厂/ }).click();
+    await user.getByRole('button', { name: /床品铺平/ }).click();
     await expect(user.getByLabel('补充要求')).toHaveValue(
       '床品有褶皱和压痕，铺平整，房间其他细节不动',
     );
     await expect(user).toHaveURL(/template=room-bedding/);
     await user.reload();
-    await expect(user.getByLabel('图片用途').locator('option:checked')).toHaveText('床品铺平');
+    await expect(user.getByLabel('图片用途')).toHaveCount(0);
     await expect(user.getByLabel('补充要求')).toHaveValue(
       '床品有褶皱和压痕，铺平整，房间其他细节不动',
     );
-    await user.getByLabel('补充要求').fill('保留我自己填写的要求');
-    await user.getByLabel('图片用途').selectOption({ label: '白天补光' });
-    await expect(user.getByLabel('补充要求')).toHaveValue('保留我自己填写的要求');
-    await expect(user).toHaveURL(/template=room-daylight/);
+    await user.screenshot({ path: info.outputPath('card-form-1440.png'), fullPage: true });
     await user.goto(web + '/dashboard/visual-factory?board=room');
     await user.getByRole('button', { name: /浏览器新建动作/ }).click();
     await expect(user.getByLabel('补充要求')).toHaveValue('调整会议室桌面光线');

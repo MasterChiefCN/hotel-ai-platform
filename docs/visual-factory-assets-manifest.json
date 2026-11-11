@@ -1,0 +1,896 @@
+{
+  "date": "2026-11-11",
+  "tool": "built-in image_gen",
+  "people": "涉及人物的本轮素材统一为亚洲人",
+  "workflow": "客房8组及餐品前2组逐组审核通过；其余20组按授权生成后已集中审核通过，用户确认全部图片无需调整。",
+  "cards": [
+    {
+      "key": "room-daylight",
+      "title": "白天补光",
+      "scene": "room",
+      "category": "客房",
+      "before": {
+        "asset": "room-daylight-before.webp",
+        "width": 960,
+        "height": 600,
+        "bytes": 44742,
+        "sha256": "383397fc458db5de6a67da7cbbdde143b1476bfcd32fed5443792fac08cdb0d1"
+      },
+      "after": {
+        "asset": "room-daylight.webp",
+        "width": 960,
+        "height": 600,
+        "bytes": 78668,
+        "sha256": "04eccfee62a293bd8a681d124863f14e9b252d8e4ca2ab345748639857193f8f"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "room-bedding",
+      "title": "床品铺平",
+      "scene": "room",
+      "category": "客房",
+      "before": {
+        "asset": "room-bedding-before.webp",
+        "width": 960,
+        "height": 600,
+        "bytes": 113342,
+        "sha256": "7338bc2fe6b97adbd36938ca00e35821e422da1a7a3c81b040f5f87582620a65"
+      },
+      "after": {
+        "asset": "room-bedding.webp",
+        "width": 960,
+        "height": 600,
+        "bytes": 93352,
+        "sha256": "e9babd47e2eeab43b1afe15f4e45cfd3ca8663abf5bee8dbc5ff5ef91d7978f4"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "room-tidy",
+      "title": "去掉生活痕迹",
+      "scene": "room",
+      "category": "客房",
+      "before": {
+        "asset": "room-tidy-before.webp",
+        "width": 960,
+        "height": 600,
+        "bytes": 85272,
+        "sha256": "5782ba0827d19b094f0d9a77d0d1f4ead3238782333ecfac884ba259e9ff1b80"
+      },
+      "after": {
+        "asset": "room-tidy.webp",
+        "width": 960,
+        "height": 600,
+        "bytes": 85244,
+        "sha256": "02cf575900e3346ddaf3a293818dd99d4c7293efccc3f0cb55d3b59d1ef11fae"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "lobby-floor",
+      "title": "压掉地面反光",
+      "scene": "room",
+      "category": "大厅",
+      "before": {
+        "asset": "lobby-floor-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 80842,
+        "sha256": "4ba8711aa3df7b1b2310efffa8e287865ce4d9d6373fc59917182df91fad5a7f"
+      },
+      "after": {
+        "asset": "lobby-floor.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 82750,
+        "sha256": "39efd724d3e30074d73ab626b6ac46abeda3b1cf435fee00f526a5764e24614e"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "meeting-desk",
+      "title": "桌面清空",
+      "scene": "room",
+      "category": "会议室",
+      "before": {
+        "asset": "meeting-desk-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 60006,
+        "sha256": "57a008a13b35ef7c9b704784465bd9bd683afc1e9ab08ffd92304517c63ee1e8"
+      },
+      "after": {
+        "asset": "meeting-desk.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 46704,
+        "sha256": "52f92d282d155c91d2b0c761ed854f263c64e5ad3596efa5b9885fd88df8cb9e"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "meeting-night",
+      "title": "白天换夜景",
+      "scene": "room",
+      "category": "会议室",
+      "before": {
+        "asset": "meeting-night-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 78962,
+        "sha256": "c57960c6e988b10297ba2479aaaedf0c29aeb62fad4a8dfe4f31ab805c9726e4"
+      },
+      "after": {
+        "asset": "meeting-night.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 69052,
+        "sha256": "557c1763526381b8226c6bf846115a29721b5a784a9e155a1a108086725e58c5"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "facade-sky",
+      "title": "天空修正",
+      "scene": "room",
+      "category": "外立面",
+      "before": {
+        "asset": "facade-sky-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 77776,
+        "sha256": "5923e55e0470105f25843a443f26d4d3df1358b410822671191be79814ba68b1"
+      },
+      "after": {
+        "asset": "facade-sky.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 78556,
+        "sha256": "9f856b70f4415cef6a38518b32b65bd2025583736ebe71907a05b36b821a99b8"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "facade-front",
+      "title": "门前清场",
+      "scene": "room",
+      "category": "外立面",
+      "before": {
+        "asset": "facade-front-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 109260,
+        "sha256": "fcda91b6ed5060c386e1b0617bd94d177f459e6b6842c77e50bb80ff4b43d275"
+      },
+      "after": {
+        "asset": "facade-front.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 111388,
+        "sha256": "95b3910ff0a9f87f0664a3106d39786404dfd6467820ff9efab296b3def7c2b6"
+      },
+      "generation": {
+        "review": "previously_approved",
+        "promptRecord": "docs/VISUAL-FACTORY-ASSETS.md"
+      }
+    },
+    {
+      "key": "food-background",
+      "title": "更换菜品背景",
+      "scene": "food",
+      "category": "餐品",
+      "before": {
+        "asset": "food-background-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 65060,
+        "sha256": "7d851292b5302e6db6469782a87b852fe6bef62bb16c71ed429903f52f27e745"
+      },
+      "after": {
+        "asset": "food-background.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 99064,
+        "sha256": "35853d39bf54b8a9e5e5554f5ec3e2cb98b260863501261b9b1398f6e2a63aaf"
+      },
+      "generation": {
+        "key": "food-background",
+        "beforeFile": "exec-a1bb83be-757e-4f0c-91a7-181d59bb1f48.png",
+        "afterFile": "exec-ea011550-d78b-459a-afd7-207fc49debc7.png",
+        "review": "individually_approved",
+        "beforePrompt": "单张普通菜品实拍，白盘、宫保鸡丁、浅灰台面，完整主体与四周留白，固定角度。",
+        "afterPrompt": "保留原菜品盘子、比例和角度，做成带完整暖木台面、中式背景、少量餐具配衬和专业布光的餐品链接主图。"
+      }
+    },
+    {
+      "key": "food-plate",
+      "title": "更换盘子餐具",
+      "scene": "food",
+      "category": "餐品",
+      "before": {
+        "asset": "food-plate-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 94160,
+        "sha256": "b7d994e3fbfed82d4cf58f80d092aaee229bfae1044101bb3c48fb1da39e5958"
+      },
+      "after": {
+        "asset": "food-plate.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 115396,
+        "sha256": "e927346f16428925a4b3d8ba3b3fb0b671a06387e1b1f90d207496896c430176"
+      },
+      "generation": {
+        "key": "food-plate",
+        "beforeFile": "exec-2dcc0546-d272-4ed5-97dd-7210f8603440.png",
+        "afterFile": "exec-a8ff5299-40b0-4435-82cd-f60825138d77.png",
+        "review": "individually_approved",
+        "beforePrompt": "全新虾仁芦笋实拍，白色圆盘、暖木桌面与餐布，固定俯拍角度。",
+        "afterPrompt": "只换为深蓝釉面方盘，保持六只虾仁、芦笋、桌面、背景、画幅和角度。"
+      }
+    },
+    {
+      "key": "food-meal-compose",
+      "title": "多图合成套餐",
+      "scene": "food",
+      "category": "餐品",
+      "before": {
+        "asset": "food-meal-compose-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 90030,
+        "sha256": "f572022ff20af238d7b48fe851874be45ae6fad8fec4f41063eead7158766661"
+      },
+      "after": {
+        "asset": "food-meal-compose.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 105150,
+        "sha256": "ee8d7b6589a95ef03a235bb97e9e23dd94f18821339f0c8400516e49376fd981"
+      },
+      "generation": {
+        "key": "food-meal-compose",
+        "title": "多图合成套餐",
+        "kind": "compose",
+        "before": "Create one source CONTACT SHEET of exactly two original independent food photos, equal left and right vertical panels separated only by the natural change of tabletop background, no divider or lettering. LEFT panel: a fully visible simple ivory round plate of authentic Chinese braised pork ribs with a modest glossy brown glaze on a pale grey tabletop, photographed 35 degrees above the table. RIGHT panel: a fully visible plain ivory plate of garlic broccoli florets on a lightly different beige tabletop, also 35 degrees above. Each plate is centered in its own panel and occupies about 75 percent of the panel width, with generous surrounding empty surface. Each dish has the appearance of a separate honest restaurant menu source photo. Both plates entirely within the canvas, no props or additional food.",
+        "after": "Place the original rib plate slightly forward left and the original broccoli plate slightly behind right on one tasteful warm wood restaurant table, with matching soft side lighting, perspective and believable contact shadows. Both dishes are fully visible without overlap, original individual camera angles and food arrangement preserved, visual depth and breathing room on all sides. A restrained neutral restaurant background softly recedes at the top. No drinks, rice, third dish or promotional text.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Create one source CONTACT SHEET of exactly two original independent food photos, equal left and right vertical panels separated only by the natural change of tabletop background, no divider or lettering. LEFT panel: a fully visible simple ivory round plate of authentic Chinese braised pork ribs with a modest glossy brown glaze on a pale grey tabletop, photographed 35 degrees above the table. RIGHT panel: a fully visible plain ivory plate of garlic broccoli florets on a lightly different beige tabletop, also 35 degrees above. Each plate is centered in its own panel and occupies about 75 percent of the panel width, with generous surrounding empty surface. Each dish has the appearance of a separate honest restaurant menu source photo. Both plates entirely within the canvas, no props or additional food.",
+        "beforeFile": "exec-a5814163-752f-46e9-8fd0-ab8912bf5b4a.png",
+        "afterPrompt": "Use the two separate input photographs shown in this source contact sheet as the ONLY subject sources. Produce ONE final natural commercial meal photograph, landscape 7:5, integrating both real source dishes on one coherent tabletop. Keep every dish's original ingredients, portions, serving vessel, appearance and individual photographic angle. No missing or duplicated dish and no invented extra dishes. The AFTER must be a single coherent scene, not a contact sheet or split-screen. Place the original rib plate slightly forward left and the original broccoli plate slightly behind right on one tasteful warm wood restaurant table, with matching soft side lighting, perspective and believable contact shadows. Both dishes are fully visible without overlap, original individual camera angles and food arrangement preserved, visual depth and breathing room on all sides. A restrained neutral restaurant background softly recedes at the top. No drinks, rice, third dish or promotional text.",
+        "afterFile": "exec-063c3993-d8b3-4a21-b4e8-e80891c7cd0c.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "food-photo",
+      "title": "专业摄影精修",
+      "scene": "food",
+      "category": "餐品",
+      "before": {
+        "asset": "food-photo-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 104590,
+        "sha256": "fa55196dfab53f773fa617895c880132317508d656ab91b91e2dbfc9c5ea96df"
+      },
+      "after": {
+        "asset": "food-photo.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 121382,
+        "sha256": "803ccd38701beec410a44706390e6b3c39dc957d0324951ceb931d6a9617f29a"
+      },
+      "generation": {
+        "key": "food-photo",
+        "title": "专业摄影精修",
+        "kind": "local",
+        "before": "A single real serving of stir-fried sliced beef with green peppers on one plain round white ceramic plate, fully visible and centered about 65 percent of frame width on a clean medium-brown wooden restaurant table. Same-angle professional-retouch BEFORE: a normal smartphone restaurant photo, slightly yellow-green white balance from mixed overhead lights, flat low-contrast food, a few overly bright oily highlights, mild phone noise but all ingredient shapes are clear. Camera fixed about 35 degrees downward, no rotation. Keep the scene ordinary and plausible, not severely damaged or intentionally disgusting. A small folded grey napkin in the far corner, no extra dishes.",
+        "after": "Retouch only the photography quality: correct the yellow-green cast to true beef/pepper colors, recover harsh sauce highlights, improve subtle food texture, depth, clarity and appetizing natural soft side lighting. Keep the exact plate, every beef and pepper piece and portion, table grain, napkin, composition, background and camera angle unchanged. Natural professional food photography, not a new recipe or a redesigned background; no added steam, garnish or utensils.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. A single real serving of stir-fried sliced beef with green peppers on one plain round white ceramic plate, fully visible and centered about 65 percent of frame width on a clean medium-brown wooden restaurant table. Same-angle professional-retouch BEFORE: a normal smartphone restaurant photo, slightly yellow-green white balance from mixed overhead lights, flat low-contrast food, a few overly bright oily highlights, mild phone noise but all ingredient shapes are clear. Camera fixed about 35 degrees downward, no rotation. Keep the scene ordinary and plausible, not severely damaged or intentionally disgusting. A small folded grey napkin in the far corner, no extra dishes.",
+        "beforeFile": "exec-5eb10c8e-7404-4848-9330-2453c61360e7.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Retouch only the photography quality: correct the yellow-green cast to true beef/pepper colors, recover harsh sauce highlights, improve subtle food texture, depth, clarity and appetizing natural soft side lighting. Keep the exact plate, every beef and pepper piece and portion, table grain, napkin, composition, background and camera angle unchanged. Natural professional food photography, not a new recipe or a redesigned background; no added steam, garnish or utensils.",
+        "afterFile": "exec-3b10763e-51d3-40d5-aa4f-f1ca3c6ec21f.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "food-remove",
+      "title": "去除指定物品",
+      "scene": "food",
+      "category": "餐品",
+      "before": {
+        "asset": "food-remove-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 121416,
+        "sha256": "62bfe3d8ddc141a8dbf026bce5aefee59734aa1da3cdda3a149556d1ac3b49ef"
+      },
+      "after": {
+        "asset": "food-remove.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 121734,
+        "sha256": "003e31da5c2ede7347e16e6f34511ba68883f8979485147b7b7a58fea1cba3aa"
+      },
+      "generation": {
+        "key": "food-remove",
+        "title": "去除指定物品",
+        "kind": "local",
+        "before": "A fully visible white oval plate of authentic tomato scrambled eggs, appetizing yellow egg curds and red tomato wedges, centered on a natural oak restaurant tabletop at a fixed 35-degree food-photo angle. Keep breathing room and a neutral folded linen napkin and chopsticks in the upper left margin. Three unwanted everyday objects interrupt the surrounding composition: an unbranded clear plastic water bottle on the right side, a dark mobile phone at the lower left, and a small crumpled blank paper receipt near the upper right. None obscures the food. Natural restaurant light, precise plausible textures, no readable text on any object.",
+        "after": "Remove ONLY the plastic water bottle, dark mobile phone and paper receipt from the full image, together with their own shadows. Naturally reconstruct continuous original wood grain beneath them. Preserve the exact tomato scrambled eggs, dish quantity and arrangement, white plate, folded napkin, chopsticks, lighting, table pattern elsewhere and the identical original crop and angle.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. A fully visible white oval plate of authentic tomato scrambled eggs, appetizing yellow egg curds and red tomato wedges, centered on a natural oak restaurant tabletop at a fixed 35-degree food-photo angle. Keep breathing room and a neutral folded linen napkin and chopsticks in the upper left margin. Three unwanted everyday objects interrupt the surrounding composition: an unbranded clear plastic water bottle on the right side, a dark mobile phone at the lower left, and a small crumpled blank paper receipt near the upper right. None obscures the food. Natural restaurant light, precise plausible textures, no readable text on any object.",
+        "beforeFile": "exec-010511be-c5e0-4428-b375-20fb9fc84350.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Remove ONLY the plastic water bottle, dark mobile phone and paper receipt from the full image, together with their own shadows. Naturally reconstruct continuous original wood grain beneath them. Preserve the exact tomato scrambled eggs, dish quantity and arrangement, white plate, folded napkin, chopsticks, lighting, table pattern elsewhere and the identical original crop and angle.",
+        "afterFile": "exec-5bf353bc-d541-405f-9b31-617e6740f466.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "dining-light",
+      "title": "餐厅补光校色",
+      "scene": "food",
+      "category": "环境",
+      "before": {
+        "asset": "dining-light-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 67858,
+        "sha256": "52c8bb27831c84c2c6f562ae643e3b328880cc763c0ca249797a4995bdffd44d"
+      },
+      "after": {
+        "asset": "dining-light.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 86520,
+        "sha256": "3d7f3f89f774380e286654f58d54ccd4d19b8b59823ff97e3bd5a450acf4d8a9"
+      },
+      "generation": {
+        "key": "dining-light",
+        "title": "餐厅补光校色",
+        "kind": "local",
+        "before": "A modest believable boutique-hotel dining room with four small walnut tables, beige upholstered chairs, warm neutral plaster walls, simple pendant lights, and windows on the right with an ordinary unchanged daytime courtyard view. Empty clean room, no people or food. Fixed tripod 28mm eye-level interior photograph, straight verticals. The photographic problem: the room interior is too dark compared with the windows, slightly yellow-green mixed lighting and a few bright window highlights; all furniture and details remain identifiable. No structural damage or clutter.",
+        "after": "Balance interior and window exposure, recover bright window detail, lift dark dining-area tones and correct yellow-green color cast while preserving the intended warm pendant-light mood. Keep every table, chair, fixture, curtain, wall texture, floor seam and exact exterior view in the same positions. Do not widen or add space, equipment, food or decorations. Professional restrained architectural-photo lighting correction only.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. A modest believable boutique-hotel dining room with four small walnut tables, beige upholstered chairs, warm neutral plaster walls, simple pendant lights, and windows on the right with an ordinary unchanged daytime courtyard view. Empty clean room, no people or food. Fixed tripod 28mm eye-level interior photograph, straight verticals. The photographic problem: the room interior is too dark compared with the windows, slightly yellow-green mixed lighting and a few bright window highlights; all furniture and details remain identifiable. No structural damage or clutter.",
+        "beforeFile": "exec-4df74277-ec39-4ceb-97b7-b03e8c1b7ea3.png",
+        "afterFile": "exec-34878cea-276b-43b7-acc0-756447e99447.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Balance interior and window exposure, recover bright window detail, lift dark dining-area tones and correct yellow-green color cast while preserving the intended warm pendant-light mood. Keep every table, chair, fixture, curtain, wall texture, floor seam and exact exterior view in the same positions. Do not widen or add space, equipment, food or decorations. Professional restrained architectural-photo lighting correction only.",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "dining-table",
+      "title": "餐桌摆台整理",
+      "scene": "food",
+      "category": "环境",
+      "before": {
+        "asset": "dining-table-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 88262,
+        "sha256": "a677c48df94820ad82e2512489c49b4dc2fb56dae39876987c00cad001369785"
+      },
+      "after": {
+        "asset": "dining-table.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 76914,
+        "sha256": "9cab5882e5745202c044efed35ff0444d05d295dddb400a842e18e7fe9b0176b"
+      },
+      "generation": {
+        "key": "dining-table",
+        "title": "餐桌摆台整理",
+        "kind": "local",
+        "before": "A real contemporary hotel restaurant private dining room with one fully visible round dining table for six, six existing simple wooden dining chairs, understated beige walls, a muted framed abstract picture, a soft daylight window at left. Fixed eye-level 35mm photo, entire table and chair positions clearly visible. Six place settings with one white plate, folded linen napkin, chopsticks and clear empty water glass each. The tabletop cloth is visibly wrinkled, a few plates, napkins and chopsticks slightly askew, and two chairs pulled out at awkward small angles. Keep the room otherwise attractive and clean. No food, people or extra place settings.",
+        "after": "Tidy the EXISTING six-place table: smooth the wrinkled cloth naturally, align each original plate, napkin, chopsticks and glass neatly, and straighten the two askew chairs into normal positions. Keep exactly six chairs, six place settings and the same original table, room, artwork, window view, lighting and camera. Do not add flowers, food, drink, decorations, seats or new objects. Fine cloth texture and natural shadows, not digitally flattened fabric.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. A real contemporary hotel restaurant private dining room with one fully visible round dining table for six, six existing simple wooden dining chairs, understated beige walls, a muted framed abstract picture, a soft daylight window at left. Fixed eye-level 35mm photo, entire table and chair positions clearly visible. Six place settings with one white plate, folded linen napkin, chopsticks and clear empty water glass each. The tabletop cloth is visibly wrinkled, a few plates, napkins and chopsticks slightly askew, and two chairs pulled out at awkward small angles. Keep the room otherwise attractive and clean. No food, people or extra place settings.",
+        "beforeFile": "exec-35ae5633-fc30-4943-a231-3a01dc07776d.png",
+        "afterFile": "exec-5b22d181-73ef-46ec-b405-dee844e47b41.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Tidy the EXISTING six-place table: smooth the wrinkled cloth naturally, align each original plate, napkin, chopsticks and glass neatly, and straighten the two askew chairs into normal positions. Keep exactly six chairs, six place settings and the same original table, room, artwork, window view, lighting and camera. Do not add flowers, food, drink, decorations, seats or new objects. Fine cloth texture and natural shadows, not digitally flattened fabric.",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "dining-people",
+      "title": "去除无关人员",
+      "scene": "food",
+      "category": "环境",
+      "before": {
+        "asset": "dining-people-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 102902,
+        "sha256": "3dfd1e58665751f0b50d1fbe178772fba54e2092cd4c94df474d7248101725fa"
+      },
+      "after": {
+        "asset": "dining-people.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 97196,
+        "sha256": "9a5748c3be38f664cb9a2fe96b0284c988ec5e4bf665bdd8ef1cbe4f239e8c38"
+      },
+      "generation": {
+        "key": "dining-people",
+        "title": "去除无关人员",
+        "kind": "local",
+        "before": "A believable warm modern hotel breakfast dining area with three small wooden tables, grey upholstered chairs, a long window wall to the left, neutral walls and a simple sideboard at the rear. Fixed eye-level tripod, normal 28mm lens, well-exposed natural light and real textures. Two adult guests sit at the middle table, shown from the rear or side-rear with no identifiable faces, and one adult waiter in plain neutral uniform walks near the rear sideboard. Small existing cups and plates remain on the tables. No logos or readable signage.",
+        "after": "Remove ONLY the two adult guests and the waiter and their direct shadows/reflections. Restore naturally the portions of original chairs, table edges, sideboard, wall and floor that they occluded. Keep every table, chair, cup, plate, fixture, window, room lighting and original framing unchanged. The dining room becomes empty of people, with no new decor or altered furniture count.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A believable warm modern hotel breakfast dining area with three small wooden tables, grey upholstered chairs, a long window wall to the left, neutral walls and a simple sideboard at the rear. Fixed eye-level tripod, normal 28mm lens, well-exposed natural light and real textures. Two adult guests sit at the middle table, shown from the rear or side-rear with no identifiable faces, and one adult waiter in plain neutral uniform walks near the rear sideboard. Small existing cups and plates remain on the tables. No logos or readable signage. ALL THREE people must be East Asian Chinese adults: a black-haired Chinese man and a black-haired Chinese woman in their thirties at the middle table, plus a black-haired Chinese waiter. Natural East Asian appearance, realistic ordinary Chinese hotel customers and staff. Show enough three-quarter side profile to make the requested character appearance clear, without a close-up or changing the architectural composition.",
+        "beforeFile": "exec-eefbffba-5e66-4e16-a1a8-f66fcc5d47c5.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Remove ONLY the two adult guests and the waiter and their direct shadows/reflections. Restore naturally the portions of original chairs, table edges, sideboard, wall and floor that they occluded. Keep every table, chair, cup, plate, fixture, window, room lighting and original framing unchanged. The dining room becomes empty of people, with no new decor or altered furniture count. The source people are East Asian; remove all three without changing any other detail. Do not add new chairs or invent furniture in cleared areas.",
+        "afterFile": "exec-3e0fb34a-14fa-4b25-a9d9-c568f10726c8.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "dining-reflection",
+      "title": "玻璃桌面去反光",
+      "scene": "food",
+      "category": "环境",
+      "before": {
+        "asset": "dining-reflection-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 73932,
+        "sha256": "233247c88431d99d96777eb7d3854302e16ddec4a6845db9a89797e6cfd497ad"
+      },
+      "after": {
+        "asset": "dining-reflection.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 85802,
+        "sha256": "ea9f8204711122f4c21a2ba274928783fd0cba05efd23edaa45a93d8e87c123e"
+      },
+      "generation": {
+        "key": "dining-reflection",
+        "title": "玻璃桌面去反光",
+        "kind": "local",
+        "before": "A believable contemporary hotel restaurant seating area, eye-level fixed tripod 28mm photograph with straight architectural verticals. Two walnut dining tables with simple grey chairs in front of a clear glass partition, the other dining area visible through the partition. Soft daylight windows at left, muted beige walls, no people or food. The photographic defect is a wide distracting overbright reflected window on the GLASS PARTITION and a harsh light streak on the glossy nearer TABLETOP, washing out some glass transparency and wood texture. Reflection looks physically like real dry glass and polished wood, no mirror lake or painted white block. Rest of the room clean, detailed and well-exposed.",
+        "after": "Reduce only the glaring window reflection on the glass partition and the harsh tabletop light streak. Restore natural glass transparency and original wood texture while retaining subtle believable reflections and material sheen. Preserve the identical partition mullions, room behind it, tables, chairs, lamps, window views and framing; no replacement materials, invented furniture or extra room.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A believable contemporary hotel restaurant seating area, eye-level fixed tripod 28mm photograph with straight architectural verticals. Two walnut dining tables with simple grey chairs in front of a clear glass partition, the other dining area visible through the partition. Soft daylight windows at left, muted beige walls, no people or food. The photographic defect is a wide distracting overbright reflected window on the GLASS PARTITION and a harsh light streak on the glossy nearer TABLETOP, washing out some glass transparency and wood texture. Reflection looks physically like real dry glass and polished wood, no mirror lake or painted white block. Rest of the room clean, detailed and well-exposed.",
+        "beforeFile": "exec-0fa4b55f-2daa-463d-ac6e-b8f4bbd6cfbf.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Reduce only the glaring window reflection on the glass partition and the harsh tabletop light streak. Restore natural glass transparency and original wood texture while retaining subtle believable reflections and material sheen. Preserve the identical partition mullions, room behind it, tables, chairs, lamps, window views and framing; no replacement materials, invented furniture or extra room.",
+        "afterFile": "exec-7cbb35b7-10b0-45a5-8427-f38e9a84d24c.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "dining-atmosphere",
+      "title": "调整用餐氛围",
+      "scene": "food",
+      "category": "环境",
+      "before": {
+        "asset": "dining-atmosphere-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 105844,
+        "sha256": "fcfc2f2ed5b70591f07ae53b8d248f64453c97514e5078753242231098f44b6f"
+      },
+      "after": {
+        "asset": "dining-atmosphere.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 93738,
+        "sha256": "065ed09c143b2212b6698486dbe151992dec4d4fef0afe4d38ae1047f44747d1"
+      },
+      "generation": {
+        "key": "dining-atmosphere",
+        "title": "调整用餐氛围",
+        "kind": "local",
+        "before": "A modest well-designed boutique-hotel dining room with three pale wooden tables, grey upholstered chairs, neutral plaster walls, a simple existing row of pendant lamps, one potted plant and tall windows showing a quiet garden. Empty room, no food or people. Fixed eye-level tripod 28mm interior photograph. The mood is clear neutral bright breakfast-time daylight with balanced colors; all original ceiling and pendant fixtures visible and physically installed. Natural honest material textures and ordinary real room scale.",
+        "after": "Change the lighting mood to a refined warm dinner atmosphere: gently warm and deepen overall indoor light, bring out the existing pendant lamps' warm glow and make the same garden outside subtly dusk-like. Keep all installed lamps, every table, chair, plant, wall detail and camera geometry in the exact original positions. No added candles, flowers, table settings, food, decorations, furniture or new fixtures. Natural atmospheric light/color adjustment to the same real space, not a renovation.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A modest well-designed boutique-hotel dining room with three pale wooden tables, grey upholstered chairs, neutral plaster walls, a simple existing row of pendant lamps, one potted plant and tall windows showing a quiet garden. Empty room, no food or people. Fixed eye-level tripod 28mm interior photograph. The mood is clear neutral bright breakfast-time daylight with balanced colors; all original ceiling and pendant fixtures visible and physically installed. Natural honest material textures and ordinary real room scale.",
+        "beforeFile": "exec-4b3cea2a-5377-45fa-8302-996766814b4f.png",
+        "afterPrompt": "Edit the exact referenced photograph into ONE AFTER image for the specified operation. Lock the complete original image dimensions, crop, camera, lens, perspective and positions of all unchanged objects. Never outpaint, zoom or reframe. Preserve authentic fine textures and material edges, no blur patches, halos, cutout borders, repeated texture or fake gloss. Change only the explicitly requested content; return just the edited photograph without text, logos, labels or border. Change the lighting mood to a refined warm dinner atmosphere: gently warm and deepen overall indoor light, bring out the existing pendant lamps' warm glow and make the same garden outside subtly dusk-like. Keep all installed lamps, every table, chair, plant, wall detail and camera geometry in the exact original positions. No added candles, flowers, table settings, food, decorations, furniture or new fixtures. Natural atmospheric light/color adjustment to the same real space, not a renovation.",
+        "afterFile": "exec-782f1eb5-bb9a-48a8-a888-2b1a05b6ffa8.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "promo-room-offer",
+      "title": "客房促销",
+      "scene": "promo",
+      "category": "活动海报",
+      "before": {
+        "asset": "promo-room-offer-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 40554,
+        "sha256": "ebd4ad7b69546b715cbd659798930eab92be3b5a2660e621bc9e4b2616c71dde"
+      },
+      "after": {
+        "asset": "promo-room-offer.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 50734,
+        "sha256": "01f5110ec12c605f0c7aed29ffb625207fe3fd2eceed193823247f612034f63b"
+      },
+      "generation": {
+        "key": "promo-room-offer",
+        "title": "客房促销",
+        "kind": "poster",
+        "before": "An attractive but believable contemporary boutique-hotel double room, one neatly made white queen bed in the lower center-right, warm oak headboard and nightstands, a simple upholstered armchair by a window, soft neutral daylight, no invented luxury facilities. Fixed level 28mm architectural photo. Keep the upper-left warm-white wall and a portion of the upper headboard visually quiet with clean negative space, while all room furnishings remain natural. No people or text.",
+        "after": "Design a refined ROOM OFFER campaign hero. Preserve the photograph itself. Add a restrained deep-charcoal translucent gradient at the upper left, large elegant ivory Chinese headline exactly '客房礼遇', and one smaller line exactly '舒心入住 · 从容休息'. A subtle slim warm-gold line anchors the text block. The bed remains the primary photographic hero, a beautiful professionally composed room campaign, no coupon stickers or invented offer details.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. An attractive but believable contemporary boutique-hotel double room, one neatly made white queen bed in the lower center-right, warm oak headboard and nightstands, a simple upholstered armchair by a window, soft neutral daylight, no invented luxury facilities. Fixed level 28mm architectural photo. Keep the upper-left warm-white wall and a portion of the upper headboard visually quiet with clean negative space, while all room furnishings remain natural. No people or text.",
+        "beforeFile": "exec-4f14c423-f34c-4563-b212-b23a65ab4892.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Design a refined ROOM OFFER campaign hero. Preserve the photograph itself. Add a restrained deep-charcoal translucent gradient at the upper left, large elegant ivory Chinese headline exactly '客房礼遇', and one smaller line exactly '舒心入住 · 从容休息'. A subtle slim warm-gold line anchors the text block. The bed remains the primary photographic hero, a beautiful professionally composed room campaign, no coupon stickers or invented offer details.",
+        "afterFile": "exec-76e5ab46-9e7d-4434-8c48-36325e80d9f1.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "promo-meal-offer",
+      "title": "餐饮套餐促销",
+      "scene": "promo",
+      "category": "活动海报",
+      "before": {
+        "asset": "promo-meal-offer-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 94982,
+        "sha256": "95d88a37588e3a4d797d7d23c45594f531d2f71e3cee56d6ce5312339f16231a"
+      },
+      "after": {
+        "asset": "promo-meal-offer.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 101764,
+        "sha256": "51a81984e4e502cc51a14834ff2aba7f3cb866d8ac96452024d2aa167b1eaf57"
+      },
+      "generation": {
+        "key": "promo-meal-offer",
+        "title": "餐饮套餐促销",
+        "kind": "poster",
+        "before": "An original photorealistic two-dish Chinese restaurant meal on a warm walnut table: one ivory plate of braised beef with potatoes at the lower left and one smaller plate of stir-fried seasonal green vegetables toward the lower right, both entirely visible, real natural portions. A neutral linen napkin with chopsticks at the far right margin. Fixed 35-degree food-photo angle. Keep the upper quarter a clean softly receding warm dark restaurant background suitable for later headline placement. No drinks, third dish or text.",
+        "after": "Create an appetizing refined restaurant meal campaign image. Keep BOTH original dishes and plates exactly, no extra food. Tasteful warm cream-and-rust graphic palette, a soft dark vignette only in the existing upper background for readable type. Exact main headline '餐饮套餐', exact smaller line '一桌好味 · 一起分享'. Modern elegant Chinese food advertising with intentional spacing, no price tags, numbers or meal entitlement claims.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. An original photorealistic two-dish Chinese restaurant meal on a warm walnut table: one ivory plate of braised beef with potatoes at the lower left and one smaller plate of stir-fried seasonal green vegetables toward the lower right, both entirely visible, real natural portions. A neutral linen napkin with chopsticks at the far right margin. Fixed 35-degree food-photo angle. Keep the upper quarter a clean softly receding warm dark restaurant background suitable for later headline placement. No drinks, third dish or text.",
+        "beforeFile": "exec-62883fb8-8310-4e29-b979-fcc710decb28.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create an appetizing refined restaurant meal campaign image. Keep BOTH original dishes and plates exactly, no extra food. Tasteful warm cream-and-rust graphic palette, a soft dark vignette only in the existing upper background for readable type. Exact main headline '餐饮套餐', exact smaller line '一桌好味 · 一起分享'. Modern elegant Chinese food advertising with intentional spacing, no price tags, numbers or meal entitlement claims.",
+        "afterFile": "exec-0bdfbc27-a2b6-4c31-9f2f-3191ace4e3f9.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "promo-anniversary",
+      "title": "开业店庆",
+      "scene": "promo",
+      "category": "活动海报",
+      "before": {
+        "asset": "promo-anniversary-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 79452,
+        "sha256": "65ee55b2c09b91380fac70de416baaab1b3e6600b01c3db26172a9cc3d380842"
+      },
+      "after": {
+        "asset": "promo-anniversary.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 87320,
+        "sha256": "143f85b63ceff4ade7d260bc2b04ceeba8f8944812b5b8a90540ff506e1cec8e"
+      },
+      "generation": {
+        "key": "promo-anniversary",
+        "title": "开业店庆",
+        "kind": "poster",
+        "before": "A completely original believable contemporary urban boutique-hotel entrance photographed straight-on from eye-level in soft early-evening light. Warm ivory stone, a simple central bronze-framed glass entrance, modest planted beds and subtle warm installed wall lighting. No people, vehicles, signage or logos. The existing upper facade wall is quiet and provides about a quarter of the frame for later design, while the complete entrance remains visible.",
+        "after": "Design a sophisticated opening-celebration campaign image using this same entrance. Deep burgundy and restrained champagne-gold graphic accents along existing upper corners, a few elegant abstract celebratory arcs with no confetti clutter. Exact large headline '开业礼遇', exact smaller line '欢迎相聚'. Clear strong commercial visual hierarchy, retain the entire actual entrance and all plants and fixtures, no dates, anniversary year numbers, discount promises or fictional brand name.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A completely original believable contemporary urban boutique-hotel entrance photographed straight-on from eye-level in soft early-evening light. Warm ivory stone, a simple central bronze-framed glass entrance, modest planted beds and subtle warm installed wall lighting. No people, vehicles, signage or logos. The existing upper facade wall is quiet and provides about a quarter of the frame for later design, while the complete entrance remains visible.",
+        "beforeFile": "exec-b99b303c-46a0-44b3-9189-ac596cdf9bc3.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Design a sophisticated opening-celebration campaign image using this same entrance. Deep burgundy and restrained champagne-gold graphic accents along existing upper corners, a few elegant abstract celebratory arcs with no confetti clutter. Exact large headline '开业礼遇', exact smaller line '欢迎相聚'. Clear strong commercial visual hierarchy, retain the entire actual entrance and all plants and fixtures, no dates, anniversary year numbers, discount promises or fictional brand name.",
+        "afterFile": "exec-8f2ee6dd-3477-487d-a0ed-0c5cc2034239.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "promo-wedding",
+      "title": "婚宴宣传",
+      "scene": "promo",
+      "category": "活动海报",
+      "before": {
+        "asset": "promo-wedding-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 66844,
+        "sha256": "a01c1e93dc03752b99a88432b1e1233d82d5dbe68aa2722e76b04f65a3d07d5b"
+      },
+      "after": {
+        "asset": "promo-wedding.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 79252,
+        "sha256": "e5c21bbcdb0edf7e606808aae12c101c0ab129471964096bd4dcb2dd11460f89"
+      },
+      "generation": {
+        "key": "promo-wedding",
+        "title": "婚宴宣传",
+        "kind": "poster",
+        "before": "An original realistic modest hotel wedding banquet hall, six round dining tables with clean ivory cloths and pale neutral chairs, a small elegant existing floral arch at the rear stage, warm installed ceiling lights and restrained blush-white floral details. All tables and decorations physically plausible, no giant fantasy ballroom. Empty of people. Fixed eye-level central architectural photograph with straight verticals, main tables in the lower two-thirds and quiet upper-stage/ceiling space for later headline. Soft professional photography without text.",
+        "after": "Create a refined wedding-banquet promotional image. Use a restrained blush-ivory and champagne palette with a soft rose gradient in the existing upper corner, graceful elegant Chinese headline exactly '婚宴雅集' and smaller line exactly '珍藏相聚的美好'. A minimal fine curved botanical graphic supports the type without obscuring the original hall. Preserve the actual table count, arch, room scale and all furniture, no added flowers or new facilities.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. An original realistic modest hotel wedding banquet hall, six round dining tables with clean ivory cloths and pale neutral chairs, a small elegant existing floral arch at the rear stage, warm installed ceiling lights and restrained blush-white floral details. All tables and decorations physically plausible, no giant fantasy ballroom. Empty of people. Fixed eye-level central architectural photograph with straight verticals, main tables in the lower two-thirds and quiet upper-stage/ceiling space for later headline. Soft professional photography without text.",
+        "beforeFile": "exec-ac0bffe8-6a17-44ce-9fff-e8bc0094c9c3.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create a refined wedding-banquet promotional image. Use a restrained blush-ivory and champagne palette with a soft rose gradient in the existing upper corner, graceful elegant Chinese headline exactly '婚宴雅集' and smaller line exactly '珍藏相聚的美好'. A minimal fine curved botanical graphic supports the type without obscuring the original hall. Preserve the actual table count, arch, room scale and all furniture, no added flowers or new facilities.",
+        "afterFile": "exec-cb358db3-f974-44ba-8090-6be626345a2d.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "promo-meeting",
+      "title": "会议会务宣传",
+      "scene": "promo",
+      "category": "活动海报",
+      "before": {
+        "asset": "promo-meeting-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 82134,
+        "sha256": "0cfa9413ccdd24d3322f512c8672d0068c71f3f2c055349c7bc4f88450d77589"
+      },
+      "after": {
+        "asset": "promo-meeting.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 80954,
+        "sha256": "f2967bcfa392fbe8a0bbadf33dda0bee44a05e16bb0bb01dbf98717dad996382"
+      },
+      "generation": {
+        "key": "promo-meeting",
+        "title": "会议会务宣传",
+        "kind": "poster",
+        "before": "A brand-new plausible contemporary business-hotel boardroom with one long dark walnut conference table, eight neat charcoal chairs, a simple wall-mounted blank display at the rear, warm neutral acoustic wall panels and daylight windows at right. Professional level tripod 28mm photography, no people or clutter. Original room dimensions modest and believable. The upper-left wall is quiet with visual space for later marketing design; keep the complete original table and furnishings in frame.",
+        "after": "Create a sophisticated business meeting-service campaign image using the exact original room. A restrained deep navy-to-transparent graphic treatment on the upper left and subtle thin blue-grey geometric line accents. Exact large crisp Chinese headline '会议会务', exact smaller line '高效沟通 · 从容相聚'. Clear premium business typography and aligned spacing; no invented equipment, capacities, prices or promises. Keep all photographic fixtures and geometry unchanged.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A brand-new plausible contemporary business-hotel boardroom with one long dark walnut conference table, eight neat charcoal chairs, a simple wall-mounted blank display at the rear, warm neutral acoustic wall panels and daylight windows at right. Professional level tripod 28mm photography, no people or clutter. Original room dimensions modest and believable. The upper-left wall is quiet with visual space for later marketing design; keep the complete original table and furnishings in frame.",
+        "beforeFile": "exec-b404fc22-6e05-47cf-903f-e0bec9cb6eda.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create a sophisticated business meeting-service campaign image using the exact original room. A restrained deep navy-to-transparent graphic treatment on the upper left and subtle thin blue-grey geometric line accents. Exact large crisp Chinese headline '会议会务', exact smaller line '高效沟通 · 从容相聚'. Clear premium business typography and aligned spacing; no invented equipment, capacities, prices or promises. Keep all photographic fixtures and geometry unchanged.",
+        "afterFile": "exec-415cf598-11b8-44ee-9d6d-4096af91ef75.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "festival-offer",
+      "title": "节日优惠促销",
+      "scene": "promo",
+      "category": "节日营销",
+      "before": {
+        "asset": "festival-offer-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 41812,
+        "sha256": "40651469149acd418e7c45a6a8e8571344fed8d629a9beb72cab0fb4b0f17ce4"
+      },
+      "after": {
+        "asset": "festival-offer.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 58472,
+        "sha256": "3fc2fef45a983835503af648800e1d7cfe0bd28fd174feadac8128b21c6e6c58"
+      },
+      "generation": {
+        "key": "festival-offer",
+        "title": "节日优惠促销",
+        "kind": "poster",
+        "before": "A completely new believable bright boutique-hotel guestroom with one neatly made white double bed, pale oak furniture, soft beige headboard, a simple armchair and calm daylight window with ordinary garden trees. Original commercial architectural photograph with fixed eye-level 28mm perspective, no people, readable text or festive decorations. Keep the bed in the lower two-thirds and upper wall quiet with enough breathing room for later holiday poster graphics.",
+        "after": "Create a tasteful Chinese New Year promotional image. Keep the entire exact room photo unchanged as the hero. Add decorative GRAPHIC red and champagne-gold arcs and one small stylized lantern motif in the existing upper corners as poster artwork, not real room decorations. Exact large headline '新春礼遇', smaller line exactly '把团圆住进好时光'. Festive but restrained and polished, no year, dates, discounts, prices, gifts or new room facilities.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A completely new believable bright boutique-hotel guestroom with one neatly made white double bed, pale oak furniture, soft beige headboard, a simple armchair and calm daylight window with ordinary garden trees. Original commercial architectural photograph with fixed eye-level 28mm perspective, no people, readable text or festive decorations. Keep the bed in the lower two-thirds and upper wall quiet with enough breathing room for later holiday poster graphics.",
+        "beforeFile": "exec-3a6b1435-21f4-45df-8db4-1cc1c8cb59b9.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create a tasteful Chinese New Year promotional image. Keep the entire exact room photo unchanged as the hero. Add decorative GRAPHIC red and champagne-gold arcs and one small stylized lantern motif in the existing upper corners as poster artwork, not real room decorations. Exact large headline '新春礼遇', smaller line exactly '把团圆住进好时光'. Festive but restrained and polished, no year, dates, discounts, prices, gifts or new room facilities.",
+        "afterFile": "exec-e2e55c11-ea5b-442e-bae6-826946c065ac.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "festival-meal",
+      "title": "节日限定套餐",
+      "scene": "promo",
+      "category": "节日营销",
+      "before": {
+        "asset": "festival-meal-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 83162,
+        "sha256": "9b8e7e23e6e7823b11f53a0a0ab604eaabfeeca660f5a7b3b37069493c8f4384"
+      },
+      "after": {
+        "asset": "festival-meal.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 100976,
+        "sha256": "6badf4e65aa04e17281c24f3837d677ae502e121400bda874285a536178cf6dd"
+      },
+      "generation": {
+        "key": "festival-meal",
+        "title": "节日限定套餐",
+        "kind": "poster",
+        "before": "An original real-looking festive Chinese restaurant meal photographed from a fixed 35-degree food angle on a warm dark walnut table. Three full plates: a modest steamed whole sea bass with ginger/scallion in an oval ivory dish near the lower center, one smaller dish of mushrooms and greens at lower left, one smaller plate of prawns at lower right. All dishes fully visible, natural realistic portions, no overlaps. Original table staging has a linen napkin and chopsticks at the far side but no holiday decorations. Keep the upper quarter quiet, softly dark and empty enough for later text. No people.",
+        "after": "Create a polished festive restaurant meal promotional image. Retain the exact three dishes, vessels, food arrangement and perspective. Refined deep-red and champagne-gold poster graphics only along the existing upper background, tiny abstract festive knot motif and fine curved accents. Exact large headline '节日好味', smaller line exactly '团圆餐桌 · 共品佳肴'. Strong appetizing food hero, clean breathing room, no added foods, meal counts, prices, dates or fabricated offers.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. An original real-looking festive Chinese restaurant meal photographed from a fixed 35-degree food angle on a warm dark walnut table. Three full plates: a modest steamed whole sea bass with ginger/scallion in an oval ivory dish near the lower center, one smaller dish of mushrooms and greens at lower left, one smaller plate of prawns at lower right. All dishes fully visible, natural realistic portions, no overlaps. Original table staging has a linen napkin and chopsticks at the far side but no holiday decorations. Keep the upper quarter quiet, softly dark and empty enough for later text. No people.",
+        "beforeFile": "exec-b10acb4d-2def-4cce-9c7e-aaf4c90cf8b2.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create a polished festive restaurant meal promotional image. Retain the exact three dishes, vessels, food arrangement and perspective. Refined deep-red and champagne-gold poster graphics only along the existing upper background, tiny abstract festive knot motif and fine curved accents. Exact large headline '节日好味', smaller line exactly '团圆餐桌 · 共品佳肴'. Strong appetizing food hero, clean breathing room, no added foods, meal counts, prices, dates or fabricated offers.",
+        "afterFile": "exec-22e1594e-92b6-455f-9178-4610d0985319.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "festival-stay",
+      "title": "节日主题入住宣传",
+      "scene": "promo",
+      "category": "节日营销",
+      "before": {
+        "asset": "festival-stay-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 38518,
+        "sha256": "94d97d47f96963a306c76f07480d10eb0c3a7c65b30f17cbb7190a03ee4a6eed"
+      },
+      "after": {
+        "asset": "festival-stay.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 49814,
+        "sha256": "f3f77e23a962019449aa1ebfb3d5f85065a0eda7234642ed1e524dc18179cde4"
+      },
+      "generation": {
+        "key": "festival-stay",
+        "title": "节日主题入住宣传",
+        "kind": "poster",
+        "before": "A brand-new believable contemporary boutique-hotel twin room with two neatly made white single beds, natural pale-oak headboards and bedside furniture, one upholstered chair beside a daylight window, simple warm-white wall panels. Fixed level 28mm interior photo, modest ordinary room, no people, gifts or holiday decor. The two beds are clearly visible in the lower two-thirds; upper wall is visually quiet to accommodate later marketing graphics.",
+        "after": "Create an elegant Mid-Autumn themed hotel-stay promotional image while preserving the exact room photo. Restrained midnight-blue and warm-ivory GRAPHIC treatment in the existing upper wall area with a fine illustrated golden moon and small stylized cloud lines, clearly poster artwork rather than actual room decor. Exact headline '佳节小住', smaller line exactly '与家人共享惬意时光'. Keep beds, layout, window scene and all furniture unchanged; no room gifts, extra facilities, date, price or service promise.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A brand-new believable contemporary boutique-hotel twin room with two neatly made white single beds, natural pale-oak headboards and bedside furniture, one upholstered chair beside a daylight window, simple warm-white wall panels. Fixed level 28mm interior photo, modest ordinary room, no people, gifts or holiday decor. The two beds are clearly visible in the lower two-thirds; upper wall is visually quiet to accommodate later marketing graphics.",
+        "beforeFile": "exec-77501224-803c-4854-827c-18f979fbc096.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create an elegant Mid-Autumn themed hotel-stay promotional image while preserving the exact room photo. Restrained midnight-blue and warm-ivory GRAPHIC treatment in the existing upper wall area with a fine illustrated golden moon and small stylized cloud lines, clearly poster artwork rather than actual room decor. Exact headline '佳节小住', smaller line exactly '与家人共享惬意时光'. Keep beds, layout, window scene and all furniture unchanged; no room gifts, extra facilities, date, price or service promise.",
+        "afterFile": "exec-1db6bb4c-d84f-46fd-add2-1deba2985fa8.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "brand-image",
+      "title": "酒店整体形象",
+      "scene": "promo",
+      "category": "品牌宣传",
+      "before": {
+        "asset": "brand-image-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 123596,
+        "sha256": "36af3561428736f8f305c36c21a5dd233a75af3b4705460d540927816fef77d4"
+      },
+      "after": {
+        "asset": "brand-image.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 124706,
+        "sha256": "b9fb40f6d5c76ce231597351f37ed8649b62bd64b6513c8e83d1a61491a6c00c"
+      },
+      "generation": {
+        "key": "brand-image",
+        "title": "酒店整体形象",
+        "kind": "poster",
+        "before": "An original photorealistic modest contemporary boutique hotel courtyard entrance at soft blue hour: warm ivory stone and simple oak accents, a clear glass lobby entrance glowing softly, one natural tree and low planted beds, ordinary paved courtyard. Fixed level eye-height architectural photo, believable three-storey building proportions, no lake, pool or imaginary amenities. Empty of people and cars, no signage. Keep quiet pale upper facade and soft sky space for later brand typography, the entrance and tree remain the principal hero.",
+        "after": "Design a refined hotel brand-image campaign using the exact original architecture. Restrained warm-white, charcoal and muted bronze visual system with one slim architectural line motif and clean generous spacing. Exact main headline '酒店印象', exact smaller line '旅途中的一处安然'. Beautiful confident contemporary Chinese editorial typography, hotel building still visible at original scale. Do not invent a hotel name, logo, rating, award or location.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. An original photorealistic modest contemporary boutique hotel courtyard entrance at soft blue hour: warm ivory stone and simple oak accents, a clear glass lobby entrance glowing softly, one natural tree and low planted beds, ordinary paved courtyard. Fixed level eye-height architectural photo, believable three-storey building proportions, no lake, pool or imaginary amenities. Empty of people and cars, no signage. Keep quiet pale upper facade and soft sky space for later brand typography, the entrance and tree remain the principal hero.",
+        "beforeFile": "exec-32473703-fdfb-4a11-99b9-015f8369a8c7.png",
+        "afterPrompt": "Edit this exact ORIGINAL hotel courtyard photograph into one restrained brand marketing image. Absolute invariant: keep the photographic composition and EVERY architecture pixel position unchanged, especially the roofline at the right around 16 percent of image height, all floor windows, canopy, door, tree and pavement. DO NOT expand the sky, compress the building, lower the roofline, move architecture or reframe. Keep original complete crop and camera. Typography must fit WITHIN the existing small sky area at upper right, never create extra space. Place only the exact Chinese headline '酒店印象' in refined charcoal type, around 65 px high on this 1484px-wide frame, in the existing upper-right sky near y35; a fine small bronze line and exact subtitle '旅途中的一处安然' around 25px high beneath it, all text ending ABOVE y150. Leave the large tree on the left untouched. Treat this as a transparent graphic overlay on the UNCHANGED original photograph, not a newly photographed scene. No added facilities, no invented name, logo, ratings, numbers, other wording or watermark. Original soft blue-hour colors and lighting retained. Output one full-bleed landscape AFTER image with exactly the same dimensions and field of view.",
+        "afterFile": "exec-ba02b5cf-f637-46ad-b1f2-07fe52fb33f9.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "brand-facilities",
+      "title": "特色设施展示",
+      "scene": "promo",
+      "category": "品牌宣传",
+      "before": {
+        "asset": "brand-facilities-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 71774,
+        "sha256": "5f49e1819c3fb24e152d7907a7e3535e6fff3a1479bdb4cc78ca58a2d133c54e"
+      },
+      "after": {
+        "asset": "brand-facilities.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 74902,
+        "sha256": "96659053b40ee3354641a7d7c6d6c6b6e777b34269a8b9d9be4b3bed5a577002"
+      },
+      "generation": {
+        "key": "brand-facilities",
+        "title": "特色设施展示",
+        "kind": "poster",
+        "before": "A completely new realistic small boutique-hotel fitness room photographed from a fixed level eye-height tripod, natural 28mm lens. Two ordinary treadmills by a daylight window, one exercise bike and a simple stretching area with a rolled mat, neutral pale walls, oak floor and discreet existing ceiling lights. Well-organized and credible modest dimensions, no large fantasy gym, mirrors must reflect real equipment correctly. No people, logos or readable device labels. Upper-left wall remains quiet for later brand text.",
+        "after": "Design a calm contemporary hotel facilities brand image with muted blue-green and charcoal accents, fine clean geometric lines and precise modern typography. Exact headline '特色设施', exact smaller line '让旅途多一点从容'. Keep the same original equipment, actual room layout, window scene and camera, and do not add a pool, spa, extra equipment or service claims. Fit graphics inside the existing frame without moving the scene.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A completely new realistic small boutique-hotel fitness room photographed from a fixed level eye-height tripod, natural 28mm lens. Two ordinary treadmills by a daylight window, one exercise bike and a simple stretching area with a rolled mat, neutral pale walls, oak floor and discreet existing ceiling lights. Well-organized and credible modest dimensions, no large fantasy gym, mirrors must reflect real equipment correctly. No people, logos or readable device labels. Upper-left wall remains quiet for later brand text.",
+        "beforeFile": "exec-7f8f3cb8-f0e4-4c11-8da3-14dbee87516d.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Design a calm contemporary hotel facilities brand image with muted blue-green and charcoal accents, fine clean geometric lines and precise modern typography. Exact headline '特色设施', exact smaller line '让旅途多一点从容'. Keep the same original equipment, actual room layout, window scene and camera, and do not add a pool, spa, extra equipment or service claims. Fit graphics inside the existing frame without moving the scene.",
+        "afterFile": "exec-4ed1a487-1134-489c-bf0f-7b703aec1d56.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "brand-service",
+      "title": "服务亮点展示",
+      "scene": "promo",
+      "category": "品牌宣传",
+      "before": {
+        "asset": "brand-service-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 64540,
+        "sha256": "b50b290af452534a8c231340c8a3987aa3dc056e69c294daa09175bca8d69ac7"
+      },
+      "after": {
+        "asset": "brand-service.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 73246,
+        "sha256": "6a5938b35329f0efc380a5c6a81dc1e6c91b833edaf0b4ebec35a4db9a6f274f"
+      },
+      "generation": {
+        "key": "brand-service",
+        "title": "服务亮点展示",
+        "kind": "poster",
+        "before": "A new photorealistic ordinary Chinese boutique-hotel reception scene, medium-wide eye-level 50mm photograph. A friendly East Asian Chinese female receptionist in her late twenties with neatly tied black hair and a plain charcoal business jacket offers a small ceramic welcome-tea cup on a simple tray to one East Asian Chinese male guest in his thirties with short black hair and casual neutral clothes. Both are natural contemporary Chinese adults, no other people or non-Asian characters. Realistic hands and eye contact, modest tasteful walnut reception counter, warm neutral lobby. People occupy center-right/lower area, upper-left neutral wall quiet for later title. No badges with readable words, logos or signage. Authentic warm hospitality, not a staged exaggerated grin.",
+        "after": "Create a refined warm hotel-service brand campaign. Retain BOTH original East Asian people with exactly the same faces, hair, poses, clothing and tea handover, and preserve the original counter and room. Add a restrained warm-ivory-to-transparent graphic area in the existing upper-left negative space, exact headline '用心相待', exact smaller line '从一次问候开始'. Elegant dark charcoal Chinese typography with one subtle muted-bronze line. No claims of free services, hours, ratings, awards or additional offerings.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. A new photorealistic ordinary Chinese boutique-hotel reception scene, medium-wide eye-level 50mm photograph. A friendly East Asian Chinese female receptionist in her late twenties with neatly tied black hair and a plain charcoal business jacket offers a small ceramic welcome-tea cup on a simple tray to one East Asian Chinese male guest in his thirties with short black hair and casual neutral clothes. Both are natural contemporary Chinese adults, no other people or non-Asian characters. Realistic hands and eye contact, modest tasteful walnut reception counter, warm neutral lobby. People occupy center-right/lower area, upper-left neutral wall quiet for later title. No badges with readable words, logos or signage. Authentic warm hospitality, not a staged exaggerated grin.",
+        "beforeFile": "exec-2c9a1037-b87d-4d19-8492-215077e9cfaf.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Create a refined warm hotel-service brand campaign. Retain BOTH original East Asian people with exactly the same faces, hair, poses, clothing and tea handover, and preserve the original counter and room. Add a restrained warm-ivory-to-transparent graphic area in the existing upper-left negative space, exact headline '用心相待', exact smaller line '从一次问候开始'. Elegant dark charcoal Chinese typography with one subtle muted-bronze line. No claims of free services, hours, ratings, awards or additional offerings.",
+        "afterFile": "exec-870cca42-1ba4-4116-8181-8db87ac69dd9.png",
+        "review": "batch_approved"
+      }
+    },
+    {
+      "key": "brand-collage",
+      "title": "酒店多图组合宣传",
+      "scene": "promo",
+      "category": "品牌宣传",
+      "before": {
+        "asset": "brand-collage-before.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 101728,
+        "sha256": "77017784020d89d7db2d03f3c3f2809f398b86fc959a8803cf6c8f760d75dd78"
+      },
+      "after": {
+        "asset": "brand-collage.webp",
+        "width": 700,
+        "height": 500,
+        "bytes": 81408,
+        "sha256": "bed6b10fc1de00058173e442ce7911f26925b4e1e5ce38c3249d08378b0b4032"
+      },
+      "generation": {
+        "key": "brand-collage",
+        "title": "酒店多图组合宣传",
+        "kind": "poster",
+        "before": "Create one original SOURCE CONTACT SHEET containing exactly three equal full-height vertical photo columns, with no labels or border. LEFT: a believable modest contemporary boutique-hotel exterior and glass entrance with one tree, pale stone facade, daylight, entirely visible in a naturally composed portrait architectural photo. MIDDLE: a new calm double guestroom with one white bed, warm oak headboard, daylight window, naturally composed portrait interior photo. RIGHT: a new small warm hotel dining space with three tables and grey chairs, natural portrait architecture photo. All three are independently photographed original spaces, level verticals and realistic proportions, consistent restrained warm-neutral style, no people or wording.",
+        "after": "Use ALL THREE original source photos as separate images in a polished hotel brand collage; do not merge the different spaces into one physical room. A warm-ivory full-bleed canvas, refined charcoal type and thin muted bronze accents. Keep the three photos as parallel vertical portrait panels beneath a clean header, resize them proportionally without changing their internal camera views, buildings, furniture or contents. Header exact large title '一店多面', exact smaller line '客房 · 餐饮 · 公共空间'. Intentional balanced gutters and crisp aligned edges, all three photos clearly visible, no missing or extra photo. No logo, name, price, dates or additional facilities.",
+        "beforePrompt": "Generate exactly ONE brand-new original photorealistic restaurant/hotel photograph, landscape 7:5, no references or imitation of any previous project or conversation images. Natural real materials and plausible proportions, no fantasy architecture. No wording, labels, logos, watermark, outer border or before/after comparison. Whenever people are requested, depict East Asian adults with natural East Asian facial features and dark hair, appropriate to a Chinese hotel. Create one original SOURCE CONTACT SHEET containing exactly three equal full-height vertical photo columns, with no labels or border. LEFT: a believable modest contemporary boutique-hotel exterior and glass entrance with one tree, pale stone facade, daylight, entirely visible in a naturally composed portrait architectural photo. MIDDLE: a new calm double guestroom with one white bed, warm oak headboard, daylight window, naturally composed portrait interior photo. RIGHT: a new small warm hotel dining space with three tables and grey chairs, natural portrait architecture photo. All three are independently photographed original spaces, level verticals and realistic proportions, consistent restrained warm-neutral style, no people or wording.",
+        "beforeFile": "exec-2690451c-c9a3-45a3-a428-776d404b843c.png",
+        "afterPrompt": "Create ONE finished Chinese hotel marketing image from this exact source photograph, landscape 7:5 and full-bleed. Keep the real photographic scene's exact camera angle, room/food geometry and full original framing; integrate graphic design and typography inside the existing frame, never expand the scene or invent facilities, food, people or service offerings. Premium intentional commercial art direction, confident readable Chinese typography, balanced visual hierarchy, generous breathing room, clean refined edges. Use ONLY the exact supplied words, no other text, prices, dates, percentage discounts, stars, awards, logos, QR codes or invented hotel name. No watermark, mockup device, outer screenshot border or comparison panel. Use ALL THREE original source photos as separate images in a polished hotel brand collage; do not merge the different spaces into one physical room. A warm-ivory full-bleed canvas, refined charcoal type and thin muted bronze accents. Keep the three photos as parallel vertical portrait panels beneath a clean header, resize them proportionally without changing their internal camera views, buildings, furniture or contents. Header exact large title '一店多面', exact smaller line '客房 · 餐饮 · 公共空间'. Intentional balanced gutters and crisp aligned edges, all three photos clearly visible, no missing or extra photo. No logo, name, price, dates or additional facilities.",
+        "afterFile": "exec-170e076c-af03-470d-b5ac-2e68f41b34f6.png",
+        "review": "batch_approved"
+      }
+    }
+  ]
+}

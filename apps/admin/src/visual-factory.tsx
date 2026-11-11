@@ -396,7 +396,7 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
         </Form>
       </Modal>
       <div className="visual-admin-layout">
-        <Card title="卡片清单" loading={!templates.length}>
+        <Card className="visual-template-sidebar" title="卡片清单" loading={!templates.length}>
           <div className="visual-template-filters">
             <label>
               板块
