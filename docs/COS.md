@@ -46,6 +46,8 @@ CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临�
 
 新素材对象键：hotel-ai/users/<userId>/materials/<素材 UUID>/<original|thumbnail|reference>.<扩展名>，旧位置保留。COS 可设置自己的前缀。适配器只负责存储，不是用户授权边界；素材服务的 `/materials/:id/download` 与兼容生成下载先检查 Material.userId 及 READY 状态，再通过 forAsset 取得链接。API 返回 `{url, expiresIn}`：本地或 COS 源站签名为 300 秒，公开 CDN 为 NULL；两端图片预览与下载共用此 URL，并准确显示链接类型。当前没有任意 key 的公开签名、上传或删除入口，图片生成与素材权限见 GENERATION.md。
 
+用户端“下载原图”使用 fetch 取得图片原始字节，再创建 Blob URL 保存，避免普通链接在跨域 CDN 上打开图片预览。COS/CDN 需允许用户端 Origin 的跨域 GET，Access-Control-Allow-Origin 每次响应只能是对应的一个 Origin 或 `*`，不能拼接多个域名；多个允许来源应按请求 Origin 匹配返回。图片响应须保留正确的 Content-Type，不要求全局设置 attachment，以免影响预览。跨域图片下载不携带应用会话 Cookie；源站签名参数保持原样。
+
 ## 部署与备份
 
 部署脚本不再询问存储模式或 COS 凭据；新安装使用 production + 本地存储。Compose 也不传入 COS_* 或 STORAGE_DRIVER。旧脚本保存的这些字段会在配置下次保存时移除，不自动导入数据库；如需 COS，请在后台重新配置并启用。已有素材记录在新增迁移中标为 cos，新素材默认 local。

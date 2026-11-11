@@ -1988,7 +1988,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     const imageResult = subscriber.getByRole('region', { name: '生成结果' });
     await expect(imageResult.getByText('已完成', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(imageResult.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
-    await expect(imageResult.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    await expect(imageResult.getByRole('button', { name: '下载原图', exact: true })).toBeVisible();
     const imageHistory = await (
       await readApi(subscriber.request, `${web}/api/v1/generations`)
     ).json();
@@ -2025,7 +2025,16 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await subscriber.getByRole('button', { name: '预览与下载', exact: true }).click();
     const preview = subscriber.getByRole('dialog', { name: '素材预览', exact: true });
     await expect(preview.locator('img')).toBeVisible();
-    await expect(preview.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    await expect(preview.getByRole('button', { name: '下载原图', exact: true })).toBeVisible();
+    const original = await readApi(
+      subscriber.request,
+      web + (await preview.locator('img').getAttribute('src'))!,
+    );
+    const incoming = subscriber.waitForEvent('download');
+    await preview.getByRole('button', { name: '下载原图', exact: true }).click();
+    const saved = await incoming;
+    expect(saved.suggestedFilename()).toMatch(/\.png$/);
+    expect(await readFile((await saved.path())!)).toEqual(await original.body());
     await expect(preview.getByRole('link', { name: '查看生成记录', exact: true })).toHaveCount(0);
     await preview.getByRole('button', { name: '关闭窗口', exact: true }).click();
     await subscriber.getByRole('button', { name: '重命名', exact: true }).click();
@@ -2348,7 +2357,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     expect(
       work.revisions.map((r: { generation: { charged: string } }) => r.generation.charged),
     ).toEqual(['10.00', '10.00', '10.00']);
-    await expect(result.getByRole('link', { name: '下载原图', exact: true })).toBeVisible();
+    await expect(result.getByRole('button', { name: '下载原图', exact: true })).toBeVisible();
     for (const width of [390, 768, 1440]) {
       await subscriber.setViewportSize({ width, height: 1000 });
       if (width <= 900)

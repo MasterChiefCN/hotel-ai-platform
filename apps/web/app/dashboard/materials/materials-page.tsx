@@ -17,6 +17,8 @@ import { BrandMark, ErrorNotice, Icon, date } from '../../ui';
 import Modal from '../../modal';
 import MaterialGallery from './gallery';
 import UploadProgress from '../../upload-progress';
+import DownloadImageButton from '../../download-image-button';
+import { downloadMaterial } from '../../../../../packages/client/src/download';
 
 export default function MaterialsPage() {
   const [data, setData] = useState<MaterialPage>();
@@ -394,9 +396,10 @@ export default function MaterialsPage() {
             {date(preview.m.createdAt)}
           </p>
           <div className="material-actions">
-            <a className="primary" href={preview.url} target="_blank" rel="noreferrer">
-              下载原图
-            </a>
+            <DownloadImageButton
+              className="primary"
+              download={() => downloadMaterial(preview.m.id, preview.m.name)}
+            />
             <Link className="outline" href={`/dashboard/visual-factory?material=${preview.m.id}`}>
               用作参考图
             </Link>

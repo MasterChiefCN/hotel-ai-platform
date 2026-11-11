@@ -3,6 +3,7 @@ import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/refer
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
+import { downloadMaterial } from '../../../../../packages/client/src/download';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import { generationFailureMessage } from '../../../../../packages/contracts/src/generation';
 import {
@@ -457,18 +458,6 @@ export default function AgentWorkspace() {
       setError('复制失败，可在创作页面复制或下载');
     }
   }
-  async function download(id: string) {
-    try {
-      const v = await api<{ url: string }>('/materials/' + id + '/download'),
-        a = document.createElement('a');
-      a.href = v.url;
-      a.download = '智宿AI原图';
-      a.rel = 'noopener';
-      a.click();
-    } catch (e) {
-      setError(messageOf(e));
-    }
-  }
   function adjust(a: Artifact) {
     setTarget(a.id);
     if (compact) setPanel(false);
@@ -554,7 +543,7 @@ export default function AgentWorkspace() {
       onSelect={setSelectedId}
       onAdjust={adjust}
       onCopy={(text) => void copy(text)}
-      onDownload={(id) => void download(id)}
+      onDownload={downloadMaterial}
       onClose={() => setPanel(false)}
     />
   );

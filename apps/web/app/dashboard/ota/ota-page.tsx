@@ -27,6 +27,8 @@ import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
 import { OtaInformationPreview } from './information';
 import ReviewUploadExamples from './upload-examples';
+import DownloadImageButton from '../../download-image-button';
+import { downloadMaterial } from '../../../../../packages/client/src/download';
 
 type Tab = 'home' | 'history' | OtaScene;
 const styles = { business: '商务风', couple: '情侣风', fashion: '时尚风' };
@@ -61,15 +63,7 @@ const blankForm = (catalog: OtaCatalog, scene: OtaScene): OtaForm => {
   };
 };
 
-function ResultImage({
-  materialId,
-  format,
-  onError,
-}: {
-  materialId: string;
-  format: 'jpg' | 'png';
-  onError(message: string): void;
-}) {
+function ResultImage({ materialId, format }: { materialId: string; format: 'jpg' | 'png' }) {
   const [url, setUrl] = useState(''),
     [missing, setMissing] = useState(false);
   useEffect(() => {
@@ -97,22 +91,10 @@ function ResultImage({
       ) : (
         <Skeleton label="正在读取长图" />
       )}
-      <button
+      <DownloadImageButton
         className="secondary-button"
-        onClick={() =>
-          void api<{ url: string }>('/materials/' + materialId + '/download')
-            .then((v) => {
-              const a = document.createElement('a');
-              a.href = v.url;
-              a.download = '酒店详情页.' + format;
-              a.rel = 'noopener';
-              a.click();
-            })
-            .catch((e) => onError(messageOf(e)))
-        }
-      >
-        下载原图
-      </button>
+        download={() => downloadMaterial(materialId, '酒店详情页.' + format)}
+      />
     </div>
   );
 }
@@ -1073,7 +1055,6 @@ export default function OtaWorkspace() {
                       key={rendered.materialId}
                       materialId={rendered.materialId}
                       format={rendered.format}
-                      onError={setError}
                     />
                   ) : (
                     <div className="ota-empty">

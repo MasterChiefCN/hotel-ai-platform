@@ -16,6 +16,8 @@ import type { SelectedReference } from '../../../../packages/client/src/referenc
 import { imageSizeLabel } from '../../../../packages/contracts/src/images';
 import { asReference } from '../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../packages/contracts/src/materials';
+import DownloadImageButton from '../download-image-button';
+import { downloadImage } from '../../../../packages/client/src/download';
 export default function Generation({ image = false }: { image?: boolean }) {
   const { summary, refresh } = useDashboard();
   const [models, setModels] = useState<GenerationModel[]>();
@@ -330,9 +332,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
           {download && (
             <div className="generated-image">
               <img src={download} alt="本次生成的图片" referrerPolicy="no-referrer" />
-              <a href={download} target="_blank" rel="noreferrer">
-                下载原图
-              </a>
+              <DownloadImageButton download={() => downloadImage(download)} />
             </div>
           )}
           <button

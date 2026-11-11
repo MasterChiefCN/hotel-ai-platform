@@ -11,6 +11,8 @@ import {
 } from '../../../../../packages/contracts/src/generation';
 import { BrandMark, ErrorNotice } from '../../ui';
 import Modal from '../../modal';
+import DownloadImageButton from '../../download-image-button';
+import { downloadMaterial } from '../../../../../packages/client/src/download';
 
 export default function VisualResult({
   revision,
@@ -200,9 +202,11 @@ export default function VisualResult({
             <button disabled={disabled} onClick={onRefine}>
               继续调整 <span aria-hidden>→</span>
             </button>
-            <a className="outline button" href={result} target="_blank" rel="noreferrer">
-              下载原图
-            </a>
+            <DownloadImageButton
+              className="outline button"
+              disabled={!asset}
+              download={() => downloadMaterial(asset!.id)}
+            />
             <Link href="/dashboard/materials" className="text-link">
               已保存至素材库
             </Link>

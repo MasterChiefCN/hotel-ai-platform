@@ -4,6 +4,7 @@ import type { AgentTaskView, SearchSource } from '../../../../../packages/contra
 import { operationText } from '../../../../../packages/contracts/src/operations';
 import { BrandMark, Icon } from '../../ui';
 import RichText from './rich-text';
+import DownloadImageButton from '../../download-image-button';
 
 export type Artifact = AgentTaskView['artifacts'][number];
 export function artifactName(a: Artifact) {
@@ -85,7 +86,7 @@ export default function ArtifactPreview({
   onSelect(id: string): void;
   onAdjust(a: Artifact): void;
   onCopy(text: string): void;
-  onDownload(id: string): void;
+  onDownload(id: string): Promise<void>;
   onClose(): void;
 }) {
   const groups = artifactGroups(artifacts);
@@ -205,16 +206,13 @@ export default function ArtifactPreview({
                   复制文案
                 </button>
               ) : (
-                <button
+                <DownloadImageButton
                   className="outline"
                   disabled={!selected.visual!.generation.assets.some((a) => a.available)}
-                  onClick={() => {
-                    const asset = selected.visual!.generation.assets.find((a) => a.available);
-                    if (asset) onDownload(asset.id);
-                  }}
-                >
-                  下载原图
-                </button>
+                  download={() =>
+                    onDownload(selected.visual!.generation.assets.find((a) => a.available)!.id)
+                  }
+                />
               )}
               <Link
                 className="agent-open-editor"
