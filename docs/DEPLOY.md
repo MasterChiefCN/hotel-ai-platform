@@ -151,7 +151,7 @@ API 重建后，前端代理可能暂存旧容器 IP。部署验证会最多等�
 
 验证成功后才发布正常的三个镜像和可下载的 deploy.sh artifact。工作流不会部署到你的服务器。
 
-参考图上传：应用第十份迁移后，API/Worker 共用原本地文件卷或 COS。外层 1Panel/Nginx/网关须对 POST /api/v1/generations/references 放行至少 11 MiB 请求体；应用与内置前端代理仍单独限制文件为 10 MiB。后台启用模型图片输入、配置图片编辑价格和保留期，按需在云端设置参考图短 CDN 缓存期限，见 REFERENCE-IMAGES.md。
+图片上传：应用与页面限制单张文件为 10 MiB，内置后台 Nginx 对图片上传接口放行 11 MiB 请求体，为 multipart 包装预留空间；普通接口沿用默认上限。外层 1Panel/Nginx/网关也须为实际使用的上传接口放行至少 11 MiB：`POST /api/v1/generations/references`、`POST /api/v1/materials`、`POST /api/v1/admin/announcements/assets`、`POST /api/v1/admin/ota/rule-assets`、`POST /api/v1/admin/visual-factory/templates/:id/covers/:slot`（slot 为 before 或 after）。API/Worker 共用原本地文件卷或 COS；后台启用模型图片输入、配置图片编辑价格，详见 REFERENCE-IMAGES.md。
 
 ## 微信登录回调
 

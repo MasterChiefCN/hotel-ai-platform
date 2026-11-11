@@ -1,6 +1,37 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { waitForJobResult, waitForProxies } from '../../packages/deployment/src';
+describe('后台图片上传代理', () => {
+  const config = readFileSync('deploy/nginx/admin.conf', 'utf8');
+  const locations = [...config.matchAll(/location\s+~\s+(\S+)\s*\{([^{}]*)\}/g)].map((match) => ({
+    pattern: new RegExp(match[1]!),
+    body: match[2]!,
+  }));
+  const uploadLocation = (path: string) =>
+    locations.find((location) => location.pattern.test(path));
+
+  it.each([
+    '/api/v1/generations/references',
+    '/api/v1/materials',
+    '/api/v1/admin/announcements/assets',
+    '/api/v1/admin/ota/rule-assets',
+    '/api/v1/admin/visual-factory/templates/00000000-0000-4000-8000-000000000001/covers/before',
+    '/api/v1/admin/visual-factory/templates/00000000-0000-4000-8000-000000000001/covers/after',
+  ])('10 MiB 图片及 multipart 包装可通过 %s 的代理', (path) => {
+    expect(uploadLocation(path)?.body).toMatch(/client_max_body_size\s+11m\s*;/);
+  });
+
+  it.each([
+    '/api/v1/admin/announcements',
+    '/api/v1/admin/announcements/assets/00000000-0000-4000-8000-000000000001',
+    '/api/v1/admin/ota/rules',
+    '/api/v1/admin/ota/rule-assets-extra',
+  ])('普通接口 %s 不使用图片上传的请求体上限', (path) => {
+    expect(uploadLocation(path)).toBeUndefined();
+  });
+});
+
 describe('部署代理就绪收敛', () => {
   let port = 0;
   let mode = 'recover';
