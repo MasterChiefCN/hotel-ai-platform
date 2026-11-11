@@ -48,6 +48,8 @@ CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临�
 
 用户端“下载原图”使用 fetch 取得图片原始字节，再创建 Blob URL 保存，避免普通链接在跨域 CDN 上打开图片预览。COS/CDN 需允许用户端 Origin 的跨域 GET，Access-Control-Allow-Origin 每次响应只能是对应的一个 Origin 或 `*`，不能拼接多个域名；多个允许来源应按请求 Origin 匹配返回。图片响应须保留正确的 Content-Type，不要求全局设置 attachment，以免影响预览。跨域图片下载不携带应用会话 Cookie；源站签名参数保持原样。
 
+下载请求显式使用 `cache: 'no-store'`，跳过浏览器先前为 `<img>` 预览保存的无跨域响应头缓存，重新发起带 Origin 的 GET；不修改图片地址或签名参数，也不清空 CDN 缓存。CDN 按 Origin 返回不同响应头时仍建议设置 `Vary: Origin`，但已有预览缓存无需用户手动清除即可下载。缓存模式见 [MDN 说明](https://developer.mozilla.org/en-US/docs/Web/API/Request/cache)。
+
 ## 部署与备份
 
 部署脚本不再询问存储模式或 COS 凭据；新安装使用 production + 本地存储。Compose 也不传入 COS_* 或 STORAGE_DRIVER。旧脚本保存的这些字段会在配置下次保存时移除，不自动导入数据库；如需 COS，请在后台重新配置并启用。已有素材记录在新增迁移中标为 cos，新素材默认 local。

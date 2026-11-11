@@ -14,6 +14,9 @@ export async function downloadImage(url: string, name = '智宿AI原图'): Promi
     const response = await fetch(url, {
       credentials: 'same-origin',
       referrerPolicy: 'no-referrer',
+      // An <img> preview may have cached this URL without CORS headers.
+      // Fetch fresh headers without altering signed URLs or relying on CDN Vary support.
+      cache: 'no-store',
       signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) throw new ApiError('图片下载失败，请稍后重试', response.status);

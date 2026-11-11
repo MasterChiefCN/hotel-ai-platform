@@ -1,24 +1,38 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import sharp from 'sharp';
 
 const web = 'http://127.0.0.1:3000';
 const images = new Map<string, { bytes: Buffer; type: string }>();
-const requests: { cookie?: string; origin?: string; referer?: string }[] = [];
+const scripts = new Map<string, string>();
+const requests: { url: string; cookie?: string; origin?: string; referer?: string }[] = [];
 let cdn: string;
 const server = createServer((req, res) => {
   const url = new URL(req.url!, 'http://localhost');
+  const script = scripts.get(url.pathname);
+  if (script) {
+    res.setHeader('Access-Control-Allow-Origin', web);
+    res.setHeader('Content-Type', 'text/javascript');
+    res.end(script);
+    return;
+  }
   const failure = url.searchParams.get('failure');
   if (url.searchParams.has('download')) {
     requests.push({
+      url: req.url!,
       cookie: req.headers.cookie,
       origin: req.headers.origin,
       referer: req.headers.referer,
     });
   }
-  if (failure !== 'cors') res.setHeader('Access-Control-Allow-Origin', web);
-  res.setHeader('Cache-Control', 'no-store');
+  const cached = url.searchParams.has('cached');
+  // Match a CDN that varies CORS headers by Origin without advertising Vary: Origin.
+  if (failure !== 'cors' && (!cached || req.headers.origin === web))
+    res.setHeader('Access-Control-Allow-Origin', web);
+  res.setHeader('Cache-Control', cached ? 'public, max-age=3600' : 'no-store');
   if (failure === 'status') {
     res.writeHead(503).end('Unavailable');
     return;
@@ -35,6 +49,18 @@ const server = createServer((req, res) => {
 });
 
 test.beforeAll(async () => {
+  for (const name of ['download', 'index']) {
+    const source = await readFile(
+      join(__dirname, '../../packages/client/src', name + '.ts'),
+      'utf8',
+    );
+    scripts.set(
+      '/client/' + name + (name === 'download' ? '.js' : ''),
+      transpileModule(source, {
+        compilerOptions: { module: ModuleKind.ES2022, target: ScriptTarget.ES2022 },
+      }).outputText,
+    );
+  }
   for (const format of ['png', 'jpeg', 'webp'] as const) {
     const bytes = await sharp({
       create: { width: 9, height: 7, channels: 3, background: '#6688aa' },
@@ -143,7 +169,7 @@ for (const format of ['png', 'jpeg', 'webp']) {
     expect(download.suggestedFilename()).toBe('酒店素材.' + (format === 'jpeg' ? 'jpg' : format));
     expect(await readFile((await download.path())!)).toEqual(fixture.image.bytes);
     expect(fixture.links()).toBe(2);
-    expect(requests.at(-1)).toEqual({ cookie: undefined, origin: web, referer: undefined });
+    expect(requests.at(-1)).toMatchObject({ cookie: undefined, origin: web, referer: undefined });
     await expect(page).toHaveURL(web + '/dashboard/materials');
     await expect(fixture.preview).toBeVisible();
     expect(context.pages()).toHaveLength(pageCount);
@@ -170,4 +196,45 @@ test('CDN错误、空图片和CORS失败不跳转，显示错误后可以重试�
   const download = await incoming;
   expect(await readFile((await download.path())!)).toEqual(fixture.image.bytes);
   await expect(fixture.preview.getByRole('alert')).toHaveCount(0);
+});
+
+test('先预览的无CORS头缓存不影响同一原图地址下载', async ({ page, context }) => {
+  // Do not install Playwright routes: request interception disables the browser HTTP cache.
+  await page.goto(web + '/login');
+  const path = '/original.png?download=1&cached=1&signature=keep%2Bunchanged';
+  const imageUrl = cdn + path;
+  const before = requests.length;
+  await page.evaluate(async (url) => {
+    const image = new Image();
+    image.referrerPolicy = 'no-referrer';
+    image.src = url;
+    document.body.append(image);
+    await image.decode();
+  }, imageUrl);
+  expect(requests.slice(before)).toEqual([
+    { url: path, cookie: undefined, origin: undefined, referer: undefined },
+  ]);
+  const pageCount = context.pages().length;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const incoming = page.waitForEvent('download');
+    await page.evaluate(
+      async ({ scriptUrl, imageUrl }) => {
+        const { downloadImage } = await import(scriptUrl);
+        await downloadImage(imageUrl, '缓存原图');
+      },
+      { scriptUrl: cdn + '/client/download.js', imageUrl },
+    );
+    const download = await incoming;
+    expect(download.suggestedFilename()).toBe('缓存原图.png');
+    expect(await readFile((await download.path())!)).toEqual(images.get('/original.png')!.bytes);
+    expect(requests.length - before).toBe(attempt + 2);
+    expect(requests.at(-1)).toEqual({
+      url: path,
+      cookie: undefined,
+      origin: web,
+      referer: undefined,
+    });
+  }
+  await expect(page).toHaveURL(web + '/login');
+  expect(context.pages()).toHaveLength(pageCount);
 });
