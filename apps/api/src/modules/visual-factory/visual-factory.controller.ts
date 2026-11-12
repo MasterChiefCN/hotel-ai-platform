@@ -43,6 +43,19 @@ export class VisualFactoryController {
     await this.service.security.limit('visual-card-write', req.identity.user.id, 60, 3600);
     return this.service.factory.saveCard(req.identity.user.id, req.identity.session.id, body);
   }
+  @Patch('cards/:id') async updateCard(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.security.limit('visual-card-write', req.identity.user.id, 60, 3600);
+    return this.service.factory.updateCard(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Delete('cards/:id') async removeCard(@Req() req: AuthRequest, @Param('id') id: string) {
     await this.service.security.limit('visual-card-write', req.identity.user.id, 60, 3600);
     return this.service.factory.removeCard(req.identity.user.id, req.identity.session.id, uuid(id));

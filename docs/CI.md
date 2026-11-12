@@ -4,6 +4,8 @@
 
 ## verify
 
+公开登录/注册页截图先等待表单提交按钮可用，确认客户端 effect 已加载认证配置；只看到SSR标题不足以说明表单已经可交互。截图使用 `caret: 'initial'`，避免Playwright为隐藏光标临时改写输入框内联样式，与React hydration并发产生属性不一致。公开页面回归同时检查 `pageerror` 和通过 `console.error` 输出的hydration错误，不能仅凭测试退出码忽略日志中的React警告。对应问题见 [PR #8运行43168601938](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43168601938)。不屏蔽React错误、不增加重试或延迟，也不修改认证或助手资料必填规则。
+
 浏览器测试通过 `tests/support/read-api.ts` 发送只读 GET 查询：使用原浏览器会话，遇到 `ECONNRESET` 最多重试两次，持续断连仍失败；HTTP 401/403/5xx 原样返回，不因状态码重试。POST/PATCH/DELETE、模型调用、测试整体重试和超时保持原配置。回归使用本机 HTTP 服务真实断开 TCP 连接，验证两次断连后的响应及 Cookie/请求头保留、持续断连的三次请求上限和 HTTP 错误不重试。
 
 2026-11-10 的 [main CI 42745025891](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/42745025891) 在素材库流程的生成记录 GET 中报告 `read ECONNRESET`。Trace 中前一次查询成功，约六秒后再次查询在约 20ms 内断连且没有 HTTP 响应；同时页面已显示图片生成完成，浏览器侧 API 与下载请求均成功。这与空闲连接复用时的关闭竞态相符，未发现生成或扣费失败；上述恢复仅适用于测试只读查询。

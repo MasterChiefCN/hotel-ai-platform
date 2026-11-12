@@ -3,7 +3,10 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { fixturePassword } from '../support/constants';
 import { fork } from 'node:child_process';
 import { resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+import type { GenerationModel } from '../../packages/contracts/src/generation';
+import type { VisualCatalog } from '../../packages/contracts/src/visual-factory';
 
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
@@ -62,6 +65,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
   });
   const api = 'http://127.0.0.1:' + port;
   const contexts: BrowserContext[] = [];
+  let releaseUpdate: (() => void) | undefined;
   async function pageFor() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     contexts.push(context);
@@ -113,6 +117,22 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await write(other, '/auth/register', {
       username: 'cards_browser_other',
       password: fixturePassword,
+    });
+    // 仅提供可选模型读数，保存仍走真实私有卡片 API，不建立模型渠道或调用上游。
+    const cardModels: GenerationModel[] = ['卡片模型一', '卡片模型二'].map((name) => ({
+      id: randomUUID(),
+      name,
+      kind: 'image-generation',
+      priceVersionId: randomUUID(),
+      rates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '1.00' },
+      maxReferenceImages: 0,
+      imageSizes: ['1024x1024', '1824x1024'],
+      defaultImageSize: 'auto',
+    }));
+    await user.route('**/api/v1/visual-factory/templates', async (route) => {
+      const response = await route.fetch({ url: api + '/api/v1/visual-factory/templates' });
+      const catalog = (await response.json()) as VisualCatalog;
+      await route.fulfill({ response, json: { ...catalog, models: cardModels } });
     });
     await manager.goto(admin + '/#visual-factory');
     await expect(manager.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
@@ -305,7 +325,17 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(user.getByRole('heading', { name: '平台卡片', exact: true })).toHaveCount(0);
     await user.getByRole('button', { name: /新建自定义卡片/ }).click();
     await expect(user.getByLabel('创作描述', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue('');
+    await user.getByLabel('卡片名称', { exact: true }).focus();
+    await user.getByLabel('创作描述', { exact: true }).focus();
+    await user.getByLabel('创作描述', { exact: true }).blur();
+    await expect(user.getByText('请填写卡片名称', { exact: true })).toBeVisible();
+    await expect(user.getByText('请填写创作描述', { exact: true })).toBeVisible();
+    await user.getByLabel('卡片名称', { exact: true }).fill('我的庭院卡片');
+    await expect(user.getByRole('button', { name: '保存为我的卡片', exact: true })).toBeDisabled();
+    await user.getByLabel('卡片名称', { exact: true }).fill('');
     await user.getByLabel('创作描述', { exact: true }).fill('常用庭院宣传图，清晨光线，保留留白');
+    await expect(user.getByRole('button', { name: '保存为我的卡片', exact: true })).toBeDisabled();
     await user.getByLabel('卡片名称', { exact: true }).fill('我的庭院卡片');
     await user.getByRole('button', { name: '保存为我的卡片', exact: true }).click();
     await expect(user.getByRole('status').filter({ hasText: '已保存到自由创作' })).toBeVisible();
@@ -322,11 +352,106 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       '常用庭院宣传图，清晨光线，保留留白',
     );
     await expect(user).toHaveURL(/card=/);
+    await expect(user.getByRole('heading', { name: '我的庭院卡片', exact: true })).toBeVisible();
+    await expect(user.getByLabel('卡片名称', { exact: true })).toHaveCount(0);
+    await expect(user.getByRole('button', { name: '保存为我的卡片', exact: true })).toHaveCount(0);
+    await expect(user.getByRole('button', { name: '更新卡片', exact: true })).toHaveCount(0);
+    await user.getByLabel('创作描述', { exact: true }).fill('修改后的庭院要求，夕阳光线');
+    await expect(user.getByRole('button', { name: '更新卡片', exact: true })).toBeVisible();
+    await user.screenshot({ path: info.outputPath('update-card-1440.png'), fullPage: true });
+    await user.getByRole('button', { name: '更新卡片', exact: true }).click();
+    await expect(user.getByRole('status').filter({ hasText: '卡片已更新' })).toBeVisible();
+    await expect(user.getByRole('button', { name: '更新卡片', exact: true })).toHaveCount(0);
     await user.reload();
     await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
-      '常用庭院宣传图，清晨光线，保留留白',
+      '修改后的庭院要求，夕阳光线',
     );
-    await user.goBack();
+    const updateButton = user.getByRole('button', { name: '更新卡片', exact: true });
+    const style = user.getByLabel('画面风格');
+    const model = user.getByLabel('生成模型');
+    const ratio = user.getByRole('button', { name: /^16:9/ });
+    for (const edit of [
+      {
+        name: '风格',
+        change: () => style.selectOption('商业摄影'),
+        verify: () => expect(style).toHaveValue('商业摄影'),
+      },
+      {
+        name: '模型',
+        change: () => model.selectOption(cardModels[1]!.id),
+        verify: () => expect(model).toHaveValue(cardModels[1]!.id),
+      },
+      {
+        name: '比例',
+        change: () => ratio.click(),
+        verify: () => expect(ratio).toHaveAttribute('aria-pressed', 'true'),
+      },
+    ]) {
+      await test.step('单独修改' + edit.name + '后保存并刷新恢复', async () => {
+        await edit.change();
+        await expect(updateButton).toBeVisible();
+        await updateButton.click();
+        await expect(user.getByRole('status').filter({ hasText: '卡片已更新' })).toBeVisible();
+        await expect(updateButton).toHaveCount(0);
+        await user.reload();
+        await edit.verify();
+        await expect(updateButton).toHaveCount(0);
+        await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
+          '修改后的庭院要求，夕阳光线',
+        );
+      });
+    }
+    await test.step('更新响应迟到时同步列表，但不覆盖新打开的表单', async () => {
+      const gate = new Promise<void>((resolve) => {
+        releaseUpdate = resolve;
+      });
+      let didPersist!: () => void;
+      const persisted = new Promise<void>((resolve) => {
+        didPersist = resolve;
+      });
+      const cardRoute = '**/api/v1/visual-factory/cards/*';
+      await user.route(cardRoute, async (route) => {
+        if (route.request().method() !== 'PATCH') return route.fallback();
+        const response = await route.fetch({ url: api + new URL(route.request().url()).pathname });
+        expect(response.status()).toBe(200);
+        didPersist();
+        await gate;
+        await route.fulfill({ response });
+      });
+      await user.getByLabel('创作描述', { exact: true }).fill('更新响应迟到时保存的庭院要求');
+      await updateButton.click();
+      await persisted;
+      await user.getByRole('button', { name: /返回视图工厂/ }).click();
+      await expect(mine.getByRole('button', { name: '使用卡片', exact: true })).toBeDisabled();
+      await user.getByRole('button', { name: /新建自定义卡片/ }).click();
+      const completed = user.waitForResponse(
+        (response) =>
+          response.request().method() === 'PATCH' &&
+          response.url().includes('/visual-factory/cards/'),
+      );
+      releaseUpdate!();
+      await completed;
+      await expect(user.getByLabel('卡片名称', { exact: true })).toBeEnabled();
+      await expect(user.getByLabel('卡片名称', { exact: true })).toHaveValue('');
+      await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue('');
+      await expect(user.getByRole('status').filter({ hasText: '卡片已更新' })).toHaveCount(0);
+      await user.unroute(cardRoute);
+      await user.getByRole('button', { name: /返回视图工厂/ }).click();
+      await expect(mine).toContainText('更新响应迟到时保存的庭院要求');
+      await mine.getByRole('button', { name: '使用卡片', exact: true }).click();
+      await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
+        '更新响应迟到时保存的庭院要求',
+      );
+      await user.getByLabel('创作描述', { exact: true }).fill('再次编辑后的庭院要求');
+      await updateButton.click();
+      await expect(user.getByRole('status').filter({ hasText: '卡片已更新' })).toBeVisible();
+      await user.reload();
+      await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
+        '再次编辑后的庭院要求',
+      );
+    });
+    await user.goto(web + '/dashboard/visual-factory?board=free');
+    await expect(mine).toHaveCount(1);
     await expect(mine).toBeVisible();
     await user.setViewportSize({ width: 390, height: 844 });
     expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -344,6 +469,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     });
     expect(requests).toBe(0);
   } finally {
+    releaseUpdate?.();
     await Promise.allSettled(contexts.map((context) => context.close()));
     const closed = new Promise<void>((resolve) => server.once('exit', () => resolve()));
     if (server.connected) server.send('close');

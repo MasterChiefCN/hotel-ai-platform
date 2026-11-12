@@ -534,10 +534,11 @@ export class VisualFactory {
   }
   async saveCard(userId: string, sessionId: string, body: unknown) {
     const q = read(
-      z.object({ name: z.string().trim().min(1).max(80), form: visualSavedFormSchema }).strict(),
+      z.object({ name: z.string().trim().max(80), form: visualSavedFormSchema }).strict(),
       body,
     );
-    if (!q.form.description.trim()) fail('请先填写创作描述');
+    if (!q.name) fail('请填写卡片名称');
+    if (!q.form.description.trim()) fail('请填写创作描述');
     const id = randomUUID();
     const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
     const encryptedForm = encryptSecret(
@@ -563,6 +564,56 @@ export class VisualFactory {
         data: {
           actorId: userId,
           action: 'visual.card.created',
+          targetType: 'VisualSavedCard',
+          targetId: id,
+          detail: {},
+        },
+      });
+    });
+    return this.savedCards(userId);
+  }
+  async updateCard(userId: string, sessionId: string, id: string, body: unknown) {
+    const q = read(
+      z.object({ revision: z.number().int().positive(), form: visualSavedFormSchema }).strict(),
+      body,
+    );
+    if (!q.form.description.trim()) fail('请填写创作描述');
+    const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
+    const encryptedForm = encryptSecret(
+      JSON.stringify(form),
+      this.engine.env.CHANNEL_ENCRYPTION_KEY,
+      'visual-saved-card:' + id + ':v1',
+    );
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
+      const row = await tx.visualSavedCard.findFirst({
+        where: { id, userId },
+        include: { templateVersion: true },
+      });
+      if (!row) fail('卡片不存在', 404);
+      if (row.revision !== q.revision) fail('卡片已更新，请刷新后重试', 409);
+      const version = await tx.visualTemplateVersion.findUnique({
+        where: { id: form.templateVersionId },
+        include: { template: true },
+      });
+      if (
+        !version ||
+        version.templateId !== row.templateVersion.templateId ||
+        version.template.scene !== 'free' ||
+        !version.template.enabled
+      )
+        fail('请选择可用的自由创作模板', 409);
+      if (!visualConfigSchema.parse(version.config).styles.includes(form.style))
+        fail('所选风格不属于此模板');
+      await tx.visualSavedCard.update({
+        where: { id: row.id },
+        data: { encryptedForm, revision: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'visual.card.updated',
           targetType: 'VisualSavedCard',
           targetId: id,
           detail: {},
