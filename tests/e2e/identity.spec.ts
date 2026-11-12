@@ -637,7 +637,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('menuitem', { name: '套餐与积分' }).click();
   await expect(
-    page.getByText('积分按每期 30 天（720 小时）的套餐周期管理，未使用积分到期作废，不结转。', {
+    page.getByText('积分按每期 30 天的套餐周期管理，未使用积分到期作废，不结转。', {
       exact: true,
     }),
   ).toBeVisible();
