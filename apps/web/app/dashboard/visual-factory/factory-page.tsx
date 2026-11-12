@@ -163,7 +163,11 @@ export default function FactoryPage() {
   const newCard = scene === 'free' && !work && !personalCard;
   const validateCard = newCard && (cardTouched.name || cardTouched.description);
   const cardChanged =
-    !!personalCard && form.description.trim() !== personalCard.form.description.trim();
+    !!personalCard &&
+    (form.description.trim() !== personalCard.form.description.trim() ||
+      form.style !== personalCard.form.style ||
+      form.size !== personalCard.form.size ||
+      form.modelId !== personalCard.form.modelId);
   function update(p: Partial<VisualForm>) {
     submitKey.current = '';
     setCardNotice('');
@@ -260,8 +264,10 @@ export default function FactoryPage() {
           form,
         },
       );
-      if (!alive.current || version !== serial.current) return;
+      if (!alive.current) return;
       setSavedCards(cards);
+      // 列表属于整个工作台；离开编辑页也要同步成功保存的数据和 revision。
+      if (version !== serial.current) return;
       setPersonalCard(cards.find((c) => c.id === personalCard.id));
       setCardNotice('卡片已更新');
     } catch (e) {
