@@ -77,7 +77,7 @@ export const otaFormSchema = z
     templateVersionId: z.uuid(),
     modelId: z.uuid().optional(),
     platform: otaPlatformSchema.default('ctrip'),
-    context: text(2200).default(''),
+    context: z.string().trim().default(''),
     materialIds: ids(REFERENCE_MAX_FILES).default([]),
     listing: listingSchema.optional(),
   })
@@ -85,14 +85,14 @@ export const otaFormSchema = z
 export type OtaForm = z.infer<typeof otaFormSchema>;
 export const otaOutputSchema = z
   .object({
-    publicReply: text(3500).default(''),
+    publicReply: z.string().trim().default(''),
     appealStatus: z.enum(['建议申诉', '暂不建议申诉']).optional(),
-    basis: text(2200).default(''),
+    basis: z.string().trim().default(''),
     category: text(100).default(''),
-    appealContent: text(3500).default(''),
+    appealContent: z.string().trim().default(''),
     evidence: z.array(text(300)).max(15).default([]),
-    reportScript: text(3500).default(''),
-    summary: text(3500).default(''),
+    reportScript: z.string().trim().default(''),
+    summary: z.string().trim().default(''),
     risks: z.array(text(300)).max(15).default([]),
     listing: listingSchema.optional(),
   })
@@ -102,7 +102,7 @@ export const otaConfigSchema = z
   .object({
     name: text(40).min(1),
     description: text(200),
-    prompt: text(1800).min(1),
+    prompt: z.string().trim().min(1),
     defaultModelId: z.uuid().nullable().default(null),
     styles: z
       .array(z.enum(['business', 'couple', 'fashion']))

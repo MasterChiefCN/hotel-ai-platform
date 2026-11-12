@@ -1,4 +1,5 @@
 'use client';
+import { useGenerationLimits, ContentTextarea } from './content-limits';
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
 import { streamGeneration } from '../../../../packages/client/src/generation';
@@ -19,10 +20,11 @@ import type { MaterialView } from '../../../../packages/contracts/src/materials'
 import DownloadImageButton from '../download-image-button';
 import { downloadImage } from '../../../../packages/client/src/download';
 export default function Generation({ image = false }: { image?: boolean }) {
+  const limits = useGenerationLimits();
   const { summary, refresh } = useDashboard();
   const [models, setModels] = useState<GenerationCapabilities[]>();
   const [prompt, setPrompt] = useState('');
-  const maxOutputTokens = 4096;
+  const maxOutputTokens = limits?.textMaxOutputTokens;
   const [option, setOption] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -193,9 +195,12 @@ export default function Generation({ image = false }: { image?: boolean }) {
           {!summary?.subscription && <p className="muted">请先在“订阅与积分”开通订阅套餐。</p>}
           <label>
             创作需求
-            <textarea
+            <ContentTextarea
+              aria-label="创作需求"
               rows={6}
-              maxLength={8000}
+              maxLength={
+                (image ? limits?.imageDescriptionChars : limits?.textInputChars) ?? undefined
+              }
               value={prompt}
               disabled={busy || uploading}
               onChange={(e) => {

@@ -1,4 +1,5 @@
 'use client';
+import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -118,6 +119,7 @@ function Execution({ run }: { run: Run }) {
 }
 
 export default function AgentWorkspace() {
+  const limits = useGenerationLimits();
   const router = useRouter();
   const { refresh, user, agentView } = useDashboard();
   const savedView = useRef(agentView.current),
@@ -851,7 +853,7 @@ export default function AgentWorkspace() {
                               onReplan={() => {
                                 setMessage(
                                   '请先建议一张适合当前需求的宣传图，整理具体方案后等我确认。画面方向：' +
-                                    proposal.direction.slice(0, 1800),
+                                    proposal.direction,
                                 );
                                 setTarget('');
                               }}
@@ -961,11 +963,11 @@ export default function AgentWorkspace() {
               <label className="sr-only" htmlFor="agent-message">
                 创作需求
               </label>
-              <textarea
+              <ContentTextarea
                 ref={input}
                 id="agent-message"
                 rows={2}
-                maxLength={2500}
+                maxLength={limits?.textInputChars ?? undefined}
                 placeholder={task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}

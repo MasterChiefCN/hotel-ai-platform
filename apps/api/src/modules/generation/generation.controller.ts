@@ -27,11 +27,15 @@ import {
 import { uuid } from '../validation';
 import { GenerationService, ReferenceUploadGuard } from './generation.service';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
+import { generationPolicy } from '../../../../../packages/generation/src/limits';
 
 @Controller('generations')
 @UseGuards(CsrfGuard, SessionGuard)
 export class GenerationController {
   constructor(@Inject(GenerationService) private readonly service: GenerationService) {}
+  @Get('limits') limits() {
+    return generationPolicy(this.service.engine.db);
+  }
   @Get('models') models() {
     return Promise.all([
       this.service.engine.capabilities('text'),

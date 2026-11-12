@@ -604,8 +604,10 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await globalText.focus();
   await globalText.press('ArrowDown');
   await globalText.press('Enter');
-  await page.getByRole('button', { name: '保存全平台模型', exact: true }).click();
-  await expect(page.getByText('全平台模型已保存，新任务立即生效', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '保存设置', exact: true }).click();
+  await expect(
+    page.getByText('模型与生成设置已保存，仅对新任务生效', { exact: true }),
+  ).toBeVisible();
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({

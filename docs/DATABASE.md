@@ -1,5 +1,7 @@
 # 数据库设计
 
+第46份迁移 `202611120004_generation_limits` 为PlatformSettings增加generationLimits，为AgentRun增加不可变generationPolicy，仍83张业务表。SQL校验完整参数、正整数/null、输出与窗口关系和配置版本递增；模板仅移除固定提示词长度上限，保留原结构与不可变约束。历史任务不回填或改写，升级及生效方式见 [管理员生成参数](GENERATION-LIMITS.md)。
+
 ## 全平台统一模型（2026-11-12）
 
 第45份迁移`202611120003_global_generation_models`为PlatformSettings增加textModelId、imageModelId和非负generationRevision，外键禁止删除在用模型，触发器校验文本/图片种类、阻止在用模型改种类以及改模型不递增revision。AgentRun增加可空modelSnapshot，SQL限定两个UUID/null字段并禁止改写。无新表，仍83张业务表；历史配置、批次、请求、价格、作品与账本不回填。升级先停旧API/Worker，迁移后同步更新两端和服务端，并由管理员明确设置两个全局模型。 统一配置流程见 [渠道与模型](CHANNELS.md#全平台统一模型2026-11-12)。

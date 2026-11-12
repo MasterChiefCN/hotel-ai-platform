@@ -1,3 +1,4 @@
+import { generationPolicy, checkChars, checkContent } from '../../generation/src/limits';
 import { globalModels } from '../../generation/src/settings';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type VisualTemplate, type VisualTemplateVersion } from '@prisma/client';
@@ -300,7 +301,7 @@ export class VisualFactory {
     sessionId: string,
     body: unknown,
     creationId?: string,
-    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach' | 'modelId'> & {
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach' | 'modelId' | 'policy'> & {
       context: { facts: string; preferences: string[] };
       referenceGuidance?: string;
     },
@@ -335,7 +336,7 @@ export class VisualFactory {
       (agentExtension?.referenceGuidance
         ? '\n品牌与参考图规则：' + agentExtension.referenceGuidance
         : '');
-    if (prompt.length > 8000) fail('创作要求过长');
+
     const workId = creationId ?? randomUUID();
     const revisionId = randomUUID();
     const fingerprintOf = (form: VisualForm) =>
@@ -369,11 +370,20 @@ export class VisualFactory {
       false,
       {
         kind: 'image-generation',
+        policy: agentExtension?.policy,
         modelId: agentExtension?.modelId,
         fingerprint,
         legacyFingerprint: fingerprintOf(legacyForm),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
+          const limits = (agentExtension?.policy ?? (await generationPolicy(tx))).limits;
+          checkContent(
+            [q.form.description, q.form.headline, q.form.copy],
+            limits.imageDescriptionChars,
+            '创作描述',
+          );
+          checkChars(q.form.instruction, limits.imageInstructionChars, '调整要求');
+          checkChars(config.prompt, limits.templatePromptChars, '模板提示词');
           if (q.sourceOperationRevisionId) {
             const source = await tx.operationRevision.findFirst({
               where: { id: q.sourceOperationRevisionId, userId, creation: { deletedAt: null } },
@@ -558,6 +568,11 @@ export class VisualFactory {
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
+      checkContent(
+        [form.description, form.headline, form.copy],
+        (await generationPolicy(tx)).limits.imageDescriptionChars,
+        '创作描述',
+      );
       const version = await tx.visualTemplateVersion.findUnique({
         where: { id: form.templateVersionId },
         include: { template: true },
@@ -603,6 +618,11 @@ export class VisualFactory {
       });
       if (!row) fail('卡片不存在', 404);
       if (row.revision !== q.revision) fail('卡片已更新，请刷新后重试', 409);
+      checkContent(
+        [form.description, form.headline, form.copy],
+        (await generationPolicy(tx)).limits.imageDescriptionChars,
+        '创作描述',
+      );
       const version = await tx.visualTemplateVersion.findUnique({
         where: { id: form.templateVersionId },
         include: { template: true },
@@ -670,6 +690,11 @@ export class VisualFactory {
         where: { scene: q.scene },
         orderBy: { sort: 'desc' },
       });
+      checkChars(
+        q.config.prompt,
+        (await generationPolicy(tx)).limits.templatePromptChars,
+        '模板提示词',
+      );
       await tx.visualTemplate.create({
         data: {
           id: q.id,
@@ -757,6 +782,11 @@ export class VisualFactory {
             fail('全平台图片模型不可用或参考图上限不足，请先调整全平台配置', 409);
         };
         if (action === 'draft' && 'config' in q) {
+          checkChars(
+            visualConfigSchema.parse(q.config).prompt,
+            (await generationPolicy(tx)).limits.templatePromptChars,
+            '模板提示词',
+          );
           await tx.visualTemplate.update({
             where: { id },
             data: { draft: q.config as Prisma.InputJsonValue, revision: { increment: 1 } },
@@ -789,6 +819,11 @@ export class VisualFactory {
           if (head.key.startsWith('custom-') && (!head.coverBeforeKey || !head.coverAfterKey))
             fail('请先上传修前和修后示例图，再发布', 409);
           const config = visualConfigSchema.parse(head.draft);
+          checkChars(
+            config.prompt,
+            (await generationPolicy(tx)).limits.templatePromptChars,
+            '模板提示词',
+          );
           await validateGlobal(config);
 
           const last = await tx.visualTemplateVersion.findFirst({

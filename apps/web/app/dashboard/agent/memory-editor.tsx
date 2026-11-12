@@ -1,4 +1,5 @@
 'use client';
+import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import type { AgentMemoryView } from '../../../../../packages/contracts/src/agent';
@@ -61,6 +62,7 @@ function ChoiceField({
   disabled: boolean;
   error?: string;
 }) {
+  const limits = useGenerationLimits();
   const [custom, setCustom] = useState('');
   function toggle(v: string) {
     onChange(
@@ -101,7 +103,7 @@ function ChoiceField({
         <input
           aria-label={'自定义' + label}
           value={custom}
-          maxLength={40}
+          maxLength={limits?.textInputChars ?? undefined}
           placeholder="也可以自定义"
           disabled={disabled || value.length >= maximum}
           onChange={(e) => setCustom(e.target.value)}
@@ -144,6 +146,7 @@ export default function MemoryEditor({
   onReload(v: AgentMemoryView): void;
   running?: boolean;
 }) {
+  const limits = useGenerationLimits();
   // Keep the revision the user began editing; background reads must not replace their draft.
   const value = useRef(incoming).current;
   const required = value.readiness !== 'READY';
@@ -347,7 +350,7 @@ export default function MemoryEditor({
   function field(
     key: 'name' | 'customType' | 'address' | 'services' | 'background' | 'contact' | 'goal',
     label: string,
-    max: number,
+    _legacyMax: number,
     optional = false,
     multiline = false,
     hint?: string,
@@ -361,10 +364,11 @@ export default function MemoryEditor({
           </small>
         </span>
         {multiline ? (
-          <textarea
+          <ContentTextarea
+            aria-label={label}
             rows={3}
             value={profile[key]}
-            maxLength={max}
+            maxLength={limits?.textInputChars ?? undefined}
             disabled={blocked}
             aria-invalid={!!errors[key]}
             onChange={(e) => changeProfile(key, e.target.value)}
@@ -372,7 +376,7 @@ export default function MemoryEditor({
         ) : (
           <input
             value={profile[key]}
-            maxLength={max}
+            maxLength={limits?.textInputChars ?? undefined}
             disabled={blocked}
             aria-invalid={!!errors[key]}
             autoComplete="off"
@@ -396,7 +400,7 @@ export default function MemoryEditor({
             国家/地区
             <input
               value={profile.country}
-              maxLength={40}
+              maxLength={limits?.textInputChars ?? undefined}
               disabled={blocked}
               onChange={(e) => changeProfile('country', e.target.value)}
             />
@@ -406,7 +410,7 @@ export default function MemoryEditor({
             <input
               value={profile.city}
               placeholder="例如：杭州市"
-              maxLength={60}
+              maxLength={limits?.textInputChars ?? undefined}
               disabled={blocked}
               onChange={(e) => changeProfile('city', e.target.value)}
             />
@@ -416,7 +420,7 @@ export default function MemoryEditor({
             <input
               value={profile.district}
               placeholder="例如：西湖区"
-              maxLength={60}
+              maxLength={limits?.textInputChars ?? undefined}
               disabled={blocked}
               onChange={(e) => changeProfile('district', e.target.value)}
             />
@@ -450,9 +454,10 @@ export default function MemoryEditor({
         <span>
           已确认卖点 <small className="memory-required">* 必填</small>
         </span>
-        <textarea
+        <ContentTextarea
+          aria-label="已确认卖点"
           value={sellingPoints}
-          maxLength={504}
+          maxLength={limits?.textInputChars ?? undefined}
           rows={3}
           disabled={blocked}
           placeholder="例如：庭院休闲空间；提供家庭房"
@@ -464,7 +469,7 @@ export default function MemoryEditor({
           }}
         />
         <small className="memory-hint">
-          每行一项，最多 5 项、每项 100 字。只填真实信息，也可填“以基础住宿为主”。
+          每行一项，最多 5 项。只填真实信息，也可填“以基础住宿为主”。
         </small>
         {errors.sellingPoints && <span className="memory-field-error">{errors.sellingPoints}</span>}
       </label>
@@ -515,16 +520,17 @@ export default function MemoryEditor({
             <span>
               禁用词与其他偏好 <small className="memory-optional">选填</small>
             </span>
-            <textarea
+            <ContentTextarea
+              aria-label="禁用词与其他偏好"
               rows={4}
               value={additional}
-              maxLength={1085}
+              maxLength={limits?.textInputChars ?? undefined}
               disabled={blocked}
               onChange={(e) => {
                 setAdditional(e.target.value);
                 setDirty(true);
               }}
-              placeholder="每行一项，最多 6 项，每项 180 字"
+              placeholder="每行一项，最多 6 项"
             />
             {errors.additional && <span className="memory-field-error">{errors.additional}</span>}
           </label>
@@ -533,7 +539,7 @@ export default function MemoryEditor({
               常用发布平台 <small className="memory-optional">选填</small>
             </span>
             <input
-              maxLength={104}
+              maxLength={limits?.textInputChars ?? undefined}
               value={channels}
               disabled={blocked}
               onChange={(e) => {
@@ -541,7 +547,7 @@ export default function MemoryEditor({
                 setDirty(true);
               }}
             />
-            <small className="memory-hint">多个平台用“、”分隔，每项最多20字。</small>
+            <small className="memory-hint">多个平台用“、”分隔。</small>
             {errors.channels && <span className="memory-field-error">{errors.channels}</span>}
           </label>
           <p className="memory-hint">本次任务中的临时风格不会自动写入长期资料。</p>
@@ -668,7 +674,7 @@ export default function MemoryEditor({
         </span>
         <input
           value={preferences.brandColors}
-          maxLength={80}
+          maxLength={limits?.textInputChars ?? undefined}
           disabled={blocked}
           placeholder="例如：米白、墨绿"
           onChange={(e) => changePreferences('brandColors', e.target.value)}
@@ -886,8 +892,15 @@ export default function MemoryEditor({
                 </button>
               </>
             ) : (
-              <small className={facts.length > 1600 ? 'memory-field-error' : ''}>
-                {facts.length} / 1600 字
+              <small
+                className={
+                  limits?.textInputChars != null && facts.length > limits.textInputChars
+                    ? 'memory-field-error'
+                    : ''
+                }
+              >
+                {facts.length}
+                {limits?.textInputChars == null ? '' : ` / ${limits.textInputChars}`} 字
               </small>
             )}
           </div>

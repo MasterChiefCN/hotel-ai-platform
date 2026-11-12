@@ -38,6 +38,7 @@ import {
   sceneSchema,
 } from '../../../../../packages/visual-factory/src/templates';
 import { globalModels } from '../../../../../packages/generation/src/settings';
+import { generationLimitsSchema } from '../../../../../packages/contracts/src/generation-limits';
 type Actor = { userId: string; sessionId: string };
 type Tx = Prisma.TransactionClient;
 const version = z.number().int().positive();
@@ -123,6 +124,7 @@ export class ChannelsService {
     });
     return {
       revision: s.generationRevision,
+      limits: generationLimitsSchema.parse(s.generationLimits),
       textModelId: s.textModelId,
       imageModelId: s.imageModelId,
       models: await this.generationEngine().models(),
@@ -135,6 +137,7 @@ export class ChannelsService {
           revision: z.number().int().min(0),
           textModelId: z.uuid().nullable(),
           imageModelId: z.uuid().nullable(),
+          limits: generationLimitsSchema.optional(),
         })
         .strict(),
       input,
@@ -169,12 +172,13 @@ export class ChannelsService {
           }
         }
       }
-      const previous = await globalModels(tx);
+      const previous = { ...(await globalModels(tx)), limits: current.generationLimits };
       await tx.platformSettings.update({
         where: { id: 'default' },
         data: {
           textModelId: q.textModelId,
           imageModelId: q.imageModelId,
+          generationLimits: q.limits,
           generationRevision: { increment: 1 },
         },
       });
@@ -182,6 +186,7 @@ export class ChannelsService {
         previous,
         textModelId: q.textModelId,
         imageModelId: q.imageModelId,
+        limits: q.limits ?? current.generationLimits,
       });
     });
     return this.generationSettings();

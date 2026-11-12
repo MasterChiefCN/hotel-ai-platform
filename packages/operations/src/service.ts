@@ -1,3 +1,5 @@
+import { generationPolicy, checkChars, checkContent } from '../../generation/src/limits';
+import { clipContent } from '../../contracts/src/generation-limits';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type OperationTemplate, type OperationTemplateVersion } from '@prisma/client';
 import { z } from 'zod';
@@ -142,12 +144,13 @@ export class Operations {
   }
   async saveProfile(userId: string, sessionId: string, body: unknown) {
     const q = read(
-      z.object({ facts: z.string().trim().max(1600), revision: z.number().int().min(0) }).strict(),
+      z.object({ facts: z.string().trim(), revision: z.number().int().min(0) }).strict(),
       body,
     );
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
+      checkChars(q.facts, (await generationPolicy(tx)).limits.textInputChars, '常用资料');
       const p = await tx.operationsProfile.findUnique({ where: { userId } });
       if ((p?.revision ?? 0) !== q.revision) fail('常用资料已变化，请刷新', 409);
       await tx.operationsProfile.upsert({
@@ -341,7 +344,7 @@ export class Operations {
     sessionId: string,
     body: unknown,
     creationId?: string,
-    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach' | 'modelId'>,
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach' | 'modelId' | 'policy'>,
   ) {
     const q = read(submitSchema, body);
     const legacyForm = { ...q.form };
@@ -379,9 +382,15 @@ export class Operations {
       q.form,
       q.action === 'refine' && parent?.output?.shots.length ? 'storyboard' : q.action,
       q.instruction,
-      parent ? baseText(parent.output, parent.rawText) : '',
+      parent
+        ? clipContent(
+            baseText(parent.output, parent.rawText),
+            (agentExtension?.policy ?? (await generationPolicy(this.db))).limits
+              .contextSnippetChars,
+          )
+        : '',
     );
-    if (prompt.length > 8000) fail('资料与需求过长，请适当精简');
+
     const id = creationId ?? randomUUID(),
       rid = randomUUID();
     const fingerprintOf = (form: typeof q.form) =>
@@ -414,11 +423,15 @@ export class Operations {
       false,
       {
         kind: 'text',
+        policy: agentExtension?.policy,
         modelId: agentExtension?.modelId,
         fingerprint: fingerprintOf(q.form),
         legacyFingerprint: fingerprintOf(legacyForm),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
+          const policy = agentExtension?.policy ?? (await generationPolicy(tx));
+          checkContent([q.form.facts, q.form.values, q.instruction], policy.limits.textInputChars);
+          checkChars(config.prompt, policy.limits.templatePromptChars, '模板提示词');
           const occupied = await tx.operationRevision.findUnique({
             where: { userId_idempotencyKey: { userId, idempotencyKey: q.idempotencyKey } },
           });
@@ -598,10 +611,12 @@ export class Operations {
       description: [
         suggestion ?? '制作一张与本文内容相符的宣传封面，保持真实酒店事实。',
         '资料：' + r.form.facts,
-        '内容摘要：' + baseText(r.output, r.rawText).slice(0, 1100),
-      ]
-        .join('\n')
-        .slice(0, 2400),
+        '内容摘要：' +
+          clipContent(
+            baseText(r.output, r.rawText),
+            (await generationPolicy(this.db)).limits.contextSnippetChars,
+          ),
+      ].join('\n'),
       materialIds: r.form.materialIds.filter((id) => materials.some((m) => m.id === id)),
     };
   }
@@ -646,6 +661,9 @@ export class Operations {
           : read(z.object({ revision }).strict(), body);
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId, true);
+      const limits = (await generationPolicy(tx)).limits;
+      if ('config' in q)
+        checkChars(configSchema.parse(q.config).prompt, limits.templatePromptChars, '模板提示词');
       await tx.$queryRaw`SELECT id FROM "OperationTemplate" WHERE id=${id}::uuid FOR UPDATE`;
       const t = await tx.operationTemplate.findUnique({ where: { id } });
       if (!t) fail('模板不存在', 404);
@@ -669,6 +687,7 @@ export class Operations {
       } else {
         if (!t.draft) fail('请先保存草稿', 409);
         const config = configSchema.parse(t.draft);
+        checkChars(config.prompt, limits.templatePromptChars, '模板提示词');
 
         const last = await tx.operationTemplateVersion.findFirst({
           where: { templateId: id },

@@ -1,3 +1,4 @@
+import { generationPolicy, runPolicy, checkChars } from '../../generation/src/limits';
 import { globalModels } from '../../generation/src/settings';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentActionProposal, AgentRun, AgentStep, Prisma } from '@prisma/client';
@@ -141,6 +142,12 @@ export class AgentProposals {
       this.p.engine.models(db),
     ]);
     const data = this.content(row);
+    if (
+      row.status === 'PENDING' &&
+      run.generationPolicy &&
+      JSON.stringify(runPolicy(run).limits) !== JSON.stringify((await generationPolicy(db)).limits)
+    )
+      return '生成参数已更新，请重新整理方案';
     if (run.stopRequested) return '原任务已停止，请重新提出需求';
     if (
       !memory ||
@@ -283,6 +290,7 @@ export class AgentProposals {
               sessionId,
               configVersionId: source.configVersionId,
               modelSnapshot: await globalModels(tx),
+              generationPolicy: await generationPolicy(tx),
               idempotencyKey: q.idempotencyKey,
               payloadHash: createHash('sha256')
                 .update(JSON.stringify({ proposalId, revision: row.revision }))
@@ -337,7 +345,7 @@ export class AgentProposals {
       z
         .object({
           revision: z.number().int().positive(),
-          direction: z.string().trim().min(1).max(2000),
+          direction: z.string().trim().min(1),
         })
         .strict(),
       body,
@@ -352,6 +360,14 @@ export class AgentProposals {
         if (!row) fail('建议不存在', 404);
         if (row.status !== 'PENDING') fail('该建议已处理', 409);
         const data = this.content(row);
+        const limits = (await generationPolicy(tx)).limits;
+        checkChars(
+          q.direction,
+          data.action.tool === 'generate_image'
+            ? limits.imageDescriptionChars
+            : limits.imageInstructionChars,
+          '方案方向',
+        );
         if (row.revision === q.revision + 1 && directionOf(data.action) === q.direction) return {};
         if (row.revision !== q.revision) fail('方案已更新，请查看最新版本', 409);
         const issue = await this.issue(row, tx);

@@ -34,7 +34,11 @@ async function proxy(request: Request) {
       request.method === 'POST' &&
       [REFERENCE_UPLOAD_PATH, MATERIAL_UPLOAD_PATH].includes(incoming.pathname)
         ? REFERENCE_UPLOAD_BODY_LIMIT
-        : 65536;
+        : /^\/api\/v1\/(generations|agent|operations|visual-factory|ota)(?:\/|$)/.test(
+              incoming.pathname,
+            )
+          ? Number.MAX_SAFE_INTEGER
+          : 65536;
     if (Number(request.headers.get('content-length') ?? 0) > maximum)
       return Response.json({ message: '请求内容过大' }, { status: 413 });
     const reader = request.body?.getReader();

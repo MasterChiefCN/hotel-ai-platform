@@ -1,3 +1,4 @@
+import { generationPolicy, runPolicy, checkChars, checkContent } from '../../generation/src/limits';
 import { applyModels, globalModels } from '../../generation/src/settings';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type AgentRun } from '@prisma/client';
@@ -123,6 +124,15 @@ export class AgentPlatform {
       if (m.profileRevision !== q.profileRevision || m.revision !== q.revision)
         fail('资料已更新，请重新读取后修改', 409);
       const clear = q.saveMode === 'clear';
+      if (!clear)
+        checkContent(
+          [q.facts, q.preferences, q.hotelProfile, q.creativePreferences],
+          (sourceRunId
+            ? runPolicy(await tx.agentRun.findUniqueOrThrow({ where: { id: sourceRunId } }))
+            : await generationPolicy(tx)
+          ).limits.textInputChars,
+          '酒店资料与偏好',
+        );
       let profile: z.infer<typeof storedProfileSchema> | null = null;
       let facts = clear ? '' : q.facts;
       let preferences = clear ? [] : q.preferences;
@@ -147,6 +157,14 @@ export class AgentPlatform {
         facts = hotelProfileFacts(profile.hotelProfile);
         preferences = creativePreferencesList(profile.creativePreferences);
       }
+      checkChars(
+        facts,
+        (sourceRunId
+          ? runPolicy(await tx.agentRun.findUniqueOrThrow({ where: { id: sourceRunId } }))
+          : await generationPolicy(tx)
+        ).limits.textInputChars,
+        '酒店资料合计',
+      );
       const logoMaterialId = clear ? null : q.logoMaterialId;
       if (q.saveMode === 'complete' && !profile)
         throw new AgentProfileIncompleteError(
@@ -308,6 +326,11 @@ export class AgentPlatform {
       await lockAccount(tx, userId);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(715022)`;
       const s = await tx.agentSettings.findUnique({ where: { id: 'default' } });
+      checkChars(
+        q.config.instructions,
+        (await generationPolicy(tx)).limits.systemPromptChars,
+        '助手系统提示词',
+      );
       if ((s?.revision ?? 0) !== q.revision) fail('助手配置已更新，请刷新', 409);
       let versionId = s?.currentVersionId;
       if (publish) {
@@ -360,7 +383,7 @@ export class AgentPlatform {
         userId,
         key,
         role,
-        encryptedContent: this.seal(id, content.slice(0, 12000)),
+        encryptedContent: this.seal(id, content),
       },
       update: {},
     });
@@ -465,6 +488,7 @@ export class AgentPlatform {
           if (!t) fail('任务已删除', 404);
           return old.taskId;
         }
+        checkChars(q.message, (await generationPolicy(tx)).limits.textInputChars, '消息');
         const memory = await this.memory(userId, tx);
         requireAgentMemory(memory);
         const published = await this.published(tx);
@@ -539,6 +563,7 @@ export class AgentPlatform {
             taskId: tid,
             sessionId,
             configVersionId: published.id,
+            generationPolicy: await generationPolicy(tx),
             modelSnapshot: {
               textModelId: published.config.plannerModelId,
               imageModelId: published.config.imageModelId,

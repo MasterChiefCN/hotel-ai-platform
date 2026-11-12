@@ -1,4 +1,5 @@
 'use client';
+import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
@@ -95,6 +96,7 @@ function ResultImage({ materialId, format }: { materialId: string; format: 'jpg'
   );
 }
 export default function OtaWorkspace() {
+  const limits = useGenerationLimits();
   const { refresh } = useDashboard();
   const [catalog, setCatalog] = useState<OtaCatalog>(),
     [tab, setTab] = useState<Tab>('home'),
@@ -691,7 +693,7 @@ export default function OtaWorkspace() {
                     <label>
                       酒店介绍
                       <div className="ota-field-line">
-                        <textarea
+                        <ContentTextarea
                           aria-label="酒店介绍"
                           value={form.listing.description}
                           maxLength={110}
@@ -762,7 +764,8 @@ export default function OtaWorkspace() {
                               </label>
                               <label>
                                 描述
-                                <textarea
+                                <ContentTextarea
+                                  aria-label="描述"
                                   value={block.description}
                                   maxLength={110}
                                   onChange={(e) => update({ description: e.target.value })}
@@ -770,7 +773,8 @@ export default function OtaWorkspace() {
                               </label>
                               <label>
                                 卖点（每行一项，最多三项）
-                                <textarea
+                                <ContentTextarea
+                                  aria-label="卖点（每行一项，最多三项）"
                                   value={block.highlights.join('\n')}
                                   onChange={(e) =>
                                     update({ highlights: e.target.value.split('\n').slice(0, 3) })
@@ -800,9 +804,16 @@ export default function OtaWorkspace() {
                     : tab === 'listing'
                       ? '文案补充要求'
                       : '事件补充说明（选填）'}
-                  <textarea
+                  <ContentTextarea
+                    aria-label={
+                      tab === 'incident'
+                        ? '事件经过'
+                        : tab === 'listing'
+                          ? '文案补充要求'
+                          : '事件补充说明（选填）'
+                    }
                     value={form.context}
-                    maxLength={2200}
+                    maxLength={limits?.textInputChars ?? undefined}
                     rows={4}
                     placeholder={
                       tab === 'review'
@@ -861,9 +872,10 @@ export default function OtaWorkspace() {
                 {work && (
                   <label>
                     继续调整要求
-                    <textarea
+                    <ContentTextarea
+                      aria-label="继续调整要求"
                       value={instruction}
-                      maxLength={800}
+                      maxLength={limits?.textInputChars ?? undefined}
                       onChange={(e) => setInstruction(e.target.value)}
                       placeholder="描述这次希望调整的内容"
                     />
@@ -1164,7 +1176,7 @@ export default function OtaWorkspace() {
                     .map(([id, name]) => (
                       <label key={id}>
                         {name}
-                        <textarea
+                        <ContentTextarea
                           aria-label={name}
                           rows={5}
                           value={String(editing[id])}

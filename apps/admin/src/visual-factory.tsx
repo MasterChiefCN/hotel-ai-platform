@@ -1,3 +1,4 @@
+import { useGenerationLimits } from './use-generation-limits';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Form, Input, Select, Space, Switch, Tag, Modal } from 'antd';
 import { api, getCsrfToken, messageOf } from '../../../packages/client/src';
@@ -22,6 +23,7 @@ const editingConfig = (t: AdminVisualTemplate) =>
   t.draft ?? liveVersion(t)?.config ?? t.versions[0]?.config ?? null;
 const displayConfig = visualDisplayConfig;
 export default function VisualFactoryAdmin({ embedded = false }: { embedded?: boolean }) {
+  const limits = useGenerationLimits();
   const [templates, setTemplates] = useState<AdminVisualTemplate[]>([]);
   const [selected, setSelected] = useState(''),
     [busy, setBusy] = useState(false),
@@ -365,9 +367,12 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
           <Form.Item
             name="prompt"
             label="卡片提示词"
-            rules={[{ required: true, whitespace: true }, { max: 3000 }]}
+            rules={[
+              { required: true, whitespace: true },
+              { max: limits?.templatePromptChars ?? undefined },
+            ]}
           >
-            <Input.TextArea rows={5} maxLength={3000} />
+            <Input.TextArea rows={5} maxLength={limits?.templatePromptChars ?? undefined} />
           </Form.Item>
           {visualCoverSlots.map((slot) => (
             <Form.Item
@@ -560,9 +565,13 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
                 <Form.Item
                   name="prompt"
                   label="卡片提示词"
-                  rules={[{ required: true }, { max: 3000 }]}
+                  rules={[{ required: true }, { max: limits?.templatePromptChars ?? undefined }]}
                 >
-                  <Input.TextArea rows={6} maxLength={3000} showCount />
+                  <Input.TextArea
+                    rows={6}
+                    maxLength={limits?.templatePromptChars ?? undefined}
+                    showCount
+                  />
                 </Form.Item>
                 <p className="settings-note">
                   实景/菜品保留规则由服务端统一附加。用户输入不会保存在公共模板中。

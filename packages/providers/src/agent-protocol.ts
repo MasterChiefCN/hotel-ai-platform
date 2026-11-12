@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { UpstreamError } from './transport';
 import { agentTools } from '../../contracts/src/agent';
+import { exceeds } from '../../contracts/src/generation-limits';
 
 export const toolCallSchema = z
   .object({
@@ -16,7 +17,7 @@ export const conversationSchema = z
         z
           .object({
             role: z.enum(['system', 'user', 'assistant', 'tool']),
-            content: z.string().max(24000),
+            content: z.string(),
             tool_call_id: z.string().max(200).optional(),
             tool_calls: z
               .array(
@@ -25,7 +26,7 @@ export const conversationSchema = z
                   type: z.literal('function'),
                   function: z.object({
                     name: z.string().max(64),
-                    arguments: z.string().max(16000),
+                    arguments: z.string(),
                   }),
                 }),
               )
@@ -34,8 +35,7 @@ export const conversationSchema = z
           })
           .strict(),
       )
-      .min(1)
-      .max(80),
+      .min(1),
     tools: z
       .array(
         z
@@ -62,6 +62,7 @@ export const agentResponseSchema = z
 // Tool argument fragments can cross network chunks and UTF-8 boundaries.
 export class ToolCallCollector {
   private readonly calls = new Map<number, { id: string; name: string; arguments: string }>();
+  constructor(private readonly argumentChars: number | null = 16000) {}
   add(value: unknown) {
     const parts = z
       .array(
@@ -72,7 +73,7 @@ export class ToolCallCollector {
           function: z
             .object({
               name: z.string().max(64).optional(),
-              arguments: z.string().max(16000).optional(),
+              arguments: z.string().optional(),
             })
             .optional(),
         }),
@@ -84,7 +85,11 @@ export class ToolCallCollector {
       c.id += p.id ?? '';
       c.name += p.function?.name ?? '';
       c.arguments += p.function?.arguments ?? '';
-      if (c.id.length > 200 || c.name.length > 64 || c.arguments.length > 16000)
+      if (
+        c.id.length > 200 ||
+        c.name.length > 64 ||
+        exceeds(c.arguments.length, this.argumentChars)
+      )
         throw new UpstreamError('INVALID_TOOL_CALL');
       this.calls.set(p.index, c);
     }

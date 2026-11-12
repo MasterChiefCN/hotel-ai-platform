@@ -34,6 +34,13 @@ import {
 } from '../../providers/src/agent-protocol';
 
 import { globalModels } from './settings';
+import { generationPolicy, prepareConversation, checkChars } from './limits';
+import {
+  generationPolicySchema,
+  legacyGenerationLimits,
+  exceeds,
+  type GenerationPolicy,
+} from '../../contracts/src/generation-limits';
 type Tx = Prisma.TransactionClient;
 // Internal product extension: runs inside the same authorized account transaction.
 // HTTP callers cannot supply hooks or override the locked route/price/settlement.
@@ -42,7 +49,7 @@ export interface GenerationExtension {
   modelId?: string; // Trusted internal AgentRun snapshot only. Never accepted as an HTTP hook.
   fingerprint: string;
   legacyFingerprint?: string;
-  maxPromptChars?: 20000;
+  policy?: GenerationPolicy;
   conversation?: AgentConversation;
   validate(tx: Tx): Promise<void>;
   attach(tx: Tx, requestId: string): Promise<void>;
@@ -61,7 +68,7 @@ const routes = {
   enabled: true,
   providerModel: { enabled: true, available: true, provider: { enabled: true, archivedAt: null } },
 } as const;
-const token = z.number().int().min(0).max(1000000000);
+const token = z.number().int().min(0);
 const usageSchema = z.object({
   prompt_tokens: token,
   completion_tokens: token,
@@ -93,9 +100,6 @@ const createSchema = generationInput
       .optional(),
   })
   .strict();
-const extendedPromptCreateSchema = createSchema.extend({
-  prompt: z.string().trim().min(1).max(20000),
-});
 function invalid(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -253,9 +257,7 @@ export class GenerationEngine {
     admin = false,
     extension?: GenerationExtension,
   ) {
-    const parsed = (
-      extension?.maxPromptChars === 20000 ? extendedPromptCreateSchema : createSchema
-    ).safeParse(body);
+    const parsed = createSchema.safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
     const { idempotencyKey, materialIds, kind: requestedKind, ...rawInput } = parsed.data;
     const legacyKind = rawInput.modelId
@@ -277,11 +279,25 @@ export class GenerationEngine {
     if (materialIds && body && typeof body === 'object' && 'referenceIds' in body)
       invalid('不能同时提交两种素材标识');
     if (materialIds) input.referenceIds = materialIds;
+    const previousPayloadHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          ...input,
+          modelId: undefined,
+          kind,
+          admin,
+          ...(extension ? { context: extension.fingerprint } : {}),
+          ...(conversation ? { conversation } : {}),
+        }),
+      )
+      .digest('hex');
     const payloadHash = createHash('sha256')
       .update(
         JSON.stringify({
           ...input,
           modelId: undefined,
+          maxOutputTokens: undefined,
+          prompt: extension ? undefined : input.prompt,
           kind,
           admin,
           ...(extension ? { context: extension.fingerprint } : {}),
@@ -317,11 +333,64 @@ export class GenerationEngine {
           where: { userId_idempotencyKey: { userId, idempotencyKey } },
         });
         if (existing) {
-          if (existing.payloadHash !== payloadHash && existing.payloadHash !== legacyPayloadHash)
+          let legacyCompiledMatch = false;
+          if (extension && existing.encryptedInput) {
+            // The trusted business fingerprint binds all original form fields. A changed
+            // snippet limit must not invalidate recovery of a previously compiled prompt.
+            const stored = JSON.parse(
+              this.decrypt(existing.id, existing.encryptedInput, 'input'),
+            ) as Input;
+            const previousInput = { ...input, prompt: stored.prompt };
+            const hashes = [
+              {
+                ...previousInput,
+                modelId: undefined,
+                kind,
+                admin,
+                context: extension.fingerprint,
+                ...(conversation ? { conversation } : {}),
+              },
+              {
+                ...previousInput,
+                admin,
+                context: extension.legacyFingerprint ?? extension.fingerprint,
+                ...(conversation ? { conversation } : {}),
+              },
+            ].map((value) => createHash('sha256').update(JSON.stringify(value)).digest('hex'));
+            legacyCompiledMatch = hashes.includes(existing.payloadHash);
+          }
+          if (
+            ![payloadHash, previousPayloadHash, legacyPayloadHash].includes(existing.payloadHash) &&
+            !legacyCompiledMatch
+          )
             invalid('同一幂等标识的参数不同', 409);
           return existing.id;
         }
         if (extension) await extension.validate(tx);
+        const policy = extension?.policy
+          ? generationPolicySchema.parse(extension.policy)
+          : await generationPolicy(tx);
+        const { limits } = policy;
+        input.maxOutputTokens = limits.textMaxOutputTokens;
+        const prepared = conversation ? prepareConversation(conversation, limits) : undefined;
+        if (!conversation) {
+          checkChars(
+            input.prompt,
+            kind === 'text' ? limits.textPromptChars : limits.imagePromptChars,
+            '完整提示词',
+          );
+          if (!extension)
+            checkChars(
+              input.prompt,
+              kind === 'text' ? limits.textInputChars : limits.imageDescriptionChars,
+              '创作要求',
+            );
+          if (kind === 'text')
+            prepareConversation(
+              { messages: [{ role: 'user', content: input.prompt }], tools: [] },
+              limits,
+            );
+        }
         const now = new Date();
         await requireActiveSubscription(tx, userId, now);
         const active = await tx.aiRequest.count({
@@ -366,7 +435,8 @@ export class GenerationEngine {
               JSON.stringify({
                 ...input,
                 sessionId,
-                ...(conversation ? { agentConversation: conversation } : {}),
+                generationPolicy: policy,
+                ...(prepared ? { agentConversation: prepared } : {}),
               }),
               'input',
             ),
@@ -530,7 +600,11 @@ export class GenerationEngine {
     const input = JSON.parse(this.decrypt(id, original.encryptedInput, 'input')) as Input & {
       sessionId: string;
       agentConversation?: AgentConversation;
+      generationPolicy?: GenerationPolicy;
     };
+    const policy = input.generationPolicy
+      ? generationPolicySchema.parse(input.generationPolicy)
+      : { revision: 0, limits: legacyGenerationLimits };
     const attempt = original.attempts[0];
     let text = '',
       sent = false,
@@ -670,7 +744,7 @@ export class GenerationEngine {
         let done = false,
           finished = false;
         let finishReason = '';
-        const collector = new ToolCallCollector();
+        const collector = new ToolCallCollector(policy.limits.toolArgumentChars);
         const conversation = input.agentConversation
           ? conversationSchema.parse(input.agentConversation)
           : null;
@@ -700,13 +774,14 @@ export class GenerationEngine {
           {
             ...config,
             endpoint: 'chat/completions',
+            responseLimitBytes: null,
             body: {
               model: selected.providerModel.upstreamId,
               messages,
               ...(conversation?.tools.length
                 ? { tools: conversation.tools, tool_choice: 'auto', parallel_tool_calls: false }
                 : {}),
-              max_tokens: input.maxOutputTokens,
+              ...(input.maxOutputTokens === null ? {} : { max_tokens: input.maxOutputTokens }),
               stream: true,
               stream_options: { include_usage: true },
               store: false,
@@ -724,7 +799,8 @@ export class GenerationEngine {
               if ((choice.index ?? 0) !== 0) continue;
               if (choice.delta.content) {
                 text += choice.delta.content;
-                if (text.length > 200000) throw new UpstreamError('RESPONSE_TOO_LARGE');
+                if (exceeds(text.length, policy.limits.textResultChars))
+                  throw new UpstreamError('RESPONSE_TOO_LARGE');
                 delta(choice.delta.content);
               }
               if (conversation && choice.delta.tool_calls !== undefined)

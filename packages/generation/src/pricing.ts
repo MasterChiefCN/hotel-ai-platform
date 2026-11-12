@@ -7,8 +7,15 @@ import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
 export const generationInput = z
   .object({
     modelId: z.uuid(),
-    prompt: z.string().trim().min(1).max(8000),
-    maxOutputTokens: z.number().int().min(1).max(4096).default(1024),
+    prompt: z.string().trim().min(1),
+    // Compatibility input only; new requests always lock the administrator's value.
+    maxOutputTokens: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER)
+      .nullable()
+      .default(1024),
     size: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
     quality: z.enum(['auto', 'low', 'medium', 'high']).default('auto'),
     referenceIds: z

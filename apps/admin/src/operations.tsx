@@ -1,3 +1,4 @@
+import { useGenerationLimits } from './use-generation-limits';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -26,6 +27,7 @@ type Values = Omit<OperationConfig, 'styles' | 'sections'> & {
   sectionsText: string;
 };
 export default function OperationsAdmin() {
+  const limits = useGenerationLimits();
   const [templates, setTemplates] = useState<AdminOperationTemplate[]>([]),
     [nodes, setNodes] = useState<OperationNode[]>([]),
     [selected, setSelected] = useState(''),
@@ -183,9 +185,9 @@ export default function OperationsAdmin() {
                 <Form.Item
                   name="prompt"
                   label="场景提示词"
-                  rules={[{ required: true }, { max: 2000 }]}
+                  rules={[{ required: true }, { max: limits?.templatePromptChars ?? undefined }]}
                 >
-                  <Input.TextArea rows={5} maxLength={2000} />
+                  <Input.TextArea rows={5} maxLength={limits?.templatePromptChars ?? undefined} />
                 </Form.Item>
                 <Form.List name="fields">
                   {(fields, { add, remove }) => (

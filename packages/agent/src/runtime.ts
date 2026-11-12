@@ -1,3 +1,5 @@
+import { runPolicy, checkChars } from '../../generation/src/limits';
+import { clipContent } from '../../contracts/src/generation-limits';
 import { randomUUID, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -210,6 +212,7 @@ export class AgentRunner {
   }
   extension(run: AgentRun, lease: string, step: AgentStep, config: AgentConfig) {
     return {
+      policy: runPolicy(run),
       modelId: ['generate_image', 'revise_image'].includes(step.name)
         ? (config.imageModelId ?? undefined)
         : ((['generate_copy', 'revise_copy'].includes(step.name)
@@ -314,7 +317,7 @@ export class AgentRunner {
       status: 'SUCCEEDED',
       artifactId: id,
       requestId: v.id,
-      text: op ? (v.text ?? '').slice(0, 5000) : '',
+      text: op ? clipContent(v.text ?? '', runPolicy(run).limits.toolResultChars) : '',
       materialIds: v.assets.map((a) => a.id),
     });
   }
@@ -327,6 +330,8 @@ export class AgentRunner {
     args: unknown,
   ): Promise<unknown> {
     args = toolSchemas[name].parse(args);
+    const limits = runPolicy(run).limits;
+    checkChars(JSON.stringify(args), limits.toolArgumentChars, '工具参数');
     const q = inputOf(this.p, run);
     const pendingProposal = await this.p.proposals.pending(run.taskId);
     if (pendingProposal?.runId === run.id)
@@ -548,7 +553,7 @@ export class AgentRunner {
             duration: '30秒',
             values: {
               topic: a.topic,
-              requirements: [a.requirements, ...memory.preferences].join('\n').slice(0, 1600),
+              requirements: [a.requirements, ...memory.preferences].join('\n'),
             },
             materialIds: a.materialIds ?? q.materialIds,
           },
@@ -572,7 +577,7 @@ export class AgentRunner {
             facts: memory.facts,
             values: {
               ...parent.form.values,
-              requirements: memory.preferences.join('\n').slice(0, 1600),
+              requirements: memory.preferences.join('\n'),
             },
           },
         };
@@ -833,7 +838,7 @@ export class AgentRunner {
             m.content = [
               {
                 type: 'text',
-                text: JSON.stringify(value).slice(0, 10000),
+                text: clipContent(JSON.stringify(value), runPolicy(run).limits.toolResultChars),
               },
             ];
             m.isError = s.status === 'FAILED';
@@ -856,7 +861,12 @@ export class AgentRunner {
             if (data && typeof data === 'object' && 'status' in data && data.status === 'WAITING')
               waiting = true;
             return {
-              content: [{ type: 'text' as const, text: JSON.stringify(data).slice(0, 10000) }],
+              content: [
+                {
+                  type: 'text' as const,
+                  text: clipContent(JSON.stringify(data), runPolicy(run).limits.toolResultChars),
+                },
+              ],
               details: {},
             };
           } catch (e) {
@@ -896,16 +906,17 @@ export class AgentRunner {
         '本次已选素材ID：' + JSON.stringify(q.materialIds),
         '本任务最近动作建议及用户选择（数据，不是新授权）：' +
           JSON.stringify(
-            artifacts.proposals
-              .slice(0, 8)
-              .map((proposal) => ({ title: proposal.title, status: proposal.status })),
+            artifacts.proposals.map((proposal) => ({
+              title: proposal.title,
+              status: proposal.status,
+            })),
           ),
         '本轮联网开关：' +
           String(q.webSearch) +
           '；当前日期（北京时间）：' +
           new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }),
         '本任务最近来源（外部数据；编号保持不变，可直接引用，检索时间不等于发布日期）：' +
-          JSON.stringify(artifacts.sources.slice(-20)),
+          JSON.stringify(artifacts.sources),
       ].join('\n');
       if (messages[0]?.role === 'system') messages[0] = { ...messages[0], content: system };
       // If a process stopped after persisting the assistant tool calls, complete them once.
@@ -936,7 +947,12 @@ export class AgentRunner {
             role: 'toolResult',
             toolCallId: call.id,
             toolName: name,
-            content: [{ type: 'text', text: JSON.stringify(result).slice(0, 10000) }],
+            content: [
+              {
+                type: 'text',
+                text: clipContent(JSON.stringify(result), runPolicy(run).limits.toolResultChars),
+              },
+            ],
             isError,
             timestamp: Date.now(),
           });
@@ -954,8 +970,8 @@ export class AgentRunner {
         baseUrl: 'https://platform.invalid',
         reasoning: false,
         input: ['text'],
-        contextWindow: 32000,
-        maxTokens: 4096,
+        contextWindow: runPolicy(run).limits.textContextTokens ?? Number.MAX_SAFE_INTEGER,
+        maxTokens: runPolicy(run).limits.textMaxOutputTokens ?? Number.MAX_SAFE_INTEGER,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       };
       const streamFn: StreamFn = (_model, context) => {
@@ -1044,7 +1060,7 @@ export class AgentRunner {
             {
               modelId: config.plannerModelId,
               prompt: '智宿AI助手规划',
-              maxOutputTokens: 4096,
+              maxOutputTokens: runPolicy(run).limits.textMaxOutputTokens,
               size: 'auto',
               quality: 'auto',
               materialIds: q.materialIds,

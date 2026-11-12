@@ -22,7 +22,7 @@ export const configSchema = z
   .object({
     name: text(80).min(1),
     description: text(200),
-    prompt: text(2000).min(1),
+    prompt: z.string().trim().min(1),
     fields: z
       .array(z.object({ key: fieldKey, label: text(40).min(1), required: z.boolean() }).strict())
       .min(1)
@@ -47,12 +47,12 @@ export const formSchema = z
   .object({
     templateVersionId: z.uuid(),
     modelId: z.uuid().optional(),
-    facts: text(1600),
+    facts: z.string().trim(),
     style: text(30).min(1),
     length: z.enum(['简短', '标准', '详细']),
     platform: z.enum(['抖音', '小红书', '视频号', '朋友圈', '会员社群', '老客激活', '通用']),
     duration: z.enum(['15秒', '30秒', '60秒']),
-    values: z.partialRecord(fieldKey, text(1600)),
+    values: z.partialRecord(fieldKey, z.string().trim()),
     materialIds: z
       .array(z.uuid())
       .max(REFERENCE_MAX_FILES)
@@ -65,17 +65,17 @@ export const submitSchema = z
     idempotencyKey: z.uuid(),
     parentId: z.uuid().optional(),
     action: z.enum(['generate', 'refine', 'storyboard']).default('generate'),
-    instruction: text(1200).default(''),
+    instruction: z.string().trim().default(''),
   })
   .strict();
 export const outputSchema = z
   .object({
     title: text(120).min(1),
     sections: z
-      .array(z.object({ heading: text(80).min(1), body: text(20000).min(1) }).strict())
+      .array(z.object({ heading: text(80).min(1), body: z.string().trim().min(1) }).strict())
       .max(12),
     timeline: z
-      .array(z.object({ timing: text(80).min(1), action: text(2000).min(1) }).strict())
+      .array(z.object({ timing: text(80).min(1), action: z.string().trim().min(1) }).strict())
       .max(20)
       .default([]),
     shots: z
@@ -83,15 +83,15 @@ export const outputSchema = z
         z
           .object({
             duration: text(40).min(1),
-            visual: text(2000).min(1),
-            narration: text(2000),
-            advice: text(1000),
+            visual: z.string().trim().min(1),
+            narration: z.string().trim(),
+            advice: z.string().trim(),
           })
           .strict(),
       )
       .max(24)
       .default([]),
-    imageSuggestions: z.array(text(1000).min(1)).max(9).default([]),
+    imageSuggestions: z.array(z.string().trim().min(1)).max(9).default([]),
   })
   .strict()
   .refine((o) => o.sections.length + o.shots.length + o.timeline.length > 0);
@@ -134,7 +134,7 @@ export function compileOperationPrompt(
       JSON.stringify(
         Object.fromEntries(config.fields.map((f) => [f.label, form.values[f.key] ?? '未提供'])),
       ),
-    ...(base ? ['基准内容节选（保留其已知事实）：' + base.slice(0, 3200)] : []),
+    ...(base ? ['基准内容节选（保留其已知事实）：' + base] : []),
     ...(instruction ? ['本轮调整要求：' + JSON.stringify(instruction)] : []),
     action === 'storyboard'
       ? '本次只根据基准脚本生成分镜，shots 必须非空，不创造新设施或权益。'

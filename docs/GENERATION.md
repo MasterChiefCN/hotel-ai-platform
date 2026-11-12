@@ -37,7 +37,7 @@ Phase 4 已实现单渠道完整调用链：用户生成页面、文本 SSE、�
 
 上游使用 Chat Completions，`stream=true`、`stream_options.include_usage=true`、`store=false`。解析器支持跨块 UTF-8、CRLF、多行 data 和心跳。必须收到结束标识、完成原因和有效用量才能自动结算；流中断可能收不到最后的用量块，见 [OpenAI 官方接口说明](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)。浏览器断开时 API 继续处理原请求，重连只查询。服务端调用超时、中断或缺失必要用量时结束为失败，对用户免收，可能发生的上游费用由平台承担。
 
-提示词最多 8000 字符，最大输出 4096 Token，保存的文本最多 200000 字符；上下游均有响应字节限制。提示词和文本结果用用途绑定的 AES-GCM 加密入库，仅本人接口解密；审计不记录完整内容。部署更新必须保留原主加密密钥。
+提示词、最大输出Token、结果字符数及助手上下文参数由管理员统一设置，可逐项选择不限制；请求保存当时参数快照，客户端旧输出参数不能覆盖配置。上下文使用含工具定义的保守文本估算，并提供拒绝或移除较早完整轮次两种策略，详见 [管理员生成参数](GENERATION-LIMITS.md)。提示词和文本结果用用途绑定的 AES-GCM 加密入库，仅本人接口解密；审计不记录完整内容。部署更新必须保留原主加密密钥。
 
 ## 图片任务和素材
 

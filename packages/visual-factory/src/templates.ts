@@ -10,7 +10,7 @@ export const visualConfigSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().max(200),
-    prompt: z.string().trim().min(1).max(3000),
+    prompt: z.string().trim().min(1),
     styles: z
       .array(z.string().trim().min(1).max(30))
       .min(1)
@@ -29,16 +29,16 @@ export const visualFormSchema = z
     templateVersionId: z.uuid(),
     modelId: z.uuid().optional(),
     style: z.string().trim().min(1).max(30),
-    description: z.string().trim().max(2500).default(''),
-    headline: z.string().trim().max(100).default(''),
-    copy: z.string().trim().max(800).default(''),
+    description: z.string().trim().default(''),
+    headline: z.string().trim().default(''),
+    copy: z.string().trim().default(''),
     size: z.union([z.literal('auto'), imageSizeSchema]).default('auto'),
     materialIds: z
       .array(z.uuid())
       .max(REFERENCE_MAX_FILES)
       .refine((a) => new Set(a).size === a.length)
       .default([]),
-    instruction: z.string().trim().max(1200).default(''),
+    instruction: z.string().trim().default(''),
   })
   .strict();
 // 保存常用描述不发起生成，没有可用模型时也可先保存；正式提交仍使用 visualFormSchema。

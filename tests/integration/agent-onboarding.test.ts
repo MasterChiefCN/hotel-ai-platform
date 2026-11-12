@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
@@ -111,7 +112,7 @@ describe('Agent 基础资料必须完成并保存', () => {
       readyMemory(m, {
         sellingPoints: Array.from({ length: 5 }, (_, i) => '长'.repeat(99) + i),
         services: '服'.repeat(300),
-        background: '背'.repeat(600),
+        background: '背'.repeat(2600),
         address: '地'.repeat(120),
         contact: '联'.repeat(120),
         goal: '目'.repeat(120),
@@ -124,7 +125,26 @@ describe('Agent 基础资料必须完成并保存', () => {
   });
   it('清空后重新引导、阻止执行，不从原有内容恢复；密文约束保留', async () => {
     const m = await memory();
-    const n = (await patch({ ...m, saveMode: 'clear' })).body as AgentMemoryView;
+    const settings = await f.database.platformSettings.findUniqueOrThrow({
+      where: { id: 'default' },
+    });
+    const limits = settings.generationLimits as Record<string, Prisma.JsonValue>;
+    await f.database.platformSettings.update({
+      where: { id: 'default' },
+      data: {
+        generationLimits: { ...limits, textInputChars: 1 },
+        generationRevision: { increment: 1 },
+      },
+    });
+    let n: AgentMemoryView;
+    try {
+      n = (await patch({ ...m, saveMode: 'clear' })).body as AgentMemoryView;
+    } finally {
+      await f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: { generationLimits: limits, generationRevision: { increment: 1 } },
+      });
+    }
     expect(n.readiness).toBe('NEEDS_SETUP');
     expect(n.facts).toBe('');
     expect(n.legacyFacts).toBe('');

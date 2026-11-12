@@ -1,4 +1,5 @@
 'use client';
+import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 import { useEffect, useRef, useState } from 'react';
@@ -99,6 +100,7 @@ function WallCard({
   );
 }
 export default function FactoryPage() {
+  const limits = useGenerationLimits();
   const [operationSource, setOperationSource] = useState('');
   const [savedCards, setSavedCards] = useState<VisualSavedCard[]>([]);
   const [cardName, setCardName] = useState('');
@@ -998,9 +1000,9 @@ export default function FactoryPage() {
                   {refining || (readonly && !!form.instruction) ? (
                     <label>
                       {refining ? '调整要求' : '本次调整要求'}
-                      <textarea
+                      <ContentTextarea
                         rows={4}
-                        maxLength={1200}
+                        maxLength={limits?.imageInstructionChars ?? undefined}
                         aria-label={refining ? '调整要求' : '本次调整要求'}
                         value={form.instruction}
                         placeholder={sceneCopy?.refineExample}
@@ -1011,9 +1013,9 @@ export default function FactoryPage() {
                     <label>
                       {scene === 'promo' ? '宣传主题' : scene === 'free' ? '创作描述' : '补充要求'}
                       {(scene === 'room' || scene === 'food') && <small>（可选）</small>}
-                      <textarea
+                      <ContentTextarea
                         rows={4}
-                        maxLength={2500}
+                        maxLength={limits?.imageDescriptionChars ?? undefined}
                         aria-label={
                           scene === 'promo'
                             ? '宣传主题'
@@ -1042,7 +1044,7 @@ export default function FactoryPage() {
                   {readonly && !!form.instruction && (
                     <label>
                       基础创作描述
-                      <textarea
+                      <ContentTextarea
                         aria-label="基础创作描述"
                         rows={3}
                         value={form.description}
@@ -1056,16 +1058,16 @@ export default function FactoryPage() {
                         <label>
                           指定标题（可选）
                           <input
-                            maxLength={100}
+                            maxLength={limits?.imageDescriptionChars ?? undefined}
                             value={form.headline}
                             onChange={(e) => update({ headline: e.target.value })}
                           />
                         </label>
                         <label>
                           指定正文（可选）
-                          <textarea
+                          <ContentTextarea
                             rows={2}
-                            maxLength={800}
+                            maxLength={limits?.imageDescriptionChars ?? undefined}
                             value={form.copy}
                             onChange={(e) => update({ copy: e.target.value })}
                           />

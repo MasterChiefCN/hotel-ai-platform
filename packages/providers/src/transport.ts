@@ -73,6 +73,7 @@ export interface UpstreamRequest {
   endpoint: 'models' | 'chat/completions' | 'images/generations' | 'images/edits';
   body?: object;
   files?: { name: string; contentType: string; bytes: Buffer }[];
+  responseLimitBytes?: number | null;
 }
 export function encodeUpstreamBody(input: Pick<UpstreamRequest, 'body' | 'files'>) {
   if (!input.files?.length)
@@ -112,7 +113,7 @@ export function encodeUpstreamBody(input: Pick<UpstreamRequest, 'body' | 'files'
 async function transfer(
   url: URL,
   timeoutMs: number,
-  limit: number,
+  limit: number | null,
   input?: Pick<UpstreamRequest, 'apiKey' | 'body' | 'files'>,
   onChunk?: (chunk: Buffer) => void,
 ) {
@@ -133,7 +134,13 @@ async function transfer(
     const encoded = input?.body ? encodeUpstreamBody(input) : undefined;
     const payload = encoded?.payload;
     const maxPayload = Math.ceil(REFERENCE_MAX_BYTES / 3) * 4 * REFERENCE_MAX_FILES + 65536;
-    if (payload && Buffer.byteLength(payload) > maxPayload)
+    if (
+      input?.body &&
+      'model' in input.body &&
+      !('messages' in input.body) &&
+      payload &&
+      Buffer.byteLength(payload) > maxPayload
+    )
       throw new UpstreamError('REQUEST_TOO_LARGE');
     return await new Promise<Buffer>((resolve, reject) => {
       const req = request(
@@ -175,7 +182,7 @@ async function transfer(
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => {
             size += chunk.length;
-            if (size > limit) {
+            if (limit !== null && size > limit) {
               res.destroy();
               reject(new UpstreamError('RESPONSE_TOO_LARGE'));
             } else {
@@ -235,11 +242,11 @@ export class OpenAiTransport {
     consume,
   ) => {
     const decoder = new StringDecoder('utf8');
-    const parser = new SseParser(consume);
+    const parser = new SseParser(consume, input.responseLimitBytes === null ? null : undefined);
     await transfer(
       new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`),
       input.timeoutMs,
-      2 * 1024 * 1024,
+      input.responseLimitBytes === undefined ? 2 * 1024 * 1024 : input.responseLimitBytes,
       input,
       (chunk) => parser.push(decoder.write(chunk)),
     );

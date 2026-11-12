@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -8,7 +9,8 @@ import { HttpErrorFilter } from './http-error.filter';
 
 export async function createApp() {
   const env = loadEnvironment();
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  app.useBodyParser('json', { limit: Number.MAX_SAFE_INTEGER });
   app.setGlobalPrefix('api/v1');
   app.use(helmet());
   app.useGlobalFilters(new HttpErrorFilter());

@@ -1,4 +1,5 @@
 'use client';
+import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 import { useEffect, useRef, useState } from 'react';
@@ -81,6 +82,7 @@ function previewText(raw: string) {
     .join('\n\n');
 }
 export default function OperationsPage() {
+  const limits = useGenerationLimits();
   const { refresh, summary } = useDashboard();
   const [catalog, setCatalog] = useState<OperationsCatalog>(),
     [rail, setRail] = useState<MarketingNode[]>(),
@@ -790,7 +792,7 @@ export default function OperationsPage() {
                         {f.required ? ' *' : ''}
                         {f.key === 'topic' || f.key === 'period' || f.key === 'budget' ? (
                           <input
-                            maxLength={1600}
+                            maxLength={limits?.textInputChars ?? undefined}
                             required={f.required}
                             value={form.values[f.key] ?? ''}
                             onChange={(e) =>
@@ -798,9 +800,10 @@ export default function OperationsPage() {
                             }
                           />
                         ) : (
-                          <textarea
+                          <ContentTextarea
+                            aria-label={f.label}
                             rows={f.key === 'product' ? 4 : 3}
-                            maxLength={1600}
+                            maxLength={limits?.textInputChars ?? undefined}
                             required={f.required}
                             value={form.values[f.key] ?? ''}
                             onChange={(e) =>
@@ -1122,9 +1125,10 @@ export default function OperationsPage() {
                       </div>
                       <label>
                         调整要求
-                        <textarea
+                        <ContentTextarea
+                          aria-label="调整要求"
                           rows={3}
-                          maxLength={1200}
+                          maxLength={limits?.textInputChars ?? undefined}
                           disabled={busy}
                           value={instruction}
                           onChange={(e) => {
@@ -1176,9 +1180,10 @@ export default function OperationsPage() {
           <p className="muted">保存一次，之后每次创作都直接使用。</p>
           <label>
             酒店资料
-            <textarea
+            <ContentTextarea
+              aria-label="酒店资料"
               rows={8}
-              maxLength={1600}
+              maxLength={limits?.textInputChars ?? undefined}
               value={profileFacts}
               disabled={busy}
               onChange={(e) => setProfileFacts(e.target.value)}

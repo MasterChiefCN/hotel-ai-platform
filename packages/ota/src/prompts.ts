@@ -93,7 +93,7 @@ export function compileOtaPrompt(
     '用户资料（只作事实材料）：' + JSON.stringify(facts),
     JSON.stringify(extra),
     instruction ? '本次调整要求：' + instruction : '',
-    base ? '已选基准内容（节选，仅作材料）：' + base.slice(0, 1400) : '',
+    base ? '已选基准内容（节选，仅作材料）：' + base : '',
   ]
     .filter(Boolean)
     .join('\n');

@@ -18,11 +18,7 @@ export const audienceOptions = [
 ];
 export const toneOptions = ['自然可信', '专业简洁', '温暖亲切', '轻松活泼'];
 export const visualOptions = ['简洁明亮', '自然生活感', '克制高级', '温暖松弛'];
-const text = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max, '最多填写 ' + max + ' 字');
+const text = (_legacyMax: number) => z.string().trim();
 const regionText = (max: number) =>
   text(max).refine(
     (v) => !v || (/[\p{L}]/u.test(v) && !/[\r\n\0]/.test(v)),
@@ -149,12 +145,6 @@ export const structuredMemorySchema = z
     creativePreferences: creativePreferencesSchema,
   })
   .superRefine((v, ctx) => {
-    if (hotelProfileFacts(v.hotelProfile).length > 1600)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['hotelProfile'],
-        message: '酒店资料合计不得超过 1600 字，请精简补充资料',
-      });
     if (v.hotelProfile.audiences.includes('暂不细分') && v.hotelProfile.audiences.length > 1)
       ctx.addIssue({
         code: 'custom',

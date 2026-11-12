@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import { generationLimitsSchema } from '../../packages/contracts/src/generation-limits';
 import { configureTestModels } from '../support/global-models';
 import { parseCredits, creditsString } from '../../packages/contracts/src/credits';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -403,6 +405,129 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect(
       await f.database.creditLedger.count({ where: { requestId: view.id, kind: 'SETTLE' } }),
     ).toBe(1);
+  });
+  it('管理员设置输出与输入上限，已提交请求锁定旧参数，取消限制后长内容完整进入上游', async () => {
+    const path = '/api/v1/admin/generation-settings';
+    const initial = (await admin.get(path).expect(200)).body;
+    const providers = await f.database.providerModel.findMany({ where: { providerId } });
+    await f.database.providerModel.updateMany({
+      where: { providerId },
+      data: { imageInput: 'auto', maxReferenceImages: 30 },
+    });
+    const save = async (limits: object, status = 200, revision?: number) => {
+      const current = (await admin.get(path)).body;
+      const csrf = (await admin.get('/api/v1/auth/csrf')).body.csrfToken;
+      return (
+        await admin
+          .patch(path)
+          .set('Origin', 'http://localhost:3000')
+          .set('x-csrf-token', csrf)
+          .send({
+            revision: revision ?? current.revision,
+            textModelId: textId,
+            imageModelId: imageId,
+            limits,
+          })
+          .expect(status)
+      ).body;
+    };
+    try {
+      const large = generationLimitsSchema.parse({
+        ...initial.limits,
+        textMaxOutputTokens: 8192,
+        textInputChars: 10000,
+      });
+      await save({ ...large, textMaxOutputTokens: 0 }, 400);
+      await save({ ...large, textContextTokens: 100 }, 400);
+      await save(large, 409, initial.revision - 1);
+      const configured = await save(large);
+      const publicLimits = (await user.get('/api/v1/generations/limits').expect(200)).body;
+      expect(publicLimits).toEqual({ revision: configured.revision, limits: large });
+      expect(JSON.stringify(publicLimits)).not.toContain(textId);
+      const first = await create(user, textId, { prompt: '文'.repeat(9000), maxOutputTokens: 1 });
+      await save({ ...large, textMaxOutputTokens: 4, textInputChars: 10 });
+      await engine.execute(first.view.id);
+      expect(upstream.state.calls.at(-1)!.body).toMatchObject({ max_tokens: 8192 });
+      expect((await engine.view(first.view.id, userId)).status).toBe('SUCCEEDED');
+      expect((await mutate(user, '/generations', first.body)).body.id).toBe(first.view.id);
+      await mutate(user, '/generations', { ...first.body, idempotencyKey: randomUUID() }, 400);
+      const small = await create(user, textId, { prompt: '短要求', maxOutputTokens: 999999 });
+      await engine.execute(small.view.id);
+      expect(upstream.state.calls.at(-1)!.body).toMatchObject({ max_tokens: 4 });
+      const unlimited = Object.fromEntries(
+        Object.keys(initial.limits).map((key) => [
+          key,
+          key === 'contextOverflow' ? 'reject' : null,
+        ]),
+      );
+      await save(unlimited);
+      const session = await f.database.session.findFirstOrThrow({
+        where: { userId, revokedAt: null },
+        orderBy: { createdAt: 'desc' },
+      });
+      const compiledBody = {
+        kind: 'text',
+        prompt: '基准内容完整节选',
+        idempotencyKey: randomUUID(),
+      };
+      const extension = {
+        kind: 'text' as const,
+        fingerprint: 'compiled:' + randomUUID(),
+        validate: async () => {},
+        attach: async () => {},
+      };
+      const compiled = await engine.create(userId, session.id, compiledBody, false, extension);
+      await save({ ...unlimited, contextSnippetChars: 1 });
+      expect(
+        (
+          await engine.create(
+            userId,
+            session.id,
+            { ...compiledBody, prompt: '基' },
+            false,
+            extension,
+          )
+        ).id,
+      ).toBe(compiled.id);
+      await engine.execute(compiled.id);
+      await save(unlimited);
+      const long = await create(user, textId, { prompt: '文'.repeat(40000), maxOutputTokens: 1 });
+      await engine.execute(long.view.id);
+      const body = upstream.state.calls.at(-1)!.body!;
+      expect(body).not.toHaveProperty('max_tokens');
+      expect(JSON.stringify(body.messages)).toContain('文'.repeat(40000));
+      expect((await engine.view(long.view.id, userId)).status).toBe('SUCCEEDED');
+      const previousResponse = upstream.state.operationResponse;
+      try {
+        upstream.state.operationResponse = '字'.repeat(750000);
+        const result = await create(user, textId, { prompt: '智宿AI运营结果：测试长输出' });
+        await engine.execute(result.view.id);
+        expect((await engine.view(result.view.id, userId)).text).toHaveLength(750000);
+        await save({ ...unlimited, textResultChars: 1 });
+        const rejected = await create(user, textId, { prompt: '智宿AI运营结果：测试长度拒绝' });
+        await engine.execute(rejected.view.id);
+        expect(await engine.view(rejected.view.id, userId)).toMatchObject({
+          status: 'FAILED',
+          charged: '0.00',
+          errorCode: 'RESPONSE_TOO_LARGE',
+        });
+        await save(unlimited);
+      } finally {
+        upstream.state.operationResponse = previousResponse;
+      }
+      const audit = await f.database.auditLog.findFirstOrThrow({
+        where: { action: 'generation.settings-updated' },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(audit.detail).toHaveProperty('limits.textMaxOutputTokens', null);
+    } finally {
+      await save(initial.limits);
+      for (const model of providers)
+        await f.database.providerModel.update({
+          where: { id: model.id },
+          data: { imageInput: model.imageInput, maxReferenceImages: model.maxReferenceImages },
+        });
+    }
   });
   it('较大的实际用量直接结算，不再依赖文本长度、最大输出和参考图的前置估算', async () => {
     const { view } = await create(user, textId, { maxOutputTokens: 1 });
@@ -958,5 +1083,44 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       where: { requestId: r.view.id },
     });
     expect(reservation.status).toBe('SETTLED');
+  });
+  it('数据库拒绝非法参数和不递增版本的修改，长模板提示词不再受旧SQL上限阻拦', async () => {
+    const row = await f.database.platformSettings.findUniqueOrThrow({ where: { id: 'default' } });
+    const limits = generationLimitsSchema.parse(row.generationLimits);
+    await expect(
+      f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: {
+          generationLimits: { ...limits, textInputChars: 0 },
+          generationRevision: { increment: 1 },
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: { generationLimits: { ...limits, textInputChars: null } },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: { generationLimits: { unexpected: 1 }, generationRevision: { increment: 1 } },
+      }),
+    ).rejects.toThrow();
+    const version = await f.database.visualTemplateVersion.findFirstOrThrow();
+    const config = version.config as Record<string, Prisma.JsonValue>;
+    await f.database.visualTemplateVersion.create({
+      data: {
+        templateId: version.templateId,
+        version: 99999,
+        config: { ...config, prompt: '长模板'.repeat(2000) },
+      },
+    });
+    expect(
+      await f.database.visualTemplateVersion.count({
+        where: { templateId: version.templateId, version: 99999 },
+      }),
+    ).toBe(1);
   });
 });

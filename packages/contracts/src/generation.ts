@@ -16,6 +16,7 @@ export type GenerationCapabilities = Pick<
 >;
 export interface GlobalGenerationSettings {
   revision: number;
+  limits: import('./generation-limits').GenerationLimits;
   textModelId: string | null;
   imageModelId: string | null;
   models: GenerationModel[];
@@ -23,7 +24,7 @@ export interface GlobalGenerationSettings {
 export interface GenerationInput {
   kind: ModelKind;
   prompt: string;
-  maxOutputTokens: number;
+  maxOutputTokens?: number | null;
   size: string;
   quality: string;
   referenceIds?: string[];

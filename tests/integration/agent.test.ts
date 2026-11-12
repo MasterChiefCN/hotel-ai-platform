@@ -1,3 +1,7 @@
+import {
+  generationLimitsSchema,
+  generationPolicySchema,
+} from '../../packages/contracts/src/generation-limits';
 import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
@@ -218,6 +222,18 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     };
     task = (await write(user, '/agent/tasks', body)).body;
     const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: task.runs[0]!.id } });
+    expect(run.generationPolicy).toHaveProperty('limits.textMaxOutputTokens', 4096);
+    await expect(
+      f.database.agentRun.update({
+        where: { id: run.id },
+        data: {
+          generationPolicy: {
+            ...generationPolicySchema.parse(run.generationPolicy),
+            revision: 999,
+          },
+        },
+      }),
+    ).rejects.toThrow();
     expect(run.modelSnapshot).toEqual({ textModelId: modelId, imageModelId: imageId });
     await expect(
       f.database.agentRun.update({
@@ -247,6 +263,17 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         },
       },
     });
+    const originalLimits = generationLimitsSchema.parse(
+      (await f.database.platformSettings.findUniqueOrThrow({ where: { id: 'default' } }))
+        .generationLimits,
+    );
+    await f.database.platformSettings.update({
+      where: { id: 'default' },
+      data: {
+        generationLimits: { ...originalLimits, textMaxOutputTokens: 8192 },
+        generationRevision: { increment: 1 },
+      },
+    });
     await configureTestModels(f.database, { textModelId: nextModel.id });
     expect((await a.platform.published())?.config.plannerModelId).toBe(nextModel.id);
     await configureTestModels(f.database, { textModelId: null });
@@ -260,6 +287,15 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(requests.filter((r) => r.platformModelId === modelId).length).toBeGreaterThan(0);
     expect(requests.some((r) => r.platformModelId === nextModel.id)).toBe(false);
     await configureTestModels(f.database, { textModelId: modelId });
+    await f.database.platformSettings.update({
+      where: { id: 'default' },
+      data: { generationLimits: originalLimits, generationRevision: { increment: 1 } },
+    });
+    expect(
+      u.state.calls
+        .filter((c) => c.endpoint === 'chat/completions')
+        .every((c) => c.body?.max_tokens === 4096),
+    ).toBe(true);
     expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
     expect(task.artifacts, JSON.stringify(task.runs)).toHaveLength(2);
     expect(task.artifacts.some((v) => v.operation)).toBe(true);
@@ -1218,6 +1254,48 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       );
       expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(before);
       await configureTestModels(f.database, { imageModelId: imageId });
+    });
+    it('生成参数变更使待批准建议失效，已批准批次沿原参数完成', async () => {
+      const settings = await f.database.platformSettings.findUniqueOrThrow({
+        where: { id: 'default' },
+      });
+      const limits = generationLimitsSchema.parse(settings.generationLimits);
+      const change = (small: boolean) =>
+        f.database.platformSettings.update({
+          where: { id: 'default' },
+          data: {
+            generationLimits: small
+              ? { ...limits, imagePromptChars: 1, imageDescriptionChars: 1 }
+              : limits,
+            generationRevision: { increment: 1 },
+          },
+        });
+      try {
+        const pending = await suggest(),
+          proposal = pending.proposals[0]!;
+        await change(true);
+        expect((await a.platform.detail(userId, pending.id)).proposals[0]!.status).toBe('STALE');
+        await write(
+          user,
+          '/agent/tasks/' + pending.id + '/proposals/' + proposal.id + '/approve',
+          { revision: proposal.revision, idempotencyKey: randomUUID() },
+          'post',
+          409,
+        );
+        await change(false);
+        const next = await suggest(),
+          approved = next.proposals[0]!;
+        await write(user, '/agent/tasks/' + next.id + '/proposals/' + approved.id + '/approve', {
+          revision: approved.revision,
+          idempotencyKey: randomUUID(),
+        });
+        await change(true);
+        const completed = await settle(next.id);
+        expect(completed.runs[0]!.status, JSON.stringify(completed.runs)).toBe('SUCCEEDED');
+        expect(completed.artifacts).toHaveLength(1);
+      } finally {
+        await change(false);
+      }
     });
     it('酒店资料变化使提案失效；模型调价后批准或派发均不能沿用旧价格生成', async () => {
       const t = await suggest(),

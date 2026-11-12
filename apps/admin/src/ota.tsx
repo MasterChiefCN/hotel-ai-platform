@@ -1,3 +1,4 @@
+import { useGenerationLimits } from './use-generation-limits';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -61,6 +62,7 @@ interface Runs {
   }[];
 }
 export default function OtaAdmin() {
+  const limits = useGenerationLimits();
   const [templates, setTemplates] = useState<AdminOtaTemplate[]>([]),
     [rules, setRules] = useState<OtaRuleView[]>([]),
     [error, setError] = useState(''),
@@ -769,8 +771,16 @@ export default function OtaAdmin() {
           <Form.Item label="说明" name="description" rules={[{ max: 200 }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="业务指令" name="prompt" rules={[{ required: true, max: 1800 }]}>
-            <Input.TextArea rows={12} maxLength={1800} showCount />
+          <Form.Item
+            label="业务指令"
+            name="prompt"
+            rules={[{ required: true, max: limits?.templatePromptChars ?? undefined }]}
+          >
+            <Input.TextArea
+              rows={12}
+              maxLength={limits?.templatePromptChars ?? undefined}
+              showCount
+            />
           </Form.Item>
           <Form.Item
             label="可用长图风格"

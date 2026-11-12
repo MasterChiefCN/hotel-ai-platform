@@ -12,16 +12,16 @@ export const configSchema = z
     plannerModelId: z.uuid().nullable().default(null),
     copyModelId: z.uuid().nullable().default(null),
     imageModelId: z.uuid().nullable().default(null),
-    instructions: z.string().trim().max(2500),
+    instructions: z.string().trim(),
     tools: z
       .array(z.enum(agentTools))
       .min(1)
       .max(12)
       .refine((a) => new Set(a).size === a.length),
-    maxTurns: z.number().int().min(1).max(20),
-    maxTools: z.number().int().min(1).max(30),
-    maxImages: z.number().int().min(0).max(3),
-    maxMinutes: z.number().int().min(1).max(15),
+    maxTurns: z.number().int().min(1),
+    maxTools: z.number().int().min(1),
+    maxImages: z.number().int().min(0),
+    maxMinutes: z.number().int().min(1),
   })
   .strict();
 export const defaultConfig: AgentConfig = {
@@ -36,7 +36,7 @@ export const defaultConfig: AgentConfig = {
   maxImages: 3,
   maxMinutes: 15,
 };
-const text = (max: number) => z.string().trim().max(max);
+const text = (_legacyMax: number) => z.string().trim();
 export const submitSchema = z
   .object({
     idempotencyKey: z.uuid(),

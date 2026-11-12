@@ -1,3 +1,4 @@
+import { useGenerationLimits } from './use-generation-limits';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -50,6 +51,7 @@ const names: Record<string, string> = {
   read_webpage: '阅读网页',
 };
 export default function AgentAdmin() {
+  const limits = useGenerationLimits();
   const [data, setData] = useState<Settings>(),
     [runs, setRuns] = useState<Run[]>([]),
     [page, setPage] = useState(1),
@@ -137,8 +139,12 @@ export default function AgentAdmin() {
                     <Switch />
                   </Form.Item>
                   <p>统一使用“渠道与模型”中配置的全平台文本模型和图片模型。</p>
-                  <Form.Item name="instructions" label="助手职责与风格" rules={[{ max: 2500 }]}>
-                    <Input.TextArea rows={6} maxLength={2500} />
+                  <Form.Item
+                    name="instructions"
+                    label="助手职责与风格"
+                    rules={[{ max: limits?.systemPromptChars ?? undefined }]}
+                  >
+                    <Input.TextArea rows={6} maxLength={limits?.systemPromptChars ?? undefined} />
                   </Form.Item>
                   <Form.Item name="tools" label="开放的业务工具">
                     <Checkbox.Group
@@ -147,13 +153,13 @@ export default function AgentAdmin() {
                   </Form.Item>
                   <div className="form-grid">
                     {[
-                      ['maxTurns', '每批次规划轮数', 1, 20],
-                      ['maxTools', '每批次工具次数', 1, 30],
-                      ['maxImages', '每批次图片次数', 0, 3],
-                      ['maxMinutes', '批次调度时限（分钟）', 1, 15],
-                    ].map(([name, label, min, max]) => (
+                      ['maxTurns', '每批次规划轮数', 1],
+                      ['maxTools', '每批次工具次数', 1],
+                      ['maxImages', '每批次图片次数', 0],
+                      ['maxMinutes', '批次调度时限（分钟）', 1],
+                    ].map(([name, label, min]) => (
                       <Form.Item key={String(name)} name={String(name)} label={label as string}>
-                        <InputNumber min={Number(min)} max={Number(max)} />
+                        <InputNumber min={Number(min)} precision={0} />
                       </Form.Item>
                     ))}
                   </div>

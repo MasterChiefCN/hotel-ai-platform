@@ -1,3 +1,8 @@
+import { TextLimitFields, ImageLimitFields, AdvancedLimitFields } from './generation-limit-fields';
+import {
+  generationLimitsSchema,
+  type GenerationLimits,
+} from '../../../packages/contracts/src/generation-limits';
 import { REFERENCE_MAX_FILES } from '../../../packages/contracts/src/references';
 import { useEffect, useState } from 'react';
 import { creditInputRule } from '../../../packages/client/src/credit-input';
@@ -84,6 +89,7 @@ export default function Channels() {
   const [generationForm] = Form.useForm<{
     textModelId: string | null;
     imageModelId: string | null;
+    limits: GenerationLimits;
   }>();
   const [channels, setChannels] = useState<ChannelView[]>([]);
   const [models, setModels] = useState<PlatformModelView[]>([]);
@@ -607,7 +613,7 @@ export default function Channels() {
             key: 'generation',
             label: '全平台模型',
             children: (
-              <Card title="全平台统一模型">
+              <Card title="模型与生成设置">
                 <p>
                   全部文本分析、文案和助手规划共用一个文本模型，全部生图与改图共用一个图片模型。文本模型须支持工具调用及图片输入，图片模型须支持参考图；保存不会调用付费接口。
                 </p>
@@ -618,6 +624,11 @@ export default function Channels() {
                   onFinish={(values) =>
                     void run(async () => {
                       if (!generation) return;
+                      const parsed = generationLimitsSchema.safeParse({
+                        ...generation.limits,
+                        ...values.limits,
+                      });
+                      if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
                       const result = await api<GlobalGenerationSettings>(
                         '/admin/generation-settings',
                         'PATCH',
@@ -625,11 +636,12 @@ export default function Channels() {
                           revision: generation.revision,
                           textModelId: values.textModelId ?? null,
                           imageModelId: values.imageModelId ?? null,
+                          limits: parsed.data,
                         },
                       );
                       setGeneration(result);
                       generationForm.setFieldsValue(result);
-                      setNotice('全平台模型已保存，新任务立即生效');
+                      setNotice('模型与生成设置已保存，仅对新任务生效');
                     })
                   }
                 >
@@ -642,6 +654,7 @@ export default function Channels() {
                         .map((m) => ({ value: m.id, label: m.name }))}
                     />
                   </Form.Item>
+                  <TextLimitFields />
                   <Form.Item name="imageModelId" label="全平台图片模型">
                     <Select
                       allowClear
@@ -651,9 +664,14 @@ export default function Channels() {
                         .map((m) => ({ value: m.id, label: m.name }))}
                     />
                   </Form.Item>
+                  <ImageLimitFields />
+                  <AdvancedLimitFields />
+                  <p className="muted">
+                    不限制：平台不设对应业务上限，上游按实际能力执行。所有数值支持管理员调整。
+                  </p>
                   <p className="muted">清空某项会暂停对应的新任务；已提交任务保留原模型和价格。</p>
                   <Button type="primary" htmlType="submit" loading={busy}>
-                    保存全平台模型
+                    保存设置
                   </Button>
                 </Form>
               </Card>

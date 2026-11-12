@@ -1,3 +1,4 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -94,7 +95,11 @@ export async function testApplication(
       readiness: async () => ({ database: true, redis: true }),
     })
     .compile();
-  const app = module.createNestApplication({ logger: false, rawBody: true });
+  const app = module.createNestApplication<NestExpressApplication>({
+    logger: false,
+    rawBody: true,
+  });
+  app.useBodyParser('json', { limit: Number.MAX_SAFE_INTEGER });
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new HttpErrorFilter());
   await app.init();

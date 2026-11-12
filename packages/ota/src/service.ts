@@ -1,3 +1,5 @@
+import { generationPolicy, checkChars, checkContent } from '../../generation/src/limits';
+import { clipContent } from '../../contracts/src/generation-limits';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   Prisma,
@@ -71,7 +73,7 @@ const submitSchema = z
     idempotencyKey: z.uuid(),
     form: otaFormSchema,
     parentId: z.uuid().optional(),
-    instruction: z.string().trim().max(800).default(''),
+    instruction: z.string().trim().default(''),
     mode: z.enum(['analyze', 'draft', 'field']).default('analyze'),
     field: z
       .enum([
@@ -427,10 +429,13 @@ export class Ota {
       relevant,
       (q.mode === 'field' ? '仅优化字段 ' + q.field + '，其余文字与图均保留。\n' : '') +
         q.instruction,
-      parent ? JSON.stringify(parent.output ?? parent.rawText).slice(0, 1400) : '',
+      parent
+        ? clipContent(
+            JSON.stringify(parent.output ?? parent.rawText),
+            (await generationPolicy(this.db)).limits.contextSnippetChars,
+          )
+        : '',
     );
-    const promptLimit = scene === 'listing' ? 8000 : 20000;
-    if (prompt.length > promptLimit) otaFail('资料与规则过长，请精简补充说明或规则原文');
     const generation = await this.engine.create(
       userId,
       sessionId,
@@ -449,8 +454,12 @@ export class Ota {
         kind: 'text',
         fingerprint: 'ota:' + fingerprint,
         legacyFingerprint: 'ota:' + legacyFingerprint,
-        ...(scene !== 'listing' ? { maxPromptChars: 20000 as const } : {}),
-        validate,
+        validate: async (tx) => {
+          await validate(tx);
+          const limits = (await generationPolicy(tx)).limits;
+          checkContent([q.form.context, q.instruction], limits.textInputChars);
+          checkChars(config.prompt, limits.templatePromptChars, '模板提示词');
+        },
         attach: async (tx, requestId) => {
           if (await tx.otaRevision.count({ where: { userId, idempotencyKey: q.idempotencyKey } }))
             otaFail('请求标识已用于其他操作', 409);
@@ -727,6 +736,11 @@ export class Ota {
       if (t.revision !== q.revision) otaFail('配置已变化，请刷新', 409);
       if (action === 'draft') {
         if (!q.config) otaFail('请填写模板配置');
+        checkChars(
+          q.config.prompt,
+          (await generationPolicy(tx)).limits.templatePromptChars,
+          '模板提示词',
+        );
         await tx.otaTemplate.update({
           where: { id },
           data: { draft: q.config as Prisma.InputJsonValue, revision: { increment: 1 } },
@@ -739,6 +753,11 @@ export class Ota {
         });
       } else {
         const config = readOta(otaConfigSchema, t.draft);
+        checkChars(
+          config.prompt,
+          (await generationPolicy(tx)).limits.templatePromptChars,
+          '模板提示词',
+        );
 
         const last = await tx.otaTemplateVersion.findFirst({
           where: { templateId: id },
