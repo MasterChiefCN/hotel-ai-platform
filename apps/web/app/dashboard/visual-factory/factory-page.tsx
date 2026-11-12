@@ -942,11 +942,9 @@ export default function FactoryPage() {
                         placeholder="例如：酒店周末宣传图"
                       />
                     </label>
-                    {validateCard && !cardName.trim() && (
-                      <p id="card-name-error" className="vf-warning">
-                        请填写卡片名称
-                      </p>
-                    )}
+                    <p id="card-name-error" className="vf-card-error">
+                      {validateCard && !cardName.trim() ? '请填写卡片名称' : '\u00a0'}
+                    </p>
                     <button
                       className="outline"
                       disabled={
@@ -1047,9 +1045,9 @@ export default function FactoryPage() {
                       />
                     </label>
                   )}
-                  {validateCard && !form.description.trim() && (
-                    <p id="card-description-error" className="vf-warning">
-                      请填写创作描述
+                  {newCard && (
+                    <p id="card-description-error" className="vf-card-error">
+                      {validateCard && !form.description.trim() ? '请填写创作描述' : '\u00a0'}
                     </p>
                   )}
                   {readonly && !!form.instruction && (

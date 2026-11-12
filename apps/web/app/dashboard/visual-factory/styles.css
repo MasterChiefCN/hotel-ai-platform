@@ -817,6 +817,13 @@
   margin-bottom: 18px;
   border-bottom: 1px solid #e7e7e4;
 }
+.vf-card-error {
+  min-height: 1.5em;
+  margin: 6px 0;
+  color: #a83320;
+  font-size: 13px;
+  line-height: 1.5;
+}
 .vf-save-card label {
   display: flex;
   flex-direction: column;
