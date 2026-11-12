@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
 import type { VisualCreationView } from '../../packages/contracts/src/visual-factory';
+import type { BillingSummary } from '../../packages/contracts/src/billing';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -635,6 +636,11 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('menuitem', { name: '套餐与积分' }).click();
+  await expect(
+    page.getByText('积分按每期 30 天（720 小时）的套餐周期管理，未使用积分到期作废，不结转。', {
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.getByRole('button', { name: '新建套餐', exact: true }).click();
   await page.getByLabel('套餐标识', { exact: true }).fill('browser_starter');
   await page.getByLabel('套餐名称', { exact: true }).fill('浏览器入门套餐');
@@ -672,6 +678,12 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     const confirmation = subscriber.getByRole('dialog', { name: '确认订阅' });
     await expect(confirmation).toBeVisible();
     await expect(confirmation).toContainText('¥15.00');
+    await expect(confirmation.locator('dt')).toContainText([
+      '应付金额',
+      '本期积分',
+      '生效时间',
+      '本期截止',
+    ]);
     await expect(confirmation.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
     await subscriber
       .getByRole('checkbox', { name: '我已了解 30 天有效期、升级积分替换及到期作废规则' })
@@ -701,6 +713,50 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await expect(subscriber.getByRole('cell', { name: '套餐发放', exact: true })).toBeVisible();
     await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '已开通', exact: true })).toBeVisible();
+    // 只替换读数，验证高位积分在真实 375px 布局中保持完整；不改测试账本。
+    await subscriber.route('**/api/v1/billing/summary', async (route) => {
+      const response = await route.fetch();
+      const summary = (await response.json()) as BillingSummary;
+      await route.fulfill({
+        response,
+        json: {
+          ...summary,
+          available: '6491.60',
+          periodUsed: '2591.65',
+          held: '916.75',
+          subscription: { ...summary.subscription!, periodCredits: '10000.00' },
+        },
+      });
+    });
+    await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('6,491.60');
+    await subscriber.setViewportSize({ width: 375, height: 844 });
+    await expect(subscriber.locator('.balance-metrics strong')).toHaveText([
+      '6,491.60',
+      '2,591.65',
+      '916.75',
+    ]);
+    for (const metric of await subscriber.locator('.balance-metrics strong').all()) {
+      expect(
+        await metric.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [...range.getClientRects()];
+          const parent = el.parentElement!.getBoundingClientRect();
+          return (
+            rects.length === 1 && rects[0]!.left >= parent.left && rects[0]!.right <= parent.right
+          );
+        }),
+      ).toBe(true);
+    }
+    expect(
+      await subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBe(true);
+    await subscriber.screenshot({ path: testInfo.outputPath('balance-375.png'), fullPage: true });
+    await subscriber.unroute('**/api/v1/billing/summary');
+    await subscriber.setViewportSize({ width: 1440, height: 1000 });
+    await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
     await subscriber.screenshot({
       path: testInfo.outputPath('subscription-user.png'),
       fullPage: true,
@@ -709,6 +765,13 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     const renewal = subscriber.getByRole('dialog', { name: '确认续订' });
     await expect(renewal).toBeVisible();
     await expect(renewal).toContainText('下期积分于本期结束时生效');
+    await expect(renewal.locator('dt')).toContainText([
+      '应付金额',
+      '下期积分',
+      '下期生效时间',
+      '下期截止',
+    ]);
+    await expect(renewal.getByText('本期截止', { exact: true })).toHaveCount(0);
     await renewal.getByRole('checkbox').check();
     await renewal.getByRole('button', { name: '提交订阅申请' }).click();
     await expect(renewal).toBeHidden();
@@ -1497,6 +1560,26 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .first()
       .setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: photo });
     await expect(user.locator('.ota-input-panel .reference-count').first()).toHaveText('1 / 1');
+    const photoPicker = user.getByRole('dialog', { name: '从素材库选择', exact: true });
+    await user
+      .locator('.ota-input-panel .reference-picker-compact')
+      .filter({ has: user.locator('legend', { hasText: '头图' }) })
+      .getByRole('button', { name: '从素材库选择', exact: true })
+      .click();
+    await expect(photoPicker).toContainText('选择用于详情页头图的照片。');
+    await expect(photoPicker).not.toContainText('Logo');
+    await photoPicker.getByRole('button', { name: '使用所选头图', exact: true }).click();
+    await user
+      .locator('.ota-input-panel .reference-picker-compact')
+      .filter({ has: user.locator('legend', { hasText: '概览照片' }) })
+      .getByRole('button', { name: '从素材库选择', exact: true })
+      .click();
+    await expect(photoPicker).toContainText('选择用于当前模块的照片。');
+    await expect(photoPicker).not.toContainText('Logo');
+    await expect(
+      photoPicker.getByRole('button', { name: '添加所选照片（0）', exact: true }),
+    ).toBeVisible();
+    await photoPicker.getByRole('button', { name: '取消', exact: true }).click();
     await user.getByRole('button', { name: '保存文字与选图', exact: true }).click();
     await expect(user.getByText('已免费保存详情页', { exact: true })).toBeVisible();
     await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
@@ -2339,6 +2422,28 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       timeout: 15000,
     });
     await subscriber.getByRole('button', { name: /^初版/ }).click();
+    await expect(subscriber.getByLabel('本次调整要求', { exact: true })).toHaveCount(0);
+    const originalDescription = await subscriber
+      .getByLabel('补充要求', { exact: true })
+      .inputValue();
+    await subscriber.getByRole('button', { name: /^第 2 版/ }).click();
+    await expect(subscriber.getByLabel('本次调整要求', { exact: true })).toHaveValue(
+      '光线更柔和，其他保持不变',
+    );
+    await expect(subscriber.getByLabel('基础创作描述', { exact: true })).toHaveValue(
+      originalDescription,
+    );
+    await expect(
+      subscriber.getByRole('button', { name: '使用此设置新建', exact: true }),
+    ).toHaveCount(0);
+    await subscriber.reload();
+    await expect(subscriber.getByLabel('本次调整要求', { exact: true })).toHaveValue(
+      '光线更柔和，其他保持不变',
+    );
+    await subscriber.getByRole('button', { name: /^初版/ }).click();
+    await expect(subscriber.getByLabel('补充要求', { exact: true })).toHaveValue(
+      originalDescription,
+    );
     await result.getByRole('button', { name: /继续调整/ }).click();
     await subscriber.getByLabel('调整要求').fill('保留自然光，提高清晰度');
     await subscriber.getByRole('button', { name: /生成新版本/ }).click();

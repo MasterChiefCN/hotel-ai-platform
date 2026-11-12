@@ -305,7 +305,17 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(user.getByRole('heading', { name: '平台卡片', exact: true })).toHaveCount(0);
     await user.getByRole('button', { name: /新建自定义卡片/ }).click();
     await expect(user.getByLabel('创作描述', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue('');
+    await user.getByLabel('卡片名称', { exact: true }).focus();
+    await user.getByLabel('创作描述', { exact: true }).focus();
+    await user.getByLabel('创作描述', { exact: true }).blur();
+    await expect(user.getByText('请填写卡片名称', { exact: true })).toBeVisible();
+    await expect(user.getByText('请填写创作描述', { exact: true })).toBeVisible();
+    await user.getByLabel('卡片名称', { exact: true }).fill('我的庭院卡片');
+    await expect(user.getByRole('button', { name: '保存为我的卡片', exact: true })).toBeDisabled();
+    await user.getByLabel('卡片名称', { exact: true }).fill('');
     await user.getByLabel('创作描述', { exact: true }).fill('常用庭院宣传图，清晨光线，保留留白');
+    await expect(user.getByRole('button', { name: '保存为我的卡片', exact: true })).toBeDisabled();
     await user.getByLabel('卡片名称', { exact: true }).fill('我的庭院卡片');
     await user.getByRole('button', { name: '保存为我的卡片', exact: true }).click();
     await expect(user.getByRole('status').filter({ hasText: '已保存到自由创作' })).toBeVisible();
@@ -322,11 +332,22 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       '常用庭院宣传图，清晨光线，保留留白',
     );
     await expect(user).toHaveURL(/card=/);
+    await expect(user.getByRole('heading', { name: '我的庭院卡片', exact: true })).toBeVisible();
+    await expect(user.getByLabel('卡片名称', { exact: true })).toHaveCount(0);
+    await expect(user.getByRole('button', { name: '保存为我的卡片', exact: true })).toHaveCount(0);
+    await expect(user.getByRole('button', { name: '更新卡片', exact: true })).toHaveCount(0);
+    await user.getByLabel('创作描述', { exact: true }).fill('修改后的庭院要求，夕阳光线');
+    await expect(user.getByRole('button', { name: '更新卡片', exact: true })).toBeVisible();
+    await user.screenshot({ path: info.outputPath('update-card-1440.png'), fullPage: true });
+    await user.getByRole('button', { name: '更新卡片', exact: true }).click();
+    await expect(user.getByRole('status').filter({ hasText: '卡片已更新' })).toBeVisible();
+    await expect(user.getByRole('button', { name: '更新卡片', exact: true })).toHaveCount(0);
     await user.reload();
     await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
-      '常用庭院宣传图，清晨光线，保留留白',
+      '修改后的庭院要求，夕阳光线',
     );
-    await user.goBack();
+    await user.goto(web + '/dashboard/visual-factory?board=free');
+    await expect(mine).toHaveCount(1);
     await expect(mine).toBeVisible();
     await user.setViewportSize({ width: 390, height: 844 });
     expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

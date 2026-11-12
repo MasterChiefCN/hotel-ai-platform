@@ -1553,7 +1553,8 @@ textarea:focus {
 .balance-metrics strong {
   font-size: 27px;
   font-weight: 550;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .balance-metrics > small {
@@ -2613,6 +2614,7 @@ td small {
   }
   .balance-metrics {
     padding: 18px 0 0;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     border: 0;
     border-top: 1px solid var(--line);
     gap: 12px;

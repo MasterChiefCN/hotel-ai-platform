@@ -325,7 +325,11 @@ export default function ReferencePicker({
             <p className="muted">
               {label === '参考图片'
                 ? '选择图片作为本次生成的参考图。'
-                : '选择酒店 Logo，保留原图用于助手品牌创作。'}
+                : label === '酒店 Logo'
+                  ? '选择酒店 Logo，保留原图用于助手品牌创作。'
+                  : label === '头图'
+                    ? '选择用于详情页头图的照片。'
+                    : '选择用于当前模块的照片。'}
               {summary && ` ${storageSize(summary.usedBytes)} / ${storageSize(summary.quotaBytes)}`}
             </p>
             <div className="material-toolbar">
@@ -472,9 +476,15 @@ export default function ReferencePicker({
               >
                 {label === '参考图片'
                   ? `添加到参考图（${draft.length}）`
-                  : draft.length
-                    ? '使用此 Logo'
-                    : '不使用 Logo'}
+                  : label === '酒店 Logo'
+                    ? draft.length
+                      ? '使用此 Logo'
+                      : '不使用 Logo'
+                    : label === '头图'
+                      ? draft.length
+                        ? '使用所选头图'
+                        : '不使用头图'
+                      : `添加所选照片（${draft.length}）`}
               </button>
             </footer>
           </Modal>,

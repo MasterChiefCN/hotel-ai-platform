@@ -110,6 +110,8 @@ export default function FactoryPage() {
   const [operationSource, setOperationSource] = useState('');
   const [savedCards, setSavedCards] = useState<VisualSavedCard[]>([]);
   const [cardName, setCardName] = useState('');
+  const [personalCard, setPersonalCard] = useState<VisualSavedCard>();
+  const [cardTouched, setCardTouched] = useState({ name: false, description: false });
   const [savingCard, setSavingCard] = useState(false);
   const [cardNotice, setCardNotice] = useState('');
   const { refresh, summary } = useDashboard();
@@ -158,8 +160,13 @@ export default function FactoryPage() {
   const limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0),
     active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
   const readonly = !!work && !refining;
+  const newCard = scene === 'free' && !work && !personalCard;
+  const validateCard = newCard && (cardTouched.name || cardTouched.description);
+  const cardChanged =
+    !!personalCard && form.description.trim() !== personalCard.form.description.trim();
   function update(p: Partial<VisualForm>) {
     submitKey.current = '';
+    setCardNotice('');
     setForm((f) => ({ ...f, ...p }));
   }
   function url(query: string) {
@@ -191,6 +198,8 @@ export default function FactoryPage() {
   ) {
     setOperationSource('');
     setCardName('');
+    setPersonalCard(undefined);
+    setCardTouched({ name: false, description: false });
     setCardNotice('');
     if (!c) return;
     serial.current++;
@@ -205,10 +214,14 @@ export default function FactoryPage() {
     setMobileTab('settings');
     submitKey.current = '';
     const t = pick ?? c.templates.find((t) => t.scene === s);
-    setForm(t ? { ...baseForm(t, c), description: t.description, ...keep } : blank);
+    setForm(
+      t ? { ...baseForm(t, c), description: s === 'free' ? '' : t.description, ...keep } : blank,
+    );
   }
   async function savePersonalCard() {
-    if (savingCard || scene !== 'free') return;
+    if (savingCard || !newCard) return;
+    setCardTouched({ name: true, description: true });
+    if (!cardName.trim() || !form.description.trim()) return;
     setSavingCard(true);
     setCardNotice('');
     setError('');
@@ -220,11 +233,41 @@ export default function FactoryPage() {
         }),
       );
       setCardName('');
+      setCardTouched({ name: false, description: false });
       setCardNotice('已保存到自由创作的“我的卡片”，仅你可见');
     } catch (e) {
       setError(messageOf(e));
     } finally {
       setSavingCard(false);
+    }
+  }
+  async function updatePersonalCard() {
+    if (savingCard || busy || uploading || !personalCard || !cardChanged) return;
+    if (!form.description.trim()) {
+      setError('请填写创作描述');
+      return;
+    }
+    const version = serial.current;
+    setSavingCard(true);
+    setError('');
+    setCardNotice('');
+    try {
+      const cards = await api<VisualSavedCard[]>(
+        '/visual-factory/cards/' + personalCard.id,
+        'PATCH',
+        {
+          revision: personalCard.revision,
+          form,
+        },
+      );
+      if (!alive.current || version !== serial.current) return;
+      setSavedCards(cards);
+      setPersonalCard(cards.find((c) => c.id === personalCard.id));
+      setCardNotice('卡片已更新');
+    } catch (e) {
+      if (alive.current && version === serial.current) setError(messageOf(e));
+    } finally {
+      if (alive.current) setSavingCard(false);
     }
   }
   async function deletePersonalCard(id: string) {
@@ -258,6 +301,7 @@ export default function FactoryPage() {
       },
       t,
     );
+    setPersonalCard(card);
     if (updateUrl) url('card=' + encodeURIComponent(card.id));
   }
   async function hydrate(r: VisualRevisionView, version: number) {
@@ -280,6 +324,8 @@ export default function FactoryPage() {
   }
   async function open(id: string, choose?: string) {
     const version = ++serial.current;
+    setPersonalCard(undefined);
+    setCardNotice('');
     setLoading(true);
     setError('');
     setEditing(false);
@@ -389,6 +435,7 @@ export default function FactoryPage() {
     else {
       serial.current++;
       setScene(undefined);
+      setPersonalCard(undefined);
       setWork(undefined);
       setLoading(false);
       setTab(q.get('history') ? 'history' : 'start');
@@ -801,7 +848,9 @@ export default function FactoryPage() {
             ← 返回视图工厂
           </button>
           <PageHeading
-            title={work?.title ?? visualScenes.find((s) => s.id === scene)!.name}
+            title={
+              work?.title ?? personalCard?.name ?? visualScenes.find((s) => s.id === scene)!.name
+            }
             description={
               work ? visualScenes.find((s) => s.id === scene)!.name : '提供素材与要求，开始创作。'
             }
@@ -876,7 +925,7 @@ export default function FactoryPage() {
               <section className="panel vf-settings">
                 <h2>{refining ? '继续调整' : '创作设置'}</h2>
                 {readonly && <p className="muted">以下为本版提交时的设置。</p>}
-                {scene === 'free' && !refining && (
+                {newCard && (
                   <div className="vf-save-card">
                     <label>
                       卡片名称
@@ -885,9 +934,19 @@ export default function FactoryPage() {
                         disabled={savingCard}
                         value={cardName}
                         onChange={(e) => setCardName(e.target.value)}
+                        onBlur={() => setCardTouched((v) => ({ ...v, name: true }))}
+                        aria-invalid={validateCard && !cardName.trim()}
+                        aria-describedby={
+                          validateCard && !cardName.trim() ? 'card-name-error' : undefined
+                        }
                         placeholder="例如：酒店周末宣传图"
                       />
                     </label>
+                    {validateCard && !cardName.trim() && (
+                      <p id="card-name-error" className="vf-warning">
+                        请填写卡片名称
+                      </p>
+                    )}
                     <button
                       className="outline"
                       disabled={
@@ -905,10 +964,19 @@ export default function FactoryPage() {
                     <p className="vf-field-note">
                       仅自己可见，保存描述、风格、比例和模型；参考照片每次重新选择。
                     </p>
-                    {cardNotice && <p role="status">{cardNotice}</p>}
                   </div>
                 )}
-                <fieldset disabled={busy || uploading || readonly}>
+                {personalCard && !work && cardChanged && (
+                  <button
+                    className="outline"
+                    disabled={savingCard || busy || uploading || !form.description.trim()}
+                    onClick={() => void updatePersonalCard()}
+                  >
+                    {savingCard ? '正在更新…' : '更新卡片'}
+                  </button>
+                )}
+                {cardNotice && <p role="status">{cardNotice}</p>}
+                <fieldset disabled={busy || uploading || savingCard || readonly}>
                   {refining && (
                     <p className="vf-base-note">
                       当前基准：
@@ -941,9 +1009,9 @@ export default function FactoryPage() {
                       )}
                     </div>
                   )}
-                  {refining ? (
+                  {refining || (readonly && !!form.instruction) ? (
                     <label>
-                      调整要求
+                      {refining ? '调整要求' : '本次调整要求'}
                       <textarea
                         rows={4}
                         maxLength={1200}
@@ -969,7 +1037,25 @@ export default function FactoryPage() {
                         value={form.description}
                         placeholder={sceneCopy?.example}
                         onChange={(e) => update({ description: e.target.value })}
+                        onBlur={() => setCardTouched((v) => ({ ...v, description: true }))}
+                        aria-invalid={validateCard && !form.description.trim()}
+                        aria-describedby={
+                          validateCard && !form.description.trim()
+                            ? 'card-description-error'
+                            : undefined
+                        }
                       />
+                    </label>
+                  )}
+                  {validateCard && !form.description.trim() && (
+                    <p id="card-description-error" className="vf-warning">
+                      请填写创作描述
+                    </p>
+                  )}
+                  {readonly && !!form.instruction && (
+                    <label>
+                      基础创作描述
+                      <textarea rows={3} value={form.description} readOnly />
                     </label>
                   )}
                   {(scene === 'promo' || !!operationSource || !!work?.sourceOperationRevisionId) &&
@@ -1054,35 +1140,10 @@ export default function FactoryPage() {
                 {references.some((r) => !r.available) && (
                   <p className="vf-warning">有参考素材已删除，请重新选择。</p>
                 )}
-                {readonly ? (
-                  <button
-                    className="outline vf-submit"
-                    disabled={busy || uploading}
-                    onClick={() => {
-                      const c = catalog!;
-                      const t = c.templates.find((t) => t.id === template?.id);
-                      if (!t) {
-                        setError('模板已停用，请选择可用场景');
-                        return;
-                      }
-                      const keep = {
-                        ...form,
-                        templateVersionId: t.versionId,
-                        style: t.styles.includes(form.style) ? form.style : t.defaultStyle,
-                        instruction: '',
-                      };
-                      const refs = references;
-                      url('scene=' + scene);
-                      start(scene, c, keep);
-                      setReferences(refs);
-                    }}
-                  >
-                    使用此设置新建
-                  </button>
-                ) : (
+                {!readonly && (
                   <button
                     className="vf-submit"
-                    disabled={busy || uploading || !valid}
+                    disabled={busy || uploading || savingCard || !valid}
                     onClick={() => void submit()}
                   >
                     {busy ? '正在提交…' : refining ? '生成新版本' : '生成图片'}{' '}

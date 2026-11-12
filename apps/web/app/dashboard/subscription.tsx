@@ -133,11 +133,11 @@ export default function Subscription({
               <dd>{number(version.periodCredits)}</dd>
             </div>
             <div>
-              <dt>生效时间</dt>
+              <dt>{subscription && !upgrading ? '下期生效时间' : '生效时间'}</dt>
               <dd>{startsAt ? date(startsAt) : '确认到账后'}</dd>
             </div>
             <div>
-              <dt>本期截止</dt>
+              <dt>{subscription && !upgrading ? '下期截止' : '本期截止'}</dt>
               <dd>
                 {endsAt ? date(endsAt) : '成功开通后满 30 天'}
                 <small>北京时间</small>

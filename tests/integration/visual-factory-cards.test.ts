@@ -211,6 +211,88 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
       409,
     );
   });
+  it('卡片名称和创作描述分别必填，空白不能保存', async () => {
+    for (const name of ['', '   ']) {
+      expect((await write(user, '/visual-factory/cards', { name, form }, 400)).message).toBe(
+        '请填写卡片名称',
+      );
+    }
+    for (const description of ['', '   ']) {
+      expect(
+        (
+          await write(
+            user,
+            '/visual-factory/cards',
+            {
+              name: '我的卡片',
+              form: { ...form, description },
+            },
+            400,
+          )
+        ).message,
+      ).toBe('请填写创作描述');
+    }
+    expect(await f.database.visualSavedCard.count()).toBe(1);
+  });
+  it('更新原卡片不另建、不收费，隔离其他用户并拒绝过期版本', async () => {
+    const path = '/visual-factory/cards/' + savedId;
+    const body = { revision: 1, form: { ...form, description: '修改后的庭院清晨要求' } };
+    await write(other, path, body, 404, 'patch');
+    await write(admin, path, body, 404, 'patch');
+    expect(
+      (await write(user, path, { ...body, form: { ...form, description: ' ' } }, 400, 'patch'))
+        .message,
+    ).toBe('请填写创作描述');
+    const before = await f.database.visualSavedCard.findUniqueOrThrow({ where: { id: savedId } });
+    const cards = (await write(user, path, body, 200, 'patch')) as VisualSavedCard[];
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      id: savedId,
+      name: before.name,
+      revision: 2,
+      form: { description: body.form.description, materialIds: [], instruction: '' },
+    });
+    await write(user, path, body, 409, 'patch');
+    const after = await f.database.visualSavedCard.findUniqueOrThrow({ where: { id: savedId } });
+    expect(after.templateVersionId).toBe(before.templateVersionId);
+    expect(after.createdAt).toEqual(before.createdAt);
+    expect(after.encryptedForm).not.toContain(body.form.description);
+    expect(await f.database.aiRequest.count()).toBe(0);
+    expect(await f.database.creditLedger.count({ where: { kind: 'SETTLE' } })).toBe(0);
+    expect(
+      await f.database.auditLog.count({
+        where: { action: 'visual.card.updated', targetId: savedId },
+      }),
+    ).toBe(1);
+    form = body.form;
+  });
+  it('同时更新同一卡片时仅一份修订生效，不会覆盖先保存的内容', async () => {
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken as string;
+    const results = await Promise.all(
+      ['清晨的庭院', '傍晚的庭院'].map((description) =>
+        user
+          .patch('/api/v1/visual-factory/cards/' + savedId)
+          .set('Origin', 'http://localhost:3000')
+          .set('x-csrf-token', csrf)
+          .send({ revision: 2, form: { ...form, description } }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const accepted = results.find((r) => r.status === 200)!.body as VisualSavedCard[];
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]).toMatchObject({ id: savedId, revision: 3 });
+    form = accepted[0]!.form;
+    const stored = (await user.get('/api/v1/visual-factory/cards').expect(200))
+      .body as VisualSavedCard[];
+    expect(stored[0]!.form.description).toBe(form.description);
+    expect(
+      await f.database.auditLog.count({
+        where: { action: 'visual.card.updated', targetId: savedId },
+      }),
+    ).toBe(2);
+    expect(await f.database.aiRequest.count()).toBe(0);
+    expect(await f.database.creditLedger.count({ where: { kind: 'SETTLE' } })).toBe(0);
+  });
   it('复用时采用当前已发布自由模板，删除私有卡片不影响平台模板或历史版本', async () => {
     const free = await f.database.visualTemplate.findUniqueOrThrow({
       where: { key: 'free-general' },
@@ -235,6 +317,22 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     expect(cards[0]!.form.templateVersionId).toBe(fresh.id);
     expect(cards[0]!.form.style).toBe('新风格');
     expect(cards[0]!.form.description).toBe(form.description);
+    const updated = (await write(
+      user,
+      '/visual-factory/cards/' + savedId,
+      {
+        revision: cards[0]!.revision,
+        form: { ...cards[0]!.form, description: '模板升级后仍可更新原卡片' },
+      },
+      200,
+      'patch',
+    )) as VisualSavedCard[];
+    expect(updated).toHaveLength(1);
+    expect(updated[0]!.form.description).toBe('模板升级后仍可更新原卡片');
+    expect(
+      (await f.database.visualSavedCard.findUniqueOrThrow({ where: { id: savedId } }))
+        .templateVersionId,
+    ).toBe(live.id);
     expect(await write(user, '/visual-factory/cards/' + savedId, {}, 200, 'delete')).toEqual([]);
     expect(await f.database.visualTemplateVersion.count({ where: { templateId: free.id } })).toBe(
       2,

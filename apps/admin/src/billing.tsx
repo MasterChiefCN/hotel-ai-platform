@@ -398,7 +398,7 @@ export default function Billing() {
                   className="billing-note"
                   type="info"
                   showIcon
-                  message="积分每月 1 日 00:00 重置，未使用额度不结转。"
+                  message="积分按每期 30 天（720 小时）的套餐周期管理，未使用积分到期作废，不结转。"
                 />
                 <details className="policy-details">
                   <summary>查看订阅与套餐调整规则</summary>
