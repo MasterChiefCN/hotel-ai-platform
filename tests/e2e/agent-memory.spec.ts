@@ -32,13 +32,34 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
   const origin = 'http://127.0.0.1:3000',
     api = 'http://127.0.0.1:' + port;
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let dropNextMemorySaveResponse = false;
+  let lostSaveResponses = 0;
+  let recoveryReads = 0;
   await context.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
+    const dropResponse =
+      dropNextMemorySaveResponse &&
+      url.pathname === '/api/v1/agent/memory' &&
+      route.request().method() === 'PATCH';
+    if (dropResponse) dropNextMemorySaveResponse = false;
+    if (
+      url.pathname === '/api/v1/agent/memory' &&
+      route.request().method() === 'GET' &&
+      lostSaveResponses > 0
+    ) {
+      recoveryReads++;
+    }
     const response = await route.fetch({
       url: api + url.pathname + url.search,
       headers: route.request().headers(),
     });
-    await route.fulfill({ response });
+    if (dropResponse) {
+      expect(response.ok()).toBe(true);
+      lostSaveResponses++;
+      await route.abort('failed');
+    } else {
+      await route.fulfill({ response });
+    }
   });
   const page = await context.newPage();
   async function write(path: string, data: object, method = 'PATCH') {
@@ -103,24 +124,15 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await modal.getByRole('button', { name: '温暖亲切', exact: true }).click();
     await modal.getByLabel(/^禁用词与其他偏好/).fill('避免夸张口号');
     // The server commits, but the save response is lost. The UI must read back the real result.
-    await page.route(
-      '**/api/v1/agent/memory',
-      async (route) => {
-        if (route.request().method() !== 'PATCH') {
-          await route.fallback();
-          return;
-        }
-        const response = await route.fetch({
-          url: api + '/api/v1/agent/memory',
-          headers: route.request().headers(),
-        });
-        expect(response.ok()).toBe(true);
-        await route.abort('failed');
-      },
-      { times: 1 },
-    );
+    // Keep one stable route: removing a one-shot page route can race an in-flight fallback.
+    dropNextMemorySaveResponse = true;
+    // A background read must not consume the next save's simulated response loss.
+    expect(await page.evaluate(async () => (await fetch('/api/v1/agent/memory')).ok)).toBe(true);
+    expect(lostSaveResponses).toBe(0);
     await modal.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(modal).toBeHidden();
+    expect(lostSaveResponses).toBe(1);
+    expect(recoveryReads).toBeGreaterThan(0);
     expect((await memory()).hotelProfile?.name).toBe('澄屿庭院酒店');
     await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     await modal.getByLabel(/^酒店名称/).fill('本地未保存酒店');
@@ -153,17 +165,20 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await modal.getByRole('button', { name: '退出智能助手', exact: true }).click();
     await expect(page).toHaveURL(origin + '/dashboard');
   } finally {
-    await context.close();
-    await new Promise<void>((done) => {
-      const timer = setTimeout(() => {
-        server.kill();
-        done();
-      }, 10000);
-      server.once('exit', () => {
-        clearTimeout(timer);
-        done();
+    try {
+      await context.close();
+    } finally {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(() => {
+          server.kill();
+          done();
+        }, 10000);
+        server.once('exit', () => {
+          clearTimeout(timer);
+          done();
+        });
+        server.send('close');
       });
-      server.send('close');
-    });
+    }
   }
 });
