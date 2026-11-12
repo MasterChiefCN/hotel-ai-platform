@@ -2652,6 +2652,10 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   test.setTimeout(60000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /hydration|hydrated/i.test(message.text()))
+      errors.push(message.text());
+  });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(web);
   await expect(page.getByRole('heading', { name: /让酒店经营，\s*多一种可能。/ })).toBeVisible();
@@ -2666,7 +2670,15 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   for (const route of ['login', 'register']) {
     await page.goto(`${web}/${route}`);
     await expect(page.locator('h1')).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath(`${route}-desktop.png`), fullPage: true });
+    // SSR 标题可见不代表 React 已接管表单；等 effect 读取配置后按钮可用。
+    await expect(page.locator('.auth form button[type="submit"]')).toBeEnabled();
+    await page.screenshot({
+      path: testInfo.outputPath(`${route}-desktop.png`),
+      fullPage: true,
+      // 隐藏光标会临时改写 input 内联样式，截图不应参与 hydration。
+      caret: 'initial',
+    });
+    expect(errors).toEqual([]);
   }
   for (const width of [360, 390, 768]) {
     await page.setViewportSize({ width, height: 844 });
