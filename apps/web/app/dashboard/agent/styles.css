@@ -104,6 +104,175 @@
 .agent-run-dot.WAITING_TOOL {
   background: var(--accent);
 }
+.agent-run-dot.WAITING_APPROVAL,
+.agent-history-dot.WAITING_APPROVAL {
+  background: var(--accent);
+}
+.agent-action-proposal {
+  margin: 16px 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.agent-proposal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.agent-proposal-heading > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.agent-proposal-status {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 11px;
+}
+.agent-action-proposal h3 {
+  margin: 0 0 7px;
+  font-size: 17px;
+  font-weight: 500;
+}
+.agent-proposal-reason {
+  margin: 0 0 19px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.agent-proposal-scope {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.agent-proposal-scope dt {
+  color: var(--muted);
+}
+.agent-proposal-scope dd {
+  margin: 0;
+}
+.agent-proposal-description {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.agent-proposal-description summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.agent-proposal-description p {
+  white-space: pre-wrap;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  line-height: 1.8;
+}
+.agent-proposal-price {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.agent-proposal-price strong {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.agent-proposal-price small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.agent-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 17px;
+}
+.agent-proposal-actions button,
+.agent-proposal-ended button {
+  min-height: 40px;
+  font-size: 12px;
+  padding: 9px 13px;
+}
+.agent-proposal-actions .agent-proposal-skip {
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+  font-weight: 400;
+}
+.agent-proposal-actions .agent-proposal-skip:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: transparent;
+}
+.agent-proposal-note {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 12px 0 0;
+  line-height: 1.8;
+}
+.agent-proposal-editor {
+  margin-top: 18px;
+}
+.agent-proposal-editor label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.agent-proposal-editor textarea {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  font-size: 13px;
+}
+.agent-proposal-ended {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+  margin-top: 14px;
+}
+.agent-proposal-skipped {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 16px;
+  background: var(--soft);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 420px) {
+  .agent-action-proposal {
+    padding: 17px;
+  }
+  .agent-proposal-actions button {
+    min-height: 44px;
+    flex: 1;
+  }
+  .agent-proposal-actions button:first-child {
+    flex-basis: 100%;
+  }
+  .agent-proposal-editor textarea {
+    font-size: 16px;
+  }
+}
 .agent-history-dot.SUCCEEDED,
 .agent-run-dot.SUCCEEDED {
   background: #159569;

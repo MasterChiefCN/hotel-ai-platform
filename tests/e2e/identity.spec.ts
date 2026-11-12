@@ -4240,6 +4240,21 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
     await expect(user.locator('.agent-turn')).toHaveCount(2);
     await expect(user.locator('.agent-turn').last()).toContainText('重试后已恢复');
+  } catch (error) {
+    await user.screenshot({ path: testInfo.outputPath('agent-user-failure.png'), fullPage: true });
+    await testInfo.attach('agent-user-state.txt', {
+      body: Buffer.from(await user.locator('body').innerText()),
+      contentType: 'text/plain',
+    });
+    const id = new URL(user.url()).searchParams.get('task');
+    if (id) {
+      const detail = await readApi(user.request, web + '/api/v1/agent/tasks/' + id);
+      await testInfo.attach('agent-task-state.json', {
+        body: await detail.body(),
+        contentType: 'application/json',
+      });
+    }
+    throw error;
   } finally {
     await context.close();
   }

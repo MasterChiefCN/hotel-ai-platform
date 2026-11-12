@@ -20,6 +20,8 @@ import {
   structuredMemorySchema,
 } from '../../contracts/src/agent-memory';
 import { storedProfileSchema, requireAgentMemory, AgentProfileIncompleteError } from './memory';
+import { AgentProposals } from './proposals';
+import { approvalReply } from './image-intent';
 
 type Tx = Prisma.TransactionClient;
 export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
@@ -35,6 +37,7 @@ export class AgentPlatform {
   readonly operations: Operations;
   readonly visual: VisualFactory;
   readonly search: AgentSearch;
+  readonly proposals: AgentProposals;
   constructor(
     readonly engine: GenerationEngine,
     searchTransport?: DeepSeekSearchTransport,
@@ -42,6 +45,7 @@ export class AgentPlatform {
     this.operations = new Operations(engine);
     this.visual = new VisualFactory(engine);
     this.search = new AgentSearch(this, searchTransport);
+    this.proposals = new AgentProposals(this);
   }
   get db() {
     return this.engine.db;
@@ -206,6 +210,14 @@ export class AgentPlatform {
           where: { userId, status: { in: activeStates } },
           data: { stopRequested: true, errorCode: 'MEMORY_CHANGED' },
         });
+      const waitingProposals = await tx.agentActionProposal.findMany({
+        where: { userId, status: 'PENDING' },
+        select: { taskId: true },
+      });
+      for (const pending of waitingProposals) {
+        await this.proposals.supersede(tx, pending.taskId, userId);
+        await this.touch(tx, pending.taskId);
+      }
       await tx.auditLog.create({
         data: {
           actorId: userId,
@@ -390,8 +402,36 @@ export class AgentPlatform {
     retryStepId?: string,
     retryRunId?: string,
   ) {
-    const q = parse(submitSchema, body),
-      { webSearch, ...legacyPayload } = q,
+    const q = parse(submitSchema, body);
+    const decision =
+      !retryRunId && taskId && !q.materialIds.length ? approvalReply(q.message) : null;
+    if (decision && taskId) {
+      const previous = await this.db.agentActionProposal.findUnique({
+        where: { userId_decisionKey: { userId, decisionKey: q.idempotencyKey } },
+      });
+      const candidate =
+        previous?.taskId === taskId
+          ? previous
+          : await this.db.agentActionProposal.findFirst({
+              where: { userId, taskId, status: 'PENDING' },
+            });
+      if (candidate && q.targetArtifactId) {
+        const action = this.proposals.content(candidate).action;
+        if (action.tool !== 'revise_image' || action.args.artifactId !== q.targetArtifactId)
+          fail('当前选中成果与建议不同，请在建议卡中确认或先明确调整目标', 409);
+      }
+      if (candidate)
+        return this.proposals.decide(
+          userId,
+          sessionId,
+          taskId,
+          candidate.id,
+          decision,
+          { revision: candidate.revision, idempotencyKey: q.idempotencyKey },
+          q.message,
+        );
+    }
+    const { webSearch, ...legacyPayload } = q,
       hash = createHash('sha256')
         .update(
           JSON.stringify({
@@ -455,6 +495,7 @@ export class AgentPlatform {
         )
           fail('任务过于频繁，请稍后再试', 429);
         await this.engine.references.check(tx, userId, q.materialIds);
+        if (taskId && !retryRunId) await this.proposals.supersede(tx, taskId, userId);
         const tid = taskId ?? randomUUID(),
           rid = randomUUID();
         let inheritedContext: string | undefined;
@@ -606,6 +647,7 @@ export class AgentPlatform {
       revision: t.revision,
       updatedAt: t.updatedAt.toISOString(),
       sources: await this.search.sources(userId, id),
+      proposals: await this.proposals.views(userId, id),
       messages: t.messages.map((m) => ({
         id: m.id,
         runId: t.runs.find((run) => m.key.startsWith(run.id + ':'))?.id ?? null,
@@ -650,11 +692,15 @@ export class AgentPlatform {
       const t = await tx.agentTask.findFirst({ where: { id, userId, deletedAt: null } });
       if (!t) fail('任务不存在', 404);
       if (action !== 'rename') {
+        await tx.agentActionProposal.updateMany({
+          where: { taskId: id, userId, status: 'PENDING' },
+          data: { status: 'STALE' },
+        });
         await tx.agentRun.updateMany({
           where: {
             taskId: id,
             userId,
-            status: { in: [...activeStates, 'FOLLOWUP', 'RECONCILIATION'] },
+            status: { in: [...activeStates, 'FOLLOWUP', 'RECONCILIATION', 'WAITING_APPROVAL'] },
           },
           data: { stopRequested: true, status: 'STOPPED' },
         });

@@ -15,6 +15,8 @@
 
 ## 目录与依赖
 
+- 助手主动配图/改图采用对话内建议卡和 AgentActionProposal：只提案不生图，用户批准后以固定参数开启新执行批次，复用原计费与素材链。WAITING_APPROVAL 不占活跃名额，批准需绑定方案修订、资料、模板与模型价格；不能伪造含图片关键词的用户消息绕过。用户直接要求可直接执行，只要文案或不要图片时不推荐；详见 docs/AGENT.md。
+
 - apps/web：用户界面；apps/admin：平台后台。两者不能直接连接数据库、Redis、COS 或模型供应商。
 - apps/api：唯一业务 API 入口，认证和授权以服务端为准。模块放在 src/modules/<name>。
 - 视图工厂场景、作品与版本由 packages/visual-factory 管理，实际调用/计费/素材走通用生成链；模板发布/提交共用模板锁，发布版本及父子关系不可改。规则见 docs/VISUAL-FACTORY.md。

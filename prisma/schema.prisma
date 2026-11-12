@@ -319,14 +319,15 @@ model ModelRoute {
 }
 
 model ModelPriceVersion {
-  id              String        @id @default(uuid()) @db.Uuid
-  platformModelId String        @db.Uuid
+  agentProposals  AgentActionProposal[]
+  id              String                @id @default(uuid()) @db.Uuid
+  platformModelId String                @db.Uuid
   version         Int
   // JSON 保存用户积分费率；历史调用保留实际单价快照。单位在 schemaVersion 中定义。
   creditRates     Json
-  effectiveAt     DateTime      @db.Timestamptz(3)
-  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
-  platformModel   PlatformModel @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
+  effectiveAt     DateTime              @db.Timestamptz(3)
+  createdAt       DateTime              @default(now()) @db.Timestamptz(3)
+  platformModel   PlatformModel         @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
   requests        AiRequest[]
 
   @@unique([platformModelId, version])
@@ -532,13 +533,13 @@ model VisualTemplate {
 }
 
 model VisualTemplateVersion {
-  id         String           @id @default(uuid()) @db.Uuid
-  templateId String           @db.Uuid
+  id         String            @id @default(uuid()) @db.Uuid
+  templateId String            @db.Uuid
   version    Int
   config     Json
-  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
-  template   VisualTemplate   @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Restrict)
-  published  VisualTemplate?  @relation("PublishedTemplate")
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+  template   VisualTemplate    @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Restrict)
+  published  VisualTemplate?   @relation("PublishedTemplate")
   revisions  VisualRevision[]
   savedCards VisualSavedCard[]
 
@@ -893,14 +894,15 @@ model AgentMemory {
 }
 
 model AgentTask {
-  id        String         @id @default(uuid()) @db.Uuid
-  userId    String         @db.Uuid
-  user      User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  title     String         @db.VarChar(120)
-  revision  Int            @default(1)
-  deletedAt DateTime?      @db.Timestamptz(3)
-  createdAt DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+  proposals AgentActionProposal[]
+  id        String                @id @default(uuid()) @db.Uuid
+  userId    String                @db.Uuid
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  title     String                @db.VarChar(120)
+  revision  Int                   @default(1)
+  deletedAt DateTime?             @db.Timestamptz(3)
+  createdAt DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime              @updatedAt @db.Timestamptz(3)
   runs      AgentRun[]
   messages  AgentMessage[]
 
@@ -909,33 +911,35 @@ model AgentTask {
 }
 
 model AgentRun {
-  retryStepId      String?              @db.Uuid
-  retryStep        AgentStep?           @relation("AgentRetry", fields: [retryStepId, userId], references: [id, userId], onDelete: Restrict)
-  id               String               @id @default(uuid()) @db.Uuid
-  taskId           String               @db.Uuid
-  userId           String               @db.Uuid
-  task             AgentTask            @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
-  sessionId        String               @db.Uuid
-  configVersionId  String               @db.Uuid
-  searchVersionId  String?              @db.Uuid
-  searchVersion    SearchConfigVersion? @relation(fields: [searchVersionId], references: [id], onDelete: Restrict)
-  configVersion    AgentConfigVersion   @relation(fields: [configVersionId], references: [id], onDelete: Restrict)
-  idempotencyKey   String               @db.Uuid
-  payloadHash      String               @db.Char(64)
-  status           String               @default("QUEUED") @db.VarChar(30)
+  proposals        AgentActionProposal[] @relation("ProposalSource")
+  approvedActions  AgentActionProposal[] @relation("ProposalExecution")
+  retryStepId      String?               @db.Uuid
+  retryStep        AgentStep?            @relation("AgentRetry", fields: [retryStepId, userId], references: [id, userId], onDelete: Restrict)
+  id               String                @id @default(uuid()) @db.Uuid
+  taskId           String                @db.Uuid
+  userId           String                @db.Uuid
+  task             AgentTask             @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
+  sessionId        String                @db.Uuid
+  configVersionId  String                @db.Uuid
+  searchVersionId  String?               @db.Uuid
+  searchVersion    SearchConfigVersion?  @relation(fields: [searchVersionId], references: [id], onDelete: Restrict)
+  configVersion    AgentConfigVersion    @relation(fields: [configVersionId], references: [id], onDelete: Restrict)
+  idempotencyKey   String                @db.Uuid
+  payloadHash      String                @db.Char(64)
+  status           String                @default("QUEUED") @db.VarChar(30)
   encryptedInput   String
   encryptedContext String?
-  memoryRevision   Int                  @default(0)
-  profileRevision  Int                  @default(0)
-  turnCount        Int                  @default(0)
-  toolCount        Int                  @default(0)
-  imageCount       Int                  @default(0)
-  stopRequested    Boolean              @default(false)
-  leaseToken       String?              @db.Uuid
-  leaseExpiresAt   DateTime?            @db.Timestamptz(3)
-  errorCode        String?              @db.VarChar(100)
-  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+  memoryRevision   Int                   @default(0)
+  profileRevision  Int                   @default(0)
+  turnCount        Int                   @default(0)
+  toolCount        Int                   @default(0)
+  imageCount       Int                   @default(0)
+  stopRequested    Boolean               @default(false)
+  leaseToken       String?               @db.Uuid
+  leaseExpiresAt   DateTime?             @db.Timestamptz(3)
+  errorCode        String?               @db.VarChar(100)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
   steps            AgentStep[]
 
   @@unique([userId, idempotencyKey])
@@ -944,25 +948,52 @@ model AgentRun {
 }
 
 model AgentStep {
-  retries          AgentRun[]     @relation("AgentRetry")
-  id               String         @id @default(uuid()) @db.Uuid
-  runId            String         @db.Uuid
-  userId           String         @db.Uuid
-  run              AgentRun       @relation(fields: [runId, userId], references: [id, userId], onDelete: Restrict)
-  key              String         @db.VarChar(240)
-  name             String         @db.VarChar(64)
-  status           String         @default("PENDING") @db.VarChar(30)
+  proposal         AgentActionProposal?
+  retries          AgentRun[]           @relation("AgentRetry")
+  id               String               @id @default(uuid()) @db.Uuid
+  runId            String               @db.Uuid
+  userId           String               @db.Uuid
+  run              AgentRun             @relation(fields: [runId, userId], references: [id, userId], onDelete: Restrict)
+  key              String               @db.VarChar(240)
+  name             String               @db.VarChar(64)
+  status           String               @default("PENDING") @db.VarChar(30)
   encryptedInput   String
   encryptedOutput  String?
   encryptedPreview String?
-  requestId        String?        @unique @db.Uuid
-  errorCode        String?        @db.VarChar(100)
-  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+  requestId        String?              @unique @db.Uuid
+  errorCode        String?              @db.VarChar(100)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
   searchRequest    SearchRequest?
 
   @@unique([runId, key])
   @@unique([id, userId])
+}
+
+model AgentActionProposal {
+  id               String            @id @db.Uuid
+  userId           String            @db.Uuid
+  taskId           String            @db.Uuid
+  runId            String            @db.Uuid
+  approvedRunId    String?           @unique @db.Uuid
+  task             AgentTask         @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
+  run              AgentRun          @relation("ProposalSource", fields: [runId, userId], references: [id, userId], onDelete: Restrict)
+  approvedRun      AgentRun?         @relation("ProposalExecution", fields: [approvedRunId, userId], references: [id, userId], onDelete: Restrict)
+  step             AgentStep         @relation(fields: [id, userId], references: [id, userId], onDelete: Restrict)
+  modelId          String            @db.Uuid
+  priceVersionId   String            @db.Uuid
+  priceVersion     ModelPriceVersion @relation(fields: [priceVersionId, modelId], references: [id, platformModelId], onDelete: Restrict)
+  creditsPerImage  BigInt
+  encryptedContent String
+  revision         Int               @default(1)
+  status           String            @default("PENDING") @db.VarChar(20)
+  decisionKey      String?           @db.Uuid
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@unique([id, userId])
+  @@unique([userId, decisionKey])
+  @@index([taskId, userId, createdAt])
 }
 
 model SearchSettings {

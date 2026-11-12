@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ToolCallCollector, conversationSchema } from '../../packages/providers/src/agent-protocol';
+import { agentTools } from '../../packages/contracts/src/agent';
 describe('Agent 工具流协议', () => {
   it('按索引收集交错的参数增量，保留中文与完整JSON', () => {
     const c = new ToolCallCollector();
@@ -39,5 +40,22 @@ describe('Agent 工具流协议', () => {
         tools: [],
       }).success,
     ).toBe(true);
+  });
+  it('图片建议与联网同时启用时容纳全部业务工具，仍拒绝越过工具目录上限', () => {
+    const names = [...agentTools, 'propose_action'];
+    const conversation = {
+      messages: [{ role: 'user', content: '联网后给我一个宣传建议' }],
+      tools: names.map((name) => ({
+        type: 'function',
+        function: { name, description: name, parameters: {} },
+      })),
+    };
+    expect(conversationSchema.safeParse(conversation).success).toBe(true);
+    expect(
+      conversationSchema.safeParse({
+        ...conversation,
+        tools: [...conversation.tools, conversation.tools[0]],
+      }).success,
+    ).toBe(false);
   });
 });

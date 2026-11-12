@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UpstreamError } from './transport';
+import { agentTools } from '../../contracts/src/agent';
 
 export const toolCallSchema = z
   .object({
@@ -50,7 +51,7 @@ export const conversationSchema = z
           })
           .strict(),
       )
-      .max(12),
+      .max(agentTools.length + 1),
   })
   .strict();
 export type AgentConversation = z.infer<typeof conversationSchema>;

@@ -12,6 +12,7 @@ import {
   type AgentCatalog,
   type AgentMemoryView,
   type AgentTaskView,
+  type AgentActionProposalView,
 } from '../../../../../packages/contracts/src/agent';
 import { ErrorNotice, Skeleton, date, Icon } from '../../ui';
 import Modal from '../../modal';
@@ -19,6 +20,7 @@ import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
 import MemoryEditor from './memory-editor';
 import RichText from './rich-text';
+import ActionProposal from './action-proposal';
 import ArtifactPreview, {
   ArtifactCard,
   artifactGroups,
@@ -35,6 +37,7 @@ type Run = AgentTaskView['runs'][number];
 const active = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
 const labels: Record<string, string> = {
   planner: '整理需求',
+  propose_action: '提出创作建议',
   read_profile: '读取酒店资料',
   find_materials: '查找素材',
   read_creation: '读取创作版本',
@@ -419,6 +422,77 @@ export default function AgentWorkspace() {
       if (alive.current) setBusy(false);
     }
   }
+  async function proposalAction(
+    proposal: AgentActionProposalView,
+    action: 'approve' | 'reject' | 'edit',
+    direction?: string,
+  ) {
+    if (!task || lock.current || running || uploading) return false;
+    const id = task.id;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    const fingerprint = JSON.stringify({
+      taskId: id,
+      proposalId: proposal.id,
+      revision: proposal.revision,
+      action,
+      direction,
+    });
+    if (pendingBody.current !== fingerprint) {
+      pendingBody.current = fingerprint;
+      requestKey.current = crypto.randomUUID();
+    }
+    try {
+      const endpoint = '/agent/tasks/' + id + '/proposals/' + proposal.id;
+      const next = await api<AgentTaskView>(
+        action === 'edit' ? endpoint : endpoint + '/' + action,
+        action === 'edit' ? 'PATCH' : 'POST',
+        action === 'edit'
+          ? { revision: proposal.revision, direction }
+          : { revision: proposal.revision, idempotencyKey: requestKey.current },
+      );
+      if (alive.current && currentTaskId.current === id) {
+        setTask((old) => (!old || next.revision >= old.revision ? next : old));
+        follow.current = true;
+        requestKey.current = '';
+        pendingBody.current = '';
+        void refresh();
+        void loadHistory(page);
+      }
+      return true;
+    } catch (e) {
+      if (alive.current && currentTaskId.current === id) {
+        setError(messageOf(e));
+        // Recover the authoritative decision after a lost response; never dispatch generation again.
+        try {
+          const next = await api<AgentTaskView>('/agent/tasks/' + id);
+          if (alive.current && currentTaskId.current === id) {
+            setTask((old) => (!old || next.revision >= old.revision ? next : old));
+            const saved = next.proposals.find((p) => p.id === proposal.id);
+            const recovered =
+              action === 'edit'
+                ? saved?.revision === proposal.revision + 1 && saved.direction === direction
+                : saved?.status === (action === 'approve' ? 'APPROVED' : 'REJECTED');
+            if (recovered) {
+              setError('');
+              requestKey.current = '';
+              pendingBody.current = '';
+              void refresh();
+              void loadHistory(page);
+              return true;
+            }
+          }
+        } catch {
+          /* Keep the original error and idempotency key for an explicit retry. */
+        }
+      }
+      return false;
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   async function retryRun(r: Run) {
     if (memory?.readiness !== 'READY') {
       if (memory) setEditor(true);
@@ -763,6 +837,26 @@ export default function AgentWorkspace() {
                             </div>
                           ))}
                         {r.errorCode && <p className="agent-info">{statusMessage(r.errorCode)}</p>}
+                        {task.proposals
+                          .filter((proposal) => proposal.runId === r.id)
+                          .map((proposal) => (
+                            <ActionProposal
+                              key={proposal.id}
+                              proposal={proposal}
+                              executionStatus={
+                                task.runs.find((run) => run.id === proposal.approvedRunId)?.status
+                              }
+                              disabled={busy || uploading || running}
+                              onAction={proposalAction}
+                              onReplan={() => {
+                                setMessage(
+                                  '请先建议一张适合当前需求的宣传图，整理具体方案后等我确认。画面方向：' +
+                                    proposal.direction.slice(0, 1800),
+                                );
+                                setTarget('');
+                              }}
+                            />
+                          ))}
                         {['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
                           r.steps.some((s) => s.status === 'FAILED' && s.requestId) && (
                             <button

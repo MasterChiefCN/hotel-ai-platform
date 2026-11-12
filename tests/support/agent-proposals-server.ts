@@ -1,0 +1,170 @@
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import { testApplication, fixturePassword } from './application';
+import { testUpstream } from './upstream';
+import { readyMemory } from './agent-memory';
+import { encryptSecret } from '../../packages/security/src';
+import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
+import { defaultConfig } from '../../packages/agent/src/config';
+
+// Isolated browser fixture: real API, database, Pi, HTTP upstream and generation queue.
+async function main() {
+  const upstream = await testUpstream();
+  const fixture = await testApplication({
+    webOrigin: 'http://127.0.0.1:3000',
+    transport: upstream.transport,
+  });
+  const client = request.agent(fixture.app.getHttpServer());
+  async function write(path: string, body: object, method = 'post') {
+    const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+    return (method === 'patch' ? client.patch('/api/v1' + path) : client.post('/api/v1' + path))
+      .set('Origin', 'http://127.0.0.1:3000')
+      .set('x-csrf-token', csrf)
+      .send(body)
+      .expect(method === 'patch' ? 200 : 201);
+  }
+  await write('/auth/setup', { username: 'proposal_browser', password: fixturePassword });
+  const plan = (
+    await write('/admin/billing/plans', {
+      code: 'proposals',
+      name: '建议交互测试',
+      enabled: true,
+      periodCredits: '1000.00',
+      priceMinor: '100',
+    })
+  ).body[0];
+  const order = (
+    await write('/billing/orders', {
+      planVersionId: plan.versions[0].id,
+      idempotencyKey: randomUUID(),
+      acceptBillingRules: true,
+    })
+  ).body;
+  await write('/admin/billing/orders/' + order.id + '/confirm', {
+    amountMinor: '100',
+    reason: '隔离浏览器测试',
+  });
+  const providerId = randomUUID();
+  await fixture.database.provider.create({
+    data: {
+      id: providerId,
+      name: '建议测试上游',
+      baseUrl: 'https://api.example.com/v1',
+      enabled: true,
+      encryptedApiKey: encryptSecret(
+        upstream.state.key,
+        '1'.repeat(64),
+        'provider:' + providerId + ':api-key:v1',
+      ),
+    },
+  });
+  const models: Record<string, string> = {};
+  for (const kind of ['text', 'image-generation']) {
+    const pm = await fixture.database.providerModel.create({
+      data: {
+        providerId,
+        upstreamId: 'proposals-' + kind,
+        protocol: kind === 'text' ? 'chat_completions' : 'images_generations',
+        capabilities: [kind],
+        enabled: true,
+        maxReferenceImages: 9,
+      },
+    });
+    const model = await fixture.database.platformModel.create({
+      data: {
+        slug: 'proposals-' + kind,
+        name: '建议' + kind,
+        kind,
+        enabled: true,
+        routes: { create: { providerModelId: pm.id, enabled: true } },
+        prices: {
+          create: {
+            version: 1,
+            effectiveAt: new Date(Date.now() - 1000),
+            creditRates:
+              kind === 'text'
+                ? {
+                    schemaVersion: 1,
+                    kind: 'text',
+                    inputPerMillion: '0',
+                    cachedInputPerMillion: '0',
+                    outputPerMillion: '0',
+                  }
+                : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5.00' },
+          },
+        },
+      },
+    });
+    models[kind] = model.id;
+  }
+  await write('/admin/agent/publish', {
+    revision: 0,
+    config: {
+      ...defaultConfig,
+      enabled: true,
+      plannerModelId: models.text,
+      copyModelId: models.text,
+      imageModelId: models['image-generation'],
+    },
+  });
+  const memory = (await client.get('/api/v1/agent/memory')).body;
+  await write('/agent/memory', readyMemory(memory), 'patch');
+  await fixture.app.listen(0, '127.0.0.1');
+  const address = fixture.app.getHttpServer().address() as { port: number };
+  const agent = fixture.app.get(AgentService);
+  let running: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = agent.platform.engine
+      .dispatch((id) => agent.platform.engine.execute(id))
+      .then(() => agent.runner.tick())
+      .catch(() => {})
+      .finally(() => {
+        running = undefined;
+      });
+  }, 100);
+  process.on('message', (raw: { type: string; token?: string }) => {
+    if (raw.type === 'suggest') {
+      upstream.state.agentResponses = [
+        {
+          content: '建议配一张周末主题宣传图，画面方向已整理好，确认后再生成。',
+          tools: [
+            {
+              name: 'propose_action',
+              arguments: {
+                title: '制作周末庭院宣传图',
+                reason: '用真实庭院卖点呈现周末放松主题。',
+                action: {
+                  tool: 'generate_image',
+                  args: { description: '自然明亮的周末庭院宣传图，不写价格', size: 'auto' },
+                },
+              },
+            },
+          ],
+        },
+      ];
+      process.send?.({ type: 'suggest', token: raw.token });
+    }
+    if (raw.type === 'counts')
+      process.send?.({
+        type: 'counts',
+        token: raw.token,
+        imageCalls: upstream.state.calls.filter((call) => call.endpoint.startsWith('images/'))
+          .length,
+        plannerCalls: upstream.state.calls.filter((call) => !!call.body?.tools).length,
+      });
+    if (raw.type === 'close') {
+      clearInterval(timer);
+      void Promise.resolve(running)
+        .then(() => fixture.close())
+        .then(() => upstream.close())
+        .then(() => process.exit(0));
+    }
+  });
+  process.send?.({ ready: true, port: address.port });
+}
+void main().catch((error) => {
+  console.error(error);
+  process.send?.({ failed: true });
+  process.exit(1);
+});

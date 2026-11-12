@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { Client } from 'pg';
 import { createDatabase } from '../../packages/database/src';
+import { PgFrames } from './pg-frames';
 
 export async function freePort() {
   const server = createServer();
@@ -43,6 +44,21 @@ export async function testDatabase() {
     const sql = await readFile(`prisma/migrations/${folder}/migration.sql`, 'utf8');
     if (pg) await pg.query(sql);
     else await embedded!.exec(sql);
+  }
+  if (embedded) {
+    const frames = new PgFrames();
+    const execute = embedded.execProtocolRaw.bind(embedded);
+    let sequence = Promise.resolve();
+    embedded.execProtocolRaw = (chunk, options) => {
+      const complete = frames.push(chunk);
+      if (!complete.length) return Promise.resolve(new Uint8Array());
+      const response = sequence.then(() => execute(complete, options));
+      sequence = response.then(
+        () => {},
+        () => {},
+      );
+      return response;
+    };
   }
   const database = createDatabase(url.toString());
   await database.$connect();

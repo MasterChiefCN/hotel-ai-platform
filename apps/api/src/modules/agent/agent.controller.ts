@@ -72,6 +72,38 @@ export class AgentController {
       'stop',
     );
   }
+  @Post('tasks/:id/proposals/:proposalId/:decision') async decideProposal(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Param('proposalId') proposalId: string,
+    @Param('decision') decision: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.proposals.decide(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      uuid(proposalId),
+      parse(z.enum(['approve', 'reject']), decision),
+      body,
+    );
+  }
+  @Patch('tasks/:id/proposals/:proposalId') async editProposal(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Param('proposalId') proposalId: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.proposals.edit(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      uuid(proposalId),
+      body,
+    );
+  }
   @Post('tasks/:id/retry') async retry(
     @Req() req: AuthRequest,
     @Param('id') id: string,

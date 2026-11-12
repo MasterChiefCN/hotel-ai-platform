@@ -17,14 +17,14 @@ export const agentTools = [
   'web_search',
   'read_webpage',
 ] as const;
-export type AgentToolName = (typeof agentTools)[number];
+export type AgentToolName = (typeof agentTools)[number] | 'propose_action';
 export interface AgentConfig {
   enabled: boolean;
   plannerModelId: string | null;
   copyModelId: string | null;
   imageModelId: string | null;
   instructions: string;
-  tools: AgentToolName[];
+  tools: (typeof agentTools)[number][];
   maxTurns: number;
   maxTools: number;
   maxImages: number;
@@ -44,6 +44,7 @@ export const agentStates: Record<string, string> = {
   RUNNING: '执行中',
   WAITING_TOOL: '等待生成结果',
   WAITING_INPUT: '等待补充',
+  WAITING_APPROVAL: '等待你的选择',
   RECONCILIATION: '等待核对',
   STOPPED: '已停止',
   PARTIAL: '部分完成',
@@ -56,6 +57,7 @@ export interface AgentTaskView {
   revision: number;
   updatedAt: string;
   sources: SearchSource[];
+  proposals: AgentActionProposalView[];
   messages: {
     id: string;
     runId: string | null;
@@ -86,6 +88,22 @@ export interface AgentTaskView {
     operationCreationId: string | null;
     visualCreationId: string | null;
   }[];
+}
+export interface AgentActionProposalView {
+  id: string;
+  runId: string;
+  approvedRunId: string | null;
+  revision: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'STALE';
+  title: string;
+  reason: string;
+  tool: 'generate_image' | 'revise_image';
+  direction: string;
+  size: string;
+  materialCount: number;
+  usesHotelLogo: boolean;
+  creditsPerImage: string;
+  unavailableReason: string | null;
 }
 export interface SearchSource {
   id: string;

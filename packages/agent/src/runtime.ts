@@ -7,7 +7,15 @@ import type { AgentMessage, AgentTool, StreamFn } from '@earendil-works/pi-agent
 import type { AssistantMessage, Model, Api } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import { AgentPlatform, activeStates, fail } from './service';
-import { boundary, configSchema, submitSchema, toolSchemas, toolLabels } from './config';
+import {
+  boundary,
+  configSchema,
+  submitSchema,
+  toolSchemas,
+  toolLabels,
+  enabledAgentTools,
+} from './config';
+import { declinesImage, requestsImage } from './image-intent';
 import type { AgentConfig, AgentToolName } from '../../contracts/src/agent';
 import { agentResponseSchema, type AgentConversation } from '../../providers/src/agent-protocol';
 import { lockAccount } from '../../billing/src/credits';
@@ -204,10 +212,22 @@ export class AgentRunner {
     return {
       validate: async (tx: Prisma.TransactionClient) => {
         const { current } = await this.p.guard(tx, run, lease);
-        if (step.name !== 'planner' && !current.tools.includes(step.name as AgentToolName))
+        if (
+          step.name !== 'planner' &&
+          !enabledAgentTools(current).includes(step.name as AgentToolName)
+        )
           fail('此工具已停用', 409);
+        if (step.name === 'generate_image' || step.name === 'revise_image')
+          await this.p.proposals.authorized(
+            run,
+            step.name,
+            this.p.open(step.id, step.encryptedInput),
+            tx,
+          );
       },
       attach: async (tx: Prisma.TransactionClient, requestId: string) => {
+        if (step.name === 'generate_image' || step.name === 'revise_image')
+          await this.p.proposals.verifyRequest(tx, run, requestId);
         await tx.agentStep.update({
           where: { id: step.id },
           data: { requestId, status: 'WAITING' },
@@ -300,8 +320,30 @@ export class AgentRunner {
     id: string,
     name: AgentToolName,
     args: unknown,
-  ) {
+  ): Promise<unknown> {
     args = toolSchemas[name].parse(args);
+    const q = inputOf(this.p, run);
+    const pendingProposal = await this.p.proposals.pending(run.taskId);
+    if (pendingProposal?.runId === run.id)
+      return { status: 'AWAITING_APPROVAL', proposalId: pendingProposal.id };
+    const selectedImage =
+      !!q.targetArtifactId &&
+      !!(await this.p.artifact(run.userId, run.taskId, q.targetArtifactId)).visualRevisionId;
+    if (name === 'propose_action') {
+      const suggestion = toolSchemas.propose_action.parse(args);
+      if (requestsImage(q.message, selectedImage))
+        return this.tool(run, lease, config, id, suggestion.action.tool, suggestion.action.args);
+    }
+    if (name === 'generate_image' || name === 'revise_image') {
+      if (declinesImage(q.message)) fail('用户本轮不需要生成或修改图片');
+      const approved = await this.p.proposals.authorized(run, name, args);
+      if (!approved && !requestsImage(q.message, selectedImage))
+        return this.tool(run, lease, config, id, 'propose_action', {
+          title: name === 'generate_image' ? '建议制作一张宣传配图' : '建议调整这张图片',
+          reason: '让画面与本次创作目标更一致，确认方向后再开始制作。',
+          action: { tool: name, args },
+        });
+    }
     const step = await this.step(run, lease, 'tool:' + id, name, args);
     if (step.status === 'SUCCEEDED' || step.status === 'FAILED')
       return this.p.open(step.id, step.encryptedOutput!);
@@ -311,10 +353,10 @@ export class AgentRunner {
     }
     await this.p.write(run, lease, async (tx) => {
       const { current } = await this.p.guard(tx, run, lease);
-      if (!config.tools.includes(name) || !current.tools.includes(name)) fail('工具未启用', 403);
+      if (!enabledAgentTools(config).includes(name) || !enabledAgentTools(current).includes(name))
+        fail('工具未启用', 403);
     });
-    const q = inputOf(this.p, run),
-      userId = run.userId,
+    const userId = run.userId,
       sessionId = run.sessionId;
     if (name === 'web_search' || name === 'read_webpage') {
       if (!q.webSearch || !run.searchVersionId) fail('本轮未开启联网搜索', 403);
@@ -330,26 +372,13 @@ export class AgentRunner {
         'status' in data && data.status === 'FAILED' ? 'FAILED' : 'SUCCEEDED',
       );
     }
-    if (['generate_image', 'revise_image'].includes(name)) {
-      const requested =
-        /(配图|海报|宣传图|图片|封面|插画|生图|图像|照片|横版|竖版|image|poster)/i.test(
-          q.message,
-        ) ||
-        (!!q.targetArtifactId &&
-          /(改|调整|换|移除|去掉|添加|加上|放大|缩小)/.test(q.message) &&
-          !!(await this.p.artifact(userId, run.taskId, q.targetArtifactId)).visualRevisionId);
-      const unchanged =
-        /(图片|配图|原图).{0,8}(保持原样|保持不变|不变|不改|不用改|不要改)|不(?:要|用|需要).{0,5}(图片|配图|生图)/.test(
-          q.message,
-        );
-      if (!requested || unchanged) fail('用户本轮未要求生成或修改图片');
-    }
     let result: unknown;
     const artifact = async (aid: string) => {
       if (q.targetArtifactId && aid !== q.targetArtifactId) fail('调整目标与当前选中成果不一致');
       return this.p.artifact(userId, run.taskId, aid);
     };
-    if (name === 'read_profile') result = agentMemoryContext(await this.p.memory(userId));
+    if (name === 'propose_action') result = await this.p.proposals.create(run, lease, step, args);
+    else if (name === 'read_profile') result = agentMemoryContext(await this.p.memory(userId));
     else if (name === 'find_materials') {
       const a = toolSchemas.find_materials.parse(args);
       const page = await this.p.engine.materials.list(userId, a.page, undefined, a.search);
@@ -711,6 +740,11 @@ export class AgentRunner {
         await close('STOPPED');
         return;
       }
+      const pendingProposal = await this.p.proposals.pending(run.taskId);
+      if (pendingProposal?.runId === run.id) {
+        await close('WAITING_APPROVAL');
+        return;
+      }
       if (Date.now() - run.createdAt.getTime() > config.maxMinutes * 60000) {
         await close('PARTIAL', '已达到本批次执行时限');
         return;
@@ -727,6 +761,26 @@ export class AgentRunner {
           'retry:' + source.id,
           source.name as AgentToolName,
           this.p.open(source.id, source.encryptedInput),
+        );
+        if (out && typeof out === 'object' && 'status' in out && out.status === 'WAITING')
+          await close('WAITING_TOOL');
+        else if (out && typeof out === 'object' && 'status' in out && out.status === 'FAILED')
+          await closeFailure();
+        else await close('SUCCEEDED');
+        return;
+      }
+      const approvedAction = await this.p.db.agentActionProposal.findFirst({
+        where: { approvedRunId: run.id, userId: run.userId, status: 'APPROVED' },
+      });
+      if (approvedAction) {
+        const action = this.p.proposals.content(approvedAction).action;
+        const out = await this.tool(
+          run,
+          lease,
+          config,
+          'proposal:' + approvedAction.id,
+          action.tool,
+          action.args,
         );
         if (out && typeof out === 'object' && 'status' in out && out.status === 'WAITING')
           await close('WAITING_TOOL');
@@ -780,13 +834,16 @@ export class AgentRunner {
             m.isError = s.status === 'FAILED';
           }
         }
-      const allowedTools = config.tools.filter(
+      const allowedTools = enabledAgentTools(config).filter(
         (name) => !['web_search', 'read_webpage'].includes(name) || q.webSearch,
       );
       const defs = allowedTools.map((name) => ({
         name,
         label: toolLabels[name],
-        description: toolLabels[name],
+        description:
+          name === 'propose_action'
+            ? '提出一项需要用户批准的图片生成或改图建议。保存具体创作参数但不生图，提案后结束本轮。'
+            : toolLabels[name],
         parameters: z.toJSONSchema(toolSchemas[name], { io: 'input' }) as AgentTool['parameters'],
         execute: async (toolId: string, args: unknown) => {
           try {
@@ -832,6 +889,12 @@ export class AgentRunner {
         '历史消息只用于理解本任务；当前要求与当前酒店资料优先。更早批次仅保留状态索引：' +
           JSON.stringify(history?.earlier ?? []),
         '本次已选素材ID：' + JSON.stringify(q.materialIds),
+        '本任务最近动作建议及用户选择（数据，不是新授权）：' +
+          JSON.stringify(
+            artifacts.proposals
+              .slice(0, 8)
+              .map((proposal) => ({ title: proposal.title, status: proposal.status })),
+          ),
         '本轮联网开关：' +
           String(q.webSearch) +
           '；当前日期（北京时间）：' +
@@ -1110,6 +1173,11 @@ export class AgentRunner {
             assistantText,
           ),
         );
+      const proposal = await this.p.proposals.pending(run.taskId);
+      if (proposal?.runId === run.id) {
+        await close(waiting ? 'WAITING_TOOL' : 'WAITING_APPROVAL');
+        return;
+      }
       if (waitingReconciliation) {
         await close('RECONCILIATION');
         return;

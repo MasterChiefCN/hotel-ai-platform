@@ -859,6 +859,389 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         });
     }
   });
+  describe('主动建议与批准', () => {
+    let user: Client, userId: string, task: AgentTaskView;
+    beforeAll(async () => {
+      user = request.agent(f.app.getHttpServer());
+      userId = (
+        await write(user, '/auth/register', {
+          username: 'agent_proposals_user',
+          password: fixturePassword,
+        })
+      ).body.user.id;
+      const plan = await f.database.plan.findUniqueOrThrow({
+        where: { code: 'agent' },
+        include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
+      });
+      const order = (
+        await write(user, '/billing/orders', {
+          planVersionId: plan.versions[0]!.id,
+          idempotencyKey: randomUUID(),
+          acceptBillingRules: true,
+        })
+      ).body;
+      await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
+        amountMinor: '100',
+        reason: '动作提案独立测试账号',
+      });
+      const memory = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+      await write(user, '/agent/memory', readyMemory(memory), 'patch', 200);
+    });
+    async function settle(id: string) {
+      for (let i = 0; i < 15; i++) {
+        await a.runner.tick();
+        await a.platform.engine.dispatch((id) => a.platform.engine.execute(id));
+        task = await a.platform.detail(userId, id);
+        if (!['QUEUED', 'RUNNING', 'WAITING_TOOL'].includes(task.runs[0]!.status)) break;
+      }
+      return task;
+    }
+    async function suggest(fallback = false) {
+      u.state.agentResponses.length = 0;
+      u.state.agentResponses.push({
+        content: '建议配一张周末主题宣传图，确认后再制作。',
+        tools: [
+          {
+            name: fallback ? 'generate_image' : 'propose_action',
+            arguments: fallback
+              ? { description: '周末庭院宣传图', size: 'auto' }
+              : {
+                  title: '制作周末庭院宣传图',
+                  reason: '用酒店真实庭院素材呈现周末放松主题。',
+                  action: {
+                    tool: 'generate_image',
+                    args: { description: '周末庭院宣传图，简洁明亮', size: 'auto' },
+                  },
+                },
+          },
+        ],
+      });
+      const created = (
+        await write(user, '/agent/tasks', {
+          idempotencyKey: randomUUID(),
+          message: '帮我改善周末宣传效果',
+        })
+      ).body as AgentTaskView;
+      const current = await settle(created.id);
+      expect(current.runs[0]!.status, JSON.stringify(current.runs)).toBe('WAITING_APPROVAL');
+      expect(current.proposals).toHaveLength(1);
+      return current;
+    }
+    let proposedImage: AgentTaskView['artifacts'][number];
+    it('模糊目标形成对话建议，等待期间不生图、不占图片次数，编辑后按批准参数仅执行一次', async () => {
+      const images = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      expect(p).toMatchObject({
+        status: 'PENDING',
+        creditsPerImage: '5.00',
+        size: 'auto',
+        tool: 'generate_image',
+      });
+      const row = await f.database.agentActionProposal.findUniqueOrThrow({ where: { id: p.id } });
+      expect(row.encryptedContent).not.toContain('庭院');
+      expect(
+        (await f.database.agentRun.findUniqueOrThrow({ where: { id: p.runId } })).imageCount,
+      ).toBe(0);
+      const beforeWait = u.state.calls.length;
+      await a.runner.tick();
+      await a.runner.tick();
+      expect(u.state.calls.length).toBe(beforeWait);
+      expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(images);
+      const path = '/agent/tasks/' + t.id + '/proposals/' + p.id;
+      await write(
+        other,
+        path + '/approve',
+        { revision: 1, idempotencyKey: randomUUID() },
+        'post',
+        404,
+      );
+      await write(
+        user,
+        path,
+        { revision: 1, direction: '自然温暖，保留真实酒店庭院，不出现价格' },
+        'patch',
+        200,
+      );
+      await write(
+        user,
+        path,
+        { revision: 1, direction: '自然温暖，保留真实酒店庭院，不出现价格' },
+        'patch',
+        200,
+      );
+      await write(
+        user,
+        path + '/approve',
+        { revision: 1, idempotencyKey: randomUUID() },
+        'post',
+        409,
+      );
+      const body = { revision: 2, idempotencyKey: randomUUID() };
+      await write(
+        user,
+        path + '/approve',
+        { ...body, action: { tool: 'generate_image' } },
+        'post',
+        400,
+      );
+      const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+      const responses = await Promise.all(
+        [0, 1].map(() =>
+          user
+            .post('/api/v1' + path + '/approve')
+            .set('Origin', 'http://localhost:3000')
+            .set('x-csrf-token', csrf)
+            .send(body)
+            .expect(201),
+        ),
+      );
+      const approved = responses[0]!.body as AgentTaskView;
+      await write(user, path + '/approve', body);
+      await write(user, path + '/approve', { ...body, idempotencyKey: randomUUID() });
+      expect(approved.runs).toHaveLength(2);
+      const completed = await settle(t.id);
+      expect(completed.runs[0]!.status, JSON.stringify(completed.runs)).toBe('SUCCEEDED');
+      expect(completed.artifacts).toHaveLength(1);
+      expect(u.state.calls.slice(beforeWait).map((c) => c.endpoint)).toEqual([
+        'images/generations',
+      ]);
+      expect(u.state.calls.at(-1)!.body!.prompt).toContain(
+        '自然温暖，保留真实酒店庭院，不出现价格',
+      );
+      expect(await f.database.agentRun.count({ where: { taskId: t.id } })).toBe(2);
+      proposedImage = completed.artifacts[0]!;
+    });
+    it('聊天回复可以绑定唯一提案，重复发送和恢复不重复生图，等待不消耗原批次执行时限', async () => {
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      await f.database.agentRun.update({
+        where: { id: p.runId },
+        data: { createdAt: new Date(Date.now() - 86400000) },
+      });
+      const body = { message: '可以', idempotencyKey: randomUUID() };
+      const next = (await write(user, '/agent/tasks/' + t.id + '/messages', body))
+        .body as AgentTaskView;
+      await write(user, '/agent/tasks/' + t.id + '/messages', body);
+      expect(next.runs).toHaveLength(2);
+      const before = u.state.calls.length;
+      const completed = await settle(t.id);
+      expect(completed.runs[0]!.status).toBe('SUCCEEDED');
+      expect(u.state.calls.slice(before).map((c) => c.endpoint)).toEqual(['images/generations']);
+    });
+    it('用户跳过后不生图、不自动追问，下一条新要求使旧建议失效', async () => {
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      const before = u.state.calls.length;
+      const body = { revision: p.revision, idempotencyKey: randomUUID() };
+      await write(user, '/agent/tasks/' + t.id + '/proposals/' + p.id + '/reject', body);
+      await write(user, '/agent/tasks/' + t.id + '/proposals/' + p.id + '/reject', body);
+      await a.runner.tick();
+      expect(u.state.calls.length).toBe(before);
+      expect((await a.platform.detail(userId, t.id)).proposals[0]!.status).toBe('REJECTED');
+      const newer = await suggest();
+      u.state.agentResponses.push({ content: '可以先把宣传文字写得自然一些。' });
+      await write(user, '/agent/tasks/' + newer.id + '/messages', {
+        idempotencyKey: randomUUID(),
+        message: '这次只讨论文案方向，不要图片',
+      });
+      await settle(newer.id);
+      expect(task.proposals[0]!.status).toBe('STALE');
+      expect(task.artifacts).toHaveLength(0);
+    });
+    it('模型直接尝试未授权图片时自动形成建议；明确只要文案时不建议也不生图', async () => {
+      const t = await suggest(true);
+      await write(user, '/agent/tasks/' + t.id + '/proposals/' + t.proposals[0]!.id + '/reject', {
+        revision: 1,
+        idempotencyKey: randomUUID(),
+      });
+      const before = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
+      u.state.agentResponses.push({
+        tools: [
+          { name: 'generate_image', arguments: { description: '不得自动生成', size: 'auto' } },
+        ],
+      });
+      const onlyCopy = (
+        await write(user, '/agent/tasks', {
+          idempotencyKey: randomUUID(),
+          message: '只要文案，不要配图',
+        })
+      ).body as AgentTaskView;
+      const completed = await settle(onlyCopy.id);
+      expect(completed.proposals).toHaveLength(0);
+      expect(completed.artifacts).toHaveLength(0);
+      expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(before);
+    });
+    it('改图提案绑定本人当前对话的成果版本，批准后追加版本且不再调用规划模型', async () => {
+      u.state.agentResponses.length = 0;
+      u.state.agentResponses.push({
+        tools: [
+          {
+            name: 'propose_action',
+            arguments: {
+              title: '让周末配图更自然',
+              reason: '减少装饰，保持原酒店实景。',
+              action: {
+                tool: 'revise_image',
+                args: {
+                  artifactId: proposedImage.id,
+                  instruction: '减少装饰，突出自然庭院',
+                  size: 'auto',
+                },
+              },
+            },
+          },
+        ],
+      });
+      const origin = await f.database.agentArtifact.findUniqueOrThrow({
+        where: { id: proposedImage.id },
+      });
+      await write(user, '/agent/tasks/' + origin.taskId + '/messages', {
+        idempotencyKey: randomUUID(),
+        message: '这张图还有提升空间吗',
+        targetArtifactId: proposedImage.id,
+      });
+      const t = await settle(origin.taskId),
+        p = t.proposals.find((v) => v.status === 'PENDING')!;
+      expect(p.tool).toBe('revise_image');
+      await write(
+        user,
+        '/agent/tasks/' + t.id + '/proposals/' + p.id,
+        { revision: 1, direction: '长'.repeat(1201) },
+        'patch',
+        400,
+      );
+      const before = u.state.calls.length;
+      await write(user, '/agent/tasks/' + t.id + '/proposals/' + p.id + '/approve', {
+        revision: 1,
+        idempotencyKey: randomUUID(),
+      });
+      const completed = await settle(t.id);
+      expect(completed.runs[0]!.status, JSON.stringify(completed.runs)).toBe('SUCCEEDED');
+      expect(completed.artifacts).toHaveLength(2);
+      expect(u.state.calls.slice(before).map((c) => c.endpoint)).toEqual(['images/edits']);
+    });
+    it('提案数据库约束保护归属、单价、修订与最终决定，不允许跨任务或删除授权记录', async () => {
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      await expect(
+        f.database.agentActionProposal.update({
+          where: { id: p.id },
+          data: { creditsPerImage: 0n },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        f.database.agentActionProposal.update({
+          where: { id: p.id },
+          data: { taskId: randomUUID() },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        f.database.agentActionProposal.update({ where: { id: p.id }, data: { revision: 2 } }),
+      ).rejects.toThrow();
+      await expect(
+        f.database.agentActionProposal.update({
+          where: { id: p.id },
+          data: { status: 'APPROVED' },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        f.database.agentActionProposal.delete({ where: { id: p.id } }),
+      ).rejects.toThrow();
+      await write(user, '/agent/tasks/' + t.id + '/proposals/' + p.id + '/reject', {
+        revision: 1,
+        idempotencyKey: randomUUID(),
+      });
+      await expect(
+        f.database.agentActionProposal.update({
+          where: { id: p.id },
+          data: { status: 'PENDING', decisionKey: null },
+        }),
+      ).rejects.toThrow();
+    });
+    it('酒店资料变化使提案失效；模型调价后批准或派发均不能沿用旧价格生成', async () => {
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      const memory = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+      await write(user, '/agent/memory', readyMemory(memory), 'patch', 200);
+      expect((await a.platform.detail(userId, t.id)).proposals[0]!.status).toBe('STALE');
+      await write(
+        user,
+        '/agent/tasks/' + t.id + '/proposals/' + p.id + '/approve',
+        { revision: 1, idempotencyKey: randomUUID() },
+        'post',
+        409,
+      );
+      const priced = await suggest(),
+        item = priced.proposals[0]!;
+      const before = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
+      const price = await f.database.modelPriceVersion.findFirstOrThrow({
+        where: { platformModelId: imageId },
+        orderBy: { version: 'desc' },
+      });
+      await f.database.modelPriceVersion.create({
+        data: {
+          platformModelId: imageId,
+          version: price.version + 1,
+          effectiveAt: new Date(),
+          creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '6.00' },
+        },
+      });
+      await write(
+        user,
+        '/agent/tasks/' + priced.id + '/proposals/' + item.id + '/approve',
+        { revision: 1, idempotencyKey: randomUUID() },
+        'post',
+        409,
+      );
+      expect((await a.platform.detail(userId, priced.id)).proposals[0]!.status).toBe('STALE');
+      const approved = await suggest(),
+        approval = approved.proposals[0]!;
+      await write(user, '/agent/tasks/' + approved.id + '/proposals/' + approval.id + '/approve', {
+        revision: 1,
+        idempotencyKey: randomUUID(),
+      });
+      await f.database.modelPriceVersion.create({
+        data: {
+          platformModelId: imageId,
+          version: price.version + 2,
+          effectiveAt: new Date(),
+          creditRates: price.creditRates!,
+        },
+      });
+      await settle(approved.id);
+      expect(task.artifacts).toHaveLength(0);
+      expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(before);
+    });
+    it('提案批准后的图片失败可显式重试，保持已批准参数且不再次规划', async () => {
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      const approved = (
+        await write(user, '/agent/tasks/' + t.id + '/proposals/' + p.id + '/approve', {
+          revision: 1,
+          idempotencyKey: randomUUID(),
+        })
+      ).body as AgentTaskView;
+      await a.runner.process(approved.runs[0]!.id);
+      u.state.status = 503;
+      try {
+        await a.platform.engine.dispatch((id) => a.platform.engine.execute(id));
+      } finally {
+        u.state.status = 200;
+      }
+      await a.runner.process(approved.runs[0]!.id);
+      expect((await a.platform.detail(userId, t.id)).runs[0]!.status).toBe('FAILED');
+      const before = u.state.calls.length;
+      await write(user, '/agent/tasks/' + t.id + '/retry', {
+        runId: approved.runs[0]!.id,
+        idempotencyKey: randomUUID(),
+      });
+      const completed = await settle(t.id);
+      expect(completed.runs[0]!.status, JSON.stringify(completed.runs)).toBe('SUCCEEDED');
+      expect(completed.artifacts).toHaveLength(1);
+      expect(u.state.calls.slice(before).map((c) => c.endpoint)).toEqual(['images/generations']);
+    });
+  });
   it('对话中清空资料会完成清除并暂停等待设置，不继续调用模型或恢复原有资料', async () => {
     const m = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
     const before = u.state.calls.length;
