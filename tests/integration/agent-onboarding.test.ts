@@ -1,0 +1,153 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import { testApplication, fixturePassword } from '../support/application';
+import { readyMemory } from '../support/agent-memory';
+import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
+import { AgentProfileIncompleteError } from '../../packages/agent/src/memory';
+import { encryptSecret } from '../../packages/security/src';
+import type { AgentMemoryView } from '../../packages/contracts/src/agent';
+import type { HotelProfile } from '../../packages/contracts/src/agent-memory';
+
+describe('Agent 基础资料必须完成并保存', () => {
+  let f: Awaited<ReturnType<typeof testApplication>>,
+    user: ReturnType<typeof request.agent>,
+    uid: string;
+  async function patch(body: object, status = 200) {
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    return user
+      .patch('/api/v1/agent/memory')
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', csrf)
+      .send(body)
+      .expect(status);
+  }
+  const memory = async () =>
+    (await user.get('/api/v1/agent/memory').expect(200)).body as AgentMemoryView;
+  beforeAll(async () => {
+    f = await testApplication();
+    user = request.agent(f.app.getHttpServer());
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    uid = (
+      await user
+        .post('/api/v1/auth/setup')
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .send({ username: 'onboarding_user', password: fixturePassword })
+        .expect(201)
+    ).body.user.id;
+  });
+  afterAll(async () => {
+    await f.close();
+  });
+  it('旧跳过标记不能解锁，未完成请求不创建任务或模型请求', async () => {
+    const m = await memory();
+    expect(m.readiness).toBe('NEEDS_SETUP');
+    const n = (await patch({ ...m, onboardingDismissed: true })).body as AgentMemoryView;
+    expect(n.readiness).toBe('NEEDS_SETUP');
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    for (const path of [
+      '/agent/tasks',
+      '/agent/tasks/' + randomUUID() + '/messages',
+      '/agent/tasks/' + randomUUID() + '/retry',
+    ]) {
+      const r = await user
+        .post('/api/v1' + path)
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .send(
+          path.endsWith('/retry')
+            ? { idempotencyKey: randomUUID(), runId: randomUUID() }
+            : { idempotencyKey: randomUUID(), message: '你好' },
+        )
+        .expect(409);
+      expect(r.body.code).toBe('AGENT_PROFILE_INCOMPLETE');
+    }
+    const a = f.app.get(AgentService).platform;
+    const session = await f.database.session.findFirstOrThrow({ where: { userId: uid } });
+    await expect(
+      a.submit(uid, session.id, { idempotencyKey: randomUUID(), message: '你好' }),
+    ).rejects.toBeInstanceOf(AgentProfileIncompleteError);
+    expect(await f.database.agentTask.count({ where: { userId: uid } })).toBe(0);
+    expect(await f.database.aiRequest.count({ where: { userId: uid } })).toBe(0);
+  });
+  it('草稿即使完整也不解锁；最终保存才就绪，不要求套餐', async () => {
+    let m = await memory();
+    m = (await patch({ ...readyMemory(m), saveMode: 'draft' })).body;
+    expect(m.readiness).toBe('DRAFT');
+    expect(m.missingFields).toEqual([]);
+    m = (await patch(readyMemory(m))).body;
+    expect(m.readiness).toBe('READY');
+    expect(m.facts).toContain('酒店名称：杭州精品酒店');
+    expect(m.preferences).toContain('文案语气：自然可信');
+    const row = await f.database.agentMemory.findUniqueOrThrow({ where: { userId: uid } });
+    expect(row.encryptedProfile).not.toContain('杭州');
+    expect(row.encryptedFacts).not.toContain('杭州');
+    expect((await memory()).hotelProfile).toEqual(m.hotelProfile);
+  });
+  it('普通保存不能删掉必填、伪造ready或静默截断资料；并发版本冲突保留新值', async () => {
+    const m = await memory(),
+      payload = readyMemory(m, { name: '  ' });
+    const bad = await patch({ ...payload, readiness: 'READY', missingFields: [] }, 409);
+    expect(bad.body.code).toBe('AGENT_PROFILE_INCOMPLETE');
+    expect(bad.body.missingFields).toContain('name');
+    for (const [field, override] of [
+      ['region', { city: '' }],
+      ['region', { district: '' }],
+      ['type', { type: '' }],
+      ['sellingPoints', { sellingPoints: [] }],
+      ['audiences', { audiences: [] }],
+    ] as [string, Partial<HotelProfile>][]) {
+      const r = await patch(readyMemory(m, override), 409);
+      expect(r.body.missingFields).toContain(field);
+    }
+    for (const field of ['tones', 'visualStyles'] as const) {
+      const r = await patch(readyMemory(m, {}, { [field]: [] }), 409);
+      expect(r.body.missingFields).toContain(field);
+    }
+    await patch(readyMemory(m, { city: '123456' }), 400);
+    await patch(readyMemory(m, { type: '其他', customType: '' }), 409);
+    await patch(
+      readyMemory(m, {
+        sellingPoints: Array.from({ length: 5 }, (_, i) => '长'.repeat(99) + i),
+        services: '服'.repeat(300),
+        background: '背'.repeat(600),
+        address: '地'.repeat(120),
+        contact: '联'.repeat(120),
+        goal: '目'.repeat(120),
+      }),
+      400,
+    );
+    const n = (await patch(readyMemory(m, { name: '并发新酒店' }))).body;
+    await patch(readyMemory(m, { name: '旧版本覆盖' }), 409);
+    expect((await memory()).hotelProfile?.name).toBe(n.hotelProfile.name);
+  });
+  it('清空后重新引导、阻止执行，不从原有内容恢复；密文约束保留', async () => {
+    const m = await memory();
+    const n = (await patch({ ...m, saveMode: 'clear' })).body as AgentMemoryView;
+    expect(n.readiness).toBe('NEEDS_SETUP');
+    expect(n.facts).toBe('');
+    expect(n.legacyFacts).toBe('');
+    expect(n.legacyPreferences).toEqual([]);
+    await expect(
+      f.database.agentMemory.update({ where: { userId: uid }, data: { encryptedProfile: '' } }),
+    ).rejects.toThrow('agent_memory_structured_profile_valid');
+  });
+  it('旧自由文本完整保留供核对，完成后不重复注入新上下文', async () => {
+    await f.database.agentMemory.update({
+      where: { userId: uid },
+      data: {
+        encryptedFacts: encryptSecret(
+          JSON.stringify('旧版原始事实'),
+          '1'.repeat(64),
+          'operations:profile:' + uid + ':v1',
+        ),
+      },
+    });
+    const m = await memory();
+    expect(m.legacyFacts).toBe('旧版原始事实');
+    const n = (await patch(readyMemory(m))).body as AgentMemoryView;
+    expect(n.legacyFacts).toBe('旧版原始事实');
+    expect(n.facts).not.toContain('旧版原始事实');
+  });
+});

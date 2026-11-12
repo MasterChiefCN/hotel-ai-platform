@@ -7,12 +7,16 @@ export default function Modal({
   busy = false,
   className = '',
   children,
+  closeOnBackdrop = true,
+  hideClose = false,
 }: {
   title: string;
   onClose(): void;
   busy?: boolean;
   className?: string;
   children: React.ReactNode;
+  closeOnBackdrop?: boolean;
+  hideClose?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -37,7 +41,7 @@ export default function Modal({
         if (!busy) onClose();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget && !busy) {
+        if (closeOnBackdrop && event.target === event.currentTarget && !busy) {
           const rect = event.currentTarget.getBoundingClientRect();
           if (
             event.clientX < rect.left ||
@@ -49,15 +53,17 @@ export default function Modal({
         }
       }}
     >
-      <button
-        autoFocus
-        className="icon-button modal-close"
-        aria-label="关闭窗口"
-        disabled={busy}
-        onClick={onClose}
-      >
-        <Icon name="close" />
-      </button>
+      {!hideClose && (
+        <button
+          autoFocus
+          className="icon-button modal-close"
+          aria-label="关闭窗口"
+          disabled={busy}
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
+      )}
       {children}
     </dialog>
   );

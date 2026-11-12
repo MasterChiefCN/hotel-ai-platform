@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
+import { readyMemory } from '../support/agent-memory';
 import { fixturePng, testUpstream } from '../support/upstream';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { encryptSecret } from '../../packages/security/src';
@@ -200,7 +201,7 @@ describe('助手Logo与完整对话上下文', () => {
         user,
         '/agent/memory',
         {
-          ...m,
+          ...readyMemory(m, { name: '真实酒店资料' }),
           logoMaterialId: logoId,
           facts: '真实酒店资料',
           preferences: ['自然'],
@@ -358,19 +359,14 @@ describe('助手Logo与完整对话上下文', () => {
       'Logo 已删除',
     );
     const saved = await memory();
-    await write(
-      user,
-      '/agent/memory',
-      { ...saved, logoMaterialId: null, facts: '', preferences: [] },
-      'patch',
-      200,
-    );
+    await write(user, '/agent/memory', { ...saved, saveMode: 'clear' }, 'patch', 200);
     expect((await memory()).logoMaterialId).toBeNull();
     expect((await f.database.material.findUniqueOrThrow({ where: { id: logoId } })).state).toBe(
       'READY',
     );
   });
   it('新批次携带同一任务最近六轮用户与助手回复，不带旧工具调用或其他对话', async () => {
+    await write(user, '/agent/memory', readyMemory(await memory()), 'patch', 200);
     let tid = '';
     for (let n = 0; n <= 7; n++) {
       u.state.agentResponses.push({ content: '唯一助手回复-' + n });
@@ -403,7 +399,7 @@ describe('助手Logo与完整对话上下文', () => {
     await write(
       user,
       '/agent/memory',
-      { ...m, facts: '待清空的酒店', logoMaterialId: null },
+      { ...readyMemory(m, { name: '待清空的酒店' }), logoMaterialId: null },
       'patch',
       200,
     );
@@ -413,7 +409,14 @@ describe('助手Logo与完整对话上下文', () => {
     ).body as AgentTaskView;
     await settle(t.id);
     const current = await memory();
-    await write(user, '/agent/memory', { ...current, facts: '', preferences: [] }, 'patch', 200);
+    await write(user, '/agent/memory', { ...current, saveMode: 'clear' }, 'patch', 200);
+    await write(
+      user,
+      '/agent/memory',
+      readyMemory(await memory(), { name: '全新确认的酒店' }),
+      'patch',
+      200,
+    );
     await write(user, '/agent/tasks/' + t.id + '/messages', {
       idempotencyKey: randomUUID(),
       message: '你好',

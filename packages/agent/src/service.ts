@@ -12,6 +12,14 @@ import { configSchema, defaultConfig, memorySchema, submitSchema } from './confi
 import { AgentSearch } from './search';
 import { DeepSeekSearchTransport } from './search-transport';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import {
+  emptyCreativePreferences,
+  missingMemoryFields,
+  hotelProfileFacts,
+  creativePreferencesList,
+  structuredMemorySchema,
+} from '../../contracts/src/agent-memory';
+import { storedProfileSchema, requireAgentMemory, AgentProfileIncompleteError } from './memory';
 
 type Tx = Prisma.TransactionClient;
 export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
@@ -72,15 +80,33 @@ export class AgentPlatform {
             ),
           )
       : '';
+    const profile = m?.encryptedProfile
+      ? storedProfileSchema.parse(this.open('profile:' + userId, m.encryptedProfile))
+      : null;
+    const preferences = m
+      ? z.array(z.string()).parse(this.open('memory:' + userId, m.encryptedPreferences))
+      : [];
+    const creativePreferences = profile?.creativePreferences ?? emptyCreativePreferences();
+    const missingFields = missingMemoryFields(profile?.hotelProfile ?? null, creativePreferences);
     return {
       facts,
       logoMaterialId: m?.logoMaterialId ?? null,
       profileRevision: m?.profileRevision ?? 0,
-      preferences: m
-        ? z.array(z.string()).parse(this.open('memory:' + userId, m.encryptedPreferences))
-        : [],
+      preferences,
       revision: m?.revision ?? 0,
-      onboardingDismissed: !!facts.trim() || !!m?.logoMaterialId || !!m?.onboardingDismissed,
+      onboardingDismissed: !!profile?.confirmed && !missingFields.length,
+      schemaVersion: profile?.schemaVersion ?? null,
+      hotelProfile: profile?.hotelProfile ?? null,
+      creativePreferences,
+      readiness: profile
+        ? profile.confirmed && !missingFields.length
+          ? 'READY'
+          : 'DRAFT'
+        : 'NEEDS_SETUP',
+      missingFields,
+      legacyFacts: profile?.legacyFacts ?? facts,
+      legacyPreferences: profile?.legacyPreferences ?? preferences,
+      updatedAt: m?.updatedAt.toISOString() ?? null,
     };
   }
   async saveMemory(userId: string, sessionId: string, body: unknown, sourceRunId?: string) {
@@ -91,10 +117,43 @@ export class AgentPlatform {
       const m = await this.memory(userId, tx);
       if (m.profileRevision !== q.profileRevision || m.revision !== q.revision)
         fail('资料已更新，请重新读取后修改', 409);
-      if (q.logoMaterialId && q.logoMaterialId !== m.logoMaterialId) {
+      const clear = q.saveMode === 'clear';
+      let profile: z.infer<typeof storedProfileSchema> | null = null;
+      let facts = clear ? '' : q.facts;
+      let preferences = clear ? [] : q.preferences;
+      if (!clear && q.schemaVersion === 2 && q.hotelProfile && q.creativePreferences) {
+        const validated = structuredMemorySchema.safeParse(q);
+        if (!validated.success) fail(validated.error.issues[0]!.message);
+        const missing = missingMemoryFields(
+          validated.data.hotelProfile,
+          validated.data.creativePreferences,
+        );
+        const mode = q.saveMode ?? (m.readiness === 'READY' ? 'complete' : 'draft');
+        if (mode === 'complete' && missing.length) throw new AgentProfileIncompleteError(missing);
+        profile = {
+          schemaVersion: 2,
+          ...validated.data,
+          confirmed: mode === 'complete',
+          legacyFacts: sourceRunId ? (q.legacyFacts ?? m.legacyFacts) : m.legacyFacts,
+          legacyPreferences: sourceRunId
+            ? (q.legacyPreferences ?? m.legacyPreferences)
+            : m.legacyPreferences,
+        };
+        facts = hotelProfileFacts(profile.hotelProfile);
+        preferences = creativePreferencesList(profile.creativePreferences);
+      }
+      const logoMaterialId = clear ? null : q.logoMaterialId;
+      if (q.saveMode === 'complete' && !profile)
+        throw new AgentProfileIncompleteError(
+          missingMemoryFields(
+            q.hotelProfile ?? null,
+            q.creativePreferences ?? emptyCreativePreferences(),
+          ),
+        );
+      if (logoMaterialId && logoMaterialId !== m.logoMaterialId) {
         // Serialize selection with deletion; a saved Logo is a reference, not a new file.
         await this.engine.materials.lock(tx, userId);
-        await this.engine.materials.check(tx, userId, [q.logoMaterialId]);
+        await this.engine.materials.check(tx, userId, [logoMaterialId]);
       }
       if (sourceRunId) {
         const r = await tx.agentRun.findFirst({
@@ -104,29 +163,32 @@ export class AgentPlatform {
           fail('资料已变化，请继续输入新要求', 409);
       }
       const encryptedFacts = encryptSecret(
-        JSON.stringify(q.facts),
+        JSON.stringify(facts),
         this.engine.env.CHANNEL_ENCRYPTION_KEY,
         'operations:profile:' + userId + ':v1',
       );
       // Preserve the existing facts revision on preference-only/onboarding edits.
-      const changed = m.facts !== q.facts;
+      const changed = m.facts !== facts;
       const profileRevision = q.profileRevision + (changed ? 1 : 0);
+      const encryptedProfile = profile ? this.seal('profile:' + userId, profile) : null;
       await tx.agentMemory.upsert({
         where: { userId },
         create: {
           userId,
-          logoMaterialId: q.logoMaterialId,
+          logoMaterialId,
+          encryptedProfile,
           encryptedFacts,
           profileRevision,
-          encryptedPreferences: this.seal('memory:' + userId, q.preferences),
-          onboardingDismissed: q.onboardingDismissed,
+          encryptedPreferences: this.seal('memory:' + userId, preferences),
+          onboardingDismissed: !!profile?.confirmed,
         },
         update: {
           encryptedFacts,
-          logoMaterialId: q.logoMaterialId,
+          logoMaterialId,
+          encryptedProfile,
           profileRevision,
-          encryptedPreferences: this.seal('memory:' + userId, q.preferences),
-          onboardingDismissed: q.onboardingDismissed,
+          encryptedPreferences: this.seal('memory:' + userId, preferences),
+          onboardingDismissed: !!profile?.confirmed,
           revision: { increment: 1 },
         },
       });
@@ -152,8 +214,8 @@ export class AgentPlatform {
           targetId: userId,
           detail: {
             profileChanged: changed,
-            logoChanged: m.logoMaterialId !== q.logoMaterialId,
-            preferenceCount: q.preferences.length,
+            logoChanged: m.logoMaterialId !== logoMaterialId,
+            preferenceCount: preferences.length,
             source: sourceRunId ? 'conversation' : 'form',
             runId: sourceRunId ?? null,
           },
@@ -286,6 +348,7 @@ export class AgentPlatform {
     await this.touch(tx, taskId);
   }
   async retry(userId: string, sessionId: string, taskId: string, body: unknown) {
+    requireAgentMemory(await this.memory(userId));
     const q = parse(
       z.object({ runId: z.uuid(), idempotencyKey: submitSchema.shape.idempotencyKey }).strict(),
       body,
@@ -355,6 +418,8 @@ export class AgentPlatform {
           if (!t) fail('任务已删除', 404);
           return old.taskId;
         }
+        const memory = await this.memory(userId, tx);
+        requireAgentMemory(memory);
         const published = await this.published(tx);
         if (!published?.config.enabled || !published.config.plannerModelId)
           fail('智能助手尚未配置启用', 409);
@@ -390,8 +455,7 @@ export class AgentPlatform {
         )
           fail('任务过于频繁，请稍后再试', 429);
         await this.engine.references.check(tx, userId, q.materialIds);
-        const memory = await this.memory(userId, tx),
-          tid = taskId ?? randomUUID(),
+        const tid = taskId ?? randomUUID(),
           rid = randomUUID();
         let inheritedContext: string | undefined;
         if (retryRunId && !retryStepId) {
@@ -644,6 +708,7 @@ export class AgentPlatform {
     if (!s?.config.enabled) fail('助手已停用', 409);
     if ((m?.profileRevision ?? 0) !== r.profileRevision || (m?.revision ?? 0) !== r.memoryRevision)
       fail('资料已变化，请补充新要求后继续', 409);
+    requireAgentMemory(await this.memory(run.userId, tx));
     return { run: r, current: s.config };
   }
   async write<T>(run: AgentRun, lease: string, fn: (tx: Tx) => Promise<T>) {

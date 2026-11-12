@@ -3824,24 +3824,45 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       const response = await fetch('/api/v1/agent/memory', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': c.csrfToken },
-        body: JSON.stringify({ ...m, facts: '', preferences: [], onboardingDismissed: false }),
+        body: JSON.stringify({ ...m, saveMode: 'clear' }),
       });
       if (!response.ok) throw new Error('memory reset failed');
     });
     await user.reload();
-    await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toBeVisible();
-    await user.getByRole('button', { name: '稍后填写', exact: true }).click();
-    await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
-    await user.reload();
-    await expect(user.getByRole('heading', { name: '让助手更了解你的酒店' })).toHaveCount(0);
-    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     const memory = user.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
+    await expect(memory.getByRole('heading', { name: '先让助手认识你的酒店' })).toBeVisible();
+    await expect(memory.getByRole('button', { name: '稍后填写', exact: true })).toHaveCount(0);
+    await memory.getByRole('button', { name: '下一步', exact: true }).click();
+    await expect(memory.getByText('请填写或选择酒店名称', { exact: true })).toBeVisible();
     await expect(memory).toContainText('仅在智能助手中使用');
-    await expectTextFocus(memory.getByLabel('酒店名称与位置', { exact: true }));
-    await memory.getByLabel('酒店名称与位置', { exact: true }).fill('示例杭州酒店，杭州');
-    await memory.getByLabel('酒店定位与特色', { exact: true }).fill('精品酒店，客房采光好');
-    await memory.getByLabel('主要客群', { exact: true }).fill('周边亲子家庭');
-    await memory.getByLabel('品牌语气、常用风格或禁用词，每行一项').fill('自然可信，不夸张');
+    await expectTextFocus(memory.getByLabel(/^酒店名称/));
+    await memory.getByLabel(/^酒店名称/).fill('示例杭州酒店');
+    await memory.getByRole('button', { name: '保存草稿并退出', exact: true }).click();
+    await expect(user).toHaveURL(web + '/dashboard');
+    await user.goto(web + '/dashboard/agent');
+    await expect(memory.getByLabel(/^酒店名称/)).toHaveValue('示例杭州酒店');
+    await memory.getByLabel('城市', { exact: true }).fill('杭州市');
+    await memory.getByLabel('区/县', { exact: true }).fill('西湖区');
+    await memory.getByLabel(/^酒店类型/).selectOption('精品酒店');
+    await memory.getByRole('button', { name: '下一步', exact: true }).click();
+    await memory.getByLabel(/^已确认卖点/).fill('客房采光好');
+    await memory.getByRole('button', { name: '亲子家庭', exact: true }).click();
+    await memory.getByRole('button', { name: '下一步', exact: true }).click();
+    for (const width of [320, 390, 768, 1440]) {
+      await user.setViewportSize({ width, height: 800 });
+      expect(await memory.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await expect(
+        memory.getByRole('button', { name: '保存并启用 Agent', exact: true }),
+      ).toBeInViewport();
+      await user.screenshot({ path: testInfo.outputPath('agent-onboarding-' + width + '.png') });
+    }
+    await memory.getByRole('button', { name: '保存并启用 Agent', exact: true }).click();
+    await expect(memory).toBeHidden();
+    await user.reload();
+    await expect(memory).toHaveCount(0);
+    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await expect(memory.getByLabel(/^酒店名称/)).toHaveValue('示例杭州酒店');
+    await memory.getByRole('tab', { name: '品牌素材', exact: true }).click();
     const hotelLogo = await sharp(randomBytes(256 * 256 * 3), {
       raw: { width: 256, height: 256, channels: 3 },
     })
@@ -3876,6 +3897,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(memory).toBeHidden();
     await expect(user.locator('.agent-reference-limit')).toContainText('Logo');
     await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await memory.getByRole('tab', { name: '品牌素材', exact: true }).click();
     await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).toBeVisible();
     const firstLogoUrl = await memory
       .getByRole('img', { name: '酒店 Logo 1', exact: true })
@@ -3897,6 +3919,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await memory.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(memory).toBeHidden();
     await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await memory.getByRole('tab', { name: '品牌素材', exact: true }).click();
     await expect(memory.getByRole('img', { name: '酒店 Logo 1', exact: true })).toBeVisible();
     await memory.getByRole('button', { name: '移除酒店 Logo 1', exact: true }).click();
     await memory.getByRole('button', { name: '保存资料', exact: true }).click();

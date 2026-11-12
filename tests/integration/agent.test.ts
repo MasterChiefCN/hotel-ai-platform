@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
+import { readyMemory } from '../support/agent-memory';
 import { testUpstream } from '../support/upstream';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { encryptSecret } from '../../packages/security/src';
@@ -143,7 +144,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     await f?.close();
     await u?.close();
   });
-  it('首次引导可跳过；助手与运营资料隔离、版本检查和免费表单', async () => {
+  it('首次资料完成后可用；助手与运营资料隔离、版本检查和免费表单', async () => {
     await write(
       user,
       '/operations/profile',
@@ -160,7 +161,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         user,
         '/agent/memory',
         {
-          ...m,
+          ...readyMemory(m),
           facts: '杭州精品酒店，有庭院',
           preferences: ['自然可信'],
           onboardingDismissed: true,
@@ -223,13 +224,15 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(task.messages.every((m) => m.runId === task.runs[0]!.id)).toBe(true);
     const imagePrompt = u.state.calls.find((c) => c.endpoint === 'images/generations')!.body!
       .prompt;
-    expect(imagePrompt).toContain('杭州精品酒店，有庭院');
+    expect(imagePrompt).toContain('杭州精品酒店');
+    expect(imagePrompt).toContain('有庭院');
     expect(imagePrompt).toContain('自然可信');
     expect(imagePrompt).not.toContain('深圳商务酒店');
     const copyCall = u.state.calls.find(
       (c) => c.endpoint === 'chat/completions' && !c.body?.tools,
     )!;
-    expect(JSON.stringify(copyCall.body)).toContain('杭州精品酒店，有庭院');
+    expect(JSON.stringify(copyCall.body)).toContain('杭州精品酒店');
+    expect(JSON.stringify(copyCall.body)).toContain('有庭院');
     expect(JSON.stringify(copyCall.body)).toContain('自然可信');
     expect(JSON.stringify(copyCall.body)).not.toContain('深圳商务酒店');
     const before = u.state.calls.length;
@@ -331,7 +334,10 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: pending.runs[0]!.id } });
     expect(run.status).toBe('SUCCEEDED');
     expect(run.stopRequested).toBe(false);
-    expect(JSON.stringify(u.state.calls.at(-1)!.body)).toContain(memory.facts);
+    const plannerBody = u.state.calls.at(-1)!.body as {
+      messages: { role: string; content: string }[];
+    };
+    expect(plannerBody.messages[0]!.content).toContain(JSON.stringify(memory.facts).slice(1, -1));
     expect(JSON.stringify(u.state.calls.at(-1)!.body)).not.toContain('北京会议酒店');
   });
   it('仅改文案不产生图片调用；定向版本追加', async () => {
@@ -374,7 +380,22 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
   });
   it('删除记忆后新任务不注入旧资料；清空不删除已有成果', async () => {
     const m = (await user.get('/api/v1/agent/memory')).body;
-    await write(user, '/agent/memory', { ...m, facts: '', preferences: [] }, 'patch', 200);
+    await write(user, '/agent/memory', { ...m, saveMode: 'clear' }, 'patch', 200);
+    await write(
+      user,
+      '/agent/tasks',
+      { idempotencyKey: randomUUID(), message: '你好' },
+      'post',
+      409,
+    );
+    const cleared = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    await write(
+      user,
+      '/agent/memory',
+      readyMemory(cleared, { name: '苏州花园酒店', city: '苏州市', district: '姑苏区' }),
+      'patch',
+      200,
+    );
     const t = (await write(user, '/agent/tasks', { idempotencyKey: randomUUID(), message: '你好' }))
       .body as AgentTaskView;
     await settle(t.id);
@@ -466,9 +487,19 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         user,
         '/agent/memory',
         {
-          ...m,
-          facts: m.facts + '\n共有40间客房，提供早餐',
-          preferences: [...m.preferences, '不使用夸张广告词'],
+          ...readyMemory(
+            m,
+            {
+              ...m.hotelProfile!,
+              background: [m.hotelProfile!.background, '共有40间客房，提供早餐']
+                .filter(Boolean)
+                .join('\n'),
+            },
+            {
+              ...m.creativePreferences,
+              additional: [...m.creativePreferences.additional, '不使用夸张广告词'],
+            },
+          ),
         },
         'patch',
         200,
@@ -511,7 +542,9 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(saved.facts).toContain('杭州的精品酒店');
     expect(saved.facts).toContain('50间客房，提供早餐');
     expect(saved.facts).not.toContain('40间客房');
-    expect(saved.preferences).toEqual(['以后都用简洁口吻', '不使用夸张广告词']);
+    expect(saved.preferences).toEqual(
+      expect.arrayContaining(['以后都用简洁口吻', '不使用夸张广告词']),
+    );
   });
   it('进程在落库回复前中断后沿原规划请求恢复，不重复调用或扣费', async () => {
     u.state.agentResponses.push(
@@ -687,6 +720,13 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     expect(u.state.calls).toHaveLength(count);
   });
   it('剩余一分时规划实际费用封顶扣除，余额归零不再启动生图', async () => {
+    await write(
+      other,
+      '/agent/memory',
+      readyMemory((await other.get('/api/v1/agent/memory')).body),
+      'patch',
+      200,
+    );
     const plan = (
       await write(admin, '/admin/billing/plans', {
         code: 'agent-one',
@@ -818,5 +858,43 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
           data: { sort: head.sort, enabled: head.enabled },
         });
     }
+  });
+  it('对话中清空资料会完成清除并暂停等待设置，不继续调用模型或恢复原有资料', async () => {
+    const m = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    const before = u.state.calls.length;
+    u.state.agentResponses.length = 0;
+    u.state.agentResponses.push({
+      tools: [
+        {
+          name: 'update_profile',
+          arguments: {
+            sourceQuote: '清空全部酒店资料',
+            mode: 'clear',
+            revision: m.profileRevision,
+          },
+        },
+      ],
+    });
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '请清空全部酒店资料',
+      })
+    ).body as AgentTaskView;
+    await settle(t.id);
+    expect(task.runs[0]!.status).toBe('WAITING_INPUT');
+    expect(task.runs[0]!.steps.find((s) => s.name === 'update_profile')?.status).toBe('SUCCEEDED');
+    expect(u.state.calls.length - before).toBe(1);
+    const next = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
+    expect(next.readiness).toBe('DRAFT');
+    expect(next.facts).toBe('');
+    expect(next.legacyFacts).toBe('');
+    await write(
+      user,
+      '/agent/tasks',
+      { idempotencyKey: randomUUID(), message: '你好' },
+      'post',
+      409,
+    );
   });
 });

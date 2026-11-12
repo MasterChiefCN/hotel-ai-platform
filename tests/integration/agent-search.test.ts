@@ -2,6 +2,7 @@ import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createHash, randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
+import { readyMemory } from '../support/agent-memory';
 import { testUpstream } from '../support/upstream';
 import { testSearch } from '../support/search';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
@@ -90,6 +91,13 @@ describe('智能助手联网搜索与按次积分', () => {
       })
     ).body[0];
     for (const c of [user, other]) {
+      await write(
+        c,
+        '/agent/memory',
+        readyMemory((await c.get('/api/v1/agent/memory')).body),
+        200,
+        true,
+      );
       const order = (
         await write(c, '/billing/orders', {
           planVersionId: plan.versions[0].id,

@@ -4,6 +4,7 @@ import { agentTools, type AgentConfig } from '../../contracts/src/agent';
 import { sceneSchema } from '../../operations/src/templates';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import { webSearchSchema } from './search-query';
+import { hotelProfileSchema, creativePreferencesSchema } from '../../contracts/src/agent-memory';
 
 export const configSchema = z
   .object({
@@ -57,6 +58,15 @@ export const memorySchema = z
     revision: z.number().int().min(0),
     profileRevision: z.number().int().min(0),
     onboardingDismissed: z.boolean(),
+    schemaVersion: z.literal(2).nullable().optional(),
+    hotelProfile: hotelProfileSchema.nullable().optional(),
+    creativePreferences: creativePreferencesSchema.optional(),
+    saveMode: z.enum(['draft', 'complete', 'clear']).optional(),
+    readiness: z.enum(['NEEDS_SETUP', 'DRAFT', 'READY']).optional(),
+    missingFields: z.array(z.string()).optional(),
+    legacyFacts: z.string().optional(),
+    legacyPreferences: z.array(z.string()).optional(),
+    updatedAt: z.string().nullable().optional(),
   })
   .strict();
 export const toolSchemas = {

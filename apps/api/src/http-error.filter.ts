@@ -2,12 +2,19 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@n
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
 import { BillingError } from '../../../packages/billing/src/calendar';
+import { AgentProfileIncompleteError } from '../../../packages/agent/src/memory';
 
 @Catch()
 export class HttpErrorFilter implements ExceptionFilter {
   private readonly logger = new Logger('HttpError');
   catch(error: unknown, host: ArgumentsHost) {
     const response = host.switchToHttp().getResponse<Response>();
+    if (error instanceof AgentProfileIncompleteError) {
+      response
+        .status(error.status)
+        .json({ message: error.message, code: error.code, missingFields: error.missingFields });
+      return;
+    }
     if (error instanceof BillingError) {
       response.status(error.status).json({ message: error.message });
       return;

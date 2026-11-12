@@ -3,6 +3,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly code?: string,
+    public readonly missingFields?: string[],
   ) {
     super(message);
   }
@@ -46,6 +48,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   });
   const result = (await response.json().catch(() => ({ message: '服务暂不可用' }))) as T & {
     message?: string | string[];
+    code?: string;
+    missingFields?: string[];
   };
   if (!response.ok)
     throw new ApiError(
@@ -55,6 +59,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
           ? result.message.join('；')
           : (result.message ?? '请求失败'),
       response.status,
+      result.code,
+      result.missingFields,
     );
   return result;
 }

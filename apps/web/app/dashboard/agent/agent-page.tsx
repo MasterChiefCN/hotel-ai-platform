@@ -2,7 +2,8 @@
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, messageOf } from '../../../../../packages/client/src';
+import { api, ApiError, messageOf } from '../../../../../packages/client/src';
+import { useRouter } from 'next/navigation';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import { generationFailureMessage } from '../../../../../packages/contracts/src/generation';
@@ -48,6 +49,7 @@ const labels: Record<string, string> = {
   read_webpage: '阅读网页',
 };
 function statusMessage(value: string) {
+  if (value === 'AGENT_PROFILE_INCOMPLETE') return '请完善酒店资料与偏好后，发送新的要求继续。';
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
   return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
 }
@@ -113,6 +115,7 @@ function Execution({ run }: { run: Run }) {
 }
 
 export default function AgentWorkspace() {
+  const router = useRouter();
   const { refresh, user, agentView } = useDashboard();
   const savedView = useRef(agentView.current),
     latestView = useRef(agentView.current);
@@ -135,7 +138,9 @@ export default function AgentWorkspace() {
     [target, setTarget] = useState(savedView.current.target),
     [selectedId, setSelectedId] = useState(savedView.current.selectedId),
     [panel, setPanel] = useState(savedView.current.panel);
+  const [editorVersion, setEditorVersion] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const readOnlyHistory = useRef(false);
   const [compact, setCompact] = useState(false),
     [rename, setRename] = useState(false),
     [title, setTitle] = useState(''),
@@ -231,7 +236,11 @@ export default function AgentWorkspace() {
       .then(([c, m]) => {
         if (alive.current) {
           setCatalog(c);
-          setMemory(m);
+          setMemory((old) =>
+            !old || (m.revision >= old.revision && m.profileRevision >= old.profileRevision)
+              ? m
+              : old,
+          );
         }
       })
       .catch((e) => {
@@ -302,16 +311,20 @@ export default function AgentWorkspace() {
       void refresh();
       void api<AgentMemoryView>('/agent/memory')
         .then((v) => {
-          if (alive.current)
+          if (alive.current) {
             setMemory((old) =>
               !old || (v.revision >= old.revision && v.profileRevision >= old.profileRevision)
                 ? v
                 : old,
             );
+          }
         })
         .catch(() => {});
     }
   }, [task?.id, run?.status]);
+  useEffect(() => {
+    if (memory && memory.readiness !== 'READY' && !readOnlyHistory.current) setEditor(true);
+  }, [memory?.revision, memory?.readiness]);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
       if (follow.current && scroller.current)
@@ -343,6 +356,10 @@ export default function AgentWorkspace() {
   }, [notice]);
 
   async function submit() {
+    if (memory?.readiness !== 'READY') {
+      if (memory) setEditor(true);
+      return;
+    }
     if (lock.current || uploading || !message.trim() || !catalog?.ready || (taskId && !task))
       return;
     const submittingId = taskId,
@@ -384,13 +401,29 @@ export default function AgentWorkspace() {
       if (wasRunning) setNotice('补充要求已排队，将在当前步骤结束后处理');
       void loadHistory(page);
     } catch (e) {
-      if (alive.current && currentTaskId.current === submittingId) setError(messageOf(e));
+      if (alive.current && currentTaskId.current === submittingId) {
+        setError(messageOf(e));
+        if (e instanceof ApiError && e.code === 'AGENT_PROFILE_INCOMPLETE') {
+          void api<AgentMemoryView>('/agent/memory')
+            .then((v) => {
+              if (alive.current) {
+                setMemory(v);
+                setEditor(true);
+              }
+            })
+            .catch((e) => setError(messageOf(e)));
+        }
+      }
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);
     }
   }
   async function retryRun(r: Run) {
+    if (memory?.readiness !== 'READY') {
+      if (memory) setEditor(true);
+      return;
+    }
     if (lock.current || !task || uploading || running) return;
     lock.current = true;
     setBusy(true);
@@ -414,7 +447,18 @@ export default function AgentWorkspace() {
         void refresh();
       }
     } catch (e) {
-      if (alive.current && currentTaskId.current === id) setError(messageOf(e));
+      if (alive.current && currentTaskId.current === id) {
+        setError(messageOf(e));
+        if (e instanceof ApiError && e.code === 'AGENT_PROFILE_INCOMPLETE')
+          void api<AgentMemoryView>('/agent/memory')
+            .then((v) => {
+              if (alive.current) {
+                setMemory(v);
+                setEditor(true);
+              }
+            })
+            .catch((e) => setError(messageOf(e)));
+      }
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);
@@ -578,11 +622,17 @@ export default function AgentWorkspace() {
         </div>
         <button
           className="text-button agent-memory-trigger"
+          aria-label="酒店资料与偏好"
           onClick={() => setEditor(true)}
           disabled={!memory}
         >
           <Icon name="document" size={17} />
           酒店资料与偏好
+          {memory && (
+            <span className="agent-memory-state">
+              {memory.readiness === 'READY' ? '已启用' : '待完善'}
+            </span>
+          )}
         </button>
       </header>
       {taskId && (
@@ -791,7 +841,12 @@ export default function AgentWorkspace() {
             </button>
           )}
           <div className="agent-compose-region">
-            {error && <ErrorNotice message={error} />}
+            {error && (
+              <ErrorNotice
+                message={error}
+                retry={!memory ? () => window.location.reload() : undefined}
+              />
+            )}
             {selectedTarget && (
               <div className="agent-target">
                 <Icon name="edit" size={16} />
@@ -875,6 +930,7 @@ export default function AgentWorkspace() {
                         uploading ||
                         !message.trim() ||
                         !catalog?.ready ||
+                        memory?.readiness !== 'READY' ||
                         !!(taskId && !task)
                       }
                       onClick={() => void submit()}
@@ -893,13 +949,13 @@ export default function AgentWorkspace() {
             )}
             <div className="agent-composer-caption">
               <span>
-                {memory?.facts || memory?.preferences.length || memory?.logoMaterialId ? (
+                {memory?.readiness === 'READY' ? (
                   <>
                     <Icon name="check" size={13} />
-                    已使用酒店资料与偏好
+                    酒店资料与创作偏好已启用
                   </>
                 ) : (
-                  '随时可以在「酒店资料与偏好」中补充酒店信息'
+                  '请先完善并保存酒店资料与偏好，再使用智能助手'
                 )}
               </span>
               <span>Enter 发送 · Shift + Enter 换行</span>
@@ -927,7 +983,7 @@ export default function AgentWorkspace() {
                     </button>
                   ))}
                 </div>
-                {memory && !memory.onboardingDismissed && (
+                {memory && memory.readiness !== 'READY' && (
                   <div className="agent-onboarding">
                     <div>
                       <h3>让助手更了解你的酒店</h3>
@@ -935,20 +991,6 @@ export default function AgentWorkspace() {
                     </div>
                     <button className="text-button" onClick={() => setEditor(true)}>
                       完善酒店资料
-                    </button>
-                    <button
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() => {
-                        void api<AgentMemoryView>('/agent/memory', 'PATCH', {
-                          ...memory,
-                          onboardingDismissed: true,
-                        })
-                          .then(setMemory)
-                          .catch((e) => setError(messageOf(e)));
-                      }}
-                    >
-                      稍后填写
                     </button>
                   </div>
                 )}
@@ -969,12 +1011,31 @@ export default function AgentWorkspace() {
       )}
       {editor && memory && (
         <MemoryEditor
+          key={editorVersion}
           value={memory}
           onClose={() => setEditor(false)}
-          onSaved={(v) => {
-            setMemory(v);
+          onExit={() => router.push('/dashboard')}
+          onReadOnly={() => {
+            readOnlyHistory.current = true;
             setEditor(false);
-            setNotice('酒店资料与创作偏好已保存');
+            setHistoryOpen(true);
+          }}
+          onReload={(v) => {
+            setMemory(v);
+            setEditorVersion((n) => n + 1);
+            setEditor(true);
+          }}
+          running={!!running}
+          onSaved={(v) => {
+            readOnlyHistory.current = false;
+            setMemory(v);
+            if (v.readiness !== 'READY') setEditorVersion((n) => n + 1);
+            setEditor(v.readiness !== 'READY');
+            setNotice(
+              v.readiness === 'READY'
+                ? '酒店资料与创作偏好已保存并启用'
+                : '资料已保存，请完成基础设置后使用助手',
+            );
           }}
         />
       )}

@@ -882,6 +882,7 @@ model AgentMemory {
   userId               String    @id @db.Uuid
   user                 User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   encryptedFacts       String?
+  encryptedProfile     String?
   logoMaterialId       String?   @db.Uuid
   logoMaterial         Material? @relation(fields: [logoMaterialId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
   profileRevision      Int       @default(0)

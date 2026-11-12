@@ -1,6 +1,7 @@
 import type { GenerationModel } from './generation';
 import type { OperationRevision } from './operations';
 import type { VisualRevisionView } from './visual-factory';
+import type { AgentMemoryDetails } from './agent-memory';
 
 export const agentTools = [
   'read_profile',
@@ -29,7 +30,7 @@ export interface AgentConfig {
   maxImages: number;
   maxMinutes: number;
 }
-export interface AgentMemoryView {
+export interface AgentMemoryView extends AgentMemoryDetails {
   facts: string;
   logoMaterialId: string | null;
   preferences: string[];
