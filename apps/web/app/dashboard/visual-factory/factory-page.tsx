@@ -1013,6 +1013,7 @@ export default function FactoryPage() {
                       <textarea
                         rows={4}
                         maxLength={1200}
+                        aria-label={refining ? '调整要求' : '本次调整要求'}
                         value={form.instruction}
                         placeholder={sceneCopy?.refineExample}
                         onChange={(e) => update({ instruction: e.target.value })}
@@ -1053,7 +1054,12 @@ export default function FactoryPage() {
                   {readonly && !!form.instruction && (
                     <label>
                       基础创作描述
-                      <textarea rows={3} value={form.description} readOnly />
+                      <textarea
+                        aria-label="基础创作描述"
+                        rows={3}
+                        value={form.description}
+                        readOnly
+                      />
                     </label>
                   )}
                   {(scene === 'promo' || !!operationSource || !!work?.sourceOperationRevisionId) &&
