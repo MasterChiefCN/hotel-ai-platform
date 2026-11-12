@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -155,6 +156,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         .attach('file', png, { filename: 'hotel.png', contentType: 'image/png' })
         .expect(201)
     ).body.id;
+    await configureTestModels(f.database);
     catalog = (await user.get('/api/v1/visual-factory/templates').expect(200)).body;
   });
   afterAll(async () => {
@@ -232,7 +234,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     const w = await work();
     expect(w.revisions[0]!.generation.status).toBe('SUCCEEDED');
     expect(w.revisions[0]!.generation.charged).toBe('5.00');
-    expect(w.revisions[0]!.form).toEqual(firstBody.form);
+    expect(w.revisions[0]!.form).toEqual({ ...firstBody.form, modelId: undefined });
     expect(w.revisions[0]!.thumbnailUrl).toBeTruthy();
     const stored = await f.database.visualRevision.findUniqueOrThrow({
       where: { id: first.revisionId },

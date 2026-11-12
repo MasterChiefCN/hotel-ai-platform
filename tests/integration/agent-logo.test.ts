@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -131,6 +132,7 @@ describe('助手Logo与完整对话上下文', () => {
       if (kind === 'text') modelId = m.id;
       else imageId = m.id;
     }
+    await configureTestModels(f.database);
     await write(admin, '/admin/agent/publish', {
       revision: 0,
       config: {
@@ -333,7 +335,7 @@ describe('助手Logo与完整对话上下文', () => {
     const before = u.state.calls.length;
     await expect(
       imageReferences(a.platform, userId, imageId, [sceneId, randomUUID()], logoId, true),
-    ).rejects.toThrow('最多支持 2');
+    ).rejects.toThrow('最多添加 2');
     expect(u.state.calls).toHaveLength(before);
     await f.database.providerModel.update({
       where: { id: providerModel.id },

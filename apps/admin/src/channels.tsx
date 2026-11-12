@@ -22,6 +22,7 @@ import { Icon, PageHeading, SectionHeading, StatusTag } from './ui';
 import { ModelImportDialog } from './model-import';
 import { ImageSizeFields } from './image-size-fields';
 import GenerationReconciliation from './generation-reconciliation';
+import type { GlobalGenerationSettings } from '../../../packages/contracts/src/generation';
 import { defaultImageSizes } from '../../../packages/contracts/src/images';
 import type {
   ChannelDetail,
@@ -79,6 +80,11 @@ const priceSummary = (r: CreditRates) =>
           .join('；');
 
 export default function Channels() {
+  const [generation, setGeneration] = useState<GlobalGenerationSettings>();
+  const [generationForm] = Form.useForm<{
+    textModelId: string | null;
+    imageModelId: string | null;
+  }>();
   const [channels, setChannels] = useState<ChannelView[]>([]);
   const [models, setModels] = useState<PlatformModelView[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
@@ -107,10 +113,13 @@ export default function Channels() {
   const [priceForm] = Form.useForm<PriceForm>();
   const platform = models.find((m) => m.id === platformId);
   async function reload(id = selectedId) {
-    const [nextChannels, nextModels] = await Promise.all([
+    const [nextChannels, nextModels, nextGeneration] = await Promise.all([
       api<ChannelView[]>('/admin/channels'),
       api<PlatformModelView[]>('/admin/models'),
+      api<GlobalGenerationSettings>('/admin/generation-settings'),
     ]);
+    setGeneration(nextGeneration);
+    generationForm.setFieldsValue(nextGeneration);
     setChannels(nextChannels);
     setModels(nextModels);
     const channelId = id ?? nextChannels[0]?.id;
@@ -488,7 +497,7 @@ export default function Channels() {
       <Alert
         type="info"
         message="平台模型名称独立于上游模型"
-        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用，用户即可在运营策划或视图工厂中选择。"
+        description="点击对应模型的“路由与价格”，配置可用渠道及已生效价格后再启用，然后在“全平台模型”中统一指定文本和图片模型。"
       />
       <Button
         type="primary"
@@ -592,7 +601,64 @@ export default function Channels() {
       )}
       <Tabs
         className="module-tabs"
+        defaultActiveKey="channels"
         items={[
+          {
+            key: 'generation',
+            label: '全平台模型',
+            children: (
+              <Card title="全平台统一模型">
+                <p>
+                  全部文本分析、文案和助手规划共用一个文本模型，全部生图与改图共用一个图片模型。文本模型须支持工具调用及图片输入，图片模型须支持参考图；保存不会调用付费接口。
+                </p>
+                <Form
+                  form={generationForm}
+                  layout="vertical"
+                  disabled={busy || !generation}
+                  onFinish={(values) =>
+                    void run(async () => {
+                      if (!generation) return;
+                      const result = await api<GlobalGenerationSettings>(
+                        '/admin/generation-settings',
+                        'PATCH',
+                        {
+                          revision: generation.revision,
+                          textModelId: values.textModelId ?? null,
+                          imageModelId: values.imageModelId ?? null,
+                        },
+                      );
+                      setGeneration(result);
+                      generationForm.setFieldsValue(result);
+                      setNotice('全平台模型已保存，新任务立即生效');
+                    })
+                  }
+                >
+                  <Form.Item name="textModelId" label="全平台文本模型">
+                    <Select
+                      allowClear
+                      placeholder="请选择已配置的文本模型"
+                      options={generation?.models
+                        .filter((m) => m.kind === 'text')
+                        .map((m) => ({ value: m.id, label: m.name }))}
+                    />
+                  </Form.Item>
+                  <Form.Item name="imageModelId" label="全平台图片模型">
+                    <Select
+                      allowClear
+                      placeholder="请选择已配置的图片模型"
+                      options={generation?.models
+                        .filter((m) => m.kind === 'image-generation')
+                        .map((m) => ({ value: m.id, label: m.name }))}
+                    />
+                  </Form.Item>
+                  <p className="muted">清空某项会暂停对应的新任务；已提交任务保留原模型和价格。</p>
+                  <Button type="primary" htmlType="submit" loading={busy}>
+                    保存全平台模型
+                  </Button>
+                </Form>
+              </Card>
+            ),
+          },
           { key: 'channels', label: '渠道与上游模型', children: channelContent },
           { key: 'models', label: '平台模型与价格', children: platformContent },
           { key: 'reconciliation', label: '超时核对', children: <GenerationReconciliation /> },

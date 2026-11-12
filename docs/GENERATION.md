@@ -1,5 +1,9 @@
 # 文本和图片生成
 
+## 全平台统一模型（2026-11-12）
+
+普通生成请求使用kind区分文本/图片，服务端读取全局模型；旧modelId仅作请求兼容，不能覆盖分配。目录返回业务能力和费率，历史名称使用“文本创作/图片创作”。已提交请求保持原模型、价格和幂等结果；主动重试使用当前配置。 统一配置流程见 [渠道与模型](CHANNELS.md#全平台统一模型2026-11-12)。
+
 运营策划六场景已复用本调用链，领域见 OPERATIONS.md。内部 GenerationExtension 显式限定 text 或 image-generation，在原授权/账户锁/请求事务内登记版本；HTTP 调用者不能传 hooks。手工编辑无模型请求，分镜与 AI 调整需主动生成；原文本请求 API 及历史继续保留。
 
 视图工厂四场景、用途模板和版本创作已接入本调用链，产品逻辑在 packages/visual-factory，见 VISUAL-FACTORY.md。服务端事务扩展在同一授权/账户锁/请求/Outbox/容量预留事务内登记作品版本，不复制实际执行、结算或素材存储。原通用图片请求保留查询，视图工厂不再提供历史请求导入。
@@ -60,16 +64,16 @@ Worker 每五秒派发未确认的图片 Outbox 到 BullMQ，入队成功后才�
 
 前缀 `/api/v1`，均需会话；POST 还需 Origin/JSON/CSRF。管理路径额外要求 ADMIN。
 
-| 路径                                         | 用途                                                                                               |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| GET /generations/models                      | 可用模型及用户积分价格，不返回渠道密钥                                                             |
-| POST /generations                            | 创建；传 modelId、prompt、maxOutputTokens、size（默认 auto）、quality、materialIds、idempotencyKey |
-| GET /generations?page=1                      | 本人生成记录，每页十条                                                                             |
-| GET /generations/:id                         | 本人请求、结果、实际用量及积分                                                                     |
-| POST /generations/:id/stream                 | 执行或查询本人文本请求                                                                             |
-| GET /generations/assets/:id/download         | 本人私有素材短期链接                                                                               |
-| GET /admin/generations/reconciliation?page=1 | 全平台 UNKNOWN 请求，每页二十条                                                                    |
-| POST /admin/generations/:id/reconcile        | actualCredits、reason、outcome=succeeded/failed                                                    |
+| 路径                                         | 用途                                                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| GET /generations/models                      | 当前文本/图片服务能力和积分规则；无可选模型名称或ID                                             |
+| POST /generations                            | 创建；传 kind、prompt、maxOutputTokens、size（默认 auto）、quality、materialIds、idempotencyKey |
+| GET /generations?page=1                      | 本人生成记录，每页十条                                                                          |
+| GET /generations/:id                         | 本人请求、结果、实际用量及积分                                                                  |
+| POST /generations/:id/stream                 | 执行或查询本人文本请求                                                                          |
+| GET /generations/assets/:id/download         | 本人私有素材短期链接                                                                            |
+| GET /admin/generations/reconciliation?page=1 | 全平台 UNKNOWN 请求，每页二十条                                                                 |
+| POST /admin/generations/:id/reconcile        | actualCredits、reason、outcome=succeeded/failed                                                 |
 
 ## 验证范围
 

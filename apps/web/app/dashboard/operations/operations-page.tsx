@@ -32,7 +32,6 @@ import { useDashboard } from '../shell';
 import OperationContent from './content';
 const empty: OperationForm = {
   templateVersionId: '',
-  modelId: '',
   facts: '',
   style: '',
   length: '标准',
@@ -120,7 +119,7 @@ export default function OperationsPage() {
     catalogRef = useRef<OperationsCatalog>(undefined);
   const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1);
   const template = catalog?.templates.find((t) => t.scene === scene),
-    model = catalog?.models.find((m) => m.id === form.modelId),
+    model = catalog?.generation,
     limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0);
   const running =
       revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
@@ -155,13 +154,9 @@ export default function OperationsPage() {
     setMobileTab('settings');
     invalidate();
     const t = c.templates.find((t) => t.scene === s);
-    const id = t?.defaultModelId
-      ? (c.models.find((m) => m.id === t.defaultModelId)?.id ?? '')
-      : (c.models[0]?.id ?? '');
     setForm({
       ...empty,
       templateVersionId: t?.versionId ?? '',
-      modelId: id,
       style: t?.defaultStyle ?? '',
       values: topic ? { topic } : {},
       materialIds: [],
@@ -257,11 +252,11 @@ export default function OperationsPage() {
       const token = serial.current;
       try {
         const m = await api<MaterialView>('/materials/' + encodeURIComponent(q.get('material')!)),
-          model = c.models.find((m) => m.maxReferenceImages > 0);
-        if (!model || m.state !== 'READY') throw new Error('没有支持图片的文本模型，或素材不可用');
+          model = c.generation;
+        if (!model || m.state !== 'READY') throw new Error('暂不支持图片分析，或素材不可用');
         if (token === serial.current && alive.current) {
           setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
-          setForm((f) => ({ ...f, modelId: model.id, materialIds: [m.id] }));
+          setForm((f) => ({ ...f, modelId: undefined, materialIds: [m.id] }));
         }
       } catch (e) {
         if (token === serial.current && alive.current) setError(messageOf(e));
@@ -362,7 +357,7 @@ export default function OperationsPage() {
     if (uploading || !template) return;
     void action(async () => {
       if (references.length > limit || references.some((r) => r.available === false))
-        throw new Error('请移除不可用或超出当前模型上限的参考图');
+        throw new Error('请移除不可用或超出本次参考图数量上限的参考图');
       key.current ||= crypto.randomUUID();
       const result = await api<{
         creationId: string;
@@ -374,6 +369,7 @@ export default function OperationsPage() {
         {
           form: {
             ...form,
+            modelId: undefined,
             facts: profile.facts,
             templateVersionId: template.versionId,
             values: Object.fromEntries(
@@ -575,7 +571,7 @@ export default function OperationsPage() {
                         <small>{s.detail}</small>
                         <button
                           className="text-button"
-                          disabled={!t || !catalog.models.length}
+                          disabled={!t || !catalog.generation}
                           onClick={() => {
                             start(s.id);
                             url('scene=' + s.id);
@@ -589,9 +585,7 @@ export default function OperationsPage() {
                   );
                 })}
               </div>
-              {!catalog.models.length && (
-                <p className="panel">暂无可用文本模型，请联系管理员配置渠道、路由与价格。</p>
-              )}
+              {!catalog.generation && <p className="panel">文本服务暂不可用，请稍后重试。</p>}
               <section className="panel operation-nodes">
                 <h2>营销节点</h2>
                 <div>
@@ -865,22 +859,6 @@ export default function OperationsPage() {
                   {more && (
                     <>
                       <label>
-                        生成模型
-                        <select
-                          value={form.modelId}
-                          onChange={(e) => change({ modelId: e.target.value })}
-                        >
-                          <option value="" disabled>
-                            请选择可用模型
-                          </option>
-                          {catalog.models.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
                         文案风格
                         <select
                           value={form.style}
@@ -920,7 +898,7 @@ export default function OperationsPage() {
                 />
               )}
               {references.length > limit && (
-                <p role="alert">参考图超过当前模型上限，请更换模型或移除部分图片。</p>
+                <p role="alert">参考图超过本次数量上限，请移除部分图片。</p>
               )}
               {!work && (
                 <button

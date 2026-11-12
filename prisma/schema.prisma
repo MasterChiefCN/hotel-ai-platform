@@ -166,9 +166,14 @@ model EmailVerification {
 }
 
 model PlatformSettings {
-  id                String    @id @default("default") @db.VarChar(20)
-  initializedAt     DateTime? @db.Timestamptz(3)
-  authPolicyVersion Int       @default(1)
+  id                 String         @id @default("default") @db.VarChar(20)
+  initializedAt      DateTime?      @db.Timestamptz(3)
+  authPolicyVersion  Int            @default(1)
+  generationRevision Int            @default(0)
+  textModelId        String?        @db.Uuid
+  imageModelId       String?        @db.Uuid
+  textModel          PlatformModel? @relation("GlobalTextModel", fields: [textModelId], references: [id], onDelete: Restrict)
+  imageModel         PlatformModel? @relation("GlobalImageModel", fields: [imageModelId], references: [id], onDelete: Restrict)
 }
 
 model Announcement {
@@ -296,14 +301,16 @@ model ProviderModel {
 }
 
 model PlatformModel {
-  id       String              @id @default(uuid()) @db.Uuid
-  slug     String              @unique @db.VarChar(100)
-  name     String              @db.VarChar(120)
-  kind     String              @db.VarChar(40)
-  enabled  Boolean             @default(false)
-  routes   ModelRoute[]
-  prices   ModelPriceVersion[]
-  requests AiRequest[]
+  globalTextSettings  PlatformSettings[]  @relation("GlobalTextModel")
+  globalImageSettings PlatformSettings[]  @relation("GlobalImageModel")
+  id                  String              @id @default(uuid()) @db.Uuid
+  slug                String              @unique @db.VarChar(100)
+  name                String              @db.VarChar(120)
+  kind                String              @db.VarChar(40)
+  enabled             Boolean             @default(false)
+  routes              ModelRoute[]
+  prices              ModelPriceVersion[]
+  requests            AiRequest[]
 }
 
 model ModelRoute {
@@ -911,6 +918,7 @@ model AgentTask {
 }
 
 model AgentRun {
+  modelSnapshot    Json?
   proposals        AgentActionProposal[] @relation("ProposalSource")
   approvedActions  AgentActionProposal[] @relation("ProposalExecution")
   retryStepId      String?               @db.Uuid

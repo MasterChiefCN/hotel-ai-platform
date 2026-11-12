@@ -12,7 +12,6 @@ import {
   type VisualCoverSlot,
   type VisualScene,
 } from '../../../packages/contracts/src/visual-factory';
-import type { GenerationModel } from '../../../packages/contracts/src/generation';
 import { PageHeading } from './ui';
 type Values = Omit<VisualConfig, 'styles'> & { stylesText: string };
 /** 前台墙上的名字永远来自生效版本，而不是版本号最大的那一版。 */
@@ -23,8 +22,7 @@ const editingConfig = (t: AdminVisualTemplate) =>
   t.draft ?? liveVersion(t)?.config ?? t.versions[0]?.config ?? null;
 const displayConfig = visualDisplayConfig;
 export default function VisualFactoryAdmin({ embedded = false }: { embedded?: boolean }) {
-  const [templates, setTemplates] = useState<AdminVisualTemplate[]>([]),
-    [models, setModels] = useState<GenerationModel[]>([]);
+  const [templates, setTemplates] = useState<AdminVisualTemplate[]>([]);
   const [selected, setSelected] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -103,16 +101,12 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
   async function load() {
     const token = ++serial.current;
     try {
-      const [t, m] = await Promise.all([
-        api<AdminVisualTemplate[]>('/admin/visual-factory/templates'),
-        api<GenerationModel[]>('/generations/models'),
-      ]);
+      const t = await api<AdminVisualTemplate[]>('/admin/visual-factory/templates');
       if (token === serial.current) {
         const visible = t.filter(
           (row) => row.scene !== 'free' && !retiredVisualTemplateKeys.includes(row.key),
         );
         setTemplates(visible);
-        setModels(m.filter((m) => m.kind === 'image-generation'));
         setSelected((id) =>
           visible.some((t) => t.id === id)
             ? id
@@ -144,7 +138,7 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
     return {
       ...v,
       category: v.category?.trim() || undefined,
-      defaultModelId: v.defaultModelId ?? null,
+      defaultModelId: null,
       styles: stylesText
         .split(/[\n,，]/)
         .map((s) => s.trim())
@@ -342,7 +336,7 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
         styles={{ body: { maxHeight: '65vh', overflowY: 'auto' } }}
       >
         <p className="settings-note">
-          请填写卡片内容并上传修前、修后示例图。创建后可继续设置风格和模型，再发布启用。
+          请填写卡片内容并上传修前、修后示例图。创建后可继续设置风格，再发布启用。
         </p>
         {error && <Alert type="error" message={error} />}
         <Form
@@ -588,19 +582,6 @@ export default function VisualFactoryAdmin({ embedded = false }: { embedded?: bo
                       rules={[{ required: true }, { max: 30 }]}
                     >
                       <Input maxLength={30} />
-                    </Form.Item>
-                    <Form.Item name="defaultModelId" label="默认图片模型">
-                      <Select
-                        allowClear
-                        placeholder="未指定时使用可用模型"
-                        options={models
-                          .filter(
-                            (m) =>
-                              (current.scene !== 'room' && current.scene !== 'food') ||
-                              m.maxReferenceImages > 0,
-                          )
-                          .map((m) => ({ value: m.id, label: m.name }))}
-                      />
                     </Form.Item>
                   </div>
                 </div>

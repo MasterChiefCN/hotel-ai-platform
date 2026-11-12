@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type { Prisma } from '@prisma/client';
@@ -165,6 +166,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       if (kind === 'text') modelId = m.id;
       else imageId = m.id;
     }
+    await configureTestModels(f.database);
     catalog = (await user.get('/api/v1/operations/templates').expect(200)).body;
   });
   afterAll(async () => {
@@ -175,7 +177,8 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     expect(catalog.templates.map((t) => t.scene).sort()).toEqual(
       operationScenes.map((s) => s.id).sort(),
     );
-    expect(catalog.models.map((m) => m.id)).toEqual([modelId]);
+    expect(catalog.generation?.kind).toBe('text');
+    expect(catalog).not.toHaveProperty('models');
     expect(catalog.nodes).toHaveLength(25);
     expect(catalog.nodes.every((n) => n.date !== null)).toBe(true);
     expect(JSON.stringify(catalog)).not.toContain('只能把');
@@ -184,7 +187,6 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     await user.get('/api/v1/admin/operations/templates').expect(403);
     await user.post('/api/v1/operations/creations').send(input()).expect(403);
     await write(other, '/operations/creations', input(), 402);
-    await write(user, '/operations/creations', input('marketing', { modelId: imageId }), 400);
   });
   it('常用资料按用户保存、加密、版本校验；不影响已提交快照', async () => {
     const saved = (
@@ -205,7 +207,7 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
   });
   it('六场景分别经过真实流式 HTTP 上游，重复提交、重复执行只调用并扣款一次', async () => {
     for (const s of operationScenes) {
-      const body = input(s.id);
+      const body = input(s.id, { modelId: imageId });
       if (s.id === 'marketing') original = body;
       const token = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
       const send = () =>

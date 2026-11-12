@@ -31,6 +31,13 @@ import { defaultImageSizes } from '../../../../../packages/contracts/src/images'
 import { imageSizesSchema } from '../../../../../packages/contracts/src/image-schemas';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
+import { GenerationEngine } from '../../../../../packages/generation/src/engine';
+import { visualReferenceMinimum } from '../../../../../packages/contracts/src/visual-factory';
+import {
+  visualConfigSchema,
+  sceneSchema,
+} from '../../../../../packages/visual-factory/src/templates';
+import { globalModels } from '../../../../../packages/generation/src/settings';
 type Actor = { userId: string; sessionId: string };
 type Tx = Prisma.TransactionClient;
 const version = z.number().int().positive();
@@ -102,6 +109,83 @@ export class ChannelsService {
     @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(OpenAiTransport) private readonly transport: OpenAiTransport,
   ) {}
+  private generationEngine() {
+    return new GenerationEngine(
+      this.infra.database,
+      this.infra.env,
+      this.transport,
+      this.infra.storage,
+    );
+  }
+  async generationSettings() {
+    const s = await this.infra.database.platformSettings.findUniqueOrThrow({
+      where: { id: 'default' },
+    });
+    return {
+      revision: s.generationRevision,
+      textModelId: s.textModelId,
+      imageModelId: s.imageModelId,
+      models: await this.generationEngine().models(),
+    };
+  }
+  async saveGenerationSettings(actor: Actor, input: unknown) {
+    const q = parse(
+      z
+        .object({
+          revision: z.number().int().min(0),
+          textModelId: z.uuid().nullable(),
+          imageModelId: z.uuid().nullable(),
+        })
+        .strict(),
+      input,
+    );
+    await this.infra.database.$transaction(async (tx) => {
+      await this.actor(tx, actor);
+      const current = await tx.platformSettings.findUniqueOrThrow({ where: { id: 'default' } });
+      if (current.generationRevision !== q.revision)
+        throw new ConflictException('全局模型配置已更新，请刷新后重试');
+      const models = await this.generationEngine().models(tx);
+      for (const [id, kind] of [
+        [q.textModelId, 'text'],
+        [q.imageModelId, 'image-generation'],
+      ] as const) {
+        if (!id) continue;
+        const model = models.find((m) => m.id === id && m.kind === kind);
+        if (!model) throw new BadRequestException('请选择已启用且具有有效路由和价格的模型');
+        if (model.maxReferenceImages < 1)
+          throw new BadRequestException('全局模型需要支持图片输入，以覆盖看图分析和改图');
+        if (kind === 'image-generation') {
+          const templates = await tx.visualTemplate.findMany({
+            where: { enabled: true, currentVersionId: { not: null } },
+            include: { currentVersion: true },
+          });
+          for (const t of templates) {
+            const minimum = visualReferenceMinimum(
+              sceneSchema.parse(t.scene),
+              visualConfigSchema.parse(t.currentVersion!.config),
+            );
+            if (model.maxReferenceImages < minimum)
+              throw new BadRequestException('图片模型参考图上限不足以支持已启用的创作用途');
+          }
+        }
+      }
+      const previous = await globalModels(tx);
+      await tx.platformSettings.update({
+        where: { id: 'default' },
+        data: {
+          textModelId: q.textModelId,
+          imageModelId: q.imageModelId,
+          generationRevision: { increment: 1 },
+        },
+      });
+      await this.audit(tx, actor, 'generation.settings-updated', 'PlatformSettings', 'default', {
+        previous,
+        textModelId: q.textModelId,
+        imageModelId: q.imageModelId,
+      });
+    });
+    return this.generationSettings();
+  }
   private async actor(tx: Tx, actor: Actor) {
     // 与平台角色、SMTP 策略变更使用同一锁；上游请求返回后再次确认操作者仍有效。
     await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR UPDATE`;

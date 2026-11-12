@@ -208,8 +208,13 @@ export class AgentRunner {
       return s;
     });
   }
-  extension(run: AgentRun, lease: string, step: AgentStep) {
+  extension(run: AgentRun, lease: string, step: AgentStep, config: AgentConfig) {
     return {
+      modelId: ['generate_image', 'revise_image'].includes(step.name)
+        ? (config.imageModelId ?? undefined)
+        : ((['generate_copy', 'revise_copy'].includes(step.name)
+            ? config.copyModelId
+            : config.plannerModelId) ?? undefined),
       validate: async (tx: Prisma.TransactionClient) => {
         const { current } = await this.p.guard(tx, run, lease);
         if (
@@ -521,7 +526,7 @@ export class AgentRunner {
       if (!s?.requestId) fail('原请求不存在', 404);
       result = await this.p.engine.view(s.requestId, userId);
     } else if (name === 'generate_copy' || name === 'revise_copy') {
-      if (!config.copyModelId) fail('管理员尚未配置文案模型', 409);
+      if (!config.copyModelId) fail('文本服务暂不可用', 409);
       const catalog = await this.p.operations.catalog(),
         memory = await this.p.memory(userId);
       let creationId: string | undefined, body: unknown;
@@ -577,12 +582,12 @@ export class AgentRunner {
         sessionId,
         body,
         creationId,
-        this.extension(run, lease, step),
+        this.extension(run, lease, step, config),
       );
       await this.streamRequest(run, lease, step, r.generation.id);
       return this.finishJob(run, lease, { ...step, requestId: r.generation.id });
     } else if (name === 'generate_image' || name === 'revise_image') {
-      if (!config.imageModelId) fail('管理员尚未配置图片模型', 409);
+      if (!config.imageModelId) fail('图片生成服务暂不可用', 409);
       const catalog = await this.p.visual.catalog(),
         memory = await this.p.memory(userId);
       let body: unknown, creationId: string | undefined;
@@ -649,7 +654,7 @@ export class AgentRunner {
         };
       }
       const r = await this.p.visual.submit(userId, sessionId, body, creationId, {
-        ...this.extension(run, lease, step),
+        ...this.extension(run, lease, step, config),
         context: { facts: memory.facts, preferences: memory.preferences },
         referenceGuidance,
       });
@@ -674,7 +679,7 @@ export class AgentRunner {
         where: { id },
         include: { configVersion: true, task: true },
       }),
-      config = configSchema.parse(run.configVersion.config);
+      config = this.p.runConfig(run, run.configVersion.config);
     let waiting = false,
       waitingReconciliation = false,
       failed = false;
@@ -1047,7 +1052,7 @@ export class AgentRunner {
             },
             false,
             {
-              ...this.extension(run, lease, step),
+              ...this.extension(run, lease, step, config),
               kind: 'text',
               fingerprint: step.id,
               conversation,

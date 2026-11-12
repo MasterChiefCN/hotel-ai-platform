@@ -46,7 +46,7 @@ export const configSchema = z
 export const formSchema = z
   .object({
     templateVersionId: z.uuid(),
-    modelId: z.uuid(),
+    modelId: z.uuid().optional(),
     facts: text(1600),
     style: text(30).min(1),
     length: z.enum(['简短', '标准', '详细']),

@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -170,6 +171,7 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       })
     ).id;
     for (let i = 0; i < 30; i++) imageIds.push((await upload()).body.id);
+    await configureTestModels(f.database);
     catalog = (await user.get('/api/v1/ota/catalog').expect(200)).body;
   }, 120000);
   afterAll(async () => {

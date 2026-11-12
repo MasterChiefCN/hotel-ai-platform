@@ -1,5 +1,9 @@
 # 数据库设计
 
+## 全平台统一模型（2026-11-12）
+
+第45份迁移`202611120003_global_generation_models`为PlatformSettings增加textModelId、imageModelId和非负generationRevision，外键禁止删除在用模型，触发器校验文本/图片种类、阻止在用模型改种类以及改模型不递增revision。AgentRun增加可空modelSnapshot，SQL限定两个UUID/null字段并禁止改写。无新表，仍83张业务表；历史配置、批次、请求、价格、作品与账本不回填。升级先停旧API/Worker，迁移后同步更新两端和服务端，并由管理员明确设置两个全局模型。 统一配置流程见 [渠道与模型](CHANNELS.md#全平台统一模型2026-11-12)。
+
 第44份迁移 `202611120002_agent_action_proposals` 新增 AgentActionProposal，共83张业务表，并扩展 AgentRun 状态 WAITING_APPROVAL（不占活跃名额）。提案绑定同用户任务、来源步骤、批准执行批次及模型价格版本，内容加密保存；SQL约束每对话一份待批准方案、修订递增、价格与归属固定、决定不可逆、执行批次唯一及记录保留。已有记录不改写，API/Worker/用户端需同步更新，见 [主动建议与批准](AGENT.md#主动建议与批准)。
 
 追加第43份迁移 202611120001_agent_structured_memory，AgentMemory 增加可空 encryptedProfile（加密的版本化酒店资料、偏好、确认状态和原有资料参考），SQL拒绝空字符串，仍为82张业务表。原有密文、版本、Logo外键及作品/账务不改写。资料完整性由服务端统一校验，完成状态不能由旧跳过标记代替；所有执行入口及Worker复核。升级需先停止API/Worker，迁移后同步更新，见AGENT.md。

@@ -7,7 +7,6 @@ import {
   Form,
   Input,
   InputNumber,
-  Select,
   Space,
   Switch,
   Table,
@@ -94,12 +93,7 @@ export default function AgentAdmin() {
     setError('');
     try {
       const values = await form.validateFields();
-      const config = {
-        ...values,
-        plannerModelId: values.plannerModelId ?? null,
-        copyModelId: values.copyModelId ?? null,
-        imageModelId: values.imageModelId ?? null,
-      };
+      const config = { ...values, plannerModelId: null, copyModelId: null, imageModelId: null };
       const value = await api<Settings>(
         publish ? '/admin/agent/publish' : '/admin/agent/settings',
         publish ? 'POST' : 'PATCH',
@@ -114,8 +108,6 @@ export default function AgentAdmin() {
       setBusy(false);
     }
   }
-  const modelOptions = (kind: string) =>
-    data?.models.filter((m) => m.kind === kind).map((m) => ({ label: m.name, value: m.id })) ?? [];
   return (
     <>
       {error && <Alert type="error" showIcon message={error} />}{' '}
@@ -138,33 +130,13 @@ export default function AgentAdmin() {
                 }
               >
                 <p className="muted">
-                  规划与生成使用现有渠道、实际用量和积分规则。规划模型需要支持工具调用；启用前请验证所选渠道能力。
+                  规划与生成使用全平台统一配置及原积分规则。文本模型需要支持工具调用和图片输入；启用前请验证渠道能力。
                 </p>
                 <Form form={form} layout="vertical" disabled={busy} initialValues={{}}>
                   <Form.Item name="enabled" label="启用智能助手" valuePropName="checked">
                     <Switch />
                   </Form.Item>
-                  <div className="form-grid">
-                    <Form.Item name="plannerModelId" label="规划模型">
-                      <Select options={modelOptions('text')} placeholder="选择文本模型" />
-                    </Form.Item>
-                    <Form.Item name="copyModelId" label="文案模型">
-                      <Select
-                        options={modelOptions('text')}
-                        allowClear
-                        onClear={() => form.setFieldValue('copyModelId', null)}
-                        placeholder="选择文案模型"
-                      />
-                    </Form.Item>
-                    <Form.Item name="imageModelId" label="图片模型">
-                      <Select
-                        options={modelOptions('image-generation')}
-                        allowClear
-                        onClear={() => form.setFieldValue('imageModelId', null)}
-                        placeholder="选择图片模型"
-                      />
-                    </Form.Item>
-                  </div>
+                  <p>统一使用“渠道与模型”中配置的全平台文本模型和图片模型。</p>
                   <Form.Item name="instructions" label="助手职责与风格" rules={[{ max: 2500 }]}>
                     <Input.TextArea rows={6} maxLength={2500} />
                   </Form.Item>

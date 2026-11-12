@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createHash, randomUUID } from 'node:crypto';
@@ -156,6 +157,7 @@ describe('智能助手联网搜索与按次积分', () => {
       },
     });
     modelId = model.id;
+    await configureTestModels(f.database);
     await write(admin, '/admin/agent/publish', {
       revision: 0,
       config: { ...defaultConfig, enabled: true, plannerModelId: modelId },

@@ -50,12 +50,8 @@ const emptyListing = (): ListingForm => ({
 const blankForm = (catalog: OtaCatalog, scene: OtaScene): OtaForm => {
   const template = catalog.templates.find((t) => t.scene === scene);
   if (!template) throw new Error('此工具已停用');
-  const model =
-    catalog.models.find((m) => m.id === template.config.defaultModelId) ??
-    catalog.models.find((m) => scene !== 'review' || m.maxReferenceImages > 0);
   return {
     templateVersionId: template.versionId,
-    ...(model ? { modelId: model.id } : {}),
     platform: 'ctrip',
     context: '',
     materialIds: [],
@@ -126,7 +122,7 @@ export default function OtaWorkspace() {
     pending = useRef<{ signature: string; key: string } | undefined>(undefined);
   const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1),
     scene = otaScenes.find((s) => s.id === tab),
-    model = catalog?.models.find((m) => m.id === form?.modelId),
+    model = catalog?.generation,
     limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0);
   const running =
       revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
@@ -364,7 +360,7 @@ export default function OtaWorkspace() {
         form.materialIds.length > limit ||
         form.materialIds.some((id) => references[id]?.available === false)
       )
-        throw new Error('请移除不可用或超出当前模型配置的AI参考图');
+        throw new Error('请移除不可用或超出本次数量上限的AI参考图');
       const template = catalog.templates.find((t) => t.scene === tab);
       if (!template) throw new Error('此工具已停用');
       const submitted = { ...form, templateVersionId: template.versionId };
@@ -520,7 +516,7 @@ export default function OtaWorkspace() {
                       ? '暂未开放'
                       : s.id === 'listing'
                         ? '可选AI优化 · 模板排版免费'
-                        : '按实际模型用量计费'}
+                        : '按实际用量计费'}
                     <Icon name="arrow" size={15} />
                   </span>
                 </button>
@@ -685,7 +681,7 @@ export default function OtaWorkspace() {
                         />
                         <button
                           className="text-button"
-                          disabled={!form.modelId}
+                          disabled={!catalog.generation}
                           onClick={() => analyze('title')}
                         >
                           AI优化
@@ -705,7 +701,7 @@ export default function OtaWorkspace() {
                         />
                         <button
                           className="text-button"
-                          disabled={!form.modelId}
+                          disabled={!catalog?.generation}
                           onClick={() => analyze('description')}
                         >
                           AI优化
@@ -786,7 +782,7 @@ export default function OtaWorkspace() {
                               )}
                               <button
                                 className="text-button"
-                                disabled={!form.modelId}
+                                disabled={!catalog?.generation}
                                 onClick={() => analyze(id)}
                               >
                                 AI优化此模块
@@ -818,22 +814,6 @@ export default function OtaWorkspace() {
                     onChange={(e) => setForm({ ...form, context: e.target.value })}
                   />
                 </label>
-                <label>
-                  分析模型
-                  <select
-                    aria-label="分析模型"
-                    value={form.modelId ?? ''}
-                    onChange={(e) => setForm({ ...form, modelId: e.target.value || undefined })}
-                  >
-                    <option value="">请选择文本模型</option>
-                    {catalog.models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                        {m.maxReferenceImages > 0 ? ' · 最多' + m.maxReferenceImages + '张图' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 {tab !== 'listing' &&
                   limit > 0 &&
                   picker(
@@ -850,7 +830,7 @@ export default function OtaWorkspace() {
                         AI看图范围：已选{form.materialIds.length}/{limit}张
                       </summary>
                       <p className="muted">
-                        已勾选照片参与本次AI分析；其余照片只参与排版。支持30张的模型可一次分析全部22张。
+                        已勾选照片参与本次AI分析；其余照片只参与排版。本次可分析的照片数量以上限提示为准。
                       </p>
                       <div className="ota-image-checks">
                         {listingMaterialIds(form.listing).map((id, i) => (
@@ -875,7 +855,7 @@ export default function OtaWorkspace() {
                   )}
                 {form.materialIds.length > limit && (
                   <p role="alert" className="ota-warning">
-                    已选图片超过模型配置上限，请调整AI看图范围或选择容量更大的模型。
+                    已选图片超过本次数量上限，请调整AI看图范围。
                   </p>
                 )}
                 {work && (
@@ -894,7 +874,7 @@ export default function OtaWorkspace() {
                     disabled={
                       busy ||
                       uploading ||
-                      !form.modelId ||
+                      !catalog?.generation ||
                       !!running ||
                       form.materialIds.length > limit
                     }
@@ -943,8 +923,8 @@ export default function OtaWorkspace() {
                 </div>
                 <p className="ota-help">
                   {tab === 'listing'
-                    ? '模板排版不收AI积分，成品占用素材空间；AI优化按模型实际用量计费。'
-                    : '分析按模型实际用量计费，完成后可免费编辑、复制和下载。'}
+                    ? '模板排版不收AI积分，成品占用素材空间；AI优化按实际用量计费。'
+                    : '分析按实际用量计费，完成后可免费编辑、复制和下载。'}
                 </p>
               </fieldset>
             </div>
@@ -999,14 +979,14 @@ export default function OtaWorkspace() {
               {running && (
                 <div className="ota-wait">
                   <Icon name="refresh" />
-                  <p>正在读取模型结果，刷新后可以继续查看原请求。</p>
+                  <p>正在读取分析结果，刷新后可以继续查看原请求。</p>
                   {partial && <p>已收到部分内容，正在整理结果…</p>}
                 </div>
               )}
               {revision?.formatError && (
                 <div className="ota-warning">
                   <p>
-                    结构化结果不可用，原文已保留。可手工整理，或主动重新分析；不会自动重调模型。
+                    结构化结果不可用，原文已保留。可手工整理，或主动重新分析；不会自动重新分析。
                   </p>
                   <details>
                     <summary>查看原文</summary>

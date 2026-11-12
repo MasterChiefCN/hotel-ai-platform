@@ -9,8 +9,19 @@ export interface GenerationModel {
   imageSizes: string[];
   defaultImageSize: string;
 }
+// Public business capabilities contain no model identity or selectable catalog.
+export type GenerationCapabilities = Pick<
+  GenerationModel,
+  'kind' | 'rates' | 'maxReferenceImages' | 'imageSizes' | 'defaultImageSize'
+>;
+export interface GlobalGenerationSettings {
+  revision: number;
+  textModelId: string | null;
+  imageModelId: string | null;
+  models: GenerationModel[];
+}
 export interface GenerationInput {
-  modelId: string;
+  kind: ModelKind;
   prompt: string;
   maxOutputTokens: number;
   size: string;

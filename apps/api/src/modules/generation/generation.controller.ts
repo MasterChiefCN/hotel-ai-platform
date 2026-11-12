@@ -33,7 +33,10 @@ import { BillingError } from '../../../../../packages/billing/src/calendar';
 export class GenerationController {
   constructor(@Inject(GenerationService) private readonly service: GenerationService) {}
   @Get('models') models() {
-    return this.service.engine.models();
+    return Promise.all([
+      this.service.engine.capabilities('text'),
+      this.service.engine.capabilities('image-generation'),
+    ]);
   }
   @Post('references')
   @UseGuards(ReferenceUploadGuard)

@@ -19,6 +19,25 @@ import type { BillingSummary } from '../../packages/contracts/src/billing';
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
 const admin = 'http://127.0.0.1:3001';
+async function setGlobalModels(
+  page: Page,
+  values: { textModelId?: string | null; imageModelId?: string | null },
+) {
+  const current = await (
+    await readApi(page.request, admin + '/api/v1/admin/generation-settings')
+  ).json();
+  const csrf = (await (await readApi(page.request, admin + '/api/v1/auth/csrf')).json()).csrfToken;
+  const response = await page.request.patch(admin + '/api/v1/admin/generation-settings', {
+    headers: { Origin: admin, 'x-csrf-token': csrf },
+    data: {
+      revision: current.revision,
+      textModelId: current.textModelId,
+      imageModelId: current.imageModelId,
+      ...values,
+    },
+  });
+  expect(response.status(), await response.text()).toBe(200);
+}
 let assistantAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 let billingAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 async function expectTextFocus(field: Locator) {
@@ -524,6 +543,8 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.getByLabel('模型协议与能力').focus();
   await page.keyboard.press('ArrowDown');
   await page.getByText('Chat Completions · 文本', { exact: true }).last().click();
+  await page.getByLabel('参考图传输方式').press('ArrowDown');
+  await page.getByText('自动：CDN URL / Base64（JSON）', { exact: true }).last().click();
   await page.getByRole('switch', { name: '启用上游模型', exact: true }).click();
   await page.getByRole('button', { name: '保存模型配置', exact: true }).click();
   await expect(page.getByText('模型能力与状态已保存。', { exact: true })).toBeVisible();
@@ -578,6 +599,14 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('switch', { name: '启用平台模型 酒店文本' }).click();
   await expect(page.getByRole('switch', { name: '启用平台模型 酒店文本' })).toBeChecked();
+  await page.getByRole('tab', { name: '全平台模型', exact: true }).click();
+  const globalText = page.getByRole('combobox', { name: '全平台文本模型', exact: true });
+  await globalText.focus();
+  await globalText.press('ArrowDown');
+  await globalText.press('Enter');
+  await page.getByRole('button', { name: '保存全平台模型', exact: true }).click();
+  await expect(page.getByText('全平台模型已保存，新任务立即生效', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: testInfo.outputPath('channels-models.png'),
@@ -965,6 +994,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await page.getByRole('switch', { name: '启用平台模型 小数回归文本' }).click();
   await expect(page.getByRole('switch', { name: '启用平台模型 小数回归文本' })).toBeChecked();
+  await setGlobalModels(page, { textModelId: model.id });
   const context = await browser.newContext();
   const user = await context.newPage();
   try {
@@ -1063,6 +1093,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
       animations: 'disabled',
     });
   } finally {
+    await setGlobalModels(page, { textModelId: source.id });
     await write(page, admin, `/admin/models/${model.id}`, { enabled: false }, 'PATCH');
     await context.close();
   }
@@ -1092,10 +1123,6 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await readApi(page.request, admin + '/api/v1/admin/channels/' + channels[0].id)
   ).json();
   const original = channel.models.find((m: { upstreamId: string }) => m.upstreamId === 'auto');
-  const source = (await (await readApi(page.request, admin + '/api/v1/admin/models')).json()).find(
-    (m: { kind: string; enabled: boolean; routes: { providerModelId: string }[] }) =>
-      m.kind === 'text' && m.enabled && m.routes.some((r) => r.providerModelId === original.id),
-  );
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } }),
     user = await context.newPage();
   user.setDefaultTimeout(30000);
@@ -1463,7 +1490,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       });
     }
     await user.locator('.ota-nav').getByRole('button', { name: '差评管理', exact: true }).click();
-    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    await expect(user.getByLabel('分析模型', { exact: true })).toHaveCount(0);
     const photo = await sharp({
       create: { width: 800, height: 600, channels: 3, background: '#d5d2c7' },
     })
@@ -1526,7 +1553,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .locator('.ota-nav')
       .getByRole('button', { name: '异常行为报备', exact: true })
       .click();
-    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    await expect(user.getByLabel('分析模型', { exact: true })).toHaveCount(0);
     await user
       .getByLabel('事件经过', { exact: true })
       .fill('凌晨客人在走廊喧哗，值班人员到场劝阻后停止。');
@@ -1582,7 +1609,7 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await photoPicker.getByRole('button', { name: '取消', exact: true }).click();
     await user.getByRole('button', { name: '保存文字与选图', exact: true }).click();
     await expect(user.getByText('已免费保存详情页', { exact: true })).toBeVisible();
-    await user.getByLabel('分析模型', { exact: true }).selectOption(source.id);
+    await expect(user.getByLabel('分析模型', { exact: true })).toHaveCount(0);
     await user.getByRole('button', { name: 'AI整体优化', exact: true }).click();
     await expect(user.locator('.ota-optimized')).toContainText('安然入宿，感受城市温度');
     await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue('安然入宿');
@@ -1691,6 +1718,8 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
       configurationVersion: channel.configurationVersion,
       model: {
         upstreamId: upstreamImage.upstreamId,
+        imageInput: 'auto',
+        maxReferenceImages: 9,
         protocol: 'images_generations',
         capabilities: ['image-generation'],
         enabled: true,
@@ -1706,6 +1735,7 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     enabled: true,
   });
   await write(`/admin/models/${imageModel.id}`, { enabled: true }, 'PATCH');
+  await setGlobalModels(page, { imageModelId: imageModel.id });
   const plans = await (await readApi(page.request, `${admin}/api/v1/billing/plans`)).json();
   const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
   const order = await write('/billing/orders', {
@@ -1763,13 +1793,15 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     );
     await subscriber.getByRole('button', { name: '更多', exact: true }).click();
     await expect(subscriber.locator('.vf-size-options button[aria-pressed]')).toHaveCount(11);
-    // 此时尚未启用参考图；先等表单就绪，不能把加载期间的空 DOM 当成功能禁用。
-    await expect(subscriber.getByLabel('上传参考图', { exact: true })).toHaveCount(0);
+    // 全局图片模型支持参考图，表单就绪后显示上传入口，生成不要求先上传。
+    await expect(subscriber.getByLabel('上传参考图', { exact: true })).toHaveCount(1);
+    await expect(subscriber.getByLabel('生成模型')).toHaveCount(0);
     await subscriber.getByRole('button', { name: /生成图片/ }).click();
     const imageResult = subscriber.getByRole('region', { name: '生成结果' });
     await expect(imageResult.getByText('已完成', { exact: true })).toBeVisible({ timeout: 15000 });
     expect(submitted).toHaveLength(2);
     for (const body of submitted) {
+      expect(body).not.toHaveProperty('modelId');
       expect(body).not.toHaveProperty('maxCredits');
       expect(body).not.toHaveProperty('priceVersionId');
     }
@@ -2298,7 +2330,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
           .evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).naturalWidth > 0)),
       )
       .toBe(true);
-    await expect(subscriber.locator('.vf-card-price').first()).toContainText('积分 起');
+    await expect(subscriber.locator('.vf-card-price').first()).toContainText('积分 / 张');
     await subscriber.screenshot({
       path: testInfo.outputPath('factory-board-1440.png'),
       fullPage: true,
@@ -2756,7 +2788,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeHidden();
   await page.getByRole('button', { name: /自由创作/ }).click();
   await page.getByRole('button', { name: /新建自定义卡片/ }).click();
-  await expect(page.getByLabel('生成模型')).toBeVisible();
+  await expect(page.getByLabel('生成模型')).toHaveCount(0);
   const referenceUpload = page.getByLabel('上传参考图', { exact: true });
   await expect(page.getByRole('button', { name: '上传图片', exact: true })).toBeVisible();
   await expect(referenceUpload).toBeEnabled();
@@ -3896,12 +3928,8 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     },
   });
   expect(price.status()).toBe(201);
-  for (const label of ['规划模型', '文案模型', '图片模型']) {
-    const select = page.getByRole('combobox', { name: label, exact: true });
-    await select.focus();
-    await select.press('ArrowDown');
-    await select.press('Enter');
-  }
+  for (const label of ['规划模型', '文案模型', '图片模型'])
+    await expect(page.getByRole('combobox', { name: label, exact: true })).toHaveCount(0);
   await page.getByLabel('启用智能助手').click();
   await page.getByRole('button', { name: '发布配置', exact: true }).click();
   await expect(page.getByText('助手配置已发布', { exact: true })).toBeVisible();

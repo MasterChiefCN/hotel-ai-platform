@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { GenerationModel, GenerationView } from './generation';
+import type { GenerationCapabilities, GenerationView } from './generation';
 
 export const operationScenes = [
   {
@@ -143,12 +143,12 @@ export function operationNodeRuleLabel(rule: OperationNodeRule | null): string {
 }
 export interface OperationsCatalog {
   templates: OperationTemplate[];
-  models: GenerationModel[];
+  generation: GenerationCapabilities | null;
   nodes: OperationNode[];
 }
 export interface OperationForm {
   templateVersionId: string;
-  modelId: string;
+  modelId?: string;
   facts: string;
   style: string;
   length: string;

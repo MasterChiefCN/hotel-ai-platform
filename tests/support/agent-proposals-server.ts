@@ -1,3 +1,4 @@
+import { configureTestModels } from './global-models';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from './application';
@@ -97,6 +98,7 @@ async function main() {
     });
     models[kind] = model.id;
   }
+  await configureTestModels(fixture.database);
   await write('/admin/agent/publish', {
     revision: 0,
     config: {

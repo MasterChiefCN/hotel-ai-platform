@@ -26,7 +26,6 @@ import {
   type OtaRuleView,
   type OtaRuleConfig,
 } from '../../../packages/contracts/src/ota';
-import type { GenerationModel } from '../../../packages/contracts/src/generation';
 import Announcements, { type AnnouncementDraft } from './announcements';
 import { PageHeading } from './ui';
 type RuleForm = OtaRuleConfig & {
@@ -64,7 +63,6 @@ interface Runs {
 export default function OtaAdmin() {
   const [templates, setTemplates] = useState<AdminOtaTemplate[]>([]),
     [rules, setRules] = useState<OtaRuleView[]>([]),
-    [models, setModels] = useState<GenerationModel[]>([]),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [tab, setTab] = useState('information'),
@@ -83,14 +81,12 @@ export default function OtaAdmin() {
     template = templates.find((t) => t.id === templateId);
   const ruleKind = rule?.kind ?? selectedRuleKind ?? 'APPEAL';
   async function load() {
-    const [t, r, c] = await Promise.all([
+    const [t, r] = await Promise.all([
       api<AdminOtaTemplate[]>('/admin/ota/templates'),
       api<OtaRuleView[]>('/admin/ota/rules'),
-      api<{ models: GenerationModel[] }>('/ota/catalog'),
     ]);
     setTemplates(t);
     setRules(r);
-    setModels(c.models);
   }
   async function action(fn: () => Promise<void>) {
     if (busy) return;
@@ -452,7 +448,7 @@ export default function OtaAdmin() {
                   ))}
                 </Space>
                 <Typography.Paragraph style={{ marginTop: 20 }}>
-                  概览最多4张照片，六个正文模块各最多3张，共22张。AI看图数量以所选文本模型配置为准，平台可配置上限30张；模板排版不调用图片模型。
+                  概览最多4张照片，六个正文模块各最多3张，共22张。AI看图数量以全平台文本模型配置为准，平台可配置上限30张；模板排版不调用图片模型。
                 </Typography.Paragraph>
                 <Button
                   onClick={() => {
@@ -775,13 +771,6 @@ export default function OtaAdmin() {
           </Form.Item>
           <Form.Item label="业务指令" name="prompt" rules={[{ required: true, max: 1800 }]}>
             <Input.TextArea rows={12} maxLength={1800} showCount />
-          </Form.Item>
-          <Form.Item label="默认文本模型" name="defaultModelId">
-            <Select
-              allowClear
-              onClear={() => templateForm.setFieldValue('defaultModelId', null)}
-              options={models.map((m) => ({ value: m.id, label: m.name }))}
-            />
           </Form.Item>
           <Form.Item
             label="可用长图风格"

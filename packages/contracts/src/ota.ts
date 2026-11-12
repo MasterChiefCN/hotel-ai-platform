@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { REFERENCE_MAX_FILES } from './references';
-import type { GenerationModel, GenerationView } from './generation';
+import type { GenerationCapabilities, GenerationView } from './generation';
 
 export const otaScenes = [
   { id: 'review', name: '差评管理', description: '公开回复、申诉建议与证据清单' },
@@ -228,5 +228,5 @@ export interface OtaPage {
 }
 export interface OtaCatalog {
   templates: OtaTemplate[];
-  models: GenerationModel[];
+  generation: GenerationCapabilities | null;
 }

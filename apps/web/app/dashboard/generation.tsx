@@ -5,7 +5,7 @@ import { streamGeneration } from '../../../../packages/client/src/generation';
 import {
   generationStatus,
   generationFailureMessage,
-  type GenerationModel,
+  type GenerationCapabilities,
   type GenerationView,
   type AssetDownloadView,
 } from '../../../../packages/contracts/src/generation';
@@ -20,10 +20,9 @@ import DownloadImageButton from '../download-image-button';
 import { downloadImage } from '../../../../packages/client/src/download';
 export default function Generation({ image = false }: { image?: boolean }) {
   const { summary, refresh } = useDashboard();
-  const [models, setModels] = useState<GenerationModel[]>();
-  const [modelId, setModelId] = useState('');
+  const [models, setModels] = useState<GenerationCapabilities[]>();
   const [prompt, setPrompt] = useState('');
-  const [maxOutputTokens, setMaxOutput] = useState(1024);
+  const maxOutputTokens = 4096;
   const [option, setOption] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -40,11 +39,11 @@ export default function Generation({ image = false }: { image?: boolean }) {
   const key = useRef('');
   const active = useRef(true);
   const prefilled = useRef(false);
-  const model = models?.find((m) => m.id === modelId);
+  const model = models?.[0];
   const options = model?.imageSizes ?? [];
   const chosen = options.includes(option) ? option : 'auto';
   const input = {
-    modelId,
+    kind: image ? 'image-generation' : 'text',
     prompt,
     maxOutputTokens,
     size: chosen ?? 'auto',
@@ -60,12 +59,14 @@ export default function Generation({ image = false }: { image?: boolean }) {
   }
   useEffect(() => {
     active.current = true;
-    api<GenerationModel[]>('/generations/models')
+    api<(GenerationCapabilities | null)[]>('/generations/models')
       .then((items) => {
         if (!active.current) return;
-        const filtered = items.filter((m) => m.kind === (image ? 'image-generation' : 'text'));
+        const filtered = items.filter(
+          (m): m is GenerationCapabilities =>
+            !!m && m.kind === (image ? 'image-generation' : 'text'),
+        );
         setModels(filtered);
-        setModelId(filtered[0]?.id ?? '');
       })
       .catch((e) => setError(messageOf(e)));
     return () => {
@@ -84,10 +85,9 @@ export default function Generation({ image = false }: { image?: boolean }) {
     if (material) {
       const compatible = models.find((m) => m.maxReferenceImages > 0);
       if (!compatible) {
-        setError('当前没有支持图片输入的模型');
+        setError('当前服务暂不支持参考图');
         return;
       }
-      setModelId(compatible.id);
       void api<MaterialView>(`/materials/${encodeURIComponent(material)}`)
         .then((m) => {
           if (m.state !== 'READY') throw new Error('素材不可用');
@@ -181,35 +181,16 @@ export default function Generation({ image = false }: { image?: boolean }) {
         />
       )}
       {!models ? (
-        <Skeleton label="正在加载可用模型" />
+        <Skeleton label="正在加载创作服务" />
       ) : !models.length ? (
         <div className="panel">
-          <h2>暂无可用模型</h2>
-          <p>请联系管理员配置并启用{image ? '图片' : '文本'}模型和积分价格。</p>
+          <h2>创作服务暂不可用</h2>
+          <p>请稍后重试。</p>
         </div>
       ) : (
         <div className="panel generation-form">
           <p>可用积分 {summary?.available ?? '…'}</p>
           {!summary?.subscription && <p className="muted">请先在“订阅与积分”开通订阅套餐。</p>}
-          <label>
-            生成模型
-            <select
-              value={modelId}
-              disabled={busy || uploading}
-              onChange={(e) => {
-                setModelId(e.target.value);
-                setOption('');
-                setReferences([]);
-                invalidate();
-              }}
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <label>
             创作需求
             <textarea
@@ -262,22 +243,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
                 </select>
               </label>
             </>
-          ) : (
-            <label>
-              最多输出 Token
-              <input
-                type="number"
-                min={1}
-                max={4096}
-                value={maxOutputTokens}
-                disabled={busy || uploading}
-                onChange={(e) => {
-                  setMaxOutput(Number(e.target.value));
-                  invalidate();
-                }}
-              />
-            </label>
-          )}
+          ) : null}
           <button
             disabled={busy || uploading || !prompt.trim() || !summary?.subscription}
             onClick={() => void submit()}
@@ -313,12 +279,7 @@ export default function Generation({ image = false }: { image?: boolean }) {
             </p>
           ))}
           {(current.text || partial) && <pre>{current.text || partial}</pre>}
-          {current.usage?.inputTokens && (
-            <p>
-              输入 {current.usage.inputTokens} / 缓存 {current.usage.cachedInputTokens} / 输出{' '}
-              {current.usage.outputTokens} Token
-            </p>
-          )}
+
           {current.assets.map((a) => (
             <button
               key={a.id}

@@ -96,7 +96,7 @@ function templateView(t: OtaTemplate, v: OtaTemplateVersion): TemplateView {
     scene: otaSceneSchema.parse(t.scene),
     versionId: v.id,
     version: v.version,
-    config,
+    config: { ...config, defaultModelId: null },
   };
 }
 export function ruleView(t: OtaRule, v: OtaRuleVersion): PublishedOtaRule {
@@ -143,7 +143,7 @@ export class Ota {
     return rows.map((t) => ruleView(t, t.currentVersion!)).filter(ruleApplicable);
   }
   async catalog(): Promise<OtaCatalog> {
-    const [templates, models] = await Promise.all([
+    const [templates, generation] = await Promise.all([
       this.db.otaTemplate.findMany({
         where: {
           enabled: true,
@@ -153,11 +153,11 @@ export class Ota {
         include: { currentVersion: true },
         orderBy: { scene: 'asc' },
       }),
-      this.engine.models(),
+      this.engine.capabilities('text'),
     ]);
     return {
       templates: templates.map((t) => templateView(t, t.currentVersion!)),
-      models: models.filter((m) => m.kind === 'text'),
+      generation,
     };
   }
   async detail(userId: string, id: string): Promise<OtaCreation> {
@@ -285,11 +285,13 @@ export class Ota {
       otaFail('AI参考图必须来自本次详情页');
   }
   async submit(userId: string, sessionId: string, body: unknown, creationId?: string) {
-    const q = readOta(submitSchema, body),
-      v = await this.db.otaTemplateVersion.findUnique({
-        where: { id: q.form.templateVersionId },
-        include: { template: true },
-      });
+    const q = readOta(submitSchema, body);
+    const legacyForm = { ...q.form };
+    delete q.form.modelId;
+    const v = await this.db.otaTemplateVersion.findUnique({
+      where: { id: q.form.templateVersionId },
+      include: { template: true },
+    });
     if (!v || !otaSceneSchema.safeParse(v.template.scene).success) otaFail('OTA模板不存在', 404);
     const scene = otaSceneSchema.parse(v.template.scene),
       config = otaConfigSchema.parse(v.config);
@@ -312,6 +314,7 @@ export class Ota {
     const id = creationId ?? randomUUID(),
       rid = randomUUID(),
       fingerprint = hash({ creationId: creationId ?? null, ...q });
+    const legacyFingerprint = hash({ creationId: creationId ?? null, ...q, form: legacyForm });
     const allIds = [
       ...new Set([
         ...q.form.materialIds,
@@ -402,8 +405,9 @@ export class Ota {
         if (old) {
           if (old.creation.deletedAt) otaFail('记录已删除', 404);
           if (
-            snapshotSchema.parse(this.decode(old.id, old.encryptedSnapshot)).fingerprint !==
-            fingerprint
+            ![fingerprint, legacyFingerprint].includes(
+              snapshotSchema.parse(this.decode(old.id, old.encryptedSnapshot)).fingerprint,
+            )
           )
             otaFail('同一请求标识的参数不同', 409);
           return old;
@@ -415,7 +419,7 @@ export class Ota {
       });
       return { creationId: result.creationId, revisionId: result.id, generation: null };
     }
-    if (!q.form.modelId) otaFail('请选择可用文本模型');
+
     const prompt = compileOtaPrompt(
       scene,
       config,
@@ -431,7 +435,8 @@ export class Ota {
       userId,
       sessionId,
       {
-        modelId: q.form.modelId,
+        kind: 'text',
+        modelId: legacyForm.modelId,
         prompt,
         materialIds: q.form.materialIds,
         size: 'auto',
@@ -443,6 +448,7 @@ export class Ota {
       {
         kind: 'text',
         fingerprint: 'ota:' + fingerprint,
+        legacyFingerprint: 'ota:' + legacyFingerprint,
         ...(scene !== 'listing' ? { maxPromptChars: 20000 as const } : {}),
         validate,
         attach: async (tx, requestId) => {
@@ -733,13 +739,7 @@ export class Ota {
         });
       } else {
         const config = readOta(otaConfigSchema, t.draft);
-        if (
-          config.defaultModelId &&
-          !(await this.engine.models(tx)).some(
-            (m) => m.id === config.defaultModelId && m.kind === 'text',
-          )
-        )
-          otaFail('默认文本模型不可用', 409);
+
         const last = await tx.otaTemplateVersion.findFirst({
           where: { templateId: id },
           orderBy: { version: 'desc' },

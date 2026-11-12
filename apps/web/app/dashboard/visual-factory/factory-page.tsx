@@ -19,7 +19,6 @@ import {
   type VisualTemplateView,
   type VisualSavedCard,
 } from '../../../../../packages/contracts/src/visual-factory';
-import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { imageSizeLabel } from '../../../../../packages/contracts/src/images';
 import { BrandMark, ErrorNotice, PageHeading, Skeleton, date } from '../../ui';
@@ -31,7 +30,6 @@ import type { OperationBrief } from '../../../../../packages/contracts/src/opera
 
 const blank: VisualForm = {
   templateVersionId: '',
-  modelId: '',
   style: '',
   description: '',
   headline: '',
@@ -40,14 +38,8 @@ const blank: VisualForm = {
   materialIds: [],
   instruction: '',
 };
-/** 卡片价格取可用图片模型里最低的那一档，所以写「起」；显示原字符串，不做小数换算。 */
-function cheapestImageCredits(c?: VisualCatalog) {
-  const priced = (c?.models ?? [])
-    .flatMap((m) => (m.rates.kind === 'image-generation' ? [m.rates.creditsPerImage] : []))
-    .sort((a, b) =>
-      parseCredits(a) < parseCredits(b) ? -1 : parseCredits(a) > parseCredits(b) ? 1 : 0,
-    );
-  return priced[0] ?? '';
+function imageCredits(c?: VisualCatalog) {
+  return c?.generation?.rates.kind === 'image-generation' ? c.generation.rates.creditsPerImage : '';
 }
 /** 每一侧独立回退：后台图 → 内置动作图 → 场景图。 */
 function CoverFrame({ sources, before = false }: { sources: string[]; before?: boolean }) {
@@ -101,7 +93,7 @@ function WallCard({
       <span className="vf-scene-body">
         <strong>{card.name}</strong>
         <span className="muted">{card.description}</span>
-        {!!credits && <span className="vf-card-price">{credits} 积分 起</span>}
+        {!!credits && <span className="vf-card-price">{credits} 积分 / 张</span>}
       </span>
     </button>
   );
@@ -146,7 +138,7 @@ export default function FactoryPage() {
   const template =
     catalog?.templates.find((t) => t.versionId === form.templateVersionId) ??
     (revision?.template.versionId === form.templateVersionId ? revision.template : undefined);
-  const model = catalog?.models.find((m) => m.id === form.modelId);
+  const model = catalog?.generation;
   const sceneCopy = visualScenes.find((s) => s.id === scene);
   const boardCards =
       board && board !== 'free' ? (catalog?.templates ?? []).filter((t) => t.scene === board) : [],
@@ -156,7 +148,7 @@ export default function FactoryPage() {
     shownCards = shownCategory
       ? boardCards.filter((t) => t.category === shownCategory)
       : boardCards,
-    cardCredits = cheapestImageCredits(catalog);
+    cardCredits = imageCredits(catalog);
   const limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0),
     active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
   const readonly = !!work && !refining;
@@ -166,8 +158,7 @@ export default function FactoryPage() {
     !!personalCard &&
     (form.description.trim() !== personalCard.form.description.trim() ||
       form.style !== personalCard.form.style ||
-      form.size !== personalCard.form.size ||
-      form.modelId !== personalCard.form.modelId);
+      form.size !== personalCard.form.size);
   function update(p: Partial<VisualForm>) {
     submitKey.current = '';
     setCardNotice('');
@@ -180,18 +171,12 @@ export default function FactoryPage() {
   function wallUrl(boardId: VisualScene | '', history: boolean) {
     url([boardId && 'board=' + boardId, history && 'history=1'].filter(Boolean).join('&'));
   }
-  function baseForm(t: VisualTemplateView, c: VisualCatalog): VisualForm {
-    const minimum = t.minReferenceImages ?? (t.requiresReference ? 1 : 0);
-    const compatible = c.models.filter((m) => m.maxReferenceImages >= minimum);
-    const modelId = t.defaultModelId
-      ? (compatible.find((m) => m.id === t.defaultModelId)?.id ?? '')
-      : (compatible[0]?.id ?? '');
+  function baseForm(t: VisualTemplateView, _c: VisualCatalog): VisualForm {
     return {
       ...blank,
       materialIds: [],
       templateVersionId: t.versionId,
       style: t.defaultStyle,
-      modelId,
     };
   }
   function start(
@@ -301,7 +286,7 @@ export default function FactoryPage() {
       c,
       {
         ...card.form,
-        modelId: c.models.some((m) => m.id === card.form.modelId) ? card.form.modelId : '',
+        modelId: undefined,
         materialIds: [],
         instruction: '',
       },
@@ -392,12 +377,9 @@ export default function FactoryPage() {
             encodeURIComponent(q.get('idea') ?? '0'),
         );
         const minimum = target.minReferenceImages ?? (target.requiresReference ? 1 : 0);
-        const model = c.models.find(
-          (m) =>
-            (!target.defaultModelId || m.id === target.defaultModelId) &&
-            m.maxReferenceImages >= Math.max(minimum, source.materialIds.length),
-        );
-        if (!model) throw new Error('当前没有兼容这些参考图的图片模型，请先配置模型');
+        const model = c.generation;
+        if (!model || model.maxReferenceImages < Math.max(minimum, source.materialIds.length))
+          throw new Error('图片服务暂不可用或参考图数量超过上限');
         const refs = await Promise.all(
           source.materialIds.map((id) => api<MaterialView>('/materials/' + id)),
         );
@@ -406,7 +388,7 @@ export default function FactoryPage() {
           setReferences(refs.map((m) => ({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' })));
           setForm((f) => ({
             ...f,
-            modelId: model.id,
+            modelId: undefined,
             description: source.description,
             headline: source.title.slice(0, 100),
             materialIds: source.materialIds,
@@ -423,11 +405,11 @@ export default function FactoryPage() {
       try {
         const m = await api<MaterialView>('/materials/' + encodeURIComponent(q.get('material')!));
         if (m.state !== 'READY') throw new Error('素材不可用');
-        const model = c.models.find((m) => m.maxReferenceImages > 0);
-        if (!model) throw new Error('当前没有支持图片输入的模型');
+        const model = c.generation;
+        if (!model) throw new Error('图片服务暂不支持参考图');
         if (version === serial.current) {
           setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
-          setForm((f) => ({ ...f, modelId: model.id, materialIds: [m.id] }));
+          setForm((f) => ({ ...f, modelId: undefined, materialIds: [m.id] }));
         }
       } catch (e) {
         if (version === serial.current) setError(messageOf(e));
@@ -966,7 +948,7 @@ export default function FactoryPage() {
                       保存为我的卡片
                     </button>
                     <p className="vf-field-note">
-                      仅自己可见，保存描述、风格、比例和模型；参考照片每次重新选择。
+                      仅自己可见，保存描述、风格和比例；参考照片每次重新选择。
                     </p>
                   </div>
                 )}
@@ -1126,29 +1108,19 @@ export default function FactoryPage() {
                     </div>
                     <small className="muted">1K · 每次生成 1 张</small>
                   </div>
-                  <label>
-                    生成模型
-                    <select
-                      value={form.modelId}
-                      onChange={(e) => update({ modelId: e.target.value })}
-                    >
-                      <option value="">请选择可用模型</option>
-                      {catalog?.models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
                 </fieldset>
-                {!model && <p className="vf-warning">暂无所选可用模型，请选择或联系管理员配置。</p>}
+                {!model && <p className="vf-warning">图片生成服务暂不可用，请稍后重试。</p>}
                 {references.length > limit && (
-                  <p className="vf-warning">
-                    此模型最多支持 {limit} 张参考图，请调整选图或更换模型。
-                  </p>
+                  <p className="vf-warning">本次最多添加 {limit} 张参考图，请调整选图。</p>
                 )}
                 {references.some((r) => !r.available) && (
                   <p className="vf-warning">有参考素材已删除，请重新选择。</p>
+                )}
+                {!readonly && cardCredits !== '' && (
+                  <p className="muted">图片生成 {cardCredits} 积分 / 张，完成后结算。</p>
+                )}
+                {readonly && revision && (
+                  <p className="muted">本次已结算 {revision.generation.charged} 积分</p>
                 )}
                 {!readonly && (
                   <button

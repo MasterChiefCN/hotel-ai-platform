@@ -1,3 +1,4 @@
+import { globalModels } from '../../generation/src/settings';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentActionProposal, AgentRun, AgentStep, Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import type { AgentActionProposalView, AgentToolName } from '../../contracts/src
 import { creditsString, parseCredits } from '../../contracts/src/credits';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
 import { lockAccount } from '../../billing/src/credits';
-import { configSchema, proposalSchema, submitSchema, type ImageAction } from './config';
+import { proposalSchema, submitSchema, type ImageAction } from './config';
 import { declinesImage } from './image-intent';
 import { omitsHotelLogo } from './image-references';
 import { requireAgentMemory } from './memory';
@@ -47,7 +48,7 @@ export class AgentProposals {
       const original = await tx.agentConfigVersion.findUniqueOrThrow({
         where: { id: run.configVersionId },
       });
-      const config = configSchema.parse(original.config);
+      const config = this.p.runConfig(run, original.config);
       if (
         !current.tools.includes(value.action.tool) ||
         !config.tools.includes(value.action.tool) ||
@@ -60,7 +61,7 @@ export class AgentProposals {
       const model = (await this.p.engine.models(tx)).find(
         (m) => m.id === config.imageModelId && m.kind === 'image-generation',
       );
-      if (!model || model.rates.kind !== 'image-generation') fail('图片模型不可用', 409);
+      if (!model || model.rates.kind !== 'image-generation') fail('图片生成服务暂不可用', 409);
       value.action.args.useHotelLogo =
         !!memory.logoMaterialId &&
         (value.action.args.useHotelLogo ?? true) &&
@@ -106,7 +107,7 @@ export class AgentProposals {
         ]),
       ];
       if (references.length > model.maxReferenceImages)
-        fail('参考图、Logo与基准图超过图片模型上限', 400);
+        fail('参考图、Logo与基准图超过本次数量上限', 400);
       await this.p.engine.references.check(tx, run.userId, references);
       await tx.agentActionProposal.create({
         data: {
@@ -157,14 +158,14 @@ export class AgentProposals {
       return '助手配置已变化，请重新整理方案';
     const model = models.find((m) => m.id === row.modelId && m.kind === 'image-generation');
     if (!model || model.priceVersionId !== row.priceVersionId)
-      return '图片模型或价格已更新，请重新整理方案';
+      return '图片服务或价格已更新，请重新整理方案';
     if (
       data.referenceMaterialIds.length > model.maxReferenceImages ||
       (await db.material.count({
         where: { id: { in: data.referenceMaterialIds }, userId: row.userId, state: 'READY' },
       })) !== data.referenceMaterialIds.length
     )
-      return '参考素材已不可用或超出模型上限，请重新整理方案';
+      return '参考素材已不可用或超出数量上限，请重新整理方案';
     const version = await db.visualTemplateVersion.findUnique({
       where: { id: data.templateVersionId },
       include: { template: true },
@@ -281,6 +282,7 @@ export class AgentProposals {
               taskId,
               sessionId,
               configVersionId: source.configVersionId,
+              modelSnapshot: await globalModels(tx),
               idempotencyKey: q.idempotencyKey,
               payloadHash: createHash('sha256')
                 .update(JSON.stringify({ proposalId, revision: row.revision }))
@@ -431,7 +433,7 @@ export class AgentProposals {
     if (!row) return;
     const request = await tx.aiRequest.findUniqueOrThrow({ where: { id: requestId } });
     if (request.platformModelId !== row.modelId || request.priceVersionId !== row.priceVersionId)
-      fail('图片模型或价格已更新，请重新整理方案', 409);
+      fail('图片服务或价格已更新，请重新整理方案', 409);
   }
   async views(userId: string, taskId: string): Promise<AgentActionProposalView[]> {
     const rows = await this.p.db.agentActionProposal.findMany({

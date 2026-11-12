@@ -1,3 +1,4 @@
+import { globalModels } from '../../generation/src/settings';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type VisualTemplate, type VisualTemplateVersion } from '@prisma/client';
 import { z } from 'zod';
@@ -48,7 +49,7 @@ function templateView(
     description: c.description,
     styles: c.styles,
     defaultStyle: c.defaultStyle,
-    defaultModelId: c.defaultModelId,
+    defaultModelId: null,
   };
   const scene = sceneSchema.parse(t.scene);
   return {
@@ -97,7 +98,7 @@ export class VisualFactory {
     const cover = await this.coverSigner(rows);
     return {
       templates: rows.map((t) => templateView(t, t.currentVersion!, cover(t))),
-      models: (await this.engine.models()).filter((m) => m.kind === 'image-generation'),
+      generation: await this.engine.capabilities('image-generation'),
     };
   }
   /** 卡面图挂在头行、不进版本，所以每次读列表现签；一批卡片只取一次存储配置，返回按行取地址的函数。 */
@@ -299,12 +300,14 @@ export class VisualFactory {
     sessionId: string,
     body: unknown,
     creationId?: string,
-    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'> & {
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach' | 'modelId'> & {
       context: { facts: string; preferences: string[] };
       referenceGuidance?: string;
     },
   ) {
     const q = read(visualSubmitSchema, body);
+    const legacyForm = { ...q.form };
+    delete q.form.modelId;
     if (creationId && q.sourceOperationRevisionId) fail('来源只可在新建创作时设置');
     if (!!creationId !== !!q.parentId) fail('请选择同一创作的基准版本');
     const version = await this.db.visualTemplateVersion.findUnique({
@@ -335,24 +338,27 @@ export class VisualFactory {
     if (prompt.length > 8000) fail('创作要求过长');
     const workId = creationId ?? randomUUID();
     const revisionId = randomUUID();
-    const fingerprint = createHash('sha256')
-      .update(
-        JSON.stringify({
-          ...q.form,
-          parentId: q.parentId ?? null,
-          creationId: creationId ?? null,
-          ...(q.sourceOperationRevisionId
-            ? { sourceOperationRevisionId: q.sourceOperationRevisionId }
-            : {}),
-        }),
-      )
-      .digest('hex');
+    const fingerprintOf = (form: VisualForm) =>
+      createHash('sha256')
+        .update(
+          JSON.stringify({
+            ...form,
+            parentId: q.parentId ?? null,
+            creationId: creationId ?? null,
+            ...(q.sourceOperationRevisionId
+              ? { sourceOperationRevisionId: q.sourceOperationRevisionId }
+              : {}),
+          }),
+        )
+        .digest('hex');
+    const fingerprint = fingerprintOf(q.form);
     let sequence = 1;
     const result = await this.engine.create(
       userId,
       sessionId,
       {
-        modelId: q.form.modelId,
+        kind: 'image-generation',
+        modelId: legacyForm.modelId,
         prompt,
         materialIds: q.form.materialIds,
         size: q.form.size,
@@ -363,7 +369,9 @@ export class VisualFactory {
       false,
       {
         kind: 'image-generation',
+        modelId: agentExtension?.modelId,
         fingerprint,
+        legacyFingerprint: fingerprintOf(legacyForm),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
           if (q.sourceOperationRevisionId) {
@@ -540,6 +548,7 @@ export class VisualFactory {
     if (!q.name) fail('请填写卡片名称');
     if (!q.form.description.trim()) fail('请填写创作描述');
     const id = randomUUID();
+    delete q.form.modelId;
     const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
     const encryptedForm = encryptSecret(
       JSON.stringify(form),
@@ -578,6 +587,7 @@ export class VisualFactory {
       body,
     );
     if (!q.form.description.trim()) fail('请填写创作描述');
+    delete q.form.modelId;
     const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
     const encryptedForm = encryptSecret(
       JSON.stringify(form),
@@ -735,6 +745,17 @@ export class VisualFactory {
         if (!head || head.scene === 'free' || retiredVisualTemplateKeys.includes(head.key))
           fail('模板不存在', 404);
         if (head.revision !== q.revision) fail('模板已变化，请刷新', 409);
+        const validateGlobal = async (value: unknown) => {
+          const selected = await globalModels(tx);
+          if (!selected.imageModelId) return;
+          const model = (await this.engine.models(tx)).find((m) => m.id === selected.imageModelId);
+          const config = visualConfigSchema.parse(value);
+          if (
+            !model ||
+            model.maxReferenceImages < visualReferenceMinimum(sceneSchema.parse(head.scene), config)
+          )
+            fail('全平台图片模型不可用或参考图上限不足，请先调整全平台配置', 409);
+        };
         if (action === 'draft' && 'config' in q) {
           await tx.visualTemplate.update({
             where: { id },
@@ -753,6 +774,12 @@ export class VisualFactory {
             (!head.currentVersionId || !head.coverBeforeKey || !head.coverAfterKey)
           )
             fail('请先上传两张示例图并发布卡片，再启用', 409);
+          if (settings.enabled && head.currentVersionId) {
+            const published = await tx.visualTemplateVersion.findUniqueOrThrow({
+              where: { id: head.currentVersionId },
+            });
+            await validateGlobal(published.config);
+          }
           await tx.visualTemplate.update({
             where: { id },
             data: { enabled: settings.enabled, sort: settings.sort, revision: { increment: 1 } },
@@ -762,17 +789,8 @@ export class VisualFactory {
           if (head.key.startsWith('custom-') && (!head.coverBeforeKey || !head.coverAfterKey))
             fail('请先上传修前和修后示例图，再发布', 409);
           const config = visualConfigSchema.parse(head.draft);
-          if (config.defaultModelId) {
-            const model = (await this.engine.models(tx)).find(
-              (m) => m.id === config.defaultModelId && m.kind === 'image-generation',
-            );
-            if (
-              !model ||
-              model.maxReferenceImages <
-                visualReferenceMinimum(sceneSchema.parse(head.scene), config)
-            )
-              fail('默认模型不可用或不支持参考图', 409);
-          }
+          await validateGlobal(config);
+
           const last = await tx.visualTemplateVersion.findFirst({
             where: { templateId: id },
             orderBy: { version: 'desc' },

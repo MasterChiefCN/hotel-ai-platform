@@ -18,7 +18,7 @@ export async function imageReferences(
   const model = (await p.engine.models()).find(
     (m) => m.id === modelId && m.kind === 'image-generation',
   );
-  if (!model) fail('图片模型不可用', 409);
+  if (!model) fail('图片生成服务暂不可用', 409);
   const logo = useLogo ? logoId : null;
   if (logo && !(await p.db.material.findFirst({ where: { id: logo, userId, state: 'READY' } })))
     fail('酒店 Logo 已删除或不可用，请更换或移除后再生成品牌图片', 409);
@@ -31,7 +31,7 @@ export async function imageReferences(
   ];
   if (materialIds.length > model.maxReferenceImages)
     fail(
-      `此图片模型最多支持 ${model.maxReferenceImages} 张参考图；Logo、基准图各占一张，请减少参考图`,
+      `本次最多添加 ${model.maxReferenceImages} 张参考图；Logo、基准图各占一张，请减少参考图`,
       400,
     );
   const referenceGuidance = [

@@ -9,9 +9,9 @@ import { hotelProfileSchema, creativePreferencesSchema } from '../../contracts/s
 export const configSchema = z
   .object({
     enabled: z.boolean(),
-    plannerModelId: z.uuid().nullable(),
-    copyModelId: z.uuid().nullable(),
-    imageModelId: z.uuid().nullable(),
+    plannerModelId: z.uuid().nullable().default(null),
+    copyModelId: z.uuid().nullable().default(null),
+    imageModelId: z.uuid().nullable().default(null),
     instructions: z.string().trim().max(2500),
     tools: z
       .array(z.enum(agentTools))
@@ -178,6 +178,7 @@ export const boundary = `你是智宿AI智能助手，围绕用户目标主动�
 资料和偏好仅保存用户本轮明确提供的长期信息；假设/客户案例/临时活动/这次的风格不能成为长期记忆。update工具的sourceQuote必须逐字来自本轮用户输入。删除和替换必须是用户的明确要求。一次性指令不覆盖长期资料。
 修改酒店资料中的单个信息使用edit和previousText，只替换唯一匹配的原文，sourceQuote是用户提供的新值。整份replace仅用于用户明确要求替换全部资料。偏好replace可用value指定一项原偏好，其他偏好保留。
 每轮以最新资料为准，已删除资料不能从旧对话、作品或摘要恢复。历史成果的事实仅属于该历史任务。
+面向用户只说明业务过程和结果，不主动展示底层模型、供应商名称或Token参数。
 酒店Logo只使用当前资料中的真实素材。宣传图/海报默认useHotelLogo=true，纯客房/菜品照片默认false；本轮及同一任务中用户明确不加Logo的要求优先。没有Logo时不编造酒店标志。图片工具会按后台模型能力发送Logo参考图，无需重复把Logo ID放进materialIds。修改上一张图或上一份文案时先读取对应成果，不凭历史回复猜测内容。
 修改时必须找到明确成果及版本；只改文案不生成新图。不能确定目标时询问，不猜测。只处理本人可访问的工具结果。
 工具返回等待状态时停止本轮，系统会在结果可用后继续；不能轮询工具。工具失败时说明实际原因，不声称完成。没有生成结果不能声称已制作、已保存或已发布。

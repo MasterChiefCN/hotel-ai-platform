@@ -27,7 +27,7 @@ export const visualConfigSchema = z
 export const visualFormSchema = z
   .object({
     templateVersionId: z.uuid(),
-    modelId: z.uuid(),
+    modelId: z.uuid().optional(),
     style: z.string().trim().min(1).max(30),
     description: z.string().trim().max(2500).default(''),
     headline: z.string().trim().max(100).default(''),
@@ -43,7 +43,7 @@ export const visualFormSchema = z
   .strict();
 // 保存常用描述不发起生成，没有可用模型时也可先保存；正式提交仍使用 visualFormSchema。
 export const visualSavedFormSchema = visualFormSchema.extend({
-  modelId: z.union([z.uuid(), z.literal('')]),
+  modelId: z.union([z.uuid(), z.literal('')]).optional(),
 });
 export const visualSubmitSchema = z
   .object({

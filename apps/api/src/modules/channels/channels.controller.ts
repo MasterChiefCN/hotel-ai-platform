@@ -26,6 +26,15 @@ const actor = (req: AuthRequest) => ({
 @UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
 export class ChannelsController {
   constructor(@Inject(ChannelsService) private readonly channels: ChannelsService) {}
+  @Get('generation-settings') generationSettings() {
+    return this.channels.generationSettings();
+  }
+  @Patch('generation-settings') saveGenerationSettings(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+  ) {
+    return this.channels.saveGenerationSettings(actor(req), body);
+  }
   @Get('channels') list() {
     return this.channels.list();
   }

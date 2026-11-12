@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -77,7 +78,7 @@ describe('零单价和两位小数积分的完整账务链', () => {
         protocol: rates.kind === 'text' ? 'chat_completions' : 'images_generations',
       },
     });
-    return f.database.platformModel.create({
+    const model = await f.database.platformModel.create({
       data: {
         slug: 'decimal-' + randomUUID(),
         name: '小数测试',
@@ -89,8 +90,14 @@ describe('零单价和两位小数积分的完整账务链', () => {
         },
       },
     });
+    return model;
   }
   async function create(client: Client, modelId: string) {
+    const model = await f.database.platformModel.findUniqueOrThrow({ where: { id: modelId } });
+    await configureTestModels(
+      f.database,
+      model.kind === 'text' ? { textModelId: model.id } : { imageModelId: model.id },
+    );
     return (
       await post(client, '/generations', {
         modelId,
@@ -208,6 +215,10 @@ describe('零单价和两位小数积分的完整账务链', () => {
       ).toMatchObject({ billingMode: 'POSTPAID', amount: 0n, settled: 0n });
       expect(await f.database.creditLedger.count({ where: { requestId: r.id } })).toBe(0);
     }
+    await configureTestModels(
+      f.database,
+      paid.kind === 'text' ? { textModelId: paid.id } : { imageModelId: paid.id },
+    );
     await post(
       client,
       '/generations',

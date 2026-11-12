@@ -1,3 +1,4 @@
+import { applyModels, globalModels } from '../../generation/src/settings';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type AgentRun } from '@prisma/client';
 import { z } from 'zod';
@@ -239,12 +240,18 @@ export class AgentPlatform {
   async settings() {
     return this.db.agentSettings.findUnique({ where: { id: 'default' } });
   }
+  runConfig(run: { modelSnapshot: unknown }, value: unknown) {
+    const config = configSchema.parse(value);
+    return run.modelSnapshot ? applyModels(config, run.modelSnapshot) : config;
+  }
   async published(db: Tx | typeof this.db = this.db) {
     const s = await db.agentSettings.findUnique({ where: { id: 'default' } });
     const v = s?.currentVersionId
       ? await db.agentConfigVersion.findUnique({ where: { id: s.currentVersionId } })
       : null;
-    return v ? { id: v.id, config: configSchema.parse(v.config) } : null;
+    return v
+      ? { id: v.id, config: applyModels(configSchema.parse(v.config), await globalModels(db)) }
+      : null;
   }
   async catalog() {
     const [v, models, search] = await Promise.all([
@@ -266,7 +273,6 @@ export class AgentPlatform {
       ready:
         !!v?.config.enabled &&
         models.some((m) => m.id === v.config.plannerModelId && m.kind === 'text'),
-      models,
     };
   }
   async admin() {
@@ -287,6 +293,7 @@ export class AgentPlatform {
       body,
     );
     const models = await this.engine.models();
+    q.config = applyModels(q.config, await globalModels(this.db));
     for (const [id, kind] of [
       [q.config.plannerModelId, 'text'],
       [q.config.copyModelId, 'text'],
@@ -295,7 +302,7 @@ export class AgentPlatform {
       if (id && !models.some((m) => m.id === id && m.kind === kind))
         fail('模型未启用、无路由或价格无效');
     if (publish && q.config.enabled && !q.config.plannerModelId)
-      fail('请先选择支持工具调用的规划模型');
+      fail('请先在渠道与模型设置全平台文本模型，并确认支持工具调用');
     await this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId, true);
       await lockAccount(tx, userId);
@@ -532,6 +539,10 @@ export class AgentPlatform {
             taskId: tid,
             sessionId,
             configVersionId: published.id,
+            modelSnapshot: {
+              textModelId: published.config.plannerModelId,
+              imageModelId: published.config.imageModelId,
+            },
             searchVersionId: search?.version.id,
             idempotencyKey: q.idempotencyKey,
             payloadHash: hash,
@@ -755,7 +766,19 @@ export class AgentPlatform {
     if ((m?.profileRevision ?? 0) !== r.profileRevision || (m?.revision ?? 0) !== r.memoryRevision)
       fail('资料已变化，请补充新要求后继续', 409);
     requireAgentMemory(await this.memory(run.userId, tx));
-    return { run: r, current: s.config };
+    const original = r.modelSnapshot
+      ? null
+      : await tx.agentConfigVersion.findUniqueOrThrow({ where: { id: r.configVersionId } });
+    const models = this.runConfig(r, original?.config ?? s.config);
+    return {
+      run: r,
+      current: {
+        ...s.config,
+        plannerModelId: models.plannerModelId,
+        copyModelId: models.copyModelId,
+        imageModelId: models.imageModelId,
+      },
+    };
   }
   async write<T>(run: AgentRun, lease: string, fn: (tx: Tx) => Promise<T>) {
     return this.db.$transaction(

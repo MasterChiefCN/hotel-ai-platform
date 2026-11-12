@@ -21,7 +21,6 @@ import {
   type OperationConfig,
   type OperationNode,
 } from '../../../packages/contracts/src/operations';
-import type { GenerationModel } from '../../../packages/contracts/src/generation';
 type Values = Omit<OperationConfig, 'styles' | 'sections'> & {
   stylesText: string;
   sectionsText: string;
@@ -29,7 +28,6 @@ type Values = Omit<OperationConfig, 'styles' | 'sections'> & {
 export default function OperationsAdmin() {
   const [templates, setTemplates] = useState<AdminOperationTemplate[]>([]),
     [nodes, setNodes] = useState<OperationNode[]>([]),
-    [models, setModels] = useState<GenerationModel[]>([]),
     [selected, setSelected] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -45,15 +43,13 @@ export default function OperationsAdmin() {
   async function load() {
     const n = ++serial.current;
     try {
-      const [t, m, nodes] = await Promise.all([
+      const [t, nodes] = await Promise.all([
         api<AdminOperationTemplate[]>('/admin/operations/templates'),
-        api<GenerationModel[]>('/generations/models'),
         api<OperationNode[]>('/admin/operations/nodes'),
       ]);
       if (alive.current && n === serial.current) {
         setTemplates(t);
         setNodes(nodes);
-        setModels(m.filter((m) => m.kind === 'text'));
         setSelected((id) => (t.some((t) => t.id === id) ? id : (t[0]?.id ?? '')));
       }
     } catch (e) {
@@ -99,7 +95,7 @@ export default function OperationsAdmin() {
     const { stylesText, sectionsText, ...c } = await form.validateFields();
     return {
       ...c,
-      defaultModelId: c.defaultModelId ?? null,
+      defaultModelId: null,
       styles: stylesText
         .split(/[\n,，]/)
         .map((s) => s.trim())
@@ -263,13 +259,6 @@ export default function OperationsAdmin() {
                     <Input maxLength={30} />
                   </Form.Item>
                 </div>
-                <Form.Item name="defaultModelId" label="默认文本模型">
-                  <Select
-                    allowClear
-                    placeholder="使用可用文本模型"
-                    options={models.map((m) => ({ value: m.id, label: m.name }))}
-                  />
-                </Form.Item>
                 <Space wrap>
                   <Button
                     disabled={busy}

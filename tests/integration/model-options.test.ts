@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -101,6 +102,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       amountMinor: '100',
       reason: '测试收款',
     });
+    await configureTestModels(f.database);
   });
   afterAll(async () => {
     await f?.close();
@@ -157,7 +159,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       imageSizes: ['1824x1024', '1024x1824'],
     });
     const view = (await admin.get('/api/v1/generations/models')).body.find(
-      (m: { id: string }) => m.id === platformId,
+      (m: { kind: string } | null) => m?.kind === 'image-generation',
     );
     expect(view).toMatchObject({
       imageSizes: ['1824x1024', '1024x1824'],
@@ -228,6 +230,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       },
       include: { prices: true },
     });
+    await configureTestModels(f.database, { imageModelId: legacy.id });
     await write(
       '/generations',
       { idempotencyKey: randomUUID(), modelId: legacy.id, prompt: '新请求' },

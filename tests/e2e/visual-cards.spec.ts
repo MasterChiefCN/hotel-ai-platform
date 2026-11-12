@@ -132,7 +132,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await user.route('**/api/v1/visual-factory/templates', async (route) => {
       const response = await route.fetch({ url: api + '/api/v1/visual-factory/templates' });
       const catalog = (await response.json()) as VisualCatalog;
-      await route.fulfill({ response, json: { ...catalog, models: cardModels } });
+      await route.fulfill({ response, json: { ...catalog, generation: cardModels[0] } });
     });
     await manager.goto(admin + '/#visual-factory');
     await expect(manager.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
@@ -368,18 +368,16 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     );
     const updateButton = user.getByRole('button', { name: '更新卡片', exact: true });
     const style = user.getByLabel('画面风格');
-    const model = user.getByLabel('生成模型');
+    await expect(user.getByLabel('生成模型')).toHaveCount(0);
+    await expect(
+      user.getByText('图片生成 1.00 积分 / 张，完成后结算。', { exact: true }),
+    ).toBeVisible();
     const ratio = user.getByRole('button', { name: /^16:9/ });
     for (const edit of [
       {
         name: '风格',
         change: () => style.selectOption('商业摄影'),
         verify: () => expect(style).toHaveValue('商业摄影'),
-      },
-      {
-        name: '模型',
-        change: () => model.selectOption(cardModels[1]!.id),
-        verify: () => expect(model).toHaveValue(cardModels[1]!.id),
       },
       {
         name: '比例',

@@ -47,6 +47,7 @@ function templateView(t: OperationTemplate, v: OperationTemplateVersion) {
     versionId: v.id,
     version: v.version,
     ...config,
+    defaultModelId: null,
   };
 }
 /** Prisma 把 JSON 列的 NULL 读成 DbNull，规则字段统一收成 null 或已校验的规则。 */
@@ -118,13 +119,13 @@ export class Operations {
     );
   }
   async catalog(): Promise<OperationsCatalog> {
-    const [templates, models, nodes] = await Promise.all([
+    const [templates, generation, nodes] = await Promise.all([
       this.db.operationTemplate.findMany({
         where: { enabled: true, currentVersionId: { not: null } },
         include: { currentVersion: true },
         orderBy: [{ sort: 'asc' }, { scene: 'asc' }],
       }),
-      this.engine.models(),
+      this.engine.capabilities('text'),
       this.db.operationNode.findMany({
         where: { enabled: true },
         orderBy: [{ sort: 'asc' }, { id: 'asc' }],
@@ -132,7 +133,7 @@ export class Operations {
     ]);
     return {
       templates: templates.map((t) => templateView(t, t.currentVersion!)),
-      models: models.filter((m) => m.kind === 'text'),
+      generation,
       nodes: nodes.map(nodeView),
     };
   }
@@ -340,9 +341,11 @@ export class Operations {
     sessionId: string,
     body: unknown,
     creationId?: string,
-    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach'>,
+    agentExtension?: Pick<GenerationExtension, 'validate' | 'attach' | 'modelId'>,
   ) {
     const q = read(submitSchema, body);
+    const legacyForm = { ...q.form };
+    delete q.form.modelId;
     if (
       !!creationId !== !!q.parentId ||
       (!creationId && q.action !== 'generate') ||
@@ -381,12 +384,26 @@ export class Operations {
     if (prompt.length > 8000) fail('资料与需求过长，请适当精简');
     const id = creationId ?? randomUUID(),
       rid = randomUUID();
+    const fingerprintOf = (form: typeof q.form) =>
+      createHash('sha256')
+        .update(
+          JSON.stringify({
+            purpose: 'operations',
+            form,
+            creationId: creationId ?? null,
+            parentId: q.parentId ?? null,
+            action: q.action,
+            instruction: q.instruction,
+          }),
+        )
+        .digest('hex');
     let sequence = 1;
     const result = await this.engine.create(
       userId,
       sessionId,
       {
-        modelId: q.form.modelId,
+        kind: 'text',
+        modelId: legacyForm.modelId,
         prompt,
         materialIds: q.form.materialIds,
         size: 'auto',
@@ -397,18 +414,9 @@ export class Operations {
       false,
       {
         kind: 'text',
-        fingerprint: createHash('sha256')
-          .update(
-            JSON.stringify({
-              purpose: 'operations',
-              form: q.form,
-              creationId: creationId ?? null,
-              parentId: q.parentId ?? null,
-              action: q.action,
-              instruction: q.instruction,
-            }),
-          )
-          .digest('hex'),
+        modelId: agentExtension?.modelId,
+        fingerprint: fingerprintOf(q.form),
+        legacyFingerprint: fingerprintOf(legacyForm),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
           const occupied = await tx.operationRevision.findUnique({
@@ -661,13 +669,7 @@ export class Operations {
       } else {
         if (!t.draft) fail('请先保存草稿', 409);
         const config = configSchema.parse(t.draft);
-        if (
-          config.defaultModelId &&
-          !(await this.engine.models(tx)).some(
-            (m) => m.id === config.defaultModelId && m.kind === 'text',
-          )
-        )
-          fail('默认文本模型不可用', 409);
+
         const last = await tx.operationTemplateVersion.findFirst({
           where: { templateId: id },
           orderBy: { version: 'desc' },

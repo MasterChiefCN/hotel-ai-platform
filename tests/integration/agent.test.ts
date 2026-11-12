@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -129,6 +130,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       if (kind === 'text') modelId = m.id;
       else imageId = m.id;
     }
+    await configureTestModels(f.database);
     await write(admin, '/admin/agent/publish', {
       revision: 0,
       config: {
@@ -215,7 +217,49 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       materialIds: [],
     };
     task = (await write(user, '/agent/tasks', body)).body;
+    const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: task.runs[0]!.id } });
+    expect(run.modelSnapshot).toEqual({ textModelId: modelId, imageModelId: imageId });
+    await expect(
+      f.database.agentRun.update({
+        where: { id: run.id },
+        data: { modelSnapshot: { textModelId: null, imageModelId: null } },
+      }),
+    ).rejects.toThrow();
+    const sourceModel = await f.database.platformModel.findUniqueOrThrow({
+      where: { id: modelId },
+      include: { routes: true, prices: true },
+    });
+    const nextModel = await f.database.platformModel.create({
+      data: {
+        slug: 'agent-global-switch',
+        name: '切换后的统一文本模型',
+        kind: 'text',
+        enabled: true,
+        routes: {
+          create: { providerModelId: sourceModel.routes[0]!.providerModelId, enabled: true },
+        },
+        prices: {
+          create: {
+            version: 1,
+            effectiveAt: new Date(Date.now() - 1000),
+            creditRates: sourceModel.prices[0]!.creditRates!,
+          },
+        },
+      },
+    });
+    await configureTestModels(f.database, { textModelId: nextModel.id });
+    expect((await a.platform.published())?.config.plannerModelId).toBe(nextModel.id);
+    await configureTestModels(f.database, { textModelId: null });
     await settle(task.id);
+    const steps = await f.database.agentStep.findMany({
+      where: { runId: run.id, requestId: { not: null } },
+    });
+    const requests = await f.database.aiRequest.findMany({
+      where: { id: { in: steps.map((s) => s.requestId!) } },
+    });
+    expect(requests.filter((r) => r.platformModelId === modelId).length).toBeGreaterThan(0);
+    expect(requests.some((r) => r.platformModelId === nextModel.id)).toBe(false);
+    await configureTestModels(f.database, { textModelId: modelId });
     expect(task.runs[0]!.status, JSON.stringify(task.runs)).toBe('SUCCEEDED');
     expect(task.artifacts, JSON.stringify(task.runs)).toHaveLength(2);
     expect(task.artifacts.some((v) => v.operation)).toBe(true);
@@ -1158,6 +1202,22 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
           data: { status: 'PENDING', decisionKey: null },
         }),
       ).rejects.toThrow();
+    });
+    it('全局图片配置变化使未批准建议失效，批准不触发生图', async () => {
+      const t = await suggest(),
+        p = t.proposals[0]!;
+      const before = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
+      await configureTestModels(f.database, { imageModelId: null });
+      expect((await a.platform.detail(userId, t.id)).proposals[0]!.status).toBe('STALE');
+      await write(
+        user,
+        '/agent/tasks/' + t.id + '/proposals/' + p.id + '/approve',
+        { revision: p.revision, idempotencyKey: randomUUID() },
+        'post',
+        409,
+      );
+      expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(before);
+      await configureTestModels(f.database, { imageModelId: imageId });
     });
     it('酒店资料变化使提案失效；模型调价后批准或派发均不能沿用旧价格生成', async () => {
       const t = await suggest(),

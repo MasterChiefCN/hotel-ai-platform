@@ -33,12 +33,15 @@ import {
   type AgentConversation,
 } from '../../providers/src/agent-protocol';
 
+import { globalModels } from './settings';
 type Tx = Prisma.TransactionClient;
 // Internal product extension: runs inside the same authorized account transaction.
 // HTTP callers cannot supply hooks or override the locked route/price/settlement.
 export interface GenerationExtension {
   kind: 'text' | 'image-generation';
+  modelId?: string; // Trusted internal AgentRun snapshot only. Never accepted as an HTTP hook.
   fingerprint: string;
+  legacyFingerprint?: string;
   maxPromptChars?: 20000;
   conversation?: AgentConversation;
   validate(tx: Tx): Promise<void>;
@@ -80,6 +83,8 @@ const chunkSchema = z.object({
 });
 const createSchema = generationInput
   .extend({
+    modelId: z.uuid().optional(),
+    kind: z.enum(['text', 'image-generation']).optional(),
     idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
     materialIds: z
       .array(z.uuid())
@@ -126,7 +131,7 @@ export class GenerationEngine {
   ) {
     const count = input.referenceIds?.length ?? 0;
     if (count && (model.imageInput === 'none' || count > model.maxReferenceImages))
-      invalid('此模型未开启图片输入或超出参考图数量上限');
+      invalid('当前服务暂不支持图片输入，或参考图数量超过上限');
   }
   private imageSize(
     model: { imageSizes: string[]; defaultImageSize: string },
@@ -135,7 +140,7 @@ export class GenerationEngine {
   ) {
     if (kind !== 'image-generation') return input.size;
     if (input.size !== 'auto' && !model.imageSizes.includes(input.size))
-      invalid('此模型不支持所选的 1K 图片比例');
+      invalid('当前服务不支持所选图片比例，请重新选择');
     return input.size;
   }
   async authorize(tx: Tx, userId: string, sessionId: string, admin = false) {
@@ -190,10 +195,10 @@ export class GenerationEngine {
       },
     });
     if (!model || !model.prices[0] || !model.routes[0])
-      invalid('模型尚未启用或没有有效价格和路由', 409);
+      invalid('创作服务暂不可用，请稍后重试', 409);
     const rates = creditRatesSchema.parse(model.prices[0].creditRates);
     if (rates.kind === 'image-generation' && rates.schemaVersion !== 2)
-      invalid('请联系管理员保存按张计费的图片单价', 409);
+      invalid('图片生成服务暂不可用，请稍后重试', 409);
     const upstream = model.routes[0].providerModel;
     if (
       rates.kind !== model.kind ||
@@ -201,7 +206,7 @@ export class GenerationEngine {
       !Array.isArray(upstream.capabilities) ||
       !upstream.capabilities.includes(model.kind)
     )
-      invalid('模型能力配置不匹配', 409);
+      invalid('创作服务配置异常，请联系管理员', 409);
     return { model, rates, price: model.prices[0], route: model.routes[0] };
   }
   async models(db: Tx | PrismaClient = this.db): Promise<GenerationModel[]> {
@@ -233,6 +238,14 @@ export class GenerationEngine {
     }
     return result;
   }
+  async capabilities(kind: 'text' | 'image-generation') {
+    const configured = await globalModels(this.db);
+    const id = kind === 'text' ? configured.textModelId : configured.imageModelId;
+    const selected = (await this.models()).find((m) => m.id === id && m.kind === kind);
+    if (!selected) return null;
+    const { rates, maxReferenceImages, imageSizes, defaultImageSize } = selected;
+    return { kind, rates, maxReferenceImages, imageSizes, defaultImageSize };
+  }
   async create(
     userId: string,
     sessionId: string,
@@ -244,7 +257,20 @@ export class GenerationEngine {
       extension?.maxPromptChars === 20000 ? extendedPromptCreateSchema : createSchema
     ).safeParse(body);
     if (!parsed.success) invalid('生成参数无效');
-    const { idempotencyKey, materialIds, ...input } = parsed.data;
+    const { idempotencyKey, materialIds, kind: requestedKind, ...rawInput } = parsed.data;
+    const legacyKind = rawInput.modelId
+      ? (
+          await this.db.platformModel.findUnique({
+            where: { id: rawInput.modelId },
+            select: { kind: true },
+          })
+        )?.kind
+      : null;
+    const kind =
+      extension?.kind ??
+      requestedKind ??
+      (legacyKind === 'image-generation' ? 'image-generation' : 'text');
+    const input = { ...rawInput, modelId: rawInput.modelId ?? '' };
     const conversation = extension?.conversation
       ? conversationSchema.parse(extension.conversation)
       : undefined;
@@ -255,12 +281,30 @@ export class GenerationEngine {
       .update(
         JSON.stringify({
           ...input,
+          modelId: undefined,
+          kind,
           admin,
           ...(extension ? { context: extension.fingerprint } : {}),
           ...(conversation ? { conversation } : {}),
         }),
       )
       .digest('hex');
+    // Existing releases hashed the explicit model and original business form.
+    // Accept only that exact old payload when recovering a committed request.
+    const legacyPayloadHash = rawInput.modelId
+      ? createHash('sha256')
+          .update(
+            JSON.stringify({
+              ...input,
+              admin,
+              ...(extension
+                ? { context: extension.legacyFingerprint ?? extension.fingerprint }
+                : {}),
+              ...(conversation ? { conversation } : {}),
+            }),
+          )
+          .digest('hex')
+      : null;
     const prior = await this.db.aiRequest.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
     });
@@ -273,7 +317,8 @@ export class GenerationEngine {
           where: { userId_idempotencyKey: { userId, idempotencyKey } },
         });
         if (existing) {
-          if (existing.payloadHash !== payloadHash) invalid('同一幂等标识的参数不同', 409);
+          if (existing.payloadHash !== payloadHash && existing.payloadHash !== legacyPayloadHash)
+            invalid('同一幂等标识的参数不同', 409);
           return existing.id;
         }
         if (extension) await extension.validate(tx);
@@ -288,10 +333,20 @@ export class GenerationEngine {
             where: { userId, createdAt: { gt: new Date(now.getTime() - 3600000) } },
           })) >= 60
         )
-          invalid('每小时最多创建六十次模型请求，请稍后继续', 429);
-        const { model, price, route, rates } = await this.model(tx, input.modelId);
+          invalid('每小时最多创建六十次生成请求，请稍后继续', 429);
+        const configured = await globalModels(tx);
+        const modelId =
+          extension?.modelId ??
+          (kind === 'text' ? configured.textModelId : configured.imageModelId);
+        if (!modelId)
+          invalid(
+            kind === 'text' ? '文本服务暂不可用，请稍后重试' : '图片生成服务暂不可用，请稍后重试',
+            409,
+          );
+        input.modelId = modelId;
+        const { model, price, route, rates } = await this.model(tx, modelId);
         if (!isFree(rates, input)) await this.available(tx, userId, now);
-        if (extension && model.kind !== extension.kind) invalid('所选模型与创作用途不匹配');
+        if (extension && model.kind !== extension.kind) invalid('创作服务与当前用途不匹配');
         this.referenceCapability(route.providerModel, input);
         await this.references.check(tx, userId, input.referenceIds);
         const size = this.imageSize(route.providerModel, input, model.kind);
@@ -389,7 +444,7 @@ export class GenerationEngine {
     });
     return {
       id: r.id,
-      modelName: r.platformModel.name,
+      modelName: r.platformModel.kind === 'text' ? '文本创作' : '图片创作',
       kind: r.platformModel.kind,
       status: r.status,
       errorCode: r.errorCode,
@@ -571,7 +626,7 @@ export class GenerationEngine {
           },
           include: { providerModel: { include: { provider: true } } },
         });
-        if (!route) invalid('渠道或模型已停用', 409);
+        if (!route) invalid('创作服务已停用', 409);
         const snapshot = attempt.routeSnapshot as Record<string, Prisma.JsonValue> | null;
         if (snapshot?.configurationVersion !== route.providerModel.provider.configurationVersion)
           invalid('渠道配置已变化，请重新提交', 409);

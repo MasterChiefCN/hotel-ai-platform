@@ -1,4 +1,3 @@
-import type { GenerationModel } from './generation';
 import type { OperationRevision } from './operations';
 import type { VisualRevisionView } from './visual-factory';
 import type { AgentMemoryDetails } from './agent-memory';
@@ -130,5 +129,4 @@ export interface AgentCatalog {
   searchEnabled: boolean;
   plannerReferenceLimit: number;
   imageReferenceLimit: number | null;
-  models: GenerationModel[];
 }

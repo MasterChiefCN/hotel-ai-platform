@@ -1,4 +1,4 @@
-import type { GenerationModel, GenerationView } from './generation';
+import type { GenerationCapabilities, GenerationView } from './generation';
 
 export const visualScenes = [
   {
@@ -82,11 +82,11 @@ export function visualFreeTemplate(templates: readonly VisualTemplateView[]) {
 }
 export interface VisualCatalog {
   templates: VisualTemplateView[];
-  models: GenerationModel[];
+  generation: GenerationCapabilities | null;
 }
 export interface VisualForm {
   templateVersionId: string;
-  modelId: string;
+  modelId?: string;
   style: string;
   description: string;
   headline: string;

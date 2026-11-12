@@ -1,3 +1,4 @@
+import { configureTestModels } from '../support/global-models';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
@@ -163,6 +164,7 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
         imageUpstream = model.id;
       }
     }
+    await configureTestModels(f.database);
   });
   afterEach(() => vi.restoreAllMocks());
   afterAll(async () => {

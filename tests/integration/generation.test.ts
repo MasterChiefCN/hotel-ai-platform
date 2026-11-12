@@ -1,7 +1,8 @@
+import { configureTestModels } from '../support/global-models';
 import { parseCredits, creditsString } from '../../packages/contracts/src/credits';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
 import { testUpstream, fixturePng } from '../support/upstream';
 import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
@@ -168,6 +169,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       if (kind === 'text') textId = model.id;
       else imageId = model.id;
     }
+    await configureTestModels(f.database);
   });
   afterAll(async () => {
     await f?.close();
@@ -185,6 +187,166 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const models = (await user.get('/api/v1/generations/models').expect(200)).body;
     expect(models).toHaveLength(2);
     expect(JSON.stringify(models)).not.toContain(upstream.state.key);
+  });
+  it('全局配置保护角色、版本、模型能力，用户不能指定其他模型，换配置后原请求保持幂等', async () => {
+    const path = '/api/v1/admin/generation-settings';
+    const headers = async (agent: Agent) => ({
+      Origin: 'http://localhost:3000',
+      'x-csrf-token': (await agent.get('/api/v1/auth/csrf')).body.csrfToken,
+    });
+    const get = async () => (await admin.get(path).expect(200)).body;
+    const patch = async (body: object, status = 200) => {
+      const h = await headers(admin);
+      return (await admin.patch(path).set(h).send(body).expect(status)).body;
+    };
+    await user.get(path).expect(403);
+    const h = await headers(user);
+    await user.patch(path).set(h).send({}).expect(403);
+    const initial = await get();
+    await patch({ revision: initial.revision, textModelId: imageId, imageModelId: textId }, 400);
+    await patch(
+      { revision: initial.revision - 1, textModelId: textId, imageModelId: imageId },
+      409,
+    );
+    await patch({ revision: initial.revision, textModelId: textId, imageModelId: imageId }, 400); // fixture initially lacks image input
+    const originals = await f.database.providerModel.findMany({ where: { providerId } });
+    await f.database.providerModel.updateMany({
+      where: { providerId },
+      data: { imageInput: 'auto', maxReferenceImages: 30 },
+    });
+    const configured = await patch({
+      revision: initial.revision,
+      textModelId: textId,
+      imageModelId: imageId,
+    });
+    expect(configured.revision).toBe(initial.revision + 1);
+    const capabilities = (await user.get('/api/v1/generations/models').expect(200)).body;
+    for (const value of capabilities) {
+      expect(value).not.toHaveProperty('id');
+      expect(value).not.toHaveProperty('name');
+      expect(value).not.toHaveProperty('priceVersionId');
+    }
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+    });
+    const oldInput = {
+      modelId: textId,
+      prompt: '旧版本已保存请求',
+      maxOutputTokens: 64,
+      size: 'auto',
+      quality: 'auto',
+      referenceIds: [],
+    };
+    const legacyKey = randomUUID();
+    const oldPrice = await f.database.modelPriceVersion.findFirstOrThrow({
+      where: { platformModelId: textId },
+    });
+    const stored = await f.database.aiRequest.create({
+      data: {
+        userId,
+        platformModelId: textId,
+        priceVersionId: oldPrice.id,
+        idempotencyKey: legacyKey,
+        payloadHash: createHash('sha256')
+          .update(JSON.stringify({ ...oldInput, admin: false }))
+          .digest('hex'),
+        status: 'FAILED',
+        completedAt: new Date(),
+        failureHandledAt: new Date(),
+      },
+    });
+    expect(
+      (await engine.create(userId, session.id, { ...oldInput, idempotencyKey: legacyKey })).id,
+    ).toBe(stored.id);
+    await expect(
+      engine.create(userId, session.id, {
+        ...oldInput,
+        prompt: '修改后的内容',
+        idempotencyKey: legacyKey,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const body = {
+      kind: 'text',
+      prompt: '全局模型切换测试',
+      maxOutputTokens: 64,
+      idempotencyKey: randomUUID(),
+    };
+    const old = await engine.create(userId, session.id, body);
+    const original = await f.database.platformModel.findUniqueOrThrow({
+      where: { id: textId },
+      include: { routes: true, prices: true },
+    });
+    const alternative = await f.database.platformModel.create({
+      data: {
+        slug: 'global-text-alternative',
+        name: '全局替换模型',
+        kind: 'text',
+        enabled: true,
+        routes: { create: { providerModelId: original.routes[0]!.providerModelId, enabled: true } },
+        prices: {
+          create: {
+            version: 1,
+            effectiveAt: new Date(Date.now() - 1000),
+            creditRates: original.prices[0]!.creditRates!,
+          },
+        },
+      },
+    });
+    const next = await patch({
+      revision: configured.revision,
+      textModelId: alternative.id,
+      imageModelId: imageId,
+    });
+    expect((await engine.create(userId, session.id, body)).id).toBe(old.id);
+    const fresh = await engine.create(userId, session.id, {
+      ...body,
+      modelId: textId,
+      idempotencyKey: randomUUID(),
+    });
+    expect(
+      (await f.database.aiRequest.findUniqueOrThrow({ where: { id: old.id } })).platformModelId,
+    ).toBe(textId);
+    expect(
+      (await f.database.aiRequest.findUniqueOrThrow({ where: { id: fresh.id } })).platformModelId,
+    ).toBe(alternative.id);
+    await engine.execute(old.id);
+    await engine.execute(fresh.id);
+    const stopped = await patch({ revision: next.revision, textModelId: null, imageModelId: null });
+    expect((await engine.create(userId, session.id, body)).id).toBe(old.id);
+    const count = await f.database.aiRequest.count();
+    await expect(
+      engine.create(userId, session.id, { ...body, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await f.database.aiRequest.count()).toBe(count);
+    // SQL constraints also protect writes that do not pass through the API.
+    await expect(
+      f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: { textModelId: imageId, generationRevision: { increment: 1 } },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: { textModelId: textId },
+      }),
+    ).rejects.toThrow();
+    await patch({ revision: stopped.revision, textModelId: textId, imageModelId: imageId });
+    await expect(
+      f.database.platformModel.update({
+        where: { id: textId },
+        data: { kind: 'image-generation' },
+      }),
+    ).rejects.toThrow();
+    for (const value of originals)
+      await f.database.providerModel.update({
+        where: { id: value.id },
+        data: { imageInput: value.imageInput, maxReferenceImages: value.maxReferenceImages },
+      });
+    const audit = await f.database.auditLog.findFirst({
+      where: { action: 'generation.settings-updated' },
+    });
+    expect(audit).not.toBeNull();
   });
   it('文本 SSE 成功，缓存不重复收费、用量快照不可变、结果加密及跨用户拒绝', async () => {
     const before = (await user.get('/api/v1/billing/summary')).body;

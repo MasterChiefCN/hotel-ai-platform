@@ -92,7 +92,7 @@ export default function ReferencePicker({
     const queue = Array.from(files);
     const selected = replaceSingle && maximum === 1 ? [] : open ? draft : value;
     if (selected.length + files.length > maximum) {
-      setError(`此模型最多支持 ${maximum} 张参考图`);
+      setError(`本次最多添加 ${maximum} 张参考图`);
       return;
     }
     lock.current = true;
@@ -139,7 +139,7 @@ export default function ReferencePicker({
         setError('');
         return;
       }
-      setError(`此模型最多支持 ${maximum} 张参考图`);
+      setError(`本次最多添加 ${maximum} 张参考图`);
       return;
     }
     setError('');
