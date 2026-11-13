@@ -42,6 +42,7 @@ export function ArtifactCard({
   return (
     <article className="agent-artifact" data-artifact-id={artifact.id}>
       <button
+        type="button"
         className="agent-artifact-card"
         onClick={() => onOpen(artifact.id)}
         aria-label={'预览：' + artifactName(artifact)}
@@ -53,18 +54,20 @@ export function ArtifactCard({
             referrerPolicy="no-referrer"
           />
         ) : (
-          <span className="agent-artifact-symbol">
-            {artifact.visual ? <BrandMark size={28} /> : <Icon name="document" />}
+          <span className="agent-artifact-symbol" data-kind={artifact.visual ? 'visual' : 'copy'}>
+            {artifact.visual ? <BrandMark size={26} /> : <Icon name="document" size={20} />}
           </span>
         )}
-        <span>
+        <span className="agent-artifact-meta">
           <strong>{artifactName(artifact)}</strong>
           <small>
             {artifact.operation ? '文案' : artifact.visual ? '图片' : '成果不可用'}
             {artifactSequence(artifact) > 0 && ' · V' + artifactSequence(artifact)}
           </small>
         </span>
-        <Icon name="external" size={15} />
+        <span className="agent-artifact-open" aria-hidden="true">
+          <Icon name="arrow" size={14} />
+        </span>
       </button>
     </article>
   );
@@ -98,57 +101,62 @@ export default function ArtifactPreview({
     <section className="agent-preview" aria-label="创作成果">
       <header className="agent-preview-heading">
         <h2>
-          <Icon name="panel" size={18} />
+          <Icon name="panel" size={17} />
           创作成果
         </h2>
-        <button className="icon-button" onClick={onClose} aria-label="收起成果">
-          <Icon name="close" size={18} />
+        <button type="button" className="icon-button" onClick={onClose} aria-label="收起成果">
+          <Icon name="close" size={17} />
         </button>
       </header>
       {!selected ? (
-        <p className="agent-preview-empty">成果将在生成后显示在这里。</p>
+        <div className="agent-preview-empty">
+          <BrandMark size={40} />
+          <p>成果将在生成后显示在这里。</p>
+        </div>
       ) : (
         <>
-          <div className="agent-preview-selector">
-            <label>
-              选择成果
-              <select
-                value={artifactKey(selected)}
-                onChange={(e) => {
-                  const next = groups.find((g) => artifactKey(g[0]!) === e.target.value)?.[0];
-                  if (next) onSelect(next.id);
-                }}
-              >
-                {groups.map((g) => (
-                  <option key={artifactKey(g[0]!)} value={artifactKey(g[0]!)}>
-                    {artifactName(g[0]!)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="agent-preview-meta">
-            <span>
-              {selected.operation?.template.name ??
-                selected.visual?.template.name ??
-                '原创作已删除'}
-            </span>
-            {versions.length > 0 && artifactSequence(selected) > 0 && (
+          <div className="agent-preview-controls">
+            <div className="agent-preview-selector">
               <label>
-                版本
+                选择成果
                 <select
-                  aria-label="成果版本"
-                  value={selected.id}
-                  onChange={(e) => onSelect(e.target.value)}
+                  value={artifactKey(selected)}
+                  onChange={(e) => {
+                    const next = groups.find((g) => artifactKey(g[0]!) === e.target.value)?.[0];
+                    if (next) onSelect(next.id);
+                  }}
                 >
-                  {versions.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      V{artifactSequence(a)}
+                  {groups.map((g) => (
+                    <option key={artifactKey(g[0]!)} value={artifactKey(g[0]!)}>
+                      {artifactName(g[0]!)}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
+            </div>
+            <div className="agent-preview-meta">
+              <span className="agent-preview-template">
+                {selected.operation?.template.name ??
+                  selected.visual?.template.name ??
+                  '原创作已删除'}
+              </span>
+              {versions.length > 0 && artifactSequence(selected) > 0 && (
+                <label>
+                  版本
+                  <select
+                    aria-label="成果版本"
+                    value={selected.id}
+                    onChange={(e) => onSelect(e.target.value)}
+                  >
+                    {versions.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        V{artifactSequence(a)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
           </div>
           <div className="agent-preview-content" key={selected.id}>
             {selected.operation ? (
@@ -167,20 +175,24 @@ export default function ArtifactPreview({
               </article>
             ) : selected.visual ? (
               <div className="agent-image-preview">
-                {selected.visual.thumbnailUrl ? (
-                  <img
-                    src={selected.visual.thumbnailUrl}
-                    alt="生成图片预览"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="material-placeholder">
-                    <BrandMark size={56} />
-                    <p className="muted">图片已删除或暂不可用</p>
-                  </div>
-                )}
-                <h3>{selected.visual.template.name}</h3>
-                <p className="muted">V{selected.visual.sequence}</p>
+                <div className="agent-image-mat">
+                  {selected.visual.thumbnailUrl ? (
+                    <img
+                      src={selected.visual.thumbnailUrl}
+                      alt="生成图片预览"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="material-placeholder">
+                      <BrandMark size={56} />
+                      <p className="muted">图片已删除或暂不可用</p>
+                    </div>
+                  )}
+                </div>
+                <div className="agent-image-caption">
+                  <h3>{selected.visual.template.name}</h3>
+                  <span>V{selected.visual.sequence}</span>
+                </div>
               </div>
             ) : (
               <p className="muted">原创作已删除</p>
@@ -188,11 +200,12 @@ export default function ArtifactPreview({
           </div>
           {(selected.operation || selected.visual) && (
             <footer className="agent-preview-actions">
-              <button className="primary" onClick={() => onAdjust(selected)}>
+              <button type="button" className="primary" onClick={() => onAdjust(selected)}>
                 {selected.operation ? '调整此文案' : '调整此图片'}
               </button>
               {selected.operation ? (
                 <button
+                  type="button"
                   className="outline"
                   onClick={() =>
                     onCopy(

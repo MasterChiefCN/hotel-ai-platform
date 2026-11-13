@@ -15,7 +15,7 @@ import {
   type AgentTaskView,
   type AgentActionProposalView,
 } from '../../../../../packages/contracts/src/agent';
-import { ErrorNotice, Skeleton, date, Icon } from '../../ui';
+import { ErrorNotice, Skeleton, date, Icon, BrandMark } from '../../ui';
 import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
@@ -79,25 +79,26 @@ function Execution({ run }: { run: Run }) {
         ? (labels[current.name] ?? '处理任务')
         : (agentStates[run.status] ?? '等待处理');
   return (
-    <details className="agent-execution">
+    <details className="agent-execution" data-status={run.status}>
       <summary>
         <span className={'agent-run-dot ' + run.status} />
-        <span>{summary}</span>
+        <span className="agent-execution-label">{summary}</span>
         <small>{run.steps.length ? run.steps.length + ' 个步骤' : '任务状态'}</small>
+        <Icon name="down" size={14} className="agent-execution-chevron" />
       </summary>
       <ol className="agent-steps">
         {run.steps.map((s) => (
-          <li key={s.id}>
+          <li key={s.id} data-step-status={s.status}>
             <span className={'agent-step-mark ' + s.status}>
               {s.status === 'SUCCEEDED' ? (
-                <Icon name="check" size={14} />
+                <Icon name="check" size={13} />
               ) : s.status === 'FAILED' ? (
                 '!'
               ) : (
                 '·'
               )}
             </span>
-            <span>
+            <span className="agent-step-text">
               {labels[s.name] ?? '处理任务'}
               <small>
                 {s.status === 'SUCCEEDED'
@@ -594,6 +595,7 @@ export default function AgentWorkspace() {
       <div className="agent-history-heading">
         <h2>历史对话</h2>
         <button
+          type="button"
           className="icon-button"
           onClick={() => void loadHistory(page)}
           aria-label="刷新对话记录"
@@ -601,10 +603,15 @@ export default function AgentWorkspace() {
           <Icon name="refresh" size={16} />
         </button>
       </div>
-      <button className="agent-new-task" disabled={busy || uploading} onClick={() => navigate()}>
-        <Icon name="edit" size={18} />
+      <button
+        type="button"
+        className="agent-new-task"
+        disabled={busy || uploading}
+        onClick={() => navigate()}
+      >
+        <Icon name="edit" size={16} />
         新建对话
-        <Icon name="plus" size={16} />
+        <Icon name="plus" size={15} />
       </button>
       <div className="agent-task-list">
         {historyError ? (
@@ -616,6 +623,7 @@ export default function AgentWorkspace() {
         ) : (
           history.items.map((t) => (
             <button
+              type="button"
               key={t.id}
               className={'agent-history-item' + (t.id === taskId ? ' selected' : '')}
               disabled={busy || uploading}
@@ -623,7 +631,7 @@ export default function AgentWorkspace() {
               aria-current={t.id === taskId ? 'true' : undefined}
               title={t.title + ' · ' + (agentStates[t.status] ?? t.status)}
             >
-              <span>{t.title}</span>
+              <span className="agent-history-title">{t.title}</span>
               <span
                 className={'agent-history-dot ' + t.status}
                 aria-label={agentStates[t.status] ?? t.status}
@@ -635,6 +643,7 @@ export default function AgentWorkspace() {
       {history && history.total > 12 && (
         <div className="agent-history-pagination">
           <button
+            type="button"
             className="icon-button"
             disabled={page === 1}
             onClick={() => setPage(page - 1)}
@@ -644,6 +653,7 @@ export default function AgentWorkspace() {
           </button>
           <span>第 {page} 页</span>
           <button
+            type="button"
             className="icon-button"
             disabled={page * 12 >= history.total}
             onClick={() => setPage(page + 1)}
@@ -668,6 +678,12 @@ export default function AgentWorkspace() {
     />
   );
   const knownRuns = new Set(task?.runs.map((r) => r.id));
+  const hotelProfile = memory?.hotelProfile;
+  const hotelType = hotelProfile?.type === '其他' ? hotelProfile.customType : hotelProfile?.type;
+  const hotelMeta = [hotelProfile?.city, hotelProfile?.district, hotelType]
+    .filter(Boolean)
+    .join(' · ');
+  const recentItems = (history?.items ?? []).slice(0, 3);
   return (
     <section
       ref={root}
@@ -680,89 +696,106 @@ export default function AgentWorkspace() {
     >
       <header className="agent-topbar">
         <div className="agent-toolbar-actions">
-          <button className="outline" disabled={busy || uploading} onClick={() => navigate()}>
-            <Icon name="edit" size={16} />
+          <button
+            type="button"
+            className="agent-toolbar-btn"
+            disabled={busy || uploading}
+            onClick={() => navigate()}
+          >
+            <Icon name="edit" size={15} />
             新建对话
           </button>
           <button
-            className="outline"
+            type="button"
+            className="agent-toolbar-btn"
             aria-expanded={historyOpen}
             onClick={() => {
               setPanel(false);
               setHistoryOpen(true);
             }}
           >
-            <Icon name="history" size={16} />
+            <Icon name="history" size={15} />
             历史对话
           </button>
         </div>
-        <button
-          className="text-button agent-memory-trigger"
-          aria-label="酒店资料与偏好"
-          onClick={() => setEditor(true)}
-          disabled={!memory}
-        >
-          <Icon name="document" size={17} />
-          酒店资料与偏好
-          {memory && (
-            <span className="agent-memory-state">
-              {memory.readiness === 'READY' ? '已启用' : '待完善'}
-            </span>
-          )}
-        </button>
-      </header>
-      {taskId && (
-        <div className="agent-conversation-heading">
+        {taskId && (
           <div className="agent-heading">
             <h1 title={task?.title}>{task?.title ?? '智能助手'}</h1>
-            <span className="agent-task-status">
+            <span className="agent-task-status" data-status={run?.status ?? ''}>
+              <span className="agent-status-dot" aria-hidden="true" />
               {task ? (agentStates[run?.status ?? ''] ?? '等待处理') : '智宿AI'}
             </span>
           </div>
-          <div className="agent-top-actions">
-            {task && (
-              <>
-                <button
-                  className="text-button agent-results-trigger"
-                  aria-label="成果"
-                  aria-expanded={panel}
-                  onClick={() => {
-                    setHistoryOpen(false);
-                    setPanel(!panel);
-                  }}
-                >
-                  <Icon name="panel" size={17} />
-                  成果<span>{groups.length}</span>
-                </button>
-                <details className="agent-task-menu">
-                  <summary aria-label="对话设置">
-                    <Icon name="more" />
-                  </summary>
-                  <div>
-                    <button
-                      disabled={busy || uploading}
-                      onClick={(e) => {
-                        e.currentTarget.closest('details')?.removeAttribute('open');
-                        setTitle(task.title);
-                        setRename(true);
-                      }}
-                    >
-                      重命名对话
-                    </button>
-                    <button
-                      className="danger"
-                      disabled={busy || uploading}
-                      onClick={() => void change('delete')}
-                    >
-                      删除对话
-                    </button>
-                  </div>
-                </details>
-              </>
+        )}
+        <div className="agent-topbar-right">
+          {taskId && task && (
+            <div className="agent-top-actions">
+              <button
+                type="button"
+                className={'agent-results-trigger' + (panel ? ' active' : '')}
+                aria-label="成果"
+                aria-expanded={panel}
+                onClick={() => {
+                  setHistoryOpen(false);
+                  setPanel(!panel);
+                }}
+              >
+                <Icon name="panel" size={15} />
+                成果<span>{groups.length}</span>
+              </button>
+              <details className="agent-task-menu">
+                <summary aria-label="对话设置">
+                  <Icon name="more" size={16} />
+                </summary>
+                <div>
+                  <button
+                    type="button"
+                    disabled={busy || uploading}
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open');
+                      setTitle(task.title);
+                      setRename(true);
+                    }}
+                  >
+                    重命名对话
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={busy || uploading}
+                    onClick={() => void change('delete')}
+                  >
+                    删除对话
+                  </button>
+                </div>
+              </details>
+            </div>
+          )}
+          <button
+            type="button"
+            className="agent-memory-trigger"
+            aria-label="酒店资料与偏好"
+            onClick={() => setEditor(true)}
+            disabled={!memory}
+          >
+            <Icon name="document" size={15} />
+            <span className="agent-memory-name">
+              {memory?.readiness === 'READY' && hotelProfile?.name
+                ? hotelProfile.name
+                : '酒店资料与偏好'}
+            </span>
+            {memory && (
+              <span
+                className="agent-memory-state"
+                data-ready={memory.readiness === 'READY' ? 'true' : 'false'}
+              >
+                <span className="agent-memory-dot" aria-hidden="true" />
+                {memory.readiness === 'READY' ? '已启用' : '待完善'}
+              </span>
             )}
-          </div>
+          </button>
         </div>
-      )}
+      </header>
       <div className="agent-workspace">
         <div className="agent-conversation">
           <div
@@ -788,12 +821,21 @@ export default function AgentWorkspace() {
                 <Skeleton label="正在读取对话" />
               ) : !taskId ? (
                 <div className="agent-welcome">
-                  <span className="agent-welcome-mark">
-                    <Icon name="bulb" size={28} />
-                  </span>
-                  <p>你好，{user.displayName ?? user.username}</p>
+                  <div className="agent-welcome-pill">
+                    <span className="agent-welcome-mark" aria-hidden="true">
+                      <BrandMark size={18} />
+                    </span>
+                    <span>你好，{user.displayName ?? user.username}</span>
+                    {memory?.readiness === 'READY' && hotelProfile?.name && (
+                      <span className="agent-welcome-hotel" aria-hidden="true">
+                        {hotelProfile.name}
+                      </span>
+                    )}
+                  </div>
                   <h2>今天，为酒店创造些什么？</h2>
-                  <p>从一个想法，到文案、方案和配图。</p>
+                  <p className="agent-welcome-sub">
+                    整合酒店档案、联网情报与视觉创作，从一句需求直接产出可执行方案与成图。
+                  </p>
                 </div>
               ) : (
                 task && (
@@ -820,8 +862,13 @@ export default function AgentWorkspace() {
                             </div>
                           ))}
                         <div className="agent-assistant-label">
-                          <Icon name="bulb" size={19} />
-                          智宿AI
+                          <span className="agent-assistant-avatar" aria-hidden="true">
+                            <BrandMark size={14} />
+                          </span>
+                          <span>智宿AI</span>
+                          <span className="agent-assistant-role" aria-hidden="true">
+                            酒店运营顾问
+                          </span>
                         </div>
                         <Execution run={r} />
                         {task.messages
@@ -829,13 +876,16 @@ export default function AgentWorkspace() {
                           .map((m) => (
                             <div className="agent-message assistant" key={m.id}>
                               <RichText text={m.content} sources={task.sources} />
-                              <button
-                                className="icon-button agent-copy-message"
-                                aria-label="复制回复"
-                                onClick={() => void copy(m.content)}
-                              >
-                                <Icon name="copy" size={15} />
-                              </button>
+                              <div className="agent-message-actions">
+                                <button
+                                  type="button"
+                                  className="icon-button agent-copy-message"
+                                  aria-label="复制回复"
+                                  onClick={() => void copy(m.content)}
+                                >
+                                  <Icon name="copy" size={14} />
+                                </button>
+                              </div>
                             </div>
                           ))}
                         {r.errorCode && <p className="agent-info">{statusMessage(r.errorCode)}</p>}
@@ -862,7 +912,8 @@ export default function AgentWorkspace() {
                         {['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
                           r.steps.some((s) => s.status === 'FAILED' && s.requestId) && (
                             <button
-                              className="outline button"
+                              type="button"
+                              className="outline button agent-retry-btn"
                               disabled={busy || uploading || running}
                               onClick={() => void retryRun(r)}
                             >
@@ -920,6 +971,7 @@ export default function AgentWorkspace() {
           </div>
           {unseen && task && (
             <button
+              type="button"
               className="agent-jump-latest outline"
               onClick={() => {
                 follow.current = true;
@@ -951,6 +1003,7 @@ export default function AgentWorkspace() {
                   {selectedTarget.operation?.sequence ?? selectedTarget.visual?.sequence}
                 </span>
                 <button
+                  type="button"
                   className="icon-button"
                   onClick={() => setTarget('')}
                   aria-label="取消调整目标"
@@ -959,81 +1012,87 @@ export default function AgentWorkspace() {
                 </button>
               </div>
             )}
-            <div className="agent-composer">
-              <label className="sr-only" htmlFor="agent-message">
-                创作需求
-              </label>
-              <textarea
-                ref={input}
-                id="agent-message"
-                rows={2}
-                maxLength={limits?.textInputChars ?? undefined}
-                placeholder={task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing &&
-                    e.keyCode !== 229
-                  ) {
-                    e.preventDefault();
-                    void submit();
+            <div className="agent-composer-shell">
+              <div className="agent-composer">
+                <label className="sr-only" htmlFor="agent-message">
+                  创作需求
+                </label>
+                <textarea
+                  ref={input}
+                  id="agent-message"
+                  rows={2}
+                  maxLength={limits?.textInputChars ?? undefined}
+                  placeholder={
+                    task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'
                   }
-                }}
-              />
-              <div className="agent-composer-toolbar">
-                <ReferencePicker
-                  composer
-                  value={refs}
-                  onChange={setRefs}
-                  maximum={referenceLimit}
-                  disabled={busy}
-                  onBusyChange={setUploading}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing &&
+                      e.keyCode !== 229
+                    ) {
+                      e.preventDefault();
+                      void submit();
+                    }
+                  }}
                 />
-                {catalog?.searchEnabled && (
-                  <label className={'agent-search-toggle' + (webSearch ? ' selected' : '')}>
-                    <input
-                      type="checkbox"
-                      checked={webSearch}
-                      onChange={(e) => setWebSearch(e.target.checked)}
-                      disabled={busy}
-                    />
-                    <Icon name="globe" size={15} />
-                    联网搜索
-                  </label>
-                )}
-                <div className="agent-send-actions">
-                  {running && (
-                    <button
-                      className="icon-button agent-stop"
-                      disabled={busy || run?.stopRequested}
-                      onClick={() => void change('stop')}
-                      aria-label={run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
-                      title={run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
-                    >
-                      <Icon name="stop" size={15} />
-                    </button>
+                <div className="agent-composer-toolbar">
+                  <ReferencePicker
+                    composer
+                    value={refs}
+                    onChange={setRefs}
+                    maximum={referenceLimit}
+                    disabled={busy}
+                    onBusyChange={setUploading}
+                  />
+                  {catalog?.searchEnabled && (
+                    <label className={'agent-search-toggle' + (webSearch ? ' selected' : '')}>
+                      <input
+                        type="checkbox"
+                        checked={webSearch}
+                        onChange={(e) => setWebSearch(e.target.checked)}
+                        disabled={busy}
+                      />
+                      <Icon name="globe" size={15} />
+                      联网搜索
+                    </label>
                   )}
-                  {(!running || message.trim()) && (
-                    <button
-                      className="agent-send"
-                      aria-label={running ? '发送补充要求' : task ? '发送' : '开始创作'}
-                      title={running ? '发送补充要求' : '发送'}
-                      disabled={
-                        busy ||
-                        uploading ||
-                        !message.trim() ||
-                        !catalog?.ready ||
-                        memory?.readiness !== 'READY' ||
-                        !!(taskId && !task)
-                      }
-                      onClick={() => void submit()}
-                    >
-                      <Icon name="up" size={19} />
-                    </button>
-                  )}
+                  <div className="agent-send-actions">
+                    {running && (
+                      <button
+                        type="button"
+                        className="icon-button agent-stop"
+                        disabled={busy || run?.stopRequested}
+                        onClick={() => void change('stop')}
+                        aria-label={run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
+                        title={run?.stopRequested ? '正在停止后续步骤' : '停止任务'}
+                      >
+                        <Icon name="stop" size={15} />
+                      </button>
+                    )}
+                    {(!running || message.trim()) && (
+                      <button
+                        type="button"
+                        className="agent-send"
+                        aria-label={running ? '发送补充要求' : task ? '发送' : '开始创作'}
+                        title={running ? '发送补充要求' : '发送'}
+                        disabled={
+                          busy ||
+                          uploading ||
+                          !message.trim() ||
+                          !catalog?.ready ||
+                          memory?.readiness !== 'READY' ||
+                          !!(taskId && !task)
+                        }
+                        onClick={() => void submit()}
+                      >
+                        <Icon name="up" size={18} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1060,36 +1119,169 @@ export default function AgentWorkspace() {
               <>
                 <div className="agent-starters">
                   {[
-                    ['活动策划', '把营销想法变成执行方案', '帮我设计一套酒店周末推广内容。'],
-                    ['内容改写', '适合小红书、社群与短视频', '帮我把下面的文案改得更自然：'],
-                    ['图片创作', '让酒店实景更有吸引力', '帮我结合客房照片制作一张宣传图片。'],
-                  ].map(([name, description, prompt]) => (
+                    [
+                      '活动策划',
+                      '全案策划',
+                      '把营销想法变成可执行推广方案',
+                      '设计一套酒店周末推广内容',
+                      '帮我设计一套酒店周末推广内容。',
+                      'plan',
+                    ],
+                    [
+                      '内容改写',
+                      '社媒润色',
+                      '适配小红书、社群与短视频',
+                      '把现有文案润色得更自然',
+                      '帮我把下面的文案改得更自然：',
+                      'rewrite',
+                    ],
+                    [
+                      '图片创作',
+                      '实景生图',
+                      '结合酒店实景与 Logo 出图',
+                      '制作结合客房照片的宣传图',
+                      '帮我结合客房照片制作一张宣传图片。',
+                      'visual',
+                    ],
+                  ].map(([name, tag, description, previewText, prompt, kind]) => (
                     <button
+                      type="button"
                       className="agent-starter"
+                      data-kind={kind}
                       key={name}
                       onClick={() => {
                         setMessage(prompt!);
                         input.current?.focus();
                       }}
                     >
-                      <Icon name={name === '图片创作' ? 'image' : 'document'} />
+                      <div className="agent-starter-top">
+                        <span className="agent-starter-icon" aria-hidden="true">
+                          <Icon
+                            name={
+                              kind === 'visual' ? 'image' : kind === 'rewrite' ? 'edit' : 'bulb'
+                            }
+                            size={17}
+                          />
+                        </span>
+                        <span className="agent-starter-tag" aria-hidden="true">
+                          {tag}
+                        </span>
+                      </div>
                       <strong>{name}</strong>
                       <small>{description}</small>
-                      <Icon name="external" size={14} />
+                      <span className="agent-starter-footer" aria-hidden="true">
+                        <span>{previewText}</span>
+                        <Icon name="arrow" size={14} />
+                      </span>
                     </button>
                   ))}
                 </div>
-                {memory && memory.readiness !== 'READY' && (
-                  <div className="agent-onboarding">
-                    <div>
-                      <h3>让助手更了解你的酒店</h3>
-                      <p>补充位置、特色与客群，创作时会自动参考。</p>
+                <div className="agent-home-dock">
+                  <section className="agent-dock-card agent-recent-card" aria-label="近期对话">
+                    <div className="agent-dock-head">
+                      <h3>{recentItems.length ? '继续近期对话' : '三步完成酒店创作'}</h3>
+                      {recentItems.length > 0 && (
+                        <button
+                          type="button"
+                          className="agent-dock-link"
+                          disabled={busy || uploading}
+                          onClick={() => {
+                            setPanel(false);
+                            setHistoryOpen(true);
+                          }}
+                        >
+                          全部记录 →
+                        </button>
+                      )}
                     </div>
-                    <button className="text-button" onClick={() => setEditor(true)}>
-                      完善酒店资料
-                    </button>
-                  </div>
-                )}
+                    {recentItems.length ? (
+                      <div className="agent-recent-list">
+                        {recentItems.map((t) => (
+                          <button
+                            type="button"
+                            key={t.id}
+                            className="agent-recent-item"
+                            disabled={busy || uploading}
+                            onClick={() => navigate(t.id)}
+                          >
+                            <span className={'agent-history-dot ' + t.status} aria-hidden="true" />
+                            <span className="agent-recent-title">{t.title}</span>
+                            <small>{date(t.updatedAt)}</small>
+                            <Icon name="arrow" size={13} />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <ol className="agent-workflow-steps">
+                        <li>
+                          <span>01</span>
+                          <div>
+                            <strong>描述目标</strong>
+                            <p>输入运营想法，或附带酒店实景参考图</p>
+                          </div>
+                        </li>
+                        <li>
+                          <span>02</span>
+                          <div>
+                            <strong>审核方案与依据</strong>
+                            <p>自动结合联网热点与酒店档案整理方案</p>
+                          </div>
+                        </li>
+                        <li>
+                          <span>03</span>
+                          <div>
+                            <strong>交付与多轮精修</strong>
+                            <p>一键预览文案/成图并在专业工作台继续调整</p>
+                          </div>
+                        </li>
+                      </ol>
+                    )}
+                  </section>
+                  <section className="agent-dock-card agent-brain-card" aria-label="酒店大脑摘要">
+                    {memory && memory.readiness !== 'READY' ? (
+                      <div className="agent-onboarding">
+                        <div>
+                          <h3>让助手更了解你的酒店</h3>
+                          <p>补充位置、特色与客群，创作时会自动参考。</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => setEditor(true)}
+                        >
+                          完善酒店资料
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="agent-dock-head">
+                          <h3>酒店上下文记忆</h3>
+                          <button
+                            type="button"
+                            className="agent-dock-link"
+                            disabled={!memory}
+                            onClick={() => setEditor(true)}
+                          >
+                            管理资料 →
+                          </button>
+                        </div>
+                        <div className="agent-brain-body">
+                          <strong>{hotelProfile?.name || '酒店资料与创作偏好已启用'}</strong>
+                          {hotelMeta && <p>{hotelMeta}</p>}
+                          <div className="agent-brain-chips">
+                            {hotelProfile?.sellingPoints.slice(0, 3).map((point) => (
+                              <span key={point}>{point}</span>
+                            ))}
+                            {memory?.creativePreferences.tones[0] && (
+                              <span className="tone">{memory.creativePreferences.tones[0]}</span>
+                            )}
+                            {memory?.logoMaterialId && <span className="logo">真实 Logo</span>}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </section>
+                </div>
               </>
             )}
           </div>
