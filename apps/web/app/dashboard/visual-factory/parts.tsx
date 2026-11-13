@@ -297,11 +297,7 @@ export function StudioHeader({
         <div className="vf-title-actions">
           <label>
             创作名称
-            <input
-              value={title}
-              maxLength={120}
-              onChange={(e) => onTitleChange(e.target.value)}
-            />
+            <input value={title} maxLength={120} onChange={(e) => onTitleChange(e.target.value)} />
           </label>
           <button
             type="button"
