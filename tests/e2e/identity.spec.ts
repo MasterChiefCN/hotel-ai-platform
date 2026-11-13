@@ -3666,6 +3666,43 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     ).toBeVisible();
     await user.goto(`${web}/dashboard/operations`);
     await expect(user.locator('.operation-scene')).toHaveCount(6);
+    for (const width of [1440, 1200, 1024, 768, 390, 320]) {
+      await user.setViewportSize({ width, height: 1000 });
+      const layout = await user.locator('.operation-home-grid').evaluate((element) => {
+        const scenes = element.querySelector('.operation-scenes')!;
+        const nodes = element.querySelector('.operation-node-list')!;
+        const rect = scenes.getBoundingClientRect();
+        const nodeRect = nodes.getBoundingClientRect();
+        return {
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          top: Math.abs(rect.top - nodeRect.top),
+          bottom: Math.abs(rect.bottom - nodeRect.bottom),
+          colors: [...scenes.querySelectorAll('.operation-scene')].map((card) => {
+            const style = getComputedStyle(card);
+            const symbol = getComputedStyle(card.querySelector('.operation-scene-symbol')!);
+            return [style.backgroundColor, style.borderColor, symbol.color, symbol.backgroundColor];
+          }),
+          textAligned: [...nodes.querySelectorAll('.operation-node')].every((node) => {
+            const left = node.getBoundingClientRect().left;
+            return [...node.children].every(
+              (child) => Math.abs(child.getBoundingClientRect().left - left) <= 1,
+            );
+          }),
+        };
+      });
+      expect(layout.overflow).toBe(false);
+      expect(layout.textAligned).toBe(true);
+      expect(new Set(layout.colors.map((color) => JSON.stringify(color))).size).toBe(1);
+      if (width > 1100) {
+        expect(layout.top).toBeLessThanOrEqual(1);
+        expect(layout.bottom).toBeLessThanOrEqual(1);
+      }
+      await user.screenshot({
+        path: testInfo.outputPath('operations-home-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    await user.setViewportSize({ width: 1440, height: 1000 });
     await user.getByRole('button', { name: '常用资料', exact: true }).click();
     const profile = user.getByRole('dialog', { name: '常用资料', exact: true });
     await profile
@@ -4135,6 +4172,8 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
       '帮我设计一套酒店周末推广内容。',
     );
+    await expect(user.locator('.agent-composer > small')).toHaveCount(0);
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await user
       .getByLabel('创作需求', { exact: true })
       .dispatchEvent('keydown', { key: 'Enter', isComposing: true });
@@ -4196,7 +4235,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     ]);
     await expect(user.locator('.console-header')).toBeVisible();
     await user.getByLabel('创作需求', { exact: true }).fill('切换页面后仍保留的未发送草稿');
-    await user.getByRole('checkbox', { name: '联网搜索', exact: true }).check();
+    await user.getByRole('checkbox', { name: '联网搜索', exact: true }).uncheck();
     for (const [name, path] of [
       ['概览', ''],
       ['运营策划', '/operations'],
@@ -4211,11 +4250,11 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
       '切换页面后仍保留的未发送草稿',
     );
-    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).not.toBeChecked();
     expect(await navigationGeometry()).toEqual(commonNavigation);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue('');
-    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).not.toBeChecked();
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
       data: [
         { tools: [{ name: 'read_profile', arguments: {} }] },
@@ -4324,7 +4363,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.goto(taskUrl);
     await expect(user.locator('.agent-artifact')).toHaveCount(3);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
-    await user.getByRole('checkbox', { name: '联网搜索', exact: true }).check();
+    await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
       data: [
         { tools: [{ name: 'web_search', arguments: { query: '杭州文旅公开活动' } }] },

@@ -581,11 +581,7 @@ export default function OperationsPage() {
                   {operationScenes.map((s) => {
                     const t = catalog.templates.find((t) => t.scene === s.id);
                     return (
-                      <article
-                        className="panel operation-scene"
-                        data-featured={s.id === 'marketing'}
-                        key={s.id}
-                      >
+                      <article className="panel operation-scene" key={s.id}>
                         <div className="operation-scene-symbol">
                           <Icon
                             name={
@@ -628,7 +624,7 @@ export default function OperationsPage() {
                   <h2>营销节点</h2>
                   <Icon name="bulb" size={18} />
                 </div>
-                <div>
+                <div className="operation-node-list">
                   {rail?.map((n) => (
                     <button
                       disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
@@ -656,7 +652,7 @@ export default function OperationsPage() {
                       url('scene=marketing');
                     }}
                   >
-                    <strong>＋ 自定义活动</strong>
+                    <strong>自定义活动</strong>
                     <small>填写你的主题与活动时间</small>
                   </button>
                 </div>

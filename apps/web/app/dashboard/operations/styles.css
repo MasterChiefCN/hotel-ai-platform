@@ -66,6 +66,7 @@
 }
 .operation-section-title h2 {
   font-size: 17px;
+  line-height: 24px;
 }
 .operation-section-title > span,
 .operation-section-title > svg {
@@ -112,9 +113,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 24px;
-  align-items: start;
+  align-items: stretch;
 }
-.operation-scene-section {
+.operation-scene-section,
+.operation-nodes {
+  display: grid;
+  grid-template-rows: auto 1fr;
   min-width: 0;
 }
 .operation-scenes {
@@ -128,10 +132,6 @@
   gap: 16px;
   padding: 20px;
 }
-.operation-scene[data-featured='true'] {
-  border-color: #c7d5f7;
-  background: #f4f7ff;
-}
 .operation-scene-symbol {
   width: 36px;
   height: 36px;
@@ -140,10 +140,6 @@
   background: var(--soft);
   border-radius: 7px;
   color: var(--muted);
-}
-.operation-scene[data-featured='true'] .operation-scene-symbol {
-  color: var(--accent);
-  background: #e8efff;
 }
 .operation-scene > div:last-child {
   display: flex;
@@ -174,14 +170,9 @@
   justify-content: flex-start;
   font-size: 13px;
 }
-.operation-nodes {
-  min-width: 0;
-}
-.operation-nodes .operation-section-title {
-  margin-bottom: 16px;
-}
-.operation-nodes > div:last-child {
+.operation-node-list {
   display: grid;
+  grid-auto-rows: minmax(min-content, 1fr);
   padding: 4px 20px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -195,6 +186,7 @@
   justify-items: start;
   justify-content: stretch;
   align-items: start;
+  align-content: start;
   gap: 5px;
   text-align: left;
   padding: 16px 0;
@@ -208,12 +200,15 @@
 .operation-node strong {
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .operation-node small,
 .operation-node span {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 .operations-page .operation-node:not(:disabled):hover {
   background: transparent;
@@ -983,9 +978,12 @@
   .operation-home-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .operation-nodes > div:last-child {
+  .operation-node-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0 24px;
+  }
+  .operation-node:nth-child(2) {
+    border-top: 0;
   }
   .operation-workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -1040,8 +1038,11 @@
   .operation-scene-detail {
     font-size: 12px;
   }
-  .operation-nodes > div:last-child {
+  .operation-node-list {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .operation-node:nth-child(2) {
+    border-top: 1px solid var(--line);
   }
   .operation-field-grid {
     grid-template-columns: minmax(0, 1fr);

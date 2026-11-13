@@ -74,7 +74,7 @@ export default function DashboardShell({
   const agentView = useRef<AgentWorkspaceView>({
     taskId: '',
     message: '',
-    webSearch: false,
+    webSearch: true,
     refs: [],
     target: '',
     selectedId: '',

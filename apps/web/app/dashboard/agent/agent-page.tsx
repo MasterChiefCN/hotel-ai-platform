@@ -1,5 +1,5 @@
 'use client';
-import { useGenerationLimits, ContentTextarea } from '../content-limits';
+import { useGenerationLimits } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -206,7 +206,7 @@ export default function AgentWorkspace() {
     setNotice('');
     setMessage('');
     setRefs([]);
-    setWebSearch(false);
+    setWebSearch(true);
     setUnseen(false);
     setHistoryOpen(false);
   }
@@ -963,7 +963,7 @@ export default function AgentWorkspace() {
               <label className="sr-only" htmlFor="agent-message">
                 创作需求
               </label>
-              <ContentTextarea
+              <textarea
                 ref={input}
                 id="agent-message"
                 rows={2}
