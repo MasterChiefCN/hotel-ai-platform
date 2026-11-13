@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import type { OperationOutput } from '../../../../../packages/contracts/src/operations';
+import { Icon } from '../../ui';
 export default function OperationContent({
   output,
   revisionId,
@@ -84,7 +85,12 @@ export default function OperationContent({
             <>
               <div className="operation-section-heading">
                 <h3>{section.heading}</h3>
-                <button className="text-button" onClick={() => onCopy(section.body)}>
+                <button
+                  type="button"
+                  className="operation-copy-btn"
+                  onClick={() => onCopy(section.body)}
+                >
+                  <Icon name="copy" size={13} />
                   复制本段
                 </button>
               </div>
@@ -202,7 +208,7 @@ export default function OperationContent({
         <section className="operation-image-ideas" id={`operation-${revisionId}-images`}>
           <h3>配图建议</h3>
           {output.imageSuggestions.map((s, i) => (
-            <div key={i}>
+            <div className="operation-image-idea" key={i}>
               {editing ? (
                 <textarea
                   aria-label={`配图建议 ${i + 1}`}
@@ -221,6 +227,7 @@ export default function OperationContent({
                 <>
                   <p>{s}</p>
                   <Link
+                    className="operation-image-action"
                     href={`/dashboard/visual-factory?operation=${encodeURIComponent(revisionId)}&idea=${i}`}
                   >
                     去制作配图 →
@@ -233,7 +240,7 @@ export default function OperationContent({
       )}
       {!editing && output.imageSuggestions.length === 0 && (
         <Link
-          className="button outline"
+          className="button outline operation-cover-link"
           href={`/dashboard/visual-factory?operation=${encodeURIComponent(revisionId)}`}
         >
           去视图工厂制作封面 →

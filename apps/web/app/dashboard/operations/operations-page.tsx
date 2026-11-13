@@ -476,65 +476,150 @@ export default function OperationsPage() {
       setNotice('创作记录已删除');
     });
   }
+  const sceneInfo = scene ? operationScenes.find((s) => s.id === scene) : undefined;
   return (
     <section className="operations-page" data-stage={scene ? (work ? 'result' : 'create') : 'home'}>
-      {scene && (
-        <button
-          disabled={busy || uploading}
-          className="text-button operation-back"
-          onClick={() => {
-            serial.current++;
-            setScene(undefined);
-            setWork(undefined);
-            setLoading(false);
-            url('');
-          }}
-        >
-          <Icon name="arrow" size={16} /> 返回运营策划
-        </button>
+      {!scene ? (
+        <PageHeading title="运营策划" description="把酒店卖点，写成可执行的内容与方案。">
+          <div className="operation-heading-controls">
+            <button
+              type="button"
+              className="button outline operation-header-btn"
+              disabled={busy}
+              onClick={() => {
+                setProfileFacts(profile.facts);
+                setProfileOpen(true);
+              }}
+            >
+              <Icon name="document" size={16} />
+              常用资料
+            </button>
+            <div className="operation-segmented-switch" role="tablist" aria-label="运营策划">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'start'}
+                className={tab === 'start' ? 'active' : ''}
+                onClick={() => {
+                  setTab('start');
+                  url('');
+                }}
+              >
+                开始创作
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'history'}
+                className={tab === 'history' ? 'active' : ''}
+                onClick={() => {
+                  setTab('history');
+                  url('history=1');
+                }}
+              >
+                创作记录
+              </button>
+            </div>
+          </div>
+        </PageHeading>
+      ) : (
+        <header className="operation-studio-header">
+          <div className="operation-studio-topbar">
+            <div className="operation-studio-breadcrumbs">
+              <button
+                type="button"
+                disabled={busy || uploading}
+                className="text-link operation-back"
+                onClick={() => {
+                  serial.current++;
+                  setScene(undefined);
+                  setWork(undefined);
+                  setLoading(false);
+                  url('');
+                }}
+              >
+                ← 返回运营策划
+              </button>
+              <span className="operation-crumb-sep" aria-hidden="true">
+                /
+              </span>
+              <span className="operation-crumb-badge">{sceneInfo?.name}</span>
+            </div>
+            <div className="operation-studio-actions">
+              {work && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="text-link"
+                    onClick={() => setRename(true)}
+                  >
+                    重命名创作
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="text-link"
+                    onClick={() => {
+                      start(scene);
+                      url('scene=' + scene);
+                    }}
+                  >
+                    开始新创作
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="text-link operation-delete"
+                    onClick={() => remove(work.id)}
+                  >
+                    删除记录
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="button outline operation-header-btn"
+                disabled={busy}
+                onClick={() => {
+                  setProfileFacts(profile.facts);
+                  setProfileOpen(true);
+                }}
+              >
+                <Icon name="document" size={15} />
+                常用资料
+              </button>
+              <button
+                type="button"
+                className="button outline operation-header-btn"
+                disabled={busy || uploading}
+                onClick={() => {
+                  serial.current++;
+                  setScene(undefined);
+                  setWork(undefined);
+                  setLoading(false);
+                  setTab('history');
+                  url('history=1');
+                }}
+              >
+                <Icon name="history" size={15} />
+                创作记录
+              </button>
+            </div>
+          </div>
+          <div className="operation-studio-heading">
+            <div>
+              <h1>{work?.title ?? sceneInfo!.name}</h1>
+              <p>
+                {work
+                  ? '查看内容，或基于所选版本继续调整。'
+                  : '告诉我们你的需求，把真实卖点变成可以使用的内容。'}
+              </p>
+            </div>
+          </div>
+        </header>
       )}
-      <PageHeading
-        title={
-          work?.title ?? (scene ? operationScenes.find((s) => s.id === scene)!.name : '运营策划')
-        }
-        description={
-          scene
-            ? work
-              ? '查看内容，或基于所选版本继续调整。'
-              : '告诉我们你的需求，把真实卖点变成可以使用的内容。'
-            : '把酒店卖点，写成可执行的内容与方案。'
-        }
-      >
-        <div className="operation-actions">
-          <button
-            className="button outline"
-            disabled={busy}
-            onClick={() => {
-              setProfileFacts(profile.facts);
-              setProfileOpen(true);
-            }}
-          >
-            <Icon name="document" size={16} />
-            常用资料
-          </button>
-          <button
-            className="button outline"
-            disabled={busy || uploading}
-            onClick={() => {
-              serial.current++;
-              setScene(undefined);
-              setWork(undefined);
-              setLoading(false);
-              setTab('history');
-              url('history=1');
-            }}
-          >
-            <Icon name="history" size={16} />
-            创作记录
-          </button>
-        </div>
-      </PageHeading>
-      {error && <ErrorNotice message={error} />}{' '}
+      {error && <ErrorNotice message={error} />}
       {notice && (
         <p role="status" className="operation-notice">
           {notice}
@@ -546,123 +631,133 @@ export default function OperationsPage() {
         <Skeleton label="正在加载创作" />
       ) : !scene ? (
         <>
-          <div className="tabs" role="tablist" aria-label="运营策划">
-            <button
-              role="tab"
-              aria-selected={tab === 'start'}
-              className={tab === 'start' ? 'active' : ''}
-              onClick={() => {
-                setTab('start');
-                url('');
-              }}
-            >
-              开始创作
-            </button>
-            <button
-              role="tab"
-              aria-selected={tab === 'history'}
-              className={tab === 'history' ? 'active' : ''}
-              onClick={() => {
-                setTab('history');
-                url('history=1');
-              }}
-            >
-              最近创作
-            </button>
-          </div>
           {tab === 'start' && (
-            <div className="operation-home-grid">
-              <section className="operation-scene-section" aria-label="创作场景">
-                <div className="operation-section-title">
-                  <h2>今天想创作什么？</h2>
-                  <span>选择场景，直接开始</span>
-                </div>
-                <div className="operation-scenes">
-                  {operationScenes.map((s) => {
-                    const t = catalog.templates.find((t) => t.scene === s.id);
-                    return (
-                      <article className="panel operation-scene" key={s.id}>
-                        <div className="operation-scene-symbol">
-                          <Icon
-                            name={
-                              s.id === 'marketing'
-                                ? 'speaker'
-                                : s.id === 'video'
-                                  ? 'grid'
-                                  : s.id === 'live'
-                                    ? 'chart'
-                                    : s.id === 'private'
-                                      ? 'users'
-                                      : 'document'
-                            }
-                          />
-                        </div>
-                        <div>
-                          <h2>{t?.name ?? s.name}</h2>
-                          <p>{t?.description ?? s.description}</p>
-                          <small className="operation-scene-detail">{s.detail}</small>
-                          <button
-                            className="text-button"
-                            disabled={!t || !catalog.generation}
-                            onClick={() => {
-                              start(s.id);
-                              url('scene=' + s.id);
-                            }}
-                          >
-                            开始创作 →
-                          </button>
-                          {!t && <small>此场景暂未开放</small>}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-                {!catalog.generation && <p className="panel">文本服务暂不可用，请稍后重试。</p>}
-              </section>
-              <section className="operation-nodes">
-                <div className="operation-section-title">
-                  <h2>营销节点</h2>
-                  <Icon name="bulb" size={18} />
-                </div>
-                <div className="operation-node-list">
-                  {rail?.map((n) => (
-                    <button
-                      disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
-                      className="operation-node"
-                      key={n.key}
-                      onClick={() => {
-                        start('marketing', catalog, n.name);
-                        if (n.brief) {
-                          change({ values: { topic: n.name, requirements: n.brief } });
-                          setMore(true);
+            <>
+              {!catalog.generation && (
+                <p className="panel operation-unavailable">文本服务暂不可用，请稍后重试。</p>
+              )}
+              <div className="operation-home-grid">
+                <section className="operation-scene-section" aria-label="创作场景">
+                  <div className="operation-section-title">
+                    <h2>今天想创作什么？</h2>
+                    <span>选择场景，直接开始</span>
+                  </div>
+                  <div className="operation-scenes">
+                    {operationScenes.map((s) => {
+                      const t = catalog.templates.find((t) => t.scene === s.id);
+                      return (
+                        <article className="panel operation-scene" key={s.id}>
+                          <div className="operation-scene-head">
+                            <div className="operation-scene-symbol">
+                              <Icon
+                                size={20}
+                                name={
+                                  s.id === 'marketing'
+                                    ? 'speaker'
+                                    : s.id === 'video'
+                                      ? 'grid'
+                                      : s.id === 'live'
+                                        ? 'chart'
+                                        : s.id === 'private'
+                                          ? 'users'
+                                          : s.id === 'xiaohongshu'
+                                            ? 'edit'
+                                            : 'document'
+                                }
+                              />
+                            </div>
+                          </div>
+                          <div className="operation-scene-body">
+                            <h2>{t?.name ?? s.name}</h2>
+                            <p>{t?.description ?? s.description}</p>
+                            <div className="operation-scene-deliverables">
+                              <small className="operation-scene-detail">{s.detail}</small>
+                            </div>
+                            <div className="operation-scene-footer">
+                              <button
+                                type="button"
+                                className="operation-scene-cta"
+                                disabled={!t || !catalog.generation}
+                                onClick={() => {
+                                  start(s.id);
+                                  url('scene=' + s.id);
+                                }}
+                              >
+                                开始创作 →
+                              </button>
+                              {!t && <small>此场景暂未开放</small>}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+                <section className="operation-nodes">
+                  <div className="operation-section-title">
+                    <h2>营销节点</h2>
+                    <span className="operation-node-caption">近期日程</span>
+                  </div>
+                  <div className="operation-node-list">
+                    {rail?.map((n) => (
+                      <button
+                        type="button"
+                        disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
+                        className="operation-node"
+                        data-kind={
+                          n.when === '进行中' || n.when.startsWith('今天') ? 'live' : 'upcoming'
                         }
+                        key={n.key}
+                        onClick={() => {
+                          start('marketing', catalog, n.name);
+                          if (n.brief) {
+                            change({ values: { topic: n.name, requirements: n.brief } });
+                            setMore(true);
+                          }
+                          url('scene=marketing');
+                        }}
+                      >
+                        <strong>{n.name}</strong>
+                        <small>{n.when}</small>
+                        {n.text && <span>{n.text}</span>}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="operation-node"
+                      data-kind="custom"
+                      disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
+                      onClick={() => {
+                        start('marketing');
                         url('scene=marketing');
                       }}
                     >
-                      <strong>{n.name}</strong>
-                      <small>{n.when}</small>
-                      {n.text && <span>{n.text}</span>}
+                      <strong>自定义活动</strong>
+                      <small>填写你的主题与活动时间</small>
                     </button>
-                  ))}
-                  <button
-                    className="operation-node"
-                    disabled={!catalog.templates.some((t) => t.scene === 'marketing')}
-                    onClick={() => {
-                      start('marketing');
-                      url('scene=marketing');
-                    }}
-                  >
-                    <strong>自定义活动</strong>
-                    <small>填写你的主题与活动时间</small>
-                  </button>
-                </div>
-              </section>
-            </div>
+                  </div>
+                </section>
+              </div>
+            </>
           )}
           <section className="operation-history">
-            <h2>{tab === 'history' ? '创作记录' : '最近创作'}</h2>
+            <div className="operation-history-header">
+              <h2>{tab === 'history' ? '创作记录' : '最近创作'}</h2>
+              {tab === 'start' && history && history.total > 4 && (
+                <button
+                  type="button"
+                  className="text-link operation-view-all"
+                  onClick={() => {
+                    setTab('history');
+                    url('history=1');
+                  }}
+                >
+                  查看全部 →
+                </button>
+              )}
+            </div>
             {tab === 'history' && (
-              <div className="operation-filters">
+              <div className="panel operation-filters">
                 <label>
                   创作场景
                   <select
@@ -698,6 +793,7 @@ export default function OperationsPage() {
                   </select>
                 </label>
                 <button
+                  type="button"
                   className="button outline"
                   disabled={busy}
                   onClick={() => void loadHistory().catch((e) => setError(messageOf(e)))}
@@ -715,21 +811,28 @@ export default function OperationsPage() {
                 {(tab === 'start' ? history.items.slice(0, 4) : history.items).map((w) => (
                   <article key={w.id}>
                     <button
+                      type="button"
                       className="operation-history-open"
                       disabled={busy}
                       onClick={() => openWork(w.id)}
                     >
-                      <strong>{w.title}</strong>
-                      <span>
-                        {operationScenes.find((s) => s.id === w.scene)?.name} · {w.versionCount}{' '}
-                        个版本
-                      </span>
-                      <small>
-                        {date(w.updatedAt)} · {generationStatus[w.status]}
-                      </small>
+                      <div className="operation-history-main">
+                        <strong>{w.title}</strong>
+                        <span className="operation-history-meta">
+                          <span className="operation-history-scene">
+                            {operationScenes.find((s) => s.id === w.scene)?.name}
+                          </span>
+                          <span>{w.versionCount} 个版本</span>
+                          <span>{date(w.updatedAt)}</span>
+                          <span className={`operation-status-pill operation-status-${w.status}`}>
+                            {generationStatus[w.status]}
+                          </span>
+                        </span>
+                      </div>
                     </button>
                     <button
-                      className="text-button danger"
+                      type="button"
+                      className="operation-history-delete"
                       disabled={busy}
                       onClick={() => remove(w.id)}
                     >
@@ -742,6 +845,7 @@ export default function OperationsPage() {
             {tab === 'history' && history && history.total > 0 && (
               <div className="operation-pagination">
                 <button
+                  type="button"
                   className="button outline"
                   disabled={page === 1 || busy}
                   onClick={() => setPage((p) => p - 1)}
@@ -750,6 +854,7 @@ export default function OperationsPage() {
                 </button>
                 <span>第 {page} 页</span>
                 <button
+                  type="button"
                   className="button outline"
                   disabled={page * 12 >= history.total || busy}
                   onClick={() => setPage((p) => p + 1)}
@@ -762,32 +867,8 @@ export default function OperationsPage() {
         </>
       ) : (
         <>
-          {work && (
-            <div className="operation-work-actions">
-              <button disabled={busy} className="text-button" onClick={() => setRename(true)}>
-                重命名创作
-              </button>
-              <button
-                disabled={busy}
-                className="text-button"
-                onClick={() => {
-                  start(scene);
-                  url('scene=' + scene);
-                }}
-              >
-                开始新创作
-              </button>
-              <button
-                disabled={busy}
-                className="text-button danger"
-                onClick={() => remove(work.id)}
-              >
-                删除记录
-              </button>
-            </div>
-          )}
           <div
-            className="tabs operation-mobile-tabs"
+            className="operation-segmented-switch operation-mobile-tabs"
             data-has-work={!!work}
             role="tablist"
             aria-label="工作区视图"
@@ -797,6 +878,7 @@ export default function OperationsPage() {
               ['result', work ? '内容结果' : '结构预览'],
             ].map(([key, label]) => (
               <button
+                type="button"
                 key={key}
                 role="tab"
                 aria-selected={mobileTab === key}
@@ -836,34 +918,35 @@ export default function OperationsPage() {
                   <span className="operation-eyebrow">{work ? '创作参数' : '填写需求'}</span>
                   <h2>{work ? '下一版创作设置' : '这次，想创作什么？'}</h2>
                 </div>
-                <span className="operation-badge">按需补充</span>
               </div>
-              <button
-                type="button"
-                className="operation-profile-summary"
-                disabled={busy || !!running}
-                onClick={() => {
-                  setProfileFacts(profile.facts);
-                  setProfileOpen(true);
-                }}
-              >
-                <Icon name="document" size={20} />
-                <span>
-                  <strong>{profile.facts ? '已使用常用资料' : '补充常用资料'}</strong>
-                  <small>
-                    {profile.facts ? profile.facts : '选填酒店介绍与卖点，以后创作可以直接复用。'}
-                  </small>
-                </span>
-                <span className="operation-profile-action">
-                  {profile.facts ? '查看' : '添加'}
-                  <Icon name="external" size={14} />
-                </span>
-              </button>
-              <p className="operation-settings-note">
-                {profile.facts
-                  ? '内容基于常用资料生成，资料没写的不编。'
-                  : '常用资料选填，也可以直接填写本次需求。'}
-              </p>
+              <div className="operation-profile-box">
+                <button
+                  type="button"
+                  className="operation-profile-summary"
+                  disabled={busy || !!running}
+                  onClick={() => {
+                    setProfileFacts(profile.facts);
+                    setProfileOpen(true);
+                  }}
+                >
+                  <Icon name="document" size={20} />
+                  <span>
+                    <strong>{profile.facts ? '已使用常用资料' : '补充常用资料'}</strong>
+                    <small>
+                      {profile.facts ? profile.facts : '选填酒店介绍与卖点，以后创作可以直接复用。'}
+                    </small>
+                  </span>
+                  <span className="operation-profile-action">
+                    {profile.facts ? '查看' : '添加'}
+                    <Icon name="external" size={14} />
+                  </span>
+                </button>
+                <p className="operation-settings-note">
+                  {profile.facts
+                    ? '内容基于常用资料生成，资料没写的不编。'
+                    : '常用资料选填，也可以直接填写本次需求。'}
+                </p>
+              </div>
               {!template ? (
                 <p>此场景已停用，仍可查看和编辑历史内容。</p>
               ) : (
@@ -933,104 +1016,115 @@ export default function OperationsPage() {
                 <OperationOutline template={template} topic={form.values.topic ?? ''} />
               ) : (
                 <>
-                  <div className="operation-result-heading">
-                    <h2>内容结果</h2>
-                    <span>
-                      {revision.source === 'EDIT'
-                        ? '手动编辑'
-                        : generationStatus[revision.generation!.status]}{' '}
-                      · V{revision.sequence}
-                    </span>
-                  </div>
-                  <div className="operation-result-toolbar">
-                    <div className="operation-version-bar" role="group" aria-label="版本记录">
-                      {work?.revisions.map((r) => (
-                        <button
-                          key={r.id}
-                          className={r.id === revision.id ? 'active' : ''}
-                          aria-pressed={r.id === revision.id}
-                          disabled={busy || editing}
-                          onClick={() => {
-                            setSelected(r.id);
-                            void hydrate(r, serial.current);
-                          }}
-                        >
-                          V{r.sequence} ·{' '}
-                          {r.source === 'EDIT'
-                            ? '手动编辑'
-                            : r.action === 'storyboard'
-                              ? '分镜'
-                              : 'AI生成'}
-                        </button>
-                      ))}
+                  <div className="panel operation-result-header">
+                    <div className="operation-result-heading">
+                      <h2>内容结果</h2>
+                      <span
+                        className={`operation-result-status operation-status-${
+                          revision.source === 'EDIT' ? 'SUCCEEDED' : revision.generation!.status
+                        }`}
+                      >
+                        {revision.source === 'EDIT'
+                          ? '手动编辑'
+                          : generationStatus[revision.generation!.status]}{' '}
+                        · V{revision.sequence}
+                      </span>
                     </div>
-                    {usable && (
-                      <div className="operation-result-actions">
-                        <button
-                          className="button outline"
-                          disabled={busy}
-                          onClick={() => {
-                            if (editing) {
-                              setEditing(false);
-                              return;
-                            }
-                            if (revision.output) {
-                              setEdited(structuredClone(revision.output));
-                              setEditing(true);
-                              invalidate();
-                            } else {
-                              setEdited({
-                                title: work!.title,
-                                sections: [{ heading: '正文', body: revision.rawText }],
-                                timeline: [],
-                                shots: [],
-                                imageSuggestions: [],
-                              });
-                              setEditing(true);
-                              invalidate();
-                            }
-                          }}
-                        >
-                          {editing ? '取消编辑' : '手动编辑'}
-                        </button>
-                        <button
-                          className="button outline"
-                          onClick={() =>
-                            void copy(
-                              editing && edited ? operationText(edited) : baseTextForView(revision),
-                            )
-                          }
-                        >
-                          复制全文
-                        </button>
-                        <details className="operation-export">
-                          <summary className="button outline">
-                            导出
-                            <Icon name="down" size={14} />
-                          </summary>
-                          <div>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                download(false);
-                                event.currentTarget.closest('details')?.removeAttribute('open');
-                              }}
-                            >
-                              下载 TXT
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                download(true);
-                                event.currentTarget.closest('details')?.removeAttribute('open');
-                              }}
-                            >
-                              下载 Markdown
-                            </button>
-                          </div>
-                        </details>
+                    <div className="operation-result-toolbar">
+                      <div className="operation-version-bar" role="group" aria-label="版本记录">
+                        {work?.revisions.map((r) => (
+                          <button
+                            type="button"
+                            key={r.id}
+                            className={r.id === revision.id ? 'active' : ''}
+                            aria-pressed={r.id === revision.id}
+                            disabled={busy || editing}
+                            onClick={() => {
+                              setSelected(r.id);
+                              void hydrate(r, serial.current);
+                            }}
+                          >
+                            V{r.sequence} ·{' '}
+                            {r.source === 'EDIT'
+                              ? '手动编辑'
+                              : r.action === 'storyboard'
+                                ? '分镜'
+                                : 'AI生成'}
+                          </button>
+                        ))}
                       </div>
-                    )}
+                      {usable && (
+                        <div className="operation-result-actions">
+                          <button
+                            type="button"
+                            className="button outline"
+                            disabled={busy}
+                            onClick={() => {
+                              if (editing) {
+                                setEditing(false);
+                                return;
+                              }
+                              if (revision.output) {
+                                setEdited(structuredClone(revision.output));
+                                setEditing(true);
+                                invalidate();
+                              } else {
+                                setEdited({
+                                  title: work!.title,
+                                  sections: [{ heading: '正文', body: revision.rawText }],
+                                  timeline: [],
+                                  shots: [],
+                                  imageSuggestions: [],
+                                });
+                                setEditing(true);
+                                invalidate();
+                              }
+                            }}
+                          >
+                            {editing ? '取消编辑' : '手动编辑'}
+                          </button>
+                          <button
+                            type="button"
+                            className="button outline"
+                            onClick={() =>
+                              void copy(
+                                editing && edited
+                                  ? operationText(edited)
+                                  : baseTextForView(revision),
+                              )
+                            }
+                          >
+                            复制全文
+                          </button>
+                          <details className="operation-export">
+                            <summary className="button outline">
+                              导出
+                              <Icon name="down" size={14} />
+                            </summary>
+                            <div>
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  download(false);
+                                  event.currentTarget.closest('details')?.removeAttribute('open');
+                                }}
+                              >
+                                下载 TXT
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  download(true);
+                                  event.currentTarget.closest('details')?.removeAttribute('open');
+                                }}
+                              >
+                                下载 Markdown
+                              </button>
+                            </div>
+                          </details>
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="operation-result-layout" data-refine={!!usable && !editing}>
                     <div className="operation-document panel">
@@ -1049,7 +1143,8 @@ export default function OperationsPage() {
                             />
                           </fieldset>
                           <button
-                            className="button"
+                            type="button"
+                            className="button operation-save-edit"
                             disabled={busy}
                             onClick={() =>
                               void action(async () => {
@@ -1086,9 +1181,13 @@ export default function OperationsPage() {
                           <pre>{previewText(partial)}</pre>
                         </div>
                       ) : revision.generation?.status === 'FAILED' ? (
-                        <div role="status">
+                        <div role="status" className="operation-failed-state">
                           <p>{generationFailureMessage(revision.generation.errorCode)}</p>
-                          <button disabled={busy || uploading} onClick={retryGeneration}>
+                          <button
+                            type="button"
+                            disabled={busy || uploading}
+                            onClick={retryGeneration}
+                          >
                             重试生成
                           </button>
                         </div>
@@ -1140,6 +1239,7 @@ export default function OperationsPage() {
                         <div className="operation-actions">
                           {['更简洁', '表达更自然'].map((s) => (
                             <button
+                              type="button"
                               disabled={busy}
                               className="button outline"
                               key={s}
@@ -1169,6 +1269,7 @@ export default function OperationsPage() {
                         </label>
                         <div className="operation-actions">
                           <button
+                            type="button"
                             className="button"
                             disabled={busy || !instruction.trim() || !!generationIssue}
                             onClick={() => submit('refine')}
@@ -1177,6 +1278,7 @@ export default function OperationsPage() {
                           </button>
                           {scene === 'video' && !revision.output?.shots.length && (
                             <button
+                              type="button"
                               className="button outline"
                               disabled={busy || !!generationIssue}
                               onClick={() => submit('storyboard')}
