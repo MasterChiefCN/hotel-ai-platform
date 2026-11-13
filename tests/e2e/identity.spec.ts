@@ -3675,6 +3675,14 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await expect(profile).toBeHidden();
     await user.screenshot({ path: testInfo.outputPath('operations-home.png'), fullPage: true });
     const node = user.locator('.operation-node').first();
+    expect(
+      await node.evaluate((element) =>
+        Math.abs(
+          element.getBoundingClientRect().left -
+            element.querySelector('strong')!.getBoundingClientRect().left,
+        ),
+      ),
+    ).toBeLessThanOrEqual(1);
     const nodeTitle = await node.locator('strong').innerText();
     await expect(node.locator('small')).toHaveText(/进行中|今天|\d+天后/);
     await node.click();
@@ -3719,6 +3727,48 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     }
     await expect(user.getByLabel('创作主题')).toHaveValue('周末亲子活动方案');
     await user.getByLabel('已有产品与权益').fill('亲子房一晚，含双早，699元；每周五和周六可用。');
+    await expect(user.locator('.operation-outline-sheet h3')).toHaveText('周末亲子活动方案');
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      await user.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await expect(user.locator('.operation-settings')).toHaveCSS('overflow-y', 'visible');
+      const alignment = await user.locator('.operation-field-topic').evaluate((field) => {
+        const label = field.querySelector('label')!.getBoundingClientRect();
+        const input = field.querySelector('input')!.getBoundingClientRect();
+        return Math.abs(label.left - input.left);
+      });
+      expect(alignment).toBeLessThanOrEqual(1);
+      if (width === 1440) {
+        const panelAlignment = await user.locator('.operation-workspace').evaluate((workspace) => {
+          const form = workspace.querySelector('.operation-settings')!;
+          const preview = workspace.querySelector('.operation-outline')!;
+          return {
+            panels: Math.abs(
+              form.getBoundingClientRect().top - preview.getBoundingClientRect().top,
+            ),
+            headings: Math.abs(
+              form.querySelector('h2')!.getBoundingClientRect().top -
+                preview.querySelector('h2')!.getBoundingClientRect().top,
+            ),
+          };
+        });
+        expect(panelAlignment.panels).toBeLessThanOrEqual(1);
+        expect(panelAlignment.headings).toBeLessThanOrEqual(1);
+      }
+      const generate = await user
+        .getByRole('button', { name: '开始生成 →', exact: true })
+        .boundingBox();
+      expect(generate!.y).toBeGreaterThanOrEqual(0);
+      expect(generate!.y + generate!.height).toBeLessThanOrEqual(901);
+      if (width === 1440 || width === 390)
+        await user.screenshot({
+          path: testInfo.outputPath(`operations-create-${width}.png`),
+          fullPage: true,
+        });
+    }
+    await user.setViewportSize({ width: 1440, height: 1000 });
     const result = user.getByRole('region', { name: '内容结果' });
     const streamControl = 'http://127.0.0.1:43401/upstream/operation-stream';
     expect((await user.request.post(streamControl)).ok()).toBe(true);
@@ -3785,12 +3835,22 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     ).toBeVisible();
     expect(calls).toHaveLength(1);
     await user.getByLabel('调整要求', { exact: true }).fill('表达更简洁，保留已有权益。');
+    await expect(user.getByRole('button', { name: '生成新版本 →', exact: true })).toHaveCSS(
+      'background-color',
+      'rgb(23, 23, 23)',
+    );
+    await expect(user.getByRole('button', { name: '生成新版本 →', exact: true })).toHaveCSS(
+      'color',
+      'rgb(255, 255, 255)',
+    );
     await user.getByRole('button', { name: '生成新版本 →', exact: true }).click();
     await expect(result).toContainText('已完成 · V3');
     expect(calls).toHaveLength(2);
+    await result.locator('.operation-export summary').click();
     const download = user.waitForEvent('download');
     await result.getByRole('button', { name: '下载 Markdown', exact: true }).click();
     expect((await download).suggestedFilename()).toMatch(/\.md$/);
+    await expect(result.locator('.operation-export')).not.toHaveAttribute('open', '');
     for (const width of [360, 390, 768, 1440]) {
       await user.setViewportSize({ width, height: 1000 });
       if (width <= 900) await user.getByRole('tab', { name: '内容结果', exact: true }).click();

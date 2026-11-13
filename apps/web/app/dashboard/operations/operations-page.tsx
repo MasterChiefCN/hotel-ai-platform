@@ -31,6 +31,8 @@ import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
 import OperationContent from './content';
+import BriefForm from './brief-form';
+import OperationOutline from './outline';
 const empty: OperationForm = {
   templateVersionId: '',
   facts: '',
@@ -126,6 +128,24 @@ export default function OperationsPage() {
   const running =
       revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
     usable = revision && (!revision.generation || revision.generation.status === 'SUCCEEDED');
+  const missingFields = template?.fields.filter((f) => f.required && !form.values[f.key]?.trim());
+  const generationIssue = !template
+    ? '此场景暂未开放。'
+    : !model
+      ? '文本服务暂不可用，请稍后重试。'
+      : !summary
+        ? '正在读取订阅状态…'
+        : !summary.subscription
+          ? '请先在订阅与积分开通订阅套餐。'
+          : uploading
+            ? '参考图上传中，请稍候。'
+            : references.length > limit
+              ? '参考图超过本次数量上限，请移除部分图片。'
+              : references.some((r) => r.available === false)
+                ? '请移除不可用的参考图。'
+                : missingFields?.length
+                  ? `请填写${missingFields.map((f) => f.label).join('、')}。`
+                  : '';
   function invalidate() {
     key.current = '';
   }
@@ -154,6 +174,7 @@ export default function OperationsPage() {
     setInstruction('');
     setPartial('');
     setMobileTab('settings');
+    setMore(false);
     invalidate();
     const t = c.templates.find((t) => t.scene === s);
     setForm({
@@ -456,7 +477,7 @@ export default function OperationsPage() {
     });
   }
   return (
-    <section className="operations-page">
+    <section className="operations-page" data-stage={scene ? (work ? 'result' : 'create') : 'home'}>
       {scene && (
         <button
           disabled={busy || uploading}
@@ -469,7 +490,7 @@ export default function OperationsPage() {
             url('');
           }}
         >
-          ← 返回运营策划
+          <Icon name="arrow" size={16} /> 返回运营策划
         </button>
       )}
       <PageHeading
@@ -480,7 +501,7 @@ export default function OperationsPage() {
           scene
             ? work
               ? '查看内容，或基于所选版本继续调整。'
-              : '填写真实资料，开始一次内容创作。'
+              : '告诉我们你的需求，把真实卖点变成可以使用的内容。'
             : '把酒店卖点，写成可执行的内容与方案。'
         }
       >
@@ -493,6 +514,7 @@ export default function OperationsPage() {
               setProfileOpen(true);
             }}
           >
+            <Icon name="document" size={16} />
             常用资料
           </button>
           <button
@@ -507,6 +529,7 @@ export default function OperationsPage() {
               url('history=1');
             }}
           >
+            <Icon name="history" size={16} />
             创作记录
           </button>
         </div>
@@ -548,48 +571,63 @@ export default function OperationsPage() {
             </button>
           </div>
           {tab === 'start' && (
-            <>
-              <div className="operation-scenes">
-                {operationScenes.map((s) => {
-                  const t = catalog.templates.find((t) => t.scene === s.id);
-                  return (
-                    <article className="panel operation-scene" key={s.id}>
-                      <Icon
-                        name={
-                          s.id === 'marketing'
-                            ? 'speaker'
-                            : s.id === 'video'
-                              ? 'grid'
-                              : s.id === 'live'
-                                ? 'chart'
-                                : s.id === 'private'
-                                  ? 'users'
-                                  : 'document'
-                        }
-                      />
-                      <div>
-                        <h2>{t?.name ?? s.name}</h2>
-                        <p>{t?.description ?? s.description}</p>
-                        <small>{s.detail}</small>
-                        <button
-                          className="text-button"
-                          disabled={!t || !catalog.generation}
-                          onClick={() => {
-                            start(s.id);
-                            url('scene=' + s.id);
-                          }}
-                        >
-                          开始创作 →
-                        </button>
-                        {!t && <small>此场景暂未开放</small>}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-              {!catalog.generation && <p className="panel">文本服务暂不可用，请稍后重试。</p>}
-              <section className="panel operation-nodes">
-                <h2>营销节点</h2>
+            <div className="operation-home-grid">
+              <section className="operation-scene-section" aria-label="创作场景">
+                <div className="operation-section-title">
+                  <h2>今天想创作什么？</h2>
+                  <span>选择场景，直接开始</span>
+                </div>
+                <div className="operation-scenes">
+                  {operationScenes.map((s) => {
+                    const t = catalog.templates.find((t) => t.scene === s.id);
+                    return (
+                      <article
+                        className="panel operation-scene"
+                        data-featured={s.id === 'marketing'}
+                        key={s.id}
+                      >
+                        <div className="operation-scene-symbol">
+                          <Icon
+                            name={
+                              s.id === 'marketing'
+                                ? 'speaker'
+                                : s.id === 'video'
+                                  ? 'grid'
+                                  : s.id === 'live'
+                                    ? 'chart'
+                                    : s.id === 'private'
+                                      ? 'users'
+                                      : 'document'
+                            }
+                          />
+                        </div>
+                        <div>
+                          <h2>{t?.name ?? s.name}</h2>
+                          <p>{t?.description ?? s.description}</p>
+                          <small className="operation-scene-detail">{s.detail}</small>
+                          <button
+                            className="text-button"
+                            disabled={!t || !catalog.generation}
+                            onClick={() => {
+                              start(s.id);
+                              url('scene=' + s.id);
+                            }}
+                          >
+                            开始创作 →
+                          </button>
+                          {!t && <small>此场景暂未开放</small>}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {!catalog.generation && <p className="panel">文本服务暂不可用，请稍后重试。</p>}
+              </section>
+              <section className="operation-nodes">
+                <div className="operation-section-title">
+                  <h2>营销节点</h2>
+                  <Icon name="bulb" size={18} />
+                </div>
                 <div>
                   {rail?.map((n) => (
                     <button
@@ -623,7 +661,7 @@ export default function OperationsPage() {
                   </button>
                 </div>
               </section>
-            </>
+            </div>
           )}
           <section className="operation-history">
             <h2>{tab === 'history' ? '创作记录' : '最近创作'}</h2>
@@ -752,10 +790,15 @@ export default function OperationsPage() {
               </button>
             </div>
           )}
-          <div className="tabs operation-mobile-tabs" role="tablist" aria-label="工作区视图">
+          <div
+            className="tabs operation-mobile-tabs"
+            data-has-work={!!work}
+            role="tablist"
+            aria-label="工作区视图"
+          >
             {[
               ['settings', '创作设置'],
-              ['result', '内容结果'],
+              ['result', work ? '内容结果' : '结构预览'],
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -763,129 +806,81 @@ export default function OperationsPage() {
                 aria-selected={mobileTab === key}
                 className={mobileTab === key ? 'active' : ''}
                 onClick={() => setMobileTab(key!)}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    setMobileTab(key === 'settings' ? 'result' : 'settings');
+                    const other =
+                      event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+                        `button[aria-selected="false"]`,
+                      );
+                    other?.focus();
+                  }
+                }}
               >
                 {label}
               </button>
             ))}
           </div>
-          <div className="operation-workspace" data-view={mobileTab}>
-            <section className="panel operation-settings">
-              <h2>{work ? '下一版创作设置' : '创作设置'}</h2>
+          <div
+            className="operation-workspace"
+            data-stage={work ? 'result' : 'create'}
+            data-view={mobileTab}
+          >
+            <form
+              className="panel operation-settings"
+              aria-label="创作设置"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!work && !busy && !generationIssue) submit('generate');
+              }}
+            >
+              <div className="operation-panel-heading">
+                <div>
+                  <span className="operation-eyebrow">{work ? '创作参数' : '填写需求'}</span>
+                  <h2>{work ? '下一版创作设置' : '这次，想创作什么？'}</h2>
+                </div>
+                <span className="operation-badge">按需补充</span>
+              </div>
+              <button
+                type="button"
+                className="operation-profile-summary"
+                disabled={busy || !!running}
+                onClick={() => {
+                  setProfileFacts(profile.facts);
+                  setProfileOpen(true);
+                }}
+              >
+                <Icon name="document" size={20} />
+                <span>
+                  <strong>{profile.facts ? '已使用常用资料' : '补充常用资料'}</strong>
+                  <small>
+                    {profile.facts ? profile.facts : '选填酒店介绍与卖点，以后创作可以直接复用。'}
+                  </small>
+                </span>
+                <span className="operation-profile-action">
+                  {profile.facts ? '查看' : '添加'}
+                  <Icon name="external" size={14} />
+                </span>
+              </button>
               <p className="operation-settings-note">
                 {profile.facts
                   ? '内容基于常用资料生成，资料没写的不编。'
-                  : '还没有填写常用资料，点右上角的「常用资料」补充。'}
+                  : '常用资料选填，也可以直接填写本次需求。'}
               </p>
               {!template ? (
                 <p>此场景已停用，仍可查看和编辑历史内容。</p>
               ) : (
-                <fieldset disabled={busy || uploading || !!running}>
-                  {template.fields
-                    .filter(
-                      (f) =>
-                        (f.key !== 'budget' && f.key !== 'source' && f.key !== 'requirements') ||
-                        more,
-                    )
-                    .map((f) => (
-                      <label key={f.key}>
-                        {f.label}
-                        {f.required ? ' *' : ''}
-                        {f.key === 'topic' || f.key === 'period' || f.key === 'budget' ? (
-                          <input
-                            maxLength={limits?.textInputChars ?? undefined}
-                            required={f.required}
-                            value={form.values[f.key] ?? ''}
-                            onChange={(e) =>
-                              change({ values: { ...form.values, [f.key]: e.target.value } })
-                            }
-                          />
-                        ) : (
-                          <ContentTextarea
-                            aria-label={f.label}
-                            rows={f.key === 'product' ? 4 : 3}
-                            maxLength={limits?.textInputChars ?? undefined}
-                            required={f.required}
-                            value={form.values[f.key] ?? ''}
-                            onChange={(e) =>
-                              change({ values: { ...form.values, [f.key]: e.target.value } })
-                            }
-                          />
-                        )}
-                      </label>
-                    ))}
-                  {scene === 'video' && (
-                    <>
-                      <label>
-                        发布平台
-                        <select
-                          value={form.platform}
-                          onChange={(e) => change({ platform: e.target.value })}
-                        >
-                          {['抖音', '小红书', '视频号'].map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        视频时长
-                        <select
-                          value={form.duration}
-                          onChange={(e) => change({ duration: e.target.value })}
-                        >
-                          {['15秒', '30秒', '60秒'].map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
-                  {scene === 'private' && (
-                    <label>
-                      发布渠道
-                      <select
-                        value={form.platform}
-                        onChange={(e) => change({ platform: e.target.value })}
-                      >
-                        {['朋友圈', '会员社群', '老客激活'].map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <button
-                    className="text-button"
-                    aria-expanded={more}
-                    onClick={() => setMore((v) => !v)}
-                  >
-                    {more ? '收起设置' : '更多设置'}
-                  </button>
-                  {more && (
-                    <>
-                      <label>
-                        文案风格
-                        <select
-                          value={form.style}
-                          onChange={(e) => change({ style: e.target.value })}
-                        >
-                          {template.styles.map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        内容篇幅
-                        <select
-                          value={form.length}
-                          onChange={(e) => change({ length: e.target.value })}
-                        >
-                          {['简短', '标准', '详细'].map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
-                </fieldset>
+                <BriefForm
+                  template={template}
+                  form={form}
+                  scene={scene}
+                  disabled={busy || uploading || !!running}
+                  more={more}
+                  maxLength={limits?.textInputChars ?? undefined}
+                  onChange={change}
+                  onMore={setMore}
+                />
               )}
               {(limit > 0 || references.length > 0) && (
                 <ReferencePicker
@@ -900,35 +895,46 @@ export default function OperationsPage() {
                   }}
                 />
               )}
-              {references.length > limit && (
-                <p role="alert">参考图超过本次数量上限，请移除部分图片。</p>
-              )}
-              {!work && (
-                <button
-                  className="button operation-generate"
-                  disabled={
-                    busy ||
-                    uploading ||
-                    !template ||
-                    !model ||
-                    !summary?.subscription ||
-                    references.length > limit ||
-                    template.fields.some((f) => f.required && !form.values[f.key]?.trim())
-                  }
-                  onClick={() => submit('generate')}
-                >
-                  {busy ? '正在生成…' : '开始生成 →'}
-                </button>
-              )}
-              {!summary?.subscription && <p className="muted">请先在订阅与积分开通订阅套餐。</p>}
-            </section>
-            <section className="panel operation-result" aria-label="内容结果">
-              {!revision ? (
-                <div className="operation-empty">
-                  <Icon name="document" />
-                  <h2>内容将在这里呈现</h2>
-                  <p>填写需求后开始生成。</p>
+              {!work ? (
+                <div className="operation-generate-bar">
+                  <div>
+                    <span>
+                      <Icon name="bulb" size={15} />
+                      按实际用量结算
+                    </span>
+                    {generationIssue && (
+                      <small id="operation-generation-issue" role="status">
+                        {generationIssue}
+                      </small>
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    className="button operation-generate"
+                    disabled={busy || !!generationIssue}
+                    aria-describedby={generationIssue ? 'operation-generation-issue' : undefined}
+                  >
+                    {busy ? '正在生成…' : '开始生成 →'}
+                  </button>
                 </div>
+              ) : (
+                <div className="operation-settings-footer">
+                  <p>本次更改用于下一次 AI 调整，已有版本的资料保持原样。</p>
+                  <button
+                    type="button"
+                    className="button outline"
+                    onClick={() => setMobileTab('result')}
+                  >
+                    返回内容结果
+                    <Icon name="arrow" size={16} />
+                  </button>
+                </div>
+              )}
+            </form>
+
+            <section className="operation-result" aria-label="内容结果">
+              {!revision ? (
+                <OperationOutline template={template} topic={form.values.topic ?? ''} />
               ) : (
                 <>
                   <div className="operation-result-heading">
@@ -940,234 +946,269 @@ export default function OperationsPage() {
                       · V{revision.sequence}
                     </span>
                   </div>
-                  <div className="operation-version-bar" role="group" aria-label="版本记录">
-                    {work?.revisions.map((r) => (
-                      <button
-                        key={r.id}
-                        className={r.id === revision.id ? 'active' : ''}
-                        disabled={busy || editing}
-                        onClick={() => {
-                          setSelected(r.id);
-                          void hydrate(r, serial.current);
-                        }}
-                      >
-                        V{r.sequence} ·{' '}
-                        {r.source === 'EDIT'
-                          ? '手动编辑'
-                          : r.action === 'storyboard'
-                            ? '分镜'
-                            : 'AI生成'}
-                      </button>
-                    ))}
-                  </div>
-                  {usable && (
-                    <div className="operation-result-actions">
-                      <button
-                        className="button outline"
-                        disabled={busy}
-                        onClick={() => {
-                          if (editing) {
-                            setEditing(false);
-                            return;
-                          }
-                          if (revision.output) {
-                            setEdited(structuredClone(revision.output));
-                            setEditing(true);
-                            invalidate();
-                          } else {
-                            setEdited({
-                              title: work!.title,
-                              sections: [{ heading: '正文', body: revision.rawText }],
-                              timeline: [],
-                              shots: [],
-                              imageSuggestions: [],
-                            });
-                            setEditing(true);
-                            invalidate();
-                          }
-                        }}
-                      >
-                        {editing ? '取消编辑' : '手动编辑'}
-                      </button>
-                      <button
-                        className="button outline"
-                        onClick={() =>
-                          void copy(
-                            editing && edited ? operationText(edited) : baseTextForView(revision),
-                          )
-                        }
-                      >
-                        复制全文
-                      </button>
-                      <button className="button outline" onClick={() => download(false)}>
-                        下载 TXT
-                      </button>
-                      <button className="button outline" onClick={() => download(true)}>
-                        下载 Markdown
-                      </button>
-                    </div>
-                  )}
-                  {editing && edited ? (
-                    <>
-                      <fieldset disabled={busy} className="operation-edit-fields">
-                        <OperationContent
-                          output={edited}
-                          revisionId={revision.id}
-                          editing
-                          onChange={(o) => {
-                            invalidate();
-                            setEdited(o);
+                  <div className="operation-result-toolbar">
+                    <div className="operation-version-bar" role="group" aria-label="版本记录">
+                      {work?.revisions.map((r) => (
+                        <button
+                          key={r.id}
+                          className={r.id === revision.id ? 'active' : ''}
+                          aria-pressed={r.id === revision.id}
+                          disabled={busy || editing}
+                          onClick={() => {
+                            setSelected(r.id);
+                            void hydrate(r, serial.current);
                           }}
+                        >
+                          V{r.sequence} ·{' '}
+                          {r.source === 'EDIT'
+                            ? '手动编辑'
+                            : r.action === 'storyboard'
+                              ? '分镜'
+                              : 'AI生成'}
+                        </button>
+                      ))}
+                    </div>
+                    {usable && (
+                      <div className="operation-result-actions">
+                        <button
+                          className="button outline"
+                          disabled={busy}
+                          onClick={() => {
+                            if (editing) {
+                              setEditing(false);
+                              return;
+                            }
+                            if (revision.output) {
+                              setEdited(structuredClone(revision.output));
+                              setEditing(true);
+                              invalidate();
+                            } else {
+                              setEdited({
+                                title: work!.title,
+                                sections: [{ heading: '正文', body: revision.rawText }],
+                                timeline: [],
+                                shots: [],
+                                imageSuggestions: [],
+                              });
+                              setEditing(true);
+                              invalidate();
+                            }
+                          }}
+                        >
+                          {editing ? '取消编辑' : '手动编辑'}
+                        </button>
+                        <button
+                          className="button outline"
+                          onClick={() =>
+                            void copy(
+                              editing && edited ? operationText(edited) : baseTextForView(revision),
+                            )
+                          }
+                        >
+                          复制全文
+                        </button>
+                        <details className="operation-export">
+                          <summary className="button outline">
+                            导出
+                            <Icon name="down" size={14} />
+                          </summary>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                download(false);
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                              }}
+                            >
+                              下载 TXT
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                download(true);
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                              }}
+                            >
+                              下载 Markdown
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                    )}
+                  </div>
+                  <div className="operation-result-layout" data-refine={!!usable && !editing}>
+                    <div className="operation-document panel">
+                      {editing && edited ? (
+                        <>
+                          <fieldset disabled={busy} className="operation-edit-fields">
+                            <OperationContent
+                              output={edited}
+                              revisionId={revision.id}
+                              editing
+                              onChange={(o) => {
+                                invalidate();
+                                setEdited(o);
+                              }}
+                              onCopy={(text) => void copy(text)}
+                            />
+                          </fieldset>
+                          <button
+                            className="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                key.current ||= crypto.randomUUID();
+                                const w = await api<OperationCreation>(
+                                  '/operations/creations/' + work!.id + '/edits',
+                                  'POST',
+                                  {
+                                    parentId: revision.id,
+                                    idempotencyKey: key.current,
+                                    output: edited,
+                                  },
+                                );
+                                await open(w.id, w.revisions.at(-1)?.id);
+                                await loadHistory();
+                                setNotice('编辑版本已保存');
+                              })
+                            }
+                          >
+                            保存编辑版本
+                          </button>
+                        </>
+                      ) : revision.output ? (
+                        <OperationContent
+                          output={revision.output}
+                          revisionId={revision.id}
+                          editing={false}
+                          onChange={() => {}}
                           onCopy={(text) => void copy(text)}
                         />
-                      </fieldset>
-                      <button
-                        className="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void action(async () => {
-                            key.current ||= crypto.randomUUID();
-                            const w = await api<OperationCreation>(
-                              '/operations/creations/' + work!.id + '/edits',
-                              'POST',
-                              {
-                                parentId: revision.id,
-                                idempotencyKey: key.current,
-                                output: edited,
-                              },
-                            );
-                            await open(w.id, w.revisions.at(-1)?.id);
-                            await loadHistory();
-                            setNotice('编辑版本已保存');
-                          })
-                        }
-                      >
-                        保存编辑版本
-                      </button>
-                    </>
-                  ) : revision.output ? (
-                    <OperationContent
-                      output={revision.output}
-                      revisionId={revision.id}
-                      editing={false}
-                      onChange={() => {}}
-                      onCopy={(text) => void copy(text)}
-                    />
-                  ) : running ? (
-                    <div role="status" className="operation-stream">
-                      <p>正在生成内容…</p>
-                      <pre>{previewText(partial)}</pre>
-                    </div>
-                  ) : revision.generation?.status === 'FAILED' ? (
-                    <div role="status">
-                      <p>{generationFailureMessage(revision.generation.errorCode)}</p>
-                      <button disabled={busy || uploading} onClick={retryGeneration}>
-                        重试生成
-                      </button>
-                    </div>
-                  ) : revision.formatError ? (
-                    <div>
-                      <p role="status">内容已生成，排版未完成。可复制原文或手动编辑。</p>
-                      <pre className="operation-raw">{revision.rawText}</pre>
-                    </div>
-                  ) : (
-                    <p>
-                      {revision.generation?.status === 'UNKNOWN'
-                        ? '结果或用量需要核对，请联系管理员并提供请求编号。'
-                        : '本次未生成可用内容，可修改需求后开始新创作。'}
-                    </p>
-                  )}
-                  {revision.generation && (
-                    <details className="operation-details">
-                      <summary>请求与提交资料</summary>
-                      <p>请求编号：{revision.generation.id}</p>
-                      <p>已结算 {revision.generation.charged} 积分</p>
-                      <p>酒店资料：{revision.form.facts || '未提供'}</p>
-                      <p>需求：{revision.form.values.topic}</p>
-                      {revision.generation.references.map((ref, i) => (
-                        <p key={ref.id}>
-                          参考图 {i + 1} · {ref.available ? '可用' : '素材已删除或不可用'}
+                      ) : running ? (
+                        <div role="status" className="operation-stream">
+                          <p>正在生成内容…</p>
+                          <pre>{previewText(partial)}</pre>
+                        </div>
+                      ) : revision.generation?.status === 'FAILED' ? (
+                        <div role="status">
+                          <p>{generationFailureMessage(revision.generation.errorCode)}</p>
+                          <button disabled={busy || uploading} onClick={retryGeneration}>
+                            重试生成
+                          </button>
+                        </div>
+                      ) : revision.formatError ? (
+                        <div>
+                          <p role="status">内容已生成，排版未完成。可复制原文或手动编辑。</p>
+                          <pre className="operation-raw">{revision.rawText}</pre>
+                        </div>
+                      ) : (
+                        <p>
+                          {revision.generation?.status === 'UNKNOWN'
+                            ? '结果或用量需要核对，请联系管理员并提供请求编号。'
+                            : '本次未生成可用内容，可修改需求后开始新创作。'}
                         </p>
-                      ))}
-                    </details>
-                  )}
-                  {revision.generation?.status === 'PENDING' && !busy && (
-                    <button
-                      className="button outline"
-                      onClick={() =>
-                        void action(async () => {
-                          await follow(revision.generation!.id);
-                          await open(work!.id, revision.id);
-                          await refresh();
-                        })
-                      }
-                    >
-                      继续读取结果
-                    </button>
-                  )}
-                  {usable && !editing && (
-                    <section className="operation-refine">
-                      <h3>继续调整</h3>
-                      <div className="operation-actions">
-                        {['更简洁', '表达更自然'].map((s) => (
-                          <button
-                            disabled={busy}
-                            className="button outline"
-                            key={s}
-                            onClick={() => {
-                              invalidate();
-                              setInstruction(s);
-                            }}
-                          >
-                            {s}
-                          </button>
-                        ))}
-                      </div>
-                      <label>
-                        调整要求
-                        <ContentTextarea
-                          aria-label="调整要求"
-                          rows={3}
-                          maxLength={limits?.textInputChars ?? undefined}
-                          disabled={busy}
-                          value={instruction}
-                          onChange={(e) => {
-                            invalidate();
-                            setInstruction(e.target.value);
-                          }}
-                          placeholder="例如：突出亲子客群，保留原价格与权益。"
-                        />
-                      </label>
-                      <div className="operation-actions">
+                      )}
+                      {revision.generation && (
+                        <details className="operation-details">
+                          <summary>请求与提交资料</summary>
+                          <p>请求编号：{revision.generation.id}</p>
+                          <p>已结算 {revision.generation.charged} 积分</p>
+                          <p>酒店资料：{revision.form.facts || '未提供'}</p>
+                          <p>需求：{revision.form.values.topic}</p>
+                          {revision.generation.references.map((ref, i) => (
+                            <p key={ref.id}>
+                              参考图 {i + 1} · {ref.available ? '可用' : '素材已删除或不可用'}
+                            </p>
+                          ))}
+                        </details>
+                      )}
+                      {revision.generation?.status === 'PENDING' && !busy && (
                         <button
-                          className="button"
-                          disabled={
-                            busy ||
-                            uploading ||
-                            !instruction.trim() ||
-                            !template ||
-                            !model ||
-                            references.length > limit
+                          className="button outline"
+                          onClick={() =>
+                            void action(async () => {
+                              await follow(revision.generation!.id);
+                              await open(work!.id, revision.id);
+                              await refresh();
+                            })
                           }
-                          onClick={() => submit('refine')}
                         >
-                          生成新版本 →
+                          继续读取结果
                         </button>
-                        {scene === 'video' && !revision.output?.shots.length && (
+                      )}
+                    </div>
+                    {usable && !editing && (
+                      <section className="operation-refine panel" aria-label="继续调整">
+                        <span className="operation-eyebrow">保留原版，继续打磨</span>
+                        <h3>继续调整</h3>
+                        <div className="operation-actions">
+                          {['更简洁', '表达更自然'].map((s) => (
+                            <button
+                              disabled={busy}
+                              className="button outline"
+                              key={s}
+                              onClick={() => {
+                                invalidate();
+                                setInstruction(s);
+                              }}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                        <label>
+                          调整要求
+                          <ContentTextarea
+                            aria-label="调整要求"
+                            rows={3}
+                            maxLength={limits?.textInputChars ?? undefined}
+                            disabled={busy}
+                            value={instruction}
+                            onChange={(e) => {
+                              invalidate();
+                              setInstruction(e.target.value);
+                            }}
+                            placeholder="例如：突出亲子客群，保留原价格与权益。"
+                          />
+                        </label>
+                        <div className="operation-actions">
                           <button
-                            className="button outline"
-                            disabled={
-                              busy || uploading || !template || !model || references.length > limit
-                            }
-                            onClick={() => submit('storyboard')}
+                            className="button"
+                            disabled={busy || !instruction.trim() || !!generationIssue}
+                            onClick={() => submit('refine')}
                           >
-                            生成分镜
+                            生成新版本 →
                           </button>
+                          {scene === 'video' && !revision.output?.shots.length && (
+                            <button
+                              className="button outline"
+                              disabled={busy || !!generationIssue}
+                              onClick={() => submit('storyboard')}
+                            >
+                              生成分镜
+                            </button>
+                          )}
+                        </div>
+                        {generationIssue && (
+                          <p className="muted operation-refine-issue" role="status">
+                            {generationIssue}
+                          </p>
                         )}
-                      </div>
-                      <small className="muted">基于 V{revision.sequence} 继续调整</small>
-                    </section>
-                  )}
+                        <small className="muted">
+                          基于 V{revision.sequence} 继续调整 · 按实际用量结算
+                        </small>
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => setMobileTab('settings')}
+                        >
+                          调整创作设置
+                          <Icon name="arrow" size={14} />
+                        </button>
+                      </section>
+                    )}
+                  </div>
                 </>
               )}
             </section>

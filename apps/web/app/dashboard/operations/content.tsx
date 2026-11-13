@@ -28,8 +28,22 @@ export default function OperationContent({
       ) : (
         <h2>{output.title}</h2>
       )}
+      {!editing && (
+        <nav className="operation-content-nav" aria-label="内容章节">
+          {output.sections.map((section, index) => (
+            <a key={index} href={`#operation-${revisionId}-section-${index}`}>
+              {section.heading}
+            </a>
+          ))}
+          {output.timeline.length > 0 && <a href={`#operation-${revisionId}-timeline`}>推广节奏</a>}
+          {output.shots.length > 0 && <a href={`#operation-${revisionId}-shots`}>拍摄分镜</a>}
+          {output.imageSuggestions.length > 0 && (
+            <a href={`#operation-${revisionId}-images`}>配图建议</a>
+          )}
+        </nav>
+      )}
       {output.sections.map((section, i) => (
-        <section key={i} className="operation-section">
+        <section key={i} className="operation-section" id={`operation-${revisionId}-section-${i}`}>
           {editing ? (
             <>
               <label>
@@ -80,7 +94,7 @@ export default function OperationContent({
         </section>
       ))}
       {output.timeline.length > 0 && (
-        <section>
+        <section id={`operation-${revisionId}-timeline`}>
           <h3>推广节奏</h3>
           <div className="operation-table">
             <table>
@@ -139,7 +153,7 @@ export default function OperationContent({
         </section>
       )}
       {output.shots.length > 0 && (
-        <section>
+        <section id={`operation-${revisionId}-shots`}>
           <h3>拍摄分镜</h3>
           <div className="operation-table operation-shots">
             <table>
@@ -185,7 +199,7 @@ export default function OperationContent({
         </section>
       )}
       {output.imageSuggestions.length > 0 && (
-        <section className="operation-image-ideas">
+        <section className="operation-image-ideas" id={`operation-${revisionId}-images`}>
           <h3>配图建议</h3>
           {output.imageSuggestions.map((s, i) => (
             <div key={i}>
