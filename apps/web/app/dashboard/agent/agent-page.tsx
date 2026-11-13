@@ -1022,7 +1022,9 @@ export default function AgentWorkspace() {
                   id="agent-message"
                   rows={2}
                   maxLength={limits?.textInputChars ?? undefined}
-                  placeholder={task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'}
+                  placeholder={
+                    task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'
+                  }
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={(e) => {
