@@ -47,9 +47,6 @@ export function CardMedia({ card }: { card: VisualTemplateView }) {
       <span aria-hidden="true" className="vf-card-label vf-card-label-before">
         修前
       </span>
-      <span aria-hidden="true" className="vf-card-compare-hint">
-        悬停看原图
-      </span>
     </span>
   );
 }
@@ -92,25 +89,15 @@ export function WallCard({
 
 export function SceneBento({
   catalog,
-  savedCount,
   onSelect,
 }: {
   catalog?: VisualCatalog;
-  savedCount: number;
   onSelect(scene: VisualScene): void;
 }) {
   return (
     <div className="vf-scene-grid vf-bento-grid">
       {visualScenes.map((s) => {
         const available = !!catalog && catalog.templates.some((t) => t.scene === s.id);
-        const count =
-          s.id === 'free'
-            ? savedCount
-              ? `已存 ${savedCount} 张卡片`
-              : '自定义复用'
-            : catalog
-              ? `${catalog.templates.filter((t) => t.scene === s.id).length} 个创作动作`
-              : '';
         return (
           <button
             type="button"
@@ -128,11 +115,6 @@ export function SceneBento({
                     <span key={t}>{t}</span>
                   ))}
                 </span>
-                {!!count && (
-                  <span className="vf-bento-badge" aria-hidden="true">
-                    {count}
-                  </span>
-                )}
               </span>
               <span className="vf-bento-bottom">
                 <span className="vf-bento-copy">
@@ -157,8 +139,6 @@ export function BoardHeader({
   catalog,
   boardTabs,
   shownCategory,
-  cardCount,
-  savedCount,
   onBack,
   onSelectBoard,
   onSelectCategory,
@@ -167,8 +147,6 @@ export function BoardHeader({
   catalog?: VisualCatalog;
   boardTabs: string[];
   shownCategory: string;
-  cardCount: number;
-  savedCount: number;
   onBack(): void;
   onSelectBoard(scene: VisualScene): void;
   onSelectCategory(category: string): void;
@@ -209,11 +187,6 @@ export function BoardHeader({
             <h2 className="vf-start-title">{current.name}</h2>
             <p className="vf-board-desc">{current.description}</p>
           </div>
-          <span className="vf-board-meta-pill">
-            {board === 'free'
-              ? `个人卡片 ${savedCount} 张`
-              : `${cardCount} 个专业动作 · 悬停卡片对比修前`}
-          </span>
         </div>
       </div>
       {boardTabs.length > 1 && (

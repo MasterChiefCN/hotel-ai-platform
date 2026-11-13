@@ -632,7 +632,6 @@ export default function FactoryPage() {
               </div>
               <SceneBento
                 catalog={catalog}
-                savedCount={savedCards.length}
                 onSelect={(id) => {
                   url('board=' + id);
                   setCategory('');
@@ -648,8 +647,6 @@ export default function FactoryPage() {
                 catalog={catalog}
                 boardTabs={boardTabs}
                 shownCategory={shownCategory}
-                cardCount={boardCards.length}
-                savedCount={savedCards.length}
                 onBack={() => {
                   url('');
                   setBoard('');
