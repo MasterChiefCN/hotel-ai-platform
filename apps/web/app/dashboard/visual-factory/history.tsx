@@ -7,12 +7,15 @@ import {
 } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { BrandMark, ErrorNotice, Skeleton, date } from '../../ui';
+
 export default function VisualHistory({
   onOpen,
+  onViewAll,
   compact = false,
   refresh = 0,
 }: {
   onOpen(id: string): void;
+  onViewAll?(): void;
   compact?: boolean;
   refresh?: number;
 }) {
@@ -86,7 +89,15 @@ export default function VisualHistory({
   return (
     <section className="vf-history" aria-label="创作记录">
       <div className="vf-section-heading">
-        <h2>{compact ? '最近创作' : '创作记录'}</h2>
+        <div>
+          <h2>{compact ? '最近创作' : '创作记录'}</h2>
+        </div>
+        {compact && onViewAll && !!data?.total && (
+          <button type="button" className="text-link vf-history-more" onClick={onViewAll}>
+            查看全部（{data.total}） →
+          </button>
+        )}
+        {!compact && data && <span className="vf-history-count">共 {data.total} 项作品</span>}
       </div>
       {!compact && (
         <div className="vf-history-filters">
@@ -127,15 +138,21 @@ export default function VisualHistory({
         </div>
       )}
       {error && <ErrorNotice message={error} retry={() => setRetry((v) => v + 1)} />}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <p className="vf-history-notice" role="status">
+          {notice}
+        </p>
+      )}
       {loading ? (
         <Skeleton label="正在加载创作记录" />
       ) : (
-        <div className="vf-work-grid">
-          {!data?.items.length && <p className="muted">暂无创作记录，选择上方场景开始创作。</p>}
-          {(compact ? data?.items.slice(0, 3) : data?.items)?.map((w) => (
+        <div className={'vf-work-grid' + (compact ? ' vf-work-grid-compact' : '')}>
+          {!data?.items.length && (
+            <p className="muted vf-history-empty">暂无创作记录，选择上方场景开始创作。</p>
+          )}
+          {(compact ? data?.items.slice(0, 4) : data?.items)?.map((w) => (
             <article className="vf-work-item" key={w.id} aria-label={w.title}>
-              <button className="vf-work-card" onClick={() => onOpen(w.id)}>
+              <button type="button" className="vf-work-card" onClick={() => onOpen(w.id)}>
                 {w.thumbnailUrl ? (
                   <img src={w.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
                 ) : (
@@ -143,19 +160,22 @@ export default function VisualHistory({
                     <BrandMark />
                   </span>
                 )}
-                <span>
+                <span className="vf-work-body">
                   <strong>{w.title}</strong>
                   <small>
                     {visualScenes.find((s) => s.id === w.scene)?.name} · {w.versionCount} 个版本
                   </small>
-                  <small>{date(w.updatedAt)}</small>
-                  <span className={'vf-status vf-status-' + w.status}>
-                    {generationStatus[w.status]}
+                  <span className="vf-work-meta-row">
+                    <small>{date(w.updatedAt)}</small>
+                    <span className={'vf-status vf-status-' + w.status}>
+                      {generationStatus[w.status]}
+                    </span>
                   </span>
                 </span>
               </button>
               <div className="vf-work-actions">
                 <button
+                  type="button"
                   className="text-link vf-delete"
                   disabled={!!deleting}
                   aria-label={'删除创作：' + w.title}
@@ -171,6 +191,7 @@ export default function VisualHistory({
       {!compact && (
         <nav className="vf-history-pagination" aria-label="创作记录分页">
           <button
+            type="button"
             className="outline"
             disabled={page === 1 || loading || !!deleting}
             onClick={() => setPage((p) => p - 1)}
@@ -179,6 +200,7 @@ export default function VisualHistory({
           </button>
           <span aria-live="polite">第 {page} 页</span>
           <button
+            type="button"
             className="outline"
             disabled={loading || !!deleting || page * 12 >= (data?.total ?? 0)}
             onClick={() => setPage((p) => p + 1)}

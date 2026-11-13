@@ -83,10 +83,44 @@ export default function VisualResult({
   }, [revision?.generation.createdAt, waiting]);
   return (
     <section className="panel vf-result" aria-label="生成结果">
-      <div className="vf-section-heading">
-        <h2>生成结果</h2>
-        {status && (
-          <span className={'vf-status vf-status-' + status}>{generationStatus[status]}</span>
+      <div className="vf-section-heading vf-canvas-heading">
+        <div className="vf-canvas-title">
+          <h2>生成结果</h2>
+          {status && (
+            <span className={'vf-status vf-status-' + status}>{generationStatus[status]}</span>
+          )}
+        </div>
+        {result && (
+          <div className="vf-compare-toolbar">
+            <button
+              type="button"
+              className="text-link"
+              aria-pressed={mode === 'current'}
+              onClick={() => setMode('current')}
+            >
+              当前版本
+            </button>
+            {original && (
+              <button
+                type="button"
+                className="text-link"
+                aria-pressed={mode === 'original'}
+                onClick={() => setMode('original')}
+              >
+                参考原图
+              </button>
+            )}
+            {original && (
+              <button
+                type="button"
+                className="text-link"
+                aria-pressed={mode === 'split'}
+                onClick={() => setMode('split')}
+              >
+                滑块对比
+              </button>
+            )}
+          </div>
         )}
       </div>
       {error && <ErrorNotice message={error} retry={() => setReload((v) => v + 1)} />}
@@ -110,7 +144,7 @@ export default function VisualResult({
         <div className="vf-result-empty">
           <h3>生成失败</h3>
           <p>{generationFailureMessage(revision?.generation.errorCode ?? null)}</p>
-          <button disabled={disabled} onClick={onRetry}>
+          <button type="button" disabled={disabled} onClick={onRetry}>
             重试生成
           </button>
         </div>
@@ -122,33 +156,6 @@ export default function VisualResult({
         </div>
       ) : result ? (
         <>
-          <div className="vf-compare-toolbar">
-            <button
-              className="text-link"
-              aria-pressed={mode === 'current'}
-              onClick={() => setMode('current')}
-            >
-              当前版本
-            </button>
-            {original && (
-              <button
-                className="text-link"
-                aria-pressed={mode === 'original'}
-                onClick={() => setMode('original')}
-              >
-                参考原图
-              </button>
-            )}
-            {original && (
-              <button
-                className="text-link"
-                aria-pressed={mode === 'split'}
-                onClick={() => setMode('split')}
-              >
-                滑块对比
-              </button>
-            )}
-          </div>
           <div className="vf-image-stage">
             <button
               type="button"
@@ -176,7 +183,7 @@ export default function VisualResult({
             )}
           </div>
           {mode === 'split' && ratio === 'different' && (
-            <p className="muted">
+            <p className="muted vf-ratio-note">
               两张图比例不同，参考图按比例居中缩放显示；滑块适合看整体效果，不适合逐处对照。
             </p>
           )}
@@ -199,24 +206,39 @@ export default function VisualResult({
             </Modal>
           )}
           <div className="vf-result-actions">
-            <button disabled={disabled} onClick={onRefine}>
+            <button type="button" className="vf-refine-btn" disabled={disabled} onClick={onRefine}>
               继续调整 <span aria-hidden>→</span>
             </button>
             <DownloadImageButton
-              className="outline button"
+              className="outline button vf-download-btn"
               disabled={!asset}
               download={() => downloadMaterial(asset!.id)}
             />
-            <Link href="/dashboard/materials" className="text-link">
+            <Link href="/dashboard/materials" className="text-link vf-materials-link">
               已保存至素材库
             </Link>
           </div>
         </>
       ) : (
         <div className="vf-result-empty">
-          <BrandMark size={56} className="vf-empty-image" />
+          <span className="vf-empty-emblem" aria-hidden="true">
+            <BrandMark size={56} className="vf-empty-image" />
+          </span>
           <h3>{revision ? '正在读取图片' : '在这里看到你的创作'}</h3>
           <p>选择场景、提供素材与要求，开始生成图片。</p>
+          {!revision && (
+            <div className="vf-empty-steps" aria-hidden="true">
+              <span>
+                <strong>01</strong> 上传实景或参考素材
+              </span>
+              <span>
+                <strong>02</strong> 设定画面风格与比例
+              </span>
+              <span>
+                <strong>03</strong> 生成高清成图并对比微调
+              </span>
+            </div>
+          )}
         </div>
       )}
     </section>

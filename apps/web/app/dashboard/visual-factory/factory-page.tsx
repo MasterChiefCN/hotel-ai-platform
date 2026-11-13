@@ -20,13 +20,13 @@ import {
   type VisualTemplateView,
   type VisualSavedCard,
 } from '../../../../../packages/contracts/src/visual-factory';
-import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { imageSizeLabel } from '../../../../../packages/contracts/src/images';
-import { BrandMark, ErrorNotice, PageHeading, Skeleton, date } from '../../ui';
+import { ErrorNotice, PageHeading, Skeleton } from '../../ui';
 import { useDashboard } from '../shell';
 import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
 import VisualHistory from './history';
+import { BoardHeader, SceneBento, StudioHeader, VersionStrip, WallCard } from './parts';
 import type { OperationBrief } from '../../../../../packages/contracts/src/operations';
 
 const blank: VisualForm = {
@@ -42,63 +42,7 @@ const blank: VisualForm = {
 function imageCredits(c?: VisualCatalog) {
   return c?.generation?.rates.kind === 'image-generation' ? c.generation.rates.creditsPerImage : '';
 }
-/** 每一侧独立回退：后台图 → 内置动作图 → 场景图。 */
-function CoverFrame({ sources, before = false }: { sources: string[]; before?: boolean }) {
-  const [index, setIndex] = useState(0);
-  return (
-    <img
-      alt=""
-      className={'vf-card-frame' + (before ? ' vf-card-before' : '')}
-      loading="lazy"
-      src={sources[index]}
-      onError={() => setIndex((i) => Math.min(i + 1, sources.length - 1))}
-    />
-  );
-}
-function CardMedia({ card }: { card: VisualTemplateView }) {
-  const sources = (slot: 'before' | 'after') =>
-    [
-      slot === 'before' ? card.coverBeforeUrl : card.coverAfterUrl,
-      '/visual-factory/' + card.key + (slot === 'before' ? '-before' : '') + '.webp',
-      '/visual-factory/' + card.scene + '.webp',
-    ].filter((v): v is string => !!v);
-  return (
-    <span className="vf-card-media">
-      <CoverFrame key={card.key + (card.coverAfterUrl ?? '')} sources={sources('after')} />
-      <CoverFrame
-        key={card.key + (card.coverBeforeUrl ?? '') + '-before'}
-        sources={sources('before')}
-        before
-      />
-      <span aria-hidden="true" className="vf-card-label vf-card-label-after">
-        修后
-      </span>
-      <span aria-hidden="true" className="vf-card-label vf-card-label-before">
-        修前
-      </span>
-    </span>
-  );
-}
-function WallCard({
-  card,
-  credits,
-  onOpen,
-}: {
-  card: VisualTemplateView;
-  credits: string;
-  onOpen(): void;
-}) {
-  return (
-    <button className="vf-scene-card" onClick={onOpen}>
-      <CardMedia card={card} />
-      <span className="vf-scene-body">
-        <strong>{card.name}</strong>
-        <span className="muted">{card.description}</span>
-        {!!credits && <span className="vf-card-price">{credits} 积分 / 张</span>}
-      </span>
-    </button>
-  );
-}
+
 export default function FactoryPage() {
   const limits = useGenerationLimits();
   const [operationSource, setOperationSource] = useState('');
@@ -653,98 +597,70 @@ export default function FactoryPage() {
             title="视图工厂"
             description="从酒店实景到营销物料，开始一次创作。"
             children={
-              <button
-                className="outline"
-                onClick={() => {
-                  wallUrl(board, true);
-                  setTab('history');
-                }}
-              >
-                创作记录
-              </button>
-            }
-          />
-          <div className="tabs">
-            <button
-              className={tab === 'start' ? 'active' : ''}
-              onClick={() => {
-                wallUrl(board, false);
-                setTab('start');
-              }}
-            >
-              开始创作
-            </button>
-            <button
-              className={tab === 'history' ? 'active' : ''}
-              onClick={() => {
-                wallUrl(board, true);
-                setTab('history');
-              }}
-            >
-              最近创作
-            </button>
-          </div>
-          {tab === 'start' && !board && (
-            <>
-              <h2 className="vf-start-title">今天，想创作什么？</h2>
-              <div className="vf-scene-grid">
-                {visualScenes.map((s) => (
+              <div className="vf-heading-controls">
+                {!!cardCredits && <span className="vf-rate-pill">单张 {cardCredits} 积分</span>}
+                <div className="vf-segmented-switch">
                   <button
-                    className="vf-scene-card"
-                    key={s.id}
-                    disabled={!catalog || !catalog.templates.some((t) => t.scene === s.id)}
+                    type="button"
+                    className={tab === 'start' ? 'active' : ''}
                     onClick={() => {
-                      url('board=' + s.id);
-                      setCategory('');
-                      setBoard(s.id);
+                      wallUrl(board, false);
+                      setTab('start');
                     }}
                   >
-                    <img src={'/visual-factory/' + s.id + '.webp'} alt="" loading="lazy" />
-                    <span className="vf-scene-body">
-                      <strong>{s.name}</strong>
-                      <span className="muted">{s.description}</span>
-                      <span className="vf-scene-tags">
-                        {s.tags.map((t) => (
-                          <span key={t}>{t}</span>
-                        ))}
-                      </span>
-                      <span className="vf-card-action">
-                        {catalog && !catalog.templates.some((t) => t.scene === s.id)
-                          ? '暂无可用模板'
-                          : '开始创作'}{' '}
-                        <span aria-hidden>→</span>
-                      </span>
-                    </span>
+                    开始创作
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={tab === 'history' ? 'active' : ''}
+                    onClick={() => {
+                      wallUrl(board, true);
+                      setTab('history');
+                    }}
+                  >
+                    创作记录
+                  </button>
+                </div>
               </div>
-            </>
+            }
+          />
+          {tab === 'start' && !board && (
+            <div className="vf-home-hero">
+              <div className="vf-home-bar">
+                <h2 className="vf-start-title">今天，想创作什么？</h2>
+                <span className="vf-home-sub">选择专业场景模板，或使用自由创作建立个人卡片</span>
+              </div>
+              <SceneBento
+                catalog={catalog}
+                savedCount={savedCards.length}
+                onSelect={(id) => {
+                  url('board=' + id);
+                  setCategory('');
+                  setBoard(id);
+                }}
+              />
+            </div>
           )}
           {tab === 'start' && board && (
             <>
-              <button
-                className="outline vf-board-back"
-                onClick={() => {
+              <BoardHeader
+                board={board}
+                catalog={catalog}
+                boardTabs={boardTabs}
+                shownCategory={shownCategory}
+                cardCount={boardCards.length}
+                savedCount={savedCards.length}
+                onBack={() => {
                   url('');
                   setBoard('');
                 }}
-              >
-                ← 返回全部板块
-              </button>
-              <h2 className="vf-start-title">{visualScenes.find((s) => s.id === board)!.name}</h2>
-              {boardTabs.length > 1 && (
-                <div className="tabs vf-category-tabs">
-                  {['', ...boardTabs].map((c) => (
-                    <button
-                      className={c === shownCategory ? 'active' : ''}
-                      key={c || 'all'}
-                      onClick={() => setCategory(c)}
-                    >
-                      {c || '全部'}
-                    </button>
-                  ))}
-                </div>
-              )}
+                onSelectBoard={(next) => {
+                  url('board=' + next);
+                  setCategory('');
+                  setBoard(next);
+                }}
+                onSelectCategory={setCategory}
+              />
               {!!catalog && board !== 'free' && !boardCards.length && (
                 <p className="vf-field-note">管理员尚未发布这个板块的卡片，请稍后再来。</p>
               )}
@@ -753,6 +669,7 @@ export default function FactoryPage() {
                   <p className="muted">这里的卡片仅自己可见，保存常用描述和设置，下次直接复用。</p>
                   <div className="vf-scene-grid vf-action-grid">
                     <button
+                      type="button"
                       className="vf-scene-card vf-new-card"
                       disabled={!catalog?.templates.some((t) => t.scene === 'free')}
                       onClick={() => {
@@ -781,6 +698,7 @@ export default function FactoryPage() {
                           <p className="muted">{card.form.description}</p>
                           <div className="vf-saved-actions">
                             <button
+                              type="button"
                               className="outline"
                               disabled={savingCard || !card.available}
                               onClick={() => reusePersonalCard(card)}
@@ -788,6 +706,7 @@ export default function FactoryPage() {
                               {card.available ? '使用卡片' : '暂不可用'}
                             </button>
                             <button
+                              type="button"
                               className="text-link"
                               disabled={savingCard}
                               onClick={() => void deletePersonalCard(card.id)}
@@ -821,87 +740,53 @@ export default function FactoryPage() {
               key={tab}
               compact={tab === 'start'}
               onOpen={openWork}
+              onViewAll={
+                tab === 'start'
+                  ? () => {
+                      wallUrl(board, true);
+                      setTab('history');
+                    }
+                  : undefined
+              }
               refresh={reload + settled}
             />
           )}
         </>
       ) : (
         <>
-          <button
-            className="text-link vf-back"
-            disabled={busy || uploading}
-            onClick={() => {
+          <StudioHeader
+            scene={scene}
+            work={work}
+            personalCard={personalCard}
+            template={template}
+            title={title}
+            editing={editing}
+            busy={busy}
+            uploading={uploading}
+            onBack={() => {
               url('board=' + scene);
               void restore(catalog!);
             }}
-          >
-            ← 返回视图工厂
-          </button>
-          <PageHeading
-            title={
-              work?.title ?? personalCard?.name ?? visualScenes.find((s) => s.id === scene)!.name
-            }
-            description={
-              work ? visualScenes.find((s) => s.id === scene)!.name : '提供素材与要求，开始创作。'
-            }
-            children={
-              <button
-                className="outline"
-                disabled={busy || uploading}
-                onClick={() => {
-                  wallUrl(scene, true);
-                  void restore(catalog!);
-                }}
-              >
-                创作记录
-              </button>
-            }
+            onOpenHistory={() => {
+              wallUrl(scene, true);
+              void restore(catalog!);
+            }}
+            onStartEdit={() => setEditing(true)}
+            onCancelEdit={() => setEditing(false)}
+            onTitleChange={setTitle}
+            onSaveTitle={() => void rename()}
+            onRemove={() => void remove()}
           />
-          {work && (
-            <div className="vf-title-actions">
-              {editing ? (
-                <>
-                  <label>
-                    创作名称
-                    <input
-                      value={title}
-                      maxLength={120}
-                      onChange={(e) => setTitle(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    className="outline"
-                    disabled={busy || !title.trim()}
-                    onClick={() => void rename()}
-                  >
-                    保存名称
-                  </button>
-                  <button className="text-link" onClick={() => setEditing(false)}>
-                    取消
-                  </button>
-                </>
-              ) : (
-                <button className="text-link" disabled={busy} onClick={() => setEditing(true)}>
-                  重命名创作
-                </button>
-              )}
-              <button
-                className="text-link vf-delete"
-                disabled={busy || uploading}
-                onClick={() => void remove()}
-              >
-                删除记录
-              </button>
-            </div>
-          )}
           <div className="vf-mobile-tabs tabs">
             <button
+              type="button"
               className={mobileTab === 'settings' ? 'active' : ''}
               onClick={() => setMobileTab('settings')}
             >
               创作设置
             </button>
             <button
+              type="button"
               className={mobileTab === 'result' ? 'active' : ''}
               onClick={() => setMobileTab('result')}
             >
@@ -913,8 +798,11 @@ export default function FactoryPage() {
           ) : (
             <div className={'vf-workspace vf-show-' + mobileTab}>
               <section className="panel vf-settings">
-                <h2>{refining ? '继续调整' : '创作设置'}</h2>
-                {readonly && <p className="muted">以下为本版提交时的设置。</p>}
+                <div className="vf-settings-head">
+                  <h2>{refining ? '继续调整' : '创作设置'}</h2>
+                  {readonly && <span className="vf-readonly-pill">版本快照</span>}
+                </div>
+                {readonly && <p className="muted vf-readonly-note">以下为本版提交时的设置。</p>}
                 {newCard && (
                   <div className="vf-save-card">
                     <label>
@@ -936,6 +824,7 @@ export default function FactoryPage() {
                       {validateCard && !cardName.trim() ? '请填写卡片名称' : '\u00a0'}
                     </p>
                     <button
+                      type="button"
                       className="outline"
                       disabled={
                         busy ||
@@ -955,15 +844,23 @@ export default function FactoryPage() {
                   </div>
                 )}
                 {personalCard && !work && cardChanged && (
-                  <button
-                    className="outline"
-                    disabled={savingCard || busy || uploading || !form.description.trim()}
-                    onClick={() => void updatePersonalCard()}
-                  >
-                    {savingCard ? '正在更新…' : '更新卡片'}
-                  </button>
+                  <div className="vf-update-card-bar">
+                    <span>卡片设置已变更</span>
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={savingCard || busy || uploading || !form.description.trim()}
+                      onClick={() => void updatePersonalCard()}
+                    >
+                      {savingCard ? '正在更新…' : '更新卡片'}
+                    </button>
+                  </div>
                 )}
-                {cardNotice && <p role="status">{cardNotice}</p>}
+                {cardNotice && (
+                  <p className="vf-card-notice" role="status">
+                    {cardNotice}
+                  </p>
+                )}
                 <fieldset disabled={busy || uploading || savingCard || readonly}>
                   {refining && (
                     <p className="vf-base-note">
@@ -1054,7 +951,7 @@ export default function FactoryPage() {
                   )}
                   {(scene === 'promo' || !!operationSource || !!work?.sourceOperationRevisionId) &&
                     !refining && (
-                      <>
+                      <div className="vf-copy-fields">
                         <label>
                           指定标题（可选）
                           <input
@@ -1072,7 +969,7 @@ export default function FactoryPage() {
                             onChange={(e) => update({ copy: e.target.value })}
                           />
                         </label>
-                      </>
+                      </div>
                     )}
                   <label>
                     画面风格
@@ -1083,7 +980,10 @@ export default function FactoryPage() {
                     </select>
                   </label>
                   <div className="vf-size-field">
-                    <span>图片比例</span>
+                    <div className="vf-size-header">
+                      <span>图片比例</span>
+                      <small className="muted">1K · 每次生成 1 张</small>
+                    </div>
                     <div className="vf-size-options">
                       {['auto', ...(model?.imageSizes ?? []).filter((s) => s !== 'auto')]
                         .filter((_, i) => more || i < 4)
@@ -1101,44 +1001,46 @@ export default function FactoryPage() {
                       {(model?.imageSizes.length ?? 0) > 3 && (
                         <button
                           type="button"
-                          className="text-link"
+                          className="text-link vf-size-more"
                           onClick={() => setMore((v) => !v)}
                         >
                           {more ? '收起' : '更多'}
                         </button>
                       )}
                     </div>
-                    <small className="muted">1K · 每次生成 1 张</small>
                   </div>
                 </fieldset>
-                {!model && <p className="vf-warning">图片生成服务暂不可用，请稍后重试。</p>}
-                {references.length > limit && (
-                  <p className="vf-warning">本次最多添加 {limit} 张参考图，请调整选图。</p>
-                )}
-                {references.some((r) => !r.available) && (
-                  <p className="vf-warning">有参考素材已删除，请重新选择。</p>
-                )}
-                {!readonly && cardCredits !== '' && (
-                  <p className="muted">图片生成 {cardCredits} 积分 / 张，完成后结算。</p>
-                )}
-                {readonly && revision && (
-                  <p className="muted">本次已结算 {revision.generation.charged} 积分</p>
-                )}
-                {!readonly && (
-                  <button
-                    className="vf-submit"
-                    disabled={busy || uploading || savingCard || !valid}
-                    onClick={() => void submit()}
-                  >
-                    {busy ? '正在提交…' : refining ? '生成新版本' : '生成图片'}{' '}
-                    <span aria-hidden>→</span>
-                  </button>
-                )}
-                {!summary?.subscription && (
-                  <p className="muted">
-                    请先在<Link href="/dashboard/billing">订阅与积分</Link>开通订阅套餐。
-                  </p>
-                )}
+                <div className="vf-action-bar">
+                  {!model && <p className="vf-warning">图片生成服务暂不可用，请稍后重试。</p>}
+                  {references.length > limit && (
+                    <p className="vf-warning">本次最多添加 {limit} 张参考图，请调整选图。</p>
+                  )}
+                  {references.some((r) => !r.available) && (
+                    <p className="vf-warning">有参考素材已删除，请重新选择。</p>
+                  )}
+                  {!readonly && cardCredits !== '' && (
+                    <p className="muted">图片生成 {cardCredits} 积分 / 张，完成后结算。</p>
+                  )}
+                  {readonly && revision && (
+                    <p className="muted">本次已结算 {revision.generation.charged} 积分</p>
+                  )}
+                  {!readonly && (
+                    <button
+                      type="button"
+                      className="vf-submit"
+                      disabled={busy || uploading || savingCard || !valid}
+                      onClick={() => void submit()}
+                    >
+                      {busy ? '正在提交…' : refining ? '生成新版本' : '生成图片'}{' '}
+                      <span aria-hidden>→</span>
+                    </button>
+                  )}
+                  {!summary?.subscription && (
+                    <p className="muted vf-sub-hint">
+                      请先在<Link href="/dashboard/billing">订阅与积分</Link>开通订阅套餐。
+                    </p>
+                  )}
+                </div>
               </section>
               <div className="vf-results-column">
                 <VisualResult
@@ -1148,46 +1050,12 @@ export default function FactoryPage() {
                   disabled={busy || uploading || !!active}
                 />
                 {work && (
-                  <section className="panel vf-versions">
-                    <h2>版本记录</h2>
-                    <div className="vf-version-list">
-                      {work.revisions.map((r) => (
-                        <button
-                          key={r.id}
-                          className={'vf-version ' + (revision?.id === r.id ? 'selected' : '')}
-                          disabled={busy || uploading}
-                          onClick={() => choose(r)}
-                        >
-                          {r.thumbnailUrl ? (
-                            <img
-                              src={r.thumbnailUrl}
-                              alt=""
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <span className="vf-version-placeholder" aria-hidden="true">
-                              <BrandMark size={30} />
-                            </span>
-                          )}
-                          <span>
-                            <strong>
-                              {r.sequence === 1 ? '初版' : '第 ' + r.sequence + ' 版'}
-                            </strong>
-                            <small>
-                              {r.parentId
-                                ? '基于第 ' +
-                                  work.revisions.find((p) => p.id === r.parentId)?.sequence +
-                                  ' 版'
-                                : '首次生成'}{' '}
-                              · {generationStatus[r.generation.status]}
-                            </small>
-                            <small>{date(r.generation.createdAt)}</small>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
+                  <VersionStrip
+                    work={work}
+                    selectedId={revision?.id}
+                    disabled={busy || uploading}
+                    onSelect={choose}
+                  />
                 )}
               </div>
             </div>

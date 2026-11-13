@@ -2432,11 +2432,11 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
         };
         // 原图留白必须遮住成图；只比较稳定的纯色区域，避开滑块分界和圆角。
         expect(pixel(0.1, wide ? 0.1 : 0.5)).toEqual(
-          position === 0 ? [255, 255, 255] : [244, 244, 241],
+          position === 0 ? [255, 255, 255] : [31, 31, 31],
         );
         expect(pixel(0.4, 0.5)).toEqual(position === 0 ? [255, 255, 255] : [36, 99, 204]);
         expect(pixel(0.9, 0.5)).toEqual(
-          position === 100 ? (wide ? [36, 99, 204] : [244, 244, 241]) : [255, 255, 255],
+          position === 100 ? (wide ? [36, 99, 204] : [31, 31, 31]) : [255, 255, 255],
         );
       }
       await result.getByRole('button', { name: '当前版本', exact: true }).click();
