@@ -259,8 +259,17 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       expect(result.body).toMatchObject({ success: true, code: 'OK', mayHaveIncurredCost: true });
     }
     expect(upstream.state.calls.find((c) => c.endpoint === 'chat/completions')?.body).toMatchObject(
-      { model: 'auto', max_tokens: 16, stream: false },
+      { model: 'auto', stream: true },
     );
+    const textTest = upstream.state.calls.find((c) => c.endpoint === 'chat/completions')!.body!;
+    for (const key of [
+      'max_tokens',
+      'thinking',
+      'enable_thinking',
+      'reasoning_effort',
+      'thinking_budget',
+    ])
+      expect(textTest).not.toHaveProperty(key);
     expect(
       upstream.state.calls.find((c) => c.endpoint === 'images/generations')?.body,
     ).toMatchObject({ model: 'gpt-image-2', n: 1, quality: 'low' });

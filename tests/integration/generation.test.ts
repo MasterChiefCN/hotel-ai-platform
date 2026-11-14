@@ -849,6 +849,119 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       original.mockRestore();
     }
   });
+  it('不同思考字段跨过原渠道总超时后仍完成，正文与结算不混入思考且不重复调用', async () => {
+    await f.database.provider.update({ where: { id: providerId }, data: { timeoutMs: 1000 } });
+    try {
+      for (const field of ['reasoning_content', 'reasoning'] as const) {
+        const r = await create();
+        const count = upstream.state.calls.length;
+        let release!: () => void;
+        upstream.state.reasoningChunks = [{ field, text: 'private-reasoning-fixture' }];
+        upstream.state.reasoningStreamHold = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const phases: string[] = [],
+          deltas: string[] = [];
+        const executing = engine.execute(
+          r.view.id,
+          (text) => deltas.push(text),
+          (phase) => phases.push(phase),
+        );
+        try {
+          await expect.poll(() => phases).toContain('thinking');
+          expect(await engine.view(r.view.id, userId)).toMatchObject({
+            status: 'RUNNING',
+            text: null,
+            charged: '0.00',
+          });
+          const duplicate = await mutate(user, `/generations/${r.view.id}/stream`, {}, 200);
+          expect(duplicate.text).toContain('"status":"RUNNING"');
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          expect((await engine.view(r.view.id, userId)).status).toBe('RUNNING');
+        } finally {
+          release();
+          upstream.state.reasoningStreamHold = null;
+        }
+        await executing;
+        expect(phases).toEqual(['waiting', 'thinking', 'generating']);
+        expect(deltas.join('')).toBe('酒店营销方案');
+        expect(await engine.view(r.view.id, userId)).toMatchObject({
+          status: 'SUCCEEDED',
+          text: '酒店营销方案',
+          charged: '17.00',
+        });
+        expect(upstream.state.calls.length - count).toBe(1);
+        const body = upstream.state.calls.at(-1)!.body!;
+        for (const key of ['thinking', 'enable_thinking', 'reasoning_effort', 'thinking_budget'])
+          expect(body).not.toHaveProperty(key);
+        await engine.execute(r.view.id);
+        expect(
+          await f.database.creditLedger.count({ where: { requestId: r.view.id, kind: 'SETTLE' } }),
+        ).toBe(1);
+      }
+    } finally {
+      upstream.state.reasoningChunks = [];
+      upstream.state.reasoningStreamHold = null;
+      await f.database.provider.update({ where: { id: providerId }, data: { timeoutMs: 60000 } });
+    }
+  });
+  it('思考期间续租，越过初始十分钟租约后维护不误杀仍活跃请求', async () => {
+    const r = await create();
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    let release!: () => void;
+    upstream.state.reasoningChunks = [
+      { field: 'reasoning_content', text: 'private-lease-thinking' },
+    ];
+    upstream.state.reasoningStreamHold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const phases: string[] = [];
+    const executing = engine.execute(
+      r.view.id,
+      () => {},
+      (phase) => phases.push(phase),
+    );
+    try {
+      await expect.poll(() => phases).toContain('thinking');
+      const first = await f.database.aiRequest.findUniqueOrThrow({ where: { id: r.view.id } });
+      const tick = interval.mock.calls.find((call) => call[1] === 30000)![0] as () => void;
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(first.leaseExpiresAt!.getTime() - 60000);
+      tick();
+      await expect
+        .poll(async () =>
+          (
+            await f.database.aiRequest.findUniqueOrThrow({ where: { id: r.view.id } })
+          ).leaseExpiresAt!.getTime(),
+        )
+        .toBeGreaterThan(first.leaseExpiresAt!.getTime());
+      vi.setSystemTime(first.leaseExpiresAt!.getTime() + 1000);
+      await engine.recover();
+      expect((await engine.view(r.view.id, userId)).status).toBe('RUNNING');
+    } finally {
+      vi.useRealTimers();
+      interval.mockRestore();
+      release();
+      upstream.state.reasoningStreamHold = null;
+      upstream.state.reasoningChunks = [];
+      await executing;
+    }
+    expect((await engine.view(r.view.id, userId)).status).toBe('SUCCEEDED');
+  });
+  it('达到输出长度上限单独标记且失败免收，不误报为思考超时', async () => {
+    const r = await create();
+    upstream.state.finishReason = 'length';
+    try {
+      await engine.execute(r.view.id);
+    } finally {
+      upstream.state.finishReason = 'stop';
+    }
+    expect(await engine.view(r.view.id, userId)).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'OUTPUT_LIMIT_REACHED',
+      charged: '0.00',
+    });
+  });
   it('真实上游超时立即失败免收、不自动重试、不能事后追扣', async () => {
     await f.database.provider.update({ where: { id: providerId }, data: { timeoutMs: 1000 } });
     const r = await create();

@@ -25,6 +25,8 @@ import {
 import {
   generationStatus,
   generationFailureMessage,
+  generationPhaseLabel,
+  type GenerationPhase,
 } from '../../../../../packages/contracts/src/generation';
 import { PageHeading, ErrorNotice, Skeleton, date, Icon } from '../../ui';
 import Modal from '../../modal';
@@ -105,6 +107,7 @@ export default function OperationsPage() {
     [mobileTab, setMobileTab] = useState('settings'),
     [more, setMore] = useState(false),
     [partial, setPartial] = useState(''),
+    [progress, setProgress] = useState<{ id: string; phase: GenerationPhase }>(),
     [instruction, setInstruction] = useState('');
   const [page, setPage] = useState(1),
     [history, setHistory] = useState<OperationPage>(),
@@ -372,9 +375,17 @@ export default function OperationsPage() {
   }
   async function follow(id: string) {
     setPartial('');
-    await streamGeneration(id, (text) => {
-      if (alive.current) setPartial((p) => p + text);
-    });
+    setProgress({ id, phase: 'waiting' });
+    const token = serial.current;
+    await streamGeneration(
+      id,
+      (text) => {
+        if (alive.current && token === serial.current) setPartial((p) => p + text);
+      },
+      (phase) => {
+        if (alive.current && token === serial.current) setProgress({ id, phase });
+      },
+    );
   }
   function submit(actionType: 'generate' | 'refine' | 'storyboard') {
     if (uploading || !template) return;
@@ -1177,7 +1188,11 @@ export default function OperationsPage() {
                         />
                       ) : running ? (
                         <div role="status" className="operation-stream">
-                          <p>正在生成内容…</p>
+                          <p>
+                            {progress && progress.id === revision.generation?.id
+                              ? generationPhaseLabel[progress.phase]
+                              : '模型正在处理，思考可能需要较长时间…'}
+                          </p>
                           <pre>{previewText(partial)}</pre>
                         </div>
                       ) : revision.generation?.status === 'FAILED' ? (

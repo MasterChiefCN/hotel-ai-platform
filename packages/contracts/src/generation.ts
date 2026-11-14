@@ -1,4 +1,10 @@
 import type { CurrentCreditRates, ModelKind } from './channels';
+export type GenerationPhase = 'waiting' | 'thinking' | 'generating';
+export const generationPhaseLabel: Record<GenerationPhase, string> = {
+  waiting: '正在等待模型响应…',
+  thinking: '模型正在思考，请稍候…',
+  generating: '正在生成内容…',
+};
 export interface GenerationModel {
   id: string;
   name: string;
@@ -65,8 +71,13 @@ export const generationStatus: Record<GenerationView['status'], string> = {
   UNKNOWN: '等待核对',
 };
 export function generationFailureMessage(code: string | null) {
-  const cause =
-    code === 'TIMEOUT' ? '请求超时' : code === 'NETWORK_ERROR' ? '网络连接异常' : '生成失败';
+  const cause = code?.includes('TIMEOUT')
+    ? '请求超时'
+    : code === 'NETWORK_ERROR'
+      ? '网络连接异常'
+      : code === 'OUTPUT_LIMIT_REACHED'
+        ? '已达到生成长度上限'
+        : '生成失败';
   return cause + '，本次失败调用不收积分，可以重试。';
 }
 export interface GenerationReconciliationItem {

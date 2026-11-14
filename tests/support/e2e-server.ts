@@ -89,6 +89,7 @@ async function main() {
   await fixture.storage.local.put(localKey, Buffer.from('browser-local-storage'), 'text/plain');
   const localDownload = await fixture.storage.local.signedDownloadUrl(localKey, 3600);
   let releaseOperationStream: (() => void) | undefined;
+  let releaseReasoningStream: (() => void) | undefined;
   const mailbox = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.method === 'POST' && req.url === '/upstream/agent') {
@@ -106,6 +107,23 @@ async function main() {
           res.end('{}');
         }
       });
+      return;
+    }
+    if (req.url === '/upstream/reasoning-stream' && ['POST', 'DELETE'].includes(req.method ?? '')) {
+      releaseReasoningStream?.();
+      releaseReasoningStream = undefined;
+      if (req.method === 'POST') {
+        upstream.state.reasoningChunks = [
+          { field: 'reasoning_content', text: 'private-browser-thinking-fixture' },
+        ];
+        upstream.state.reasoningStreamHold = new Promise<void>((resolve) => {
+          releaseReasoningStream = resolve;
+        });
+      } else {
+        upstream.state.reasoningChunks = [];
+        upstream.state.reasoningStreamHold = null;
+      }
+      res.end('{}');
       return;
     }
     // Keep a real stream between deltas so layout is checked before structured results arrive.

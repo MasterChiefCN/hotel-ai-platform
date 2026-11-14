@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { OpenAiTransport, UpstreamError, type UpstreamRequest } from './transport';
+import { chatChunkSchema, hasChatProgress } from './chat';
+import { textStreamTimeouts } from './deadline';
 
 const id = z
   .string()
@@ -27,23 +29,47 @@ export async function testModel(
   protocol: string,
 ) {
   if (protocol === 'chat_completions') {
-    const result = z
-      .object({
-        choices: z.array(z.object({ message: z.object({ content: z.string().min(1) }) })).min(1),
-      })
-      .safeParse(
-        await transport.json({
-          ...config,
-          endpoint: 'chat/completions',
-          body: {
-            model,
-            messages: [{ role: 'user', content: 'Reply with OK.' }],
-            max_tokens: 16,
-            stream: false,
-          },
-        }),
-      );
-    if (!result.success) throw new UpstreamError('INVALID_RESPONSE');
+    if (!transport.stream) throw new UpstreamError('STREAM_UNAVAILABLE');
+    let done = false,
+      finished = false,
+      content = false;
+    await transport.stream(
+      {
+        ...config,
+        streamTimeouts: textStreamTimeouts(config.timeoutMs),
+        endpoint: 'chat/completions',
+        body: {
+          model,
+          messages: [{ role: 'user', content: 'Reply with OK.' }],
+          stream: true,
+          stream_options: { include_usage: true },
+          store: false,
+        },
+      },
+      (data) => {
+        if (done) throw new UpstreamError('INVALID_RESPONSE');
+        if (data === '[DONE]') {
+          done = true;
+          return;
+        }
+        let json: unknown;
+        try {
+          json = JSON.parse(data);
+        } catch {
+          throw new UpstreamError('INVALID_RESPONSE');
+        }
+        const result = chatChunkSchema.safeParse(json);
+        if (!result.success) throw new UpstreamError('INVALID_RESPONSE');
+        for (const choice of result.data.choices) {
+          if ((choice.index ?? 0) !== 0) continue;
+          content ||= Boolean(choice.delta.content?.trim());
+          if (choice.finish_reason === 'length') throw new UpstreamError('OUTPUT_LIMIT_REACHED');
+          finished ||= choice.finish_reason === 'stop';
+        }
+        return hasChatProgress(result.data);
+      },
+    );
+    if (!done || !finished || !content) throw new UpstreamError('INVALID_RESPONSE');
   } else if (protocol === 'images_generations') {
     const image = z
       .object({ b64_json: z.string().min(4).optional(), url: z.url().optional() })

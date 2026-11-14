@@ -63,12 +63,19 @@ export function prepareConversation(
     const current = { ...conversation, messages };
     return (
       exceeds(messages.length, limits.conversationMessages) ||
-      messages.some((m) => exceeds(m.content.length, limits.conversationMessageChars)) ||
+      messages.some((m) =>
+        exceeds(
+          m.content.length + (m.reasoning_content?.length ?? 0) + (m.reasoning?.length ?? 0),
+          limits.conversationMessageChars,
+        ),
+      ) ||
       exceeds(
         messages.reduce(
           (sum, m) =>
             sum +
             m.content.length +
+            (m.reasoning_content?.length ?? 0) +
+            (m.reasoning?.length ?? 0) +
             (m.tool_calls ?? []).reduce(
               (n, call) => n + call.function.name.length + call.function.arguments.length,
               0,

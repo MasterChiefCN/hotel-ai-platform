@@ -19,7 +19,7 @@ import {
 } from './config';
 import { declinesImage, requestsImage } from './image-intent';
 import type { AgentConfig, AgentToolName } from '../../contracts/src/agent';
-import { agentResponseSchema, type AgentConversation } from '../../providers/src/agent-protocol';
+import type { AgentConversation } from '../../providers/src/agent-protocol';
 import { lockAccount } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { taskHistory } from './history';
@@ -27,6 +27,7 @@ import { imageReferences, omitsHotelLogo } from './image-references';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
 import { agentMemoryContext, editProfileText, editPreference } from './memory';
 import { emptyHotelProfile, missingMemoryFields } from '../../contracts/src/agent-memory';
+import { maintainLease } from '../../generation/src/lease';
 
 // Keep native ESM imports intact in this CommonJS build and under the tsx dev loader.
 // Vitest's VM cannot perform native dynamic imports; Node 24 can load the same graph there.
@@ -293,8 +294,8 @@ export class AgentRunner {
         v.errorCode ?? 'GENERATION_FAILED',
       );
     if (step.name === 'planner') {
-      const out = agentResponseSchema.parse(JSON.parse(v.text!));
-      await this.completed(run, lease, step, out);
+      const out = await this.p.engine.agentResult(v.id, run.userId);
+      await this.completed(run, lease, step, { content: out.content, toolCalls: out.toolCalls });
       return out;
     }
     const op = await this.p.db.operationRevision.findUnique({ where: { requestId: v.id } }),
@@ -709,6 +710,12 @@ export class AgentRunner {
       const artifacts = await this.p.db.agentArtifact.count({ where: { runId: id } });
       await close(artifacts ? 'PARTIAL' : 'FAILED', code ?? 'GENERATION_FAILED');
     };
+    const releaseLease = maintainLease(async () => {
+      await this.p.db.agentRun.updateMany({
+        where: { id, leaseToken: lease, leaseExpiresAt: { gt: new Date() } },
+        data: { leaseExpiresAt: new Date(Date.now() + 960000) },
+      });
+    });
     try {
       await this.p.engine.resolveFailures(run.userId);
       // Reconcile dispatched work even when the task was stopped or deleted.
@@ -1026,6 +1033,23 @@ export class AgentRunner {
                   if (m.role === 'assistant')
                     return {
                       role: 'assistant' as const,
+                      ...Object.fromEntries(
+                        ['reasoning_content', 'reasoning'].flatMap((field) => {
+                          const parts = m.content.filter(
+                            (c) => c.type === 'thinking' && c.thinkingSignature === field,
+                          );
+                          return parts.length
+                            ? [
+                                [
+                                  field,
+                                  parts
+                                    .map((c) => (c.type === 'thinking' ? c.thinking : ''))
+                                    .join(''),
+                                ],
+                              ]
+                            : [];
+                        }),
+                      ),
                       content: m.content
                         .filter((c) => c.type === 'text')
                         .map((c) => c.text)
@@ -1092,9 +1116,30 @@ export class AgentRunner {
             waitingReconciliation = result.status === 'UNKNOWN';
             throw new Error(result.status === 'UNKNOWN' ? '等待原请求核对' : '规划未完成');
           }
-          const output = agentResponseSchema.parse(JSON.parse(result.text!));
-          await this.completed(run, lease, step, output);
+          const output = await this.p.engine.agentResult(request.id, run.userId);
+          await this.completed(run, lease, step, {
+            content: output.content,
+            toolCalls: output.toolCalls,
+          });
           message.content = [
+            ...(output.reasoningContent !== undefined
+              ? [
+                  {
+                    type: 'thinking' as const,
+                    thinking: output.reasoningContent,
+                    thinkingSignature: 'reasoning_content',
+                  },
+                ]
+              : []),
+            ...(output.reasoning !== undefined
+              ? [
+                  {
+                    type: 'thinking' as const,
+                    thinking: output.reasoning,
+                    thinkingSignature: 'reasoning',
+                  },
+                ]
+              : []),
             ...(output.content ? [{ type: 'text' as const, text: output.content }] : []),
             ...output.toolCalls.map((c) => ({
               type: 'toolCall' as const,
@@ -1241,6 +1286,8 @@ export class AgentRunner {
             : 'PARTIAL',
         e instanceof BillingError ? e.message.slice(0, 100) : '任务暂停，请查看步骤或补充要求',
       );
+    } finally {
+      await releaseLease();
     }
   }
 }

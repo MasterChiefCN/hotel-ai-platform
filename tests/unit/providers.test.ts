@@ -78,6 +78,10 @@ describe('渠道协议与出站边界', () => {
         calls++;
         return {};
       },
+      stream: async (_input, consume) => {
+        calls++;
+        consume('{}');
+      },
     };
     const config = { baseUrl: 'https://api.example.com/v1', apiKey: 'test-key', timeoutMs: 1000 };
     await expect(testModel(transport, config, 'auto', 'responses')).rejects.toThrow(
@@ -91,5 +95,41 @@ describe('渠道协议与出站边界', () => {
       'INVALID_RESPONSE',
     );
     expect(new UpstreamError('HTTP_401').message).not.toContain('test-key');
+  });
+  it('文本连接测试使用流式默认思考参数，必须收到正文及完整结束标记', async () => {
+    const config = { baseUrl: 'https://api.example.com/v1', apiKey: 'test-key', timeoutMs: 60000 };
+    let answer = true,
+      done = true;
+    const transport: OpenAiTransport = {
+      json: async () => {
+        throw new Error('must stream');
+      },
+      stream: async (input, consume) => {
+        expect(input.body).toEqual({
+          model: 'unlabelled-model',
+          messages: [{ role: 'user', content: 'Reply with OK.' }],
+          stream: true,
+          stream_options: { include_usage: true },
+          store: false,
+        });
+        consume(JSON.stringify({ choices: [{ delta: { reasoning_content: '内部思考' } }] }));
+        consume(
+          JSON.stringify({
+            choices: [{ delta: { content: answer ? 'OK' : '' }, finish_reason: 'stop' }],
+          }),
+        );
+        if (done) consume('[DONE]');
+      },
+    };
+    await testModel(transport, config, 'unlabelled-model', 'chat_completions');
+    answer = false;
+    await expect(
+      testModel(transport, config, 'unlabelled-model', 'chat_completions'),
+    ).rejects.toThrow('INVALID_RESPONSE');
+    answer = true;
+    done = false;
+    await expect(
+      testModel(transport, config, 'unlabelled-model', 'chat_completions'),
+    ).rejects.toThrow('INVALID_RESPONSE');
   });
 });

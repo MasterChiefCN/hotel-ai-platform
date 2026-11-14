@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { SseParser } from '../../packages/contracts/src/sse';
 import { operationFixture } from './operations';
 import { otaFixture } from './ota';
+import { RequestDeadline } from '../../packages/providers/src/deadline';
 export const fixturePng =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC';
 import {
@@ -21,7 +22,15 @@ export async function testUpstream() {
     operationResponse: null as string | null,
     otaResponse: null as string | null,
     operationStreamHold: null as Promise<void> | null,
-    agentResponses: [] as { content?: string; tools?: { name: string; arguments: object }[] }[],
+    reasoningChunks: [] as { field: 'reasoning_content' | 'reasoning'; text: string }[],
+    reasoningStreamHold: null as Promise<void> | null,
+    finishReason: 'stop' as 'stop' | 'length',
+    agentResponses: [] as {
+      content?: string;
+      reasoningContent?: string;
+      reasoning?: string;
+      tools?: { name: string; arguments: object }[];
+    }[],
     invalidUsage: false,
     excessiveUsage: false,
     outputTokens: 4,
@@ -73,6 +82,12 @@ export async function testUpstream() {
     if (endpoint === 'models')
       res.end(JSON.stringify({ data: state.models.map((id) => ({ id })) }));
     else if (endpoint === 'chat/completions' && body?.stream) {
+      res.flushHeaders();
+      for (const chunk of state.reasoningChunks)
+        res.write(
+          `data: ${JSON.stringify({ choices: [{ delta: { [chunk.field]: chunk.text }, finish_reason: null }] })}\n\n`,
+        );
+      if (state.reasoningStreamHold) await state.reasoningStreamHold;
       if (Array.isArray(body.tools)) {
         const reply = state.agentResponses.shift() ?? {
           content: '已完成当前任务，可查看右侧成果或继续补充要求。',
@@ -83,6 +98,10 @@ export async function testUpstream() {
           type: 'function',
           function: { name: t.name, arguments: JSON.stringify(t.arguments) },
         }));
+        if (reply.reasoningContent !== undefined || reply.reasoning !== undefined)
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: reply.reasoningContent, reasoning: reply.reasoning }, finish_reason: null }] })}\n\n`,
+          );
         if (calls?.length) {
           for (const c of calls) {
             const n = Math.floor(c.function.arguments.length / 2);
@@ -132,7 +151,7 @@ export async function testUpstream() {
       if (operation) await state.operationStreamHold;
       await new Promise<void>((resolve) => setImmediate(resolve));
       res.write(
-        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(mid) }, finish_reason: 'stop' }] })}\n\n`,
+        `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(mid) }, finish_reason: state.finishReason }] })}\n\n`,
       );
       if (!state.missingUsage)
         res.write(
@@ -153,18 +172,31 @@ export async function testUpstream() {
   if (!address || typeof address === 'string') throw new Error('test upstream unavailable');
   const transport: OpenAiTransport = {
     async stream(input, consume) {
-      const response = await fetch(`http://127.0.0.1:${address.port}/v1/${input.endpoint}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${input.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(input.body),
-        signal: AbortSignal.timeout(input.timeoutMs),
-      });
-      if (!response.ok) throw new UpstreamError(`HTTP_${response.status}`);
-      const parser = new SseParser(consume);
-      const decoder = new TextDecoder();
-      for await (const chunk of response.body!)
-        parser.push(decoder.decode(chunk, { stream: true }));
-      parser.push(decoder.decode());
+      const deadline = new RequestDeadline(input.timeoutMs, input.streamTimeouts, input.signal);
+      try {
+        const response = await fetch(`http://127.0.0.1:${address.port}/v1/${input.endpoint}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${input.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(input.body),
+          signal: deadline.signal,
+        });
+        deadline.connected();
+        if (!response.ok) throw new UpstreamError(`HTTP_${response.status}`);
+        const parser = new SseParser((data) => {
+          if (consume(data) === true) deadline.progress();
+        });
+        const decoder = new TextDecoder();
+        for await (const chunk of response.body!) {
+          deadline.received();
+          parser.push(decoder.decode(chunk, { stream: true }));
+        }
+        parser.push(decoder.decode());
+      } catch (error) {
+        if (deadline.signal.aborted) throw new UpstreamError(deadline.code);
+        throw error;
+      } finally {
+        deadline.dispose();
+      }
     },
     async json(input: UpstreamRequest) {
       const encoded = input.body ? encodeUpstreamBody(input) : undefined;

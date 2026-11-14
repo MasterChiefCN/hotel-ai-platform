@@ -72,6 +72,18 @@ describe('管理员生成参数和上下文处理', () => {
       function: { name: 'read', description: '说明', parameters: { type: 'object' } },
     };
     expect(estimatedContextTokens({ ...input, tools: [tool] })).toBeGreaterThan(estimate);
+    const reasoning = {
+      ...input,
+      messages: [
+        ...input.messages,
+        { role: 'assistant' as const, content: '', reasoning_content: '思考'.repeat(20) },
+      ],
+    };
+    expect(prepareConversation(reasoning, unlimited)).toEqual(reasoning);
+    expect(estimatedContextTokens(reasoning)).toBeGreaterThan(estimate);
+    expect(() =>
+      prepareConversation(reasoning, { ...unlimited, conversationMessageChars: 20 }),
+    ).toThrow('超过');
   });
   it('超出时只移除较早的完整轮次，工具调用结果成对移除；当前要求不被截断', () => {
     const input: AgentConversation = {

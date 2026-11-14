@@ -943,7 +943,12 @@ export default function Channels() {
           >
             <Input.Password autoComplete="new-password" />
           </Form.Item>
-          <Form.Item name="timeoutMs" label="请求超时（毫秒）" rules={[{ required: true }]}>
+          <Form.Item
+            name="timeoutMs"
+            label="请求超时（毫秒）"
+            rules={[{ required: true }]}
+            extra="目录、图片等请求使用此总时限；文本流分别判断连接、空闲与生成进度。"
+          >
             <InputNumber min={1000} max={180000} />
           </Form.Item>
           <Form.Item name="enabled" label="启用渠道" valuePropName="checked">
@@ -1080,7 +1085,7 @@ export default function Channels() {
         <Alert
           type="warning"
           message="测试会调用真实上游，可能产生费用"
-          description="文本最多请求 16 个输出 Token；图片请求 1 张 1024×1024、low 质量。费用由渠道账户承担；此处只校验响应，不保存生成素材，不会自动重试。"
+          description="文本使用流式响应，沿用模型默认思考设置及输出上限，思考可能需要较长时间；图片请求 1 张 1024×1024、low 质量。费用由渠道账户承担；此处只校验响应，不保存生成素材，不会自动重试。"
         />
         {testResult && (
           <Alert

@@ -1384,6 +1384,54 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       expect(u.state.calls.slice(before).map((c) => c.endpoint)).toEqual(['images/generations']);
     });
   });
+  it('思考模型工具循环完整回传私有思考字段，查询和用户正文不泄露思考', async () => {
+    const marker = 'private-reasoning-for-tool-turn';
+    const before = u.state.calls.length;
+    u.state.agentResponses.length = 0;
+    u.state.agentResponses.push(
+      {
+        reasoningContent: marker,
+        reasoning: 'private-gateway-reasoning',
+        tools: [{ name: 'read_profile', arguments: {} }],
+      },
+      { reasoningContent: '', tools: [{ name: 'read_profile', arguments: {} }] },
+      { reasoningContent: 'private-final-reasoning', content: '已读取酒店资料。' },
+    );
+    const t = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '读取酒店资料并简短确认',
+      })
+    ).body as AgentTaskView;
+    const completed = await settle(t.id);
+    expect(completed.runs[0]!.status).toBe('SUCCEEDED');
+    const calls = u.state.calls.slice(before);
+    expect(calls).toHaveLength(3);
+    expect(calls[1]!.body!.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: 'assistant',
+          reasoning_content: marker,
+          reasoning: 'private-gateway-reasoning',
+        }),
+      ]),
+    );
+    expect(calls[2]!.body!.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: 'assistant', reasoning_content: '' }),
+      ]),
+    );
+    for (const call of calls)
+      for (const key of ['thinking', 'enable_thinking', 'reasoning_effort', 'thinking_budget'])
+        expect(call.body).not.toHaveProperty(key);
+    expect(JSON.stringify(completed)).not.toContain('private-');
+    const step = completed.runs[0]!.steps.find((s) => s.name === 'planner')!;
+    const view = await user.get('/api/v1/generations/' + step.requestId).expect(200);
+    expect(JSON.stringify(view.body)).not.toContain('private-');
+    await other.get('/api/v1/generations/' + step.requestId).expect(404);
+    await a.runner.process(t.runs[0]!.id);
+    expect(u.state.calls.length - before).toBe(3);
+  });
   it('对话中清空资料会完成清除并暂停等待设置，不继续调用模型或恢复原有资料', async () => {
     const m = (await user.get('/api/v1/agent/memory')).body as AgentMemoryView;
     const before = u.state.calls.length;

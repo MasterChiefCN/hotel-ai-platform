@@ -101,7 +101,11 @@ export class GenerationController {
       if (!res.destroyed) res.write(': heartbeat\n\n');
     }, 10000);
     try {
-      await this.service.engine.execute(id, (text) => send({ type: 'delta', text }));
+      await this.service.engine.execute(
+        id,
+        (text) => send({ type: 'delta', text }),
+        (phase) => send({ type: 'progress', phase }),
+      );
       send({ type: 'state', request: await this.service.engine.view(id, req.identity.user.id) });
     } catch {
       send({ type: 'error', message: '处理结果待确认，请查询原请求，勿重复生成。' });

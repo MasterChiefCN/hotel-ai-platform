@@ -18,6 +18,8 @@ export const conversationSchema = z
           .object({
             role: z.enum(['system', 'user', 'assistant', 'tool']),
             content: z.string(),
+            reasoning_content: z.string().optional(),
+            reasoning: z.string().optional(),
             tool_call_id: z.string().max(200).optional(),
             tool_calls: z
               .array(
@@ -56,7 +58,12 @@ export const conversationSchema = z
   .strict();
 export type AgentConversation = z.infer<typeof conversationSchema>;
 export const agentResponseSchema = z
-  .object({ content: z.string(), toolCalls: z.array(toolCallSchema).max(16) })
+  .object({
+    content: z.string(),
+    toolCalls: z.array(toolCallSchema).max(16),
+    reasoningContent: z.string().optional(),
+    reasoning: z.string().optional(),
+  })
   .strict();
 
 // Tool argument fragments can cross network chunks and UTF-8 boundaries.

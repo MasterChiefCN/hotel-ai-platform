@@ -3825,9 +3825,23 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     await user.setViewportSize({ width: 1440, height: 1000 });
     const result = user.getByRole('region', { name: '内容结果' });
     const streamControl = 'http://127.0.0.1:43401/upstream/operation-stream';
+    const reasoningControl = 'http://127.0.0.1:43401/upstream/reasoning-stream';
     expect((await user.request.post(streamControl)).ok()).toBe(true);
+    expect((await user.request.post(reasoningControl)).ok()).toBe(true);
     try {
       await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
+      await expect(result).toContainText('模型正在思考，请稍候…');
+      await expect(result.locator('.operation-stream pre')).toBeEmpty();
+      await expect(result).not.toContainText('private-browser-thinking-fixture');
+      for (const width of [1440, 390]) {
+        await user.setViewportSize({ width, height: 1000 });
+        await expect(result.getByText('模型正在思考，请稍候…', { exact: true })).toBeVisible();
+        await user.screenshot({
+          path: testInfo.outputPath(`operations-thinking-${width}.png`),
+          fullPage: true,
+        });
+      }
+      expect((await user.request.delete(reasoningControl)).ok()).toBe(true);
       const preview = result.locator('.operation-stream pre');
       await expect(preview).toContainText('long-activity-link-'.repeat(40));
       for (const width of [1440, 768, 390, 360]) {
@@ -3851,7 +3865,11 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
             animations: 'disabled',
           });
       }
+      await user.reload();
+      await expect(result).toContainText('模型正在处理，思考可能需要较长时间…');
+      expect(calls).toHaveLength(1);
     } finally {
+      expect((await user.request.delete(reasoningControl)).ok()).toBe(true);
       expect((await user.request.delete(streamControl)).ok()).toBe(true);
     }
     await expect(result).toContainText('已完成');

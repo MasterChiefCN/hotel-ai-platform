@@ -21,6 +21,7 @@ vi.mock('node:https', () => ({
   },
 }));
 import { OpenAiTransport } from '../../packages/providers/src/transport';
+import { chatChunkSchema, hasChatProgress } from '../../packages/providers/src/chat';
 describe('出站 DNS 固定、重定向、大小和超时保护', () => {
   let mode = 'json';
   let calls = 0;
@@ -49,6 +50,23 @@ describe('出站 DNS 固定、重定向、大小和超时保护', () => {
     } else if (mode === 'error') {
       res.writeHead(401);
       res.end('fixture-secret');
+    } else if (mode === 'delayed-headers') {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      res.end('data: [DONE]\n\n');
+    } else if (mode === 'reasoning') {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.flushHeaders();
+      for (let i = 0; i < 4; i++) {
+        res.write(': keep-alive\n\n');
+        res.write(
+          `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: '思考' } }] })}\n\n`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: '结果' }, finish_reason: 'stop' }] })}\n\n`,
+      );
+      res.end('data: [DONE]\n\n');
     } else if (mode === 'sse') {
       res.write('data: {"text":"酒店"}\r\n');
       res.end('\r\ndata: [DONE]\n\n');
@@ -138,6 +156,42 @@ describe('出站 DNS 固定、重定向、大小和超时保护', () => {
     await expect(new OpenAiTransport().stream!(input, () => {})).rejects.toThrow(
       'RESPONSE_TOO_LARGE',
     );
+  });
+  it('生产流传输以有效思考进度续期，持续流可越过渠道旧总时限且仍固定DNS', async () => {
+    mode = 'reasoning';
+    const deltas: string[] = [];
+    await new OpenAiTransport().stream!(
+      {
+        ...input,
+        endpoint: 'chat/completions',
+        body: { stream: true },
+        streamTimeouts: { connectMs: 1000, idleMs: 1000, progressMs: 1000, totalMs: 4000 },
+      },
+      (data) => {
+        if (data === '[DONE]') return;
+        const chunk = chatChunkSchema.parse(JSON.parse(data));
+        for (const choice of chunk.choices)
+          if (choice.delta.content) deltas.push(choice.delta.content);
+        return hasChatProgress(chunk);
+      },
+    );
+    expect(deltas).toEqual(['结果']);
+    expect(calls).toBe(1);
+    expect(state.options[0]).toMatchObject({ hostname: '8.8.8.8', servername: 'api.example.com' });
+  });
+  it('连接已建立后等待思考首包不占用连接时限，响应头延迟也由空闲时限判断', async () => {
+    mode = 'delayed-headers';
+    const events: string[] = [];
+    await new OpenAiTransport().stream!(
+      {
+        ...input,
+        streamTimeouts: { connectMs: 200, idleMs: 2000, progressMs: 2000, totalMs: 3000 },
+      },
+      (data) => {
+        events.push(data);
+      },
+    );
+    expect(events).toEqual(['[DONE]']);
   });
   it('图片下载不携带渠道密钥，拒绝私网、混合 DNS 和跳转', async () => {
     const transport = new OpenAiTransport();

@@ -22,7 +22,11 @@ import {
   type ListingForm,
   type OtaPage as HistoryPage,
 } from '../../../../../packages/contracts/src/ota';
-import { generationStatus } from '../../../../../packages/contracts/src/generation';
+import {
+  generationStatus,
+  generationPhaseLabel,
+  type GenerationPhase,
+} from '../../../../../packages/contracts/src/generation';
 import { Brand, ErrorNotice, Icon, PageHeading, Skeleton, date } from '../../ui';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
@@ -112,6 +116,7 @@ export default function OtaWorkspace() {
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [partial, setPartial] = useState(''),
+    [progress, setProgress] = useState<{ id: string; phase: GenerationPhase }>(),
     [instruction, setInstruction] = useState(''),
     [editing, setEditing] = useState<OtaOutput>(),
     [mobile, setMobile] = useState<'input' | 'output'>('input'),
@@ -390,9 +395,16 @@ export default function OtaWorkspace() {
       setMobile('output');
       setPartial('');
       if (result.generation.status === 'PENDING')
-        await streamGeneration(result.generation.id, (text) => {
-          if (alive.current && serial.current === taskToken) setPartial((p) => p + text);
-        });
+        await streamGeneration(
+          result.generation.id,
+          (text) => {
+            if (alive.current && serial.current === taskToken) setPartial((p) => p + text);
+          },
+          (phase) => {
+            if (alive.current && serial.current === taskToken)
+              setProgress({ id: result.generation.id, phase });
+          },
+        );
       if (alive.current && serial.current === taskToken) {
         await open(result.creationId, result.revisionId);
         await refresh();
@@ -977,8 +989,17 @@ export default function OtaWorkspace() {
                   disabled={busy}
                   onClick={() =>
                     void action(async () => {
-                      await streamGeneration(revision.generation!.id, (text) =>
-                        setPartial((v) => v + text),
+                      const id = revision.generation!.id,
+                        token = serial.current;
+                      await streamGeneration(
+                        id,
+                        (text) => {
+                          if (alive.current && serial.current === token)
+                            setPartial((v) => v + text);
+                        },
+                        (phase) => {
+                          if (alive.current && serial.current === token) setProgress({ id, phase });
+                        },
                       );
                       await open(work!.id, revision.id);
                       await refresh();
@@ -991,7 +1012,11 @@ export default function OtaWorkspace() {
               {running && (
                 <div className="ota-wait">
                   <Icon name="refresh" />
-                  <p>正在读取分析结果，刷新后可以继续查看原请求。</p>
+                  <p>
+                    {progress && progress.id === revision?.generation?.id
+                      ? generationPhaseLabel[progress.phase]
+                      : '正在读取分析结果，思考可能需要较长时间。刷新后可以继续查看原请求。'}
+                  </p>
                   {partial && <p>已收到部分内容，正在整理结果…</p>}
                 </div>
               )}

@@ -1,20 +1,31 @@
-import { ApiError, getCsrfToken } from './index';
+import { api, ApiError, getCsrfToken } from './index';
 import { SseParser } from '../../contracts/src/sse';
-import type { GenerationView } from '../../contracts/src/generation';
+import {
+  generationPhaseLabel,
+  type GenerationPhase,
+  type GenerationView,
+} from '../../contracts/src/generation';
 export async function streamGeneration(
   id: string,
   delta: (text: string) => void,
+  progress: (phase: GenerationPhase) => void = () => {},
 ): Promise<GenerationView> {
+  const recover = () => api<GenerationView>(`/generations/${encodeURIComponent(id)}`);
   const csrf = await getCsrfToken();
-  const response = await fetch(`/api/v1/generations/${encodeURIComponent(id)}/stream`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrf },
-    body: '{}',
-  });
-  if (!response.ok || !response.body)
-    throw new ApiError('无法读取结果，请查询原请求。', response.status);
-  const reader = response.body.getReader();
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1/generations/${encodeURIComponent(id)}/stream`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrf },
+      body: '{}',
+    });
+  } catch {
+    return recover();
+  }
+  if (response.status >= 500 || (response.ok && !response.body)) return recover();
+  if (!response.ok) throw new ApiError('无法读取结果，请查询原请求。', response.status);
+  const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let state: GenerationView | undefined;
   const parser = new SseParser((data) => {
@@ -23,9 +34,16 @@ export async function streamGeneration(
       text?: string;
       request?: GenerationView;
       message?: string;
+      phase?: GenerationPhase;
     };
     if (event.type === 'delta' && event.text) delta(event.text);
     if (event.type === 'state') state = event.request;
+    if (
+      event.type === 'progress' &&
+      event.phase &&
+      Object.hasOwn(generationPhaseLabel, event.phase)
+    )
+      progress(event.phase);
     if (event.type === 'error') throw new Error(event.message);
   });
   try {
@@ -35,9 +53,11 @@ export async function streamGeneration(
       parser.push(decoder.decode(part.value, { stream: true }));
     }
     parser.push(decoder.decode());
+  } catch {
+    await reader.cancel().catch(() => {});
+    return recover();
   } finally {
     reader.releaseLock();
   }
-  if (!state) throw new Error('连接中断，请查询原请求；原请求仍会继续处理。');
-  return state;
+  return state ?? recover();
 }

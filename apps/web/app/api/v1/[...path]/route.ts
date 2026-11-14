@@ -72,7 +72,7 @@ async function proxy(request: Request) {
       cache: 'no-store',
       signal: AbortSignal.timeout(
         /\/generations\/[a-f0-9-]+\/stream$/.test(incoming.pathname)
-          ? 660000
+          ? 1260000
           : /\/billing\/orders\/[a-f0-9-]+\/(?:wechat(?:\/query)?|cancel)$/.test(incoming.pathname)
             ? 60000
             : 30000,

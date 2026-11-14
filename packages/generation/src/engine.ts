@@ -15,7 +15,14 @@ import { decryptSecret, encryptSecret } from '../../security/src';
 import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
 import { StorageManager } from '../../storage/src/manager';
 import { creditRatesSchema } from '../../contracts/src/prices';
-import type { GenerationModel, GenerationView } from '../../contracts/src/generation';
+import type {
+  GenerationModel,
+  GenerationView,
+  GenerationPhase,
+} from '../../contracts/src/generation';
+import { chatChunkSchema, hasChatProgress } from '../../providers/src/chat';
+import { textStreamTimeouts } from '../../providers/src/deadline';
+import { maintainLease } from './lease';
 import {
   generationInput,
   imageCharge,
@@ -31,6 +38,7 @@ import {
   conversationSchema,
   ToolCallCollector,
   type AgentConversation,
+  agentResponseSchema,
 } from '../../providers/src/agent-protocol';
 
 import { globalModels } from './settings';
@@ -68,26 +76,6 @@ const routes = {
   enabled: true,
   providerModel: { enabled: true, available: true, provider: { enabled: true, archivedAt: null } },
 } as const;
-const token = z.number().int().min(0);
-const usageSchema = z.object({
-  prompt_tokens: token,
-  completion_tokens: token,
-  prompt_tokens_details: z.object({ cached_tokens: token }).optional(),
-});
-const chunkSchema = z.object({
-  id: z.string().max(200).optional(),
-  choices: z.array(
-    z.object({
-      index: z.number().int().optional(),
-      delta: z.object({
-        content: z.string().nullable().optional(),
-        tool_calls: z.unknown().optional(),
-      }),
-      finish_reason: z.string().nullable().optional(),
-    }),
-  ),
-  usage: usageSchema.nullable().optional(),
-});
 const createSchema = generationInput
   .extend({
     modelId: z.uuid().optional(),
@@ -508,6 +496,20 @@ export class GenerationEngine {
     const r = await this.db.aiRequest.findFirst({ where: { id, userId }, include });
     if (!r) invalid('请求不存在', 404);
     const usage = r.attempts[0]?.usage;
+    let text = r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null;
+    // Private tool-turn reasoning is retained encrypted for the next upstream turn only.
+    if (text?.startsWith('{')) {
+      try {
+        const result = agentResponseSchema.safeParse(JSON.parse(text));
+        if (
+          result.success &&
+          (result.data.reasoningContent !== undefined || result.data.reasoning !== undefined)
+        )
+          text = JSON.stringify({ content: result.data.content, toolCalls: result.data.toolCalls });
+      } catch {
+        /* Ordinary text is not necessarily JSON. */
+      }
+    }
     const outputs = await this.db.material.findMany({
       where: { requestId: id, userId, source: 'AIGC' },
       include: { files: true },
@@ -523,7 +525,7 @@ export class GenerationEngine {
       reserved:
         r.reservation?.billingMode === 'RESERVED' ? creditsString(r.reservation.amount) : '0.00',
       charged: creditsString((r.reservation?.settled ?? 0n) - r.failureRefundedCredits),
-      text: r.encryptedResult ? this.decrypt(r.id, r.encryptedResult, 'result') : null,
+      text,
       assets: outputs.map((m) => {
         const f = m.files.find((f) => f.role === 'ORIGINAL')!;
         return {
@@ -545,6 +547,20 @@ export class GenerationEngine {
           }
         : null,
     };
+  }
+  async agentResult(id: string, userId: string) {
+    const request = await this.db.aiRequest.findFirst({
+      where: { id, userId, status: 'SUCCEEDED' },
+    });
+    if (
+      !request?.encryptedResult ||
+      !request.encryptedInput ||
+      !JSON.parse(this.decrypt(id, request.encryptedInput, 'input')).agentConversation
+    )
+      invalid('规划结果不存在', 404);
+    return agentResponseSchema.parse(
+      JSON.parse(this.decrypt(id, request.encryptedResult, 'result')),
+    );
   }
   async retryFailed(
     userId: string,
@@ -591,7 +607,11 @@ export class GenerationEngine {
   async asset(id: string, userId: string) {
     return this.materials.download(userId, id);
   }
-  async execute(id: string, delta: (text: string) => void = () => {}) {
+  async execute(
+    id: string,
+    delta: (text: string) => void = () => {},
+    progress: (phase: GenerationPhase) => void = () => {},
+  ) {
     const original = await this.db.aiRequest.findUnique({
       where: { id },
       include: { attempts: { take: 1 }, priceVersion: true, reservation: true },
@@ -614,6 +634,8 @@ export class GenerationEngine {
     const started = Date.now();
     let completedResult: Parameters<GenerationEngine['finish']>[1] | undefined;
     let claimed = false;
+    const controller = new AbortController();
+    let releaseLease: (() => Promise<void>) | undefined;
     try {
       claimed = await this.db.$transaction(async (tx) => {
         // 先取得政策锁，再锁账户；失效会话会在 claim 后由 finish 释放预算。
@@ -632,6 +654,14 @@ export class GenerationEngine {
         return true;
       });
       if (!claimed) return;
+      releaseLease = maintainLease(async () => {
+        const now = new Date();
+        const renewed = await this.db.aiRequest.updateMany({
+          where: { id, status: 'RUNNING', leaseExpiresAt: { gt: now } },
+          data: { leaseExpiresAt: new Date(now.getTime() + 600000) },
+        });
+        if (!renewed.count) controller.abort();
+      });
       const selected = await this.db.$transaction(async (tx) => {
         await this.authorize(
           tx,
@@ -744,6 +774,9 @@ export class GenerationEngine {
         let done = false,
           finished = false;
         let finishReason = '';
+        let phase: GenerationPhase = 'waiting';
+        let reasoningContent: string | undefined, reasoning: string | undefined;
+        progress(phase);
         const collector = new ToolCallCollector(policy.limits.toolArgumentChars);
         const conversation = input.agentConversation
           ? conversationSchema.parse(input.agentConversation)
@@ -773,6 +806,8 @@ export class GenerationEngine {
         await this.transport.stream(
           {
             ...config,
+            signal: controller.signal,
+            streamTimeouts: textStreamTimeouts(p.timeoutMs),
             endpoint: 'chat/completions',
             responseLimitBytes: null,
             body: {
@@ -793,10 +828,34 @@ export class GenerationEngine {
               done = true;
               return;
             }
-            const chunk = chunkSchema.parse(JSON.parse(data) as unknown);
+            const chunk = chatChunkSchema.parse(JSON.parse(data) as unknown);
             if (chunk.id) upstreamId = chunk.id;
             for (const choice of chunk.choices) {
               if ((choice.index ?? 0) !== 0) continue;
+              const thinking = choice.delta.reasoning_content || choice.delta.reasoning;
+              const nextPhase =
+                choice.delta.content || choice.delta.tool_calls
+                  ? 'generating'
+                  : thinking && phase !== 'generating'
+                    ? 'thinking'
+                    : phase;
+              if (nextPhase !== phase) {
+                phase = nextPhase;
+                progress(phase);
+              }
+              if (conversation) {
+                if (choice.delta.reasoning_content != null)
+                  reasoningContent = (reasoningContent ?? '') + choice.delta.reasoning_content;
+                if (choice.delta.reasoning != null)
+                  reasoning = (reasoning ?? '') + choice.delta.reasoning;
+                if (
+                  exceeds(
+                    (reasoningContent?.length ?? 0) + (reasoning?.length ?? 0),
+                    policy.limits.textResultChars,
+                  )
+                )
+                  throw new UpstreamError('RESPONSE_TOO_LARGE');
+              }
               if (choice.delta.content) {
                 text += choice.delta.content;
                 if (exceeds(text.length, policy.limits.textResultChars))
@@ -819,9 +878,11 @@ export class GenerationEngine {
                 output: BigInt(chunk.usage.completion_tokens),
               };
             }
+            return hasChatProgress(chunk);
           },
         );
         const toolCalls = conversation ? collector.finish() : [];
+        if (finishReason === 'length') throw new UpstreamError('OUTPUT_LIMIT_REACHED');
         if (
           !done ||
           !finished ||
@@ -831,7 +892,13 @@ export class GenerationEngine {
           (conversation && (finishReason === 'tool_calls') !== !!toolCalls.length)
         )
           throw new UpstreamError('MISSING_USAGE_OR_RESULT');
-        if (conversation) text = JSON.stringify({ content: text, toolCalls });
+        if (conversation)
+          text = JSON.stringify({
+            content: text,
+            toolCalls,
+            ...(reasoningContent !== undefined ? { reasoningContent } : {}),
+            ...(reasoning !== undefined ? { reasoning } : {}),
+          });
         completedResult = {
           status: 'SUCCEEDED',
           actual: textCharge(rates, usage),
@@ -957,6 +1024,8 @@ export class GenerationEngine {
         code,
         providerOutcomeUnknown: sent,
       });
+    } finally {
+      await releaseLease?.();
     }
   }
   private async finish(

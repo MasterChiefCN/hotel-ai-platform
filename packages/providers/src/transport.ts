@@ -5,6 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
 import { SseParser } from '../../contracts/src/sse';
 import { REFERENCE_MAX_BYTES, REFERENCE_MAX_FILES } from '../../contracts/src/references';
+import { RequestDeadline, type StreamTimeouts } from './deadline';
 
 export class UpstreamError extends Error {
   constructor(public readonly code: string) {
@@ -74,6 +75,8 @@ export interface UpstreamRequest {
   body?: object;
   files?: { name: string; contentType: string; bytes: Buffer }[];
   responseLimitBytes?: number | null;
+  streamTimeouts?: StreamTimeouts;
+  signal?: AbortSignal;
 }
 export function encodeUpstreamBody(input: Pick<UpstreamRequest, 'body' | 'files'>) {
   if (!input.files?.length)
@@ -116,18 +119,25 @@ async function transfer(
   limit: number | null,
   input?: Pick<UpstreamRequest, 'apiKey' | 'body' | 'files'>,
   onChunk?: (chunk: Buffer) => void,
+  deadline = new RequestDeadline(timeoutMs),
 ) {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
-  const signal = AbortSignal.timeout(timeoutMs);
+  const signal = deadline.signal;
+  let abortDns: (() => void) | undefined;
   try {
+    if (signal.aborted) throw new UpstreamError(deadline.code);
     const addresses = await Promise.race([
       lookup(hostname, { all: true, verbatim: true }),
       new Promise<never>((_resolve, reject) =>
-        signal.addEventListener('abort', () => reject(new UpstreamError('TIMEOUT')), {
-          once: true,
-        }),
+        signal.addEventListener(
+          'abort',
+          (abortDns = () => reject(new UpstreamError(deadline.code))),
+          { once: true },
+        ),
       ),
     ]);
+    if (abortDns) signal.removeEventListener('abort', abortDns);
+    if (signal.aborted) throw new UpstreamError(deadline.code);
     if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address)))
       throw new UpstreamError('UNSAFE_URL');
     const address = addresses[0]!;
@@ -167,6 +177,7 @@ async function transfer(
           },
         },
         (res) => {
+          deadline.connected();
           const status = res.statusCode ?? 0;
           // 不跟随重定向，不回传可能含 Key、提示词或 HTML 的上游错误正文。
           if (status < 200 || status >= 300) {
@@ -181,6 +192,7 @@ async function transfer(
           let size = 0;
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => {
+            deadline.received();
             size += chunk.length;
             if (limit !== null && size > limit) {
               res.destroy();
@@ -189,28 +201,39 @@ async function transfer(
               try {
                 if (onChunk) onChunk(chunk);
                 else chunks.push(chunk);
-              } catch {
+              } catch (error) {
                 res.destroy();
-                reject(new UpstreamError('INVALID_RESPONSE'));
+                reject(
+                  error instanceof UpstreamError ? error : new UpstreamError('INVALID_RESPONSE'),
+                );
               }
             }
           });
           res.on('error', () =>
-            reject(new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')),
+            reject(new UpstreamError(signal.aborted ? deadline.code : 'NETWORK_ERROR')),
           );
           res.on('end', () => {
             resolve(Buffer.concat(chunks));
           });
         },
       );
+      req.on('socket', (socket) => {
+        // HTTP headers may be delayed by thinking. End the connection timer at TLS.
+        if ('encrypted' in socket) socket.once('secureConnect', () => deadline.connected());
+        else if (socket.connecting) socket.once('connect', () => deadline.connected());
+        else deadline.connected();
+      });
       req.on('error', () =>
-        reject(new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')),
+        reject(new UpstreamError(signal.aborted ? deadline.code : 'NETWORK_ERROR')),
       );
       req.end(payload);
     });
   } catch (error) {
     if (error instanceof UpstreamError) throw error;
-    throw new UpstreamError(signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR');
+    throw new UpstreamError(signal.aborted ? deadline.code : 'NETWORK_ERROR');
+  } finally {
+    if (abortDns) signal.removeEventListener('abort', abortDns);
+    deadline.dispose();
   }
 }
 // Reuse the same public-DNS pinning, redirect rejection, deadline and byte limits.
@@ -237,20 +260,31 @@ export class OpenAiTransport {
       throw new UpstreamError('INVALID_RESPONSE');
     }
   }
-  stream?: (input: UpstreamRequest, consume: (data: string) => void) => Promise<void> = async (
+  stream?: (input: UpstreamRequest, consume: (data: string) => unknown) => Promise<void> = async (
     input,
     consume,
   ) => {
     const decoder = new StringDecoder('utf8');
-    const parser = new SseParser(consume, input.responseLimitBytes === null ? null : undefined);
-    await transfer(
-      new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`),
-      input.timeoutMs,
-      input.responseLimitBytes === undefined ? 2 * 1024 * 1024 : input.responseLimitBytes,
-      input,
-      (chunk) => parser.push(decoder.write(chunk)),
+    const deadline = new RequestDeadline(input.timeoutMs, input.streamTimeouts, input.signal);
+    const parser = new SseParser(
+      (data) => {
+        if (consume(data) === true) deadline.progress();
+      },
+      input.responseLimitBytes === null ? null : undefined,
     );
-    parser.push(decoder.end());
+    try {
+      await transfer(
+        new URL(`${normalizeBaseUrl(input.baseUrl)}/${input.endpoint}`),
+        input.timeoutMs,
+        input.responseLimitBytes === undefined ? 2 * 1024 * 1024 : input.responseLimitBytes,
+        input,
+        (chunk) => parser.push(decoder.write(chunk)),
+        deadline,
+      );
+      parser.push(decoder.end());
+    } finally {
+      deadline.dispose();
+    }
   };
   download?: (value: string, timeoutMs: number) => Promise<Buffer> = async (value, timeoutMs) => {
     let url: URL;
