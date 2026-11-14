@@ -167,7 +167,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         user,
         '/agent/memory',
         {
-          ...readyMemory(m),
+          ...readyMemory(m, { types: ['商务酒店', '度假酒店'], starRating: '舒适型' }),
           facts: '杭州精品酒店，有庭院',
           preferences: ['自然可信'],
           onboardingDismissed: true,
@@ -305,6 +305,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const imagePrompt = u.state.calls.find((c) => c.endpoint === 'images/generations')!.body!
       .prompt;
     expect(imagePrompt).toContain('杭州精品酒店');
+    expect(imagePrompt).toContain('酒店类型：商务酒店、度假酒店');
+    expect(imagePrompt).toContain('星级档次：舒适型');
     expect(imagePrompt).toContain('有庭院');
     expect(imagePrompt).toContain('自然可信');
     expect(imagePrompt).not.toContain('深圳商务酒店');
@@ -312,6 +314,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       (c) => c.endpoint === 'chat/completions' && !c.body?.tools,
     )!;
     expect(JSON.stringify(copyCall.body)).toContain('杭州精品酒店');
+    expect(JSON.stringify(copyCall.body)).toContain('酒店类型：商务酒店、度假酒店');
+    expect(JSON.stringify(copyCall.body)).toContain('星级档次：舒适型');
     expect(JSON.stringify(copyCall.body)).toContain('有庭院');
     expect(JSON.stringify(copyCall.body)).toContain('自然可信');
     expect(JSON.stringify(copyCall.body)).not.toContain('深圳商务酒店');

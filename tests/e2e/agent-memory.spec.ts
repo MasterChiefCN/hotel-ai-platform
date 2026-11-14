@@ -100,7 +100,11 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await page.screenshot({ path: info.outputPath('agent-onboarding-desktop.png') });
     await modal.getByLabel('城市', { exact: true }).fill('杭州市');
     await modal.getByLabel('区/县', { exact: true }).fill('西湖区');
-    await modal.getByLabel(/^酒店类型/).selectOption('精品酒店');
+    const typeGroup = modal.getByRole('group', { name: /^酒店类型/ });
+    await expect(typeGroup.getByRole('checkbox')).toHaveCount(15);
+    await typeGroup.getByRole('checkbox', { name: '商务酒店', exact: true }).check();
+    await typeGroup.getByRole('checkbox', { name: '度假酒店', exact: true }).check();
+    await expect(modal.getByRole('radio', { name: '暂不选择', exact: true })).toBeChecked();
     await modal.getByRole('button', { name: '下一步', exact: true }).click();
     await modal.getByLabel(/^已确认卖点/).fill('庭院休闲空间\n提供家庭房');
     await modal.getByRole('button', { name: '亲子家庭', exact: true }).click();
@@ -112,11 +116,22 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await modal.getByRole('button', { name: '自然可信', exact: true }).click();
     await modal.getByRole('button', { name: '保存并启用 Agent', exact: true }).click();
     await expect(modal).toBeHidden();
-    expect((await memory()).readiness).toBe('READY');
+    const initial = await memory();
+    expect(initial.readiness).toBe('READY');
+    expect(initial.hotelProfile?.types).toEqual(['商务酒店', '度假酒店']);
+    expect(initial.hotelProfile?.starRating).toBe('');
+    expect(initial.facts).not.toContain('星级档次');
     await page.reload();
     await expect(page.getByText('酒店资料与创作偏好已启用', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     await expect(modal.getByLabel(/^酒店名称/)).toHaveValue('澄屿花园酒店');
+    await expect(typeGroup.getByRole('checkbox', { name: '商务酒店', exact: true })).toBeChecked();
+    await expect(typeGroup.getByRole('checkbox', { name: '度假酒店', exact: true })).toBeChecked();
+    await modal.getByRole('radio', { name: '舒适型', exact: true }).check();
+    await modal.getByRole('radio', { name: '国家旅游局颁布五星级证书', exact: true }).check();
+    await expect(modal.getByRole('radio', { name: '舒适型', exact: true })).not.toBeChecked();
+    await modal.getByRole('radio', { name: '舒适型', exact: true }).check();
+    await expect(modal.locator('.memory-summary')).toContainText('舒适型');
     await page.screenshot({ path: info.outputPath('agent-profile-desktop.png') });
     await modal.getByLabel(/^酒店名称/).fill('澄屿庭院酒店');
     await expect(modal.locator('.memory-summary h3')).toHaveText('澄屿庭院酒店');
@@ -134,7 +149,10 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     expect(lostSaveResponses).toBe(1);
     expect(recoveryReads).toBeGreaterThan(0);
     expect((await memory()).hotelProfile?.name).toBe('澄屿庭院酒店');
+    expect((await memory()).hotelProfile?.starRating).toBe('舒适型');
+    expect((await memory()).facts).toContain('星级档次：舒适型');
     await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await expect(modal.getByRole('radio', { name: '舒适型', exact: true })).toBeChecked();
     await modal.getByLabel(/^酒店名称/).fill('本地未保存酒店');
     const current = await memory();
     const response = await write('/agent/memory', {
@@ -150,12 +168,48 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await expect(modal.getByLabel(/^酒店名称/)).toHaveValue('本地未保存酒店');
     await modal.getByRole('button', { name: '放弃本次修改并载入最新资料', exact: true }).click();
     await expect(modal.getByLabel(/^酒店名称/)).toHaveValue('另一处更新的酒店');
+    await expect(modal.getByRole('radio', { name: '舒适型', exact: true })).toBeChecked();
+    await modal.getByRole('radio', { name: '暂不选择', exact: true }).check();
+    await modal.getByRole('button', { name: '保存资料', exact: true }).click();
+    await expect(modal).toBeHidden();
+    expect((await memory()).hotelProfile?.starRating).toBe('');
+    expect((await memory()).facts).not.toContain('星级档次');
+    await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 720 });
       expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await expect(modal.getByRole('button', { name: '保存资料', exact: true })).toBeInViewport();
+      await typeGroup.scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath('agent-profile-' + width + '.png') });
+      const ratingGroup = modal.getByRole('group', { name: /^星级档次/ });
+      await ratingGroup.scrollIntoViewIfNeeded();
+      expect(await ratingGroup.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await page.screenshot({ path: info.outputPath('agent-star-rating-' + width + '.png') });
     }
+    await modal.getByRole('button', { name: '取消', exact: true }).click();
+    const beforeLegacy = await memory();
+    expect(
+      (
+        await write('/agent/memory', {
+          ...beforeLegacy,
+          hotelProfile: { ...beforeLegacy.hotelProfile, types: ['其他'], customType: '温泉旅馆' },
+          saveMode: 'complete',
+        })
+      ).ok(),
+    ).toBe(true);
+    await page.reload();
+    await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
+    await expect(typeGroup.getByRole('checkbox', { name: '其他', exact: true })).toBeChecked();
+    await expect(modal.getByLabel(/^自定义酒店类型/)).toHaveValue('温泉旅馆');
+    await typeGroup.getByRole('checkbox', { name: '民宿', exact: true }).check();
+    // Removing a legacy selection also removes its control from the new option list.
+    await typeGroup.getByRole('checkbox', { name: '其他', exact: true }).click();
+    await expect(typeGroup.getByRole('checkbox')).toHaveCount(15);
+    await modal.getByRole('button', { name: '保存资料', exact: true }).click();
+    await expect(modal).toBeHidden();
+    expect((await memory()).hotelProfile?.types).toEqual(['民宿']);
+    expect((await memory()).facts).not.toContain('温泉旅馆');
+    await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     await modal.getByRole('tab', { name: '品牌素材', exact: true }).click();
     await expect(modal.getByLabel('上传酒店 Logo', { exact: true })).toBeAttached();
     await modal.getByRole('button', { name: '清空长期资料与偏好', exact: true }).click();

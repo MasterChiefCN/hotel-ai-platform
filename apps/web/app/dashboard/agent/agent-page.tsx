@@ -1,6 +1,7 @@
 'use client';
 import { useGenerationLimits } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
+import { hotelProfileTypeLabel } from '../../../../../packages/contracts/src/agent-memory';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
@@ -679,8 +680,13 @@ export default function AgentWorkspace() {
   );
   const knownRuns = new Set(task?.runs.map((r) => r.id));
   const hotelProfile = memory?.hotelProfile;
-  const hotelType = hotelProfile?.type === '其他' ? hotelProfile.customType : hotelProfile?.type;
-  const hotelMeta = [hotelProfile?.city, hotelProfile?.district, hotelType]
+  const hotelType = hotelProfile ? hotelProfileTypeLabel(hotelProfile) : '';
+  const hotelMeta = [
+    hotelProfile?.city,
+    hotelProfile?.district,
+    hotelType,
+    hotelProfile?.starRating,
+  ]
     .filter(Boolean)
     .join(' · ');
   const recentItems = (history?.items ?? []).slice(0, 3);

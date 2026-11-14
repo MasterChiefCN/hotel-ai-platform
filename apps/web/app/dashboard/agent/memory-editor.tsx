@@ -8,10 +8,12 @@ import {
   toneOptions,
   visualOptions,
   hotelTypes,
+  hotelStarRatings,
   domesticRegion,
   emptyHotelProfile,
   missingMemoryFields,
   hotelProfileFacts,
+  hotelProfileTypeLabel,
   structuredMemorySchema,
   memoryFieldLabels,
   type HotelProfile,
@@ -30,7 +32,17 @@ const lines = (s: string) =>
     .map((v) => v.trim())
     .filter(Boolean);
 const fieldStep = (s: string) =>
-  ['name', 'region', 'country', 'city', 'district', 'type', 'customType'].includes(s)
+  [
+    'name',
+    'region',
+    'country',
+    'city',
+    'district',
+    'type',
+    'types',
+    'customType',
+    'starRating',
+  ].includes(s)
     ? 0
     : [
           'sellingPoints',
@@ -240,7 +252,11 @@ export default function MemoryEditor({
     if (!result.success)
       for (const issue of result.error.issues) {
         const rawKey = String(issue.path[1] ?? 'background');
-        const key = ['country', 'city', 'district'].includes(rawKey) ? 'region' : rawKey;
+        const key = ['country', 'city', 'district'].includes(rawKey)
+          ? 'region'
+          : rawKey === 'types'
+            ? 'type'
+            : rawKey;
         if (onlyStep === undefined || fieldStep(key) === onlyStep) next[key] = issue.message;
       }
     if (complete)
@@ -429,23 +445,72 @@ export default function MemoryEditor({
         <small className="memory-hint">国内填写城市与区县；境外填写国家/地区与城市即可。</small>
         {errors.region && <span className="memory-field-error">{errors.region}</span>}
       </div>
-      <label className="memory-field" data-memory-field="type">
-        <span>
+      <fieldset
+        className="memory-field memory-choice"
+        data-memory-field="type"
+        disabled={blocked}
+        aria-invalid={!!errors.type}
+        aria-describedby={
+          errors.type ? 'memory-types-hint memory-types-error' : 'memory-types-hint'
+        }
+      >
+        <legend>
           酒店类型 <small className="memory-required">* 必填</small>
-        </span>
-        <select
-          value={profile.type}
-          disabled={blocked}
-          onChange={(e) => changeProfile('type', e.target.value as HotelProfile['type'])}
-        >
-          <option value="">请选择酒店类型</option>
-          {hotelTypes.map((v) => (
-            <option key={v}>{v}</option>
+        </legend>
+        <div className="memory-options memory-type-options">
+          {[...new Set([...hotelTypes, ...profile.types])].map((v) => (
+            <label key={v} className="memory-option">
+              <input
+                type="checkbox"
+                checked={profile.types.includes(v)}
+                onChange={(e) =>
+                  changeProfile(
+                    'types',
+                    e.target.checked ? [...profile.types, v] : profile.types.filter((x) => x !== v),
+                  )
+                }
+              />
+              <span>{v}</span>
+            </label>
           ))}
-        </select>
-        {errors.type && <span className="memory-field-error">{errors.type}</span>}
-      </label>
-      {profile.type === '其他' && field('customType', '自定义酒店类型', 40)}
+        </div>
+        <small className="memory-hint" id="memory-types-hint">
+          可多选，至少选择一项。
+        </small>
+        {profile.types.some((v) => !hotelTypes.some((option) => option === v)) && (
+          <small className="memory-hint">已保留原有酒店类型，可按实际情况改选。</small>
+        )}
+        {errors.type && (
+          <span className="memory-field-error" id="memory-types-error">
+            {errors.type}
+          </span>
+        )}
+      </fieldset>
+      {profile.types.includes('其他') && field('customType', '自定义酒店类型', 40)}
+      <fieldset
+        className="memory-field memory-choice"
+        data-memory-field="starRating"
+        disabled={blocked}
+      >
+        <legend>
+          星级档次 <small className="memory-optional">选填</small>
+        </legend>
+        <div className="memory-options memory-rating-options">
+          {(['', ...hotelStarRatings] as const).map((v) => (
+            <label key={v} className="memory-option">
+              <input
+                type="radio"
+                name="hotel-star-rating"
+                value={v}
+                checked={profile.starRating === v}
+                onChange={() => changeProfile('starRating', v)}
+              />
+              <span>{v || '暂不选择'}</span>
+            </label>
+          ))}
+        </div>
+        {errors.starRating && <span className="memory-field-error">{errors.starRating}</span>}
+      </fieldset>
     </>
   );
   const audience = (
@@ -509,7 +574,11 @@ export default function MemoryEditor({
         <>
           <div className="memory-review">
             <strong>{p.name || '酒店资料预览'}</strong>
-            <p>{[p.city, p.district, p.type].filter(Boolean).join(' · ')}</p>
+            <p>
+              {[p.city, p.district, hotelProfileTypeLabel(p), p.starRating]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
             <p>{p.audiences.join('、')}</p>
           </div>
           <p className="memory-hint">Logo、品牌色和更多偏好，启用后可随时补充。</p>
@@ -562,11 +631,10 @@ export default function MemoryEditor({
       </p>
       <h3>{p.name || '待填写酒店名称'}</h3>
       <p className="memory-hint">
-        {[p.city, p.district, p.type === '其他' ? p.customType : p.type]
-          .filter(Boolean)
-          .join(' · ')}
+        {[p.city, p.district, hotelProfileTypeLabel(p)].filter(Boolean).join(' · ')}
       </p>
       {[
+        ['星级档次', p.starRating || '未填写'],
         ['已确认卖点', p.sellingPoints.join('；')],
         ['主要客群', p.audiences.join('、')],
         ['文案语气', c.tones.join('、')],

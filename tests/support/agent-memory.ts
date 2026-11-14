@@ -19,7 +19,7 @@ export function readyMemory(
       name: '杭州精品酒店',
       city: '杭州市',
       district: '西湖区',
-      type: '精品酒店' as const,
+      types: ['商务酒店'],
       sellingPoints: ['有庭院'],
       audiences: ['亲子家庭'],
       ...profile,

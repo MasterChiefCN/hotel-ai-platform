@@ -95,7 +95,7 @@ describe('Agent 基础资料必须完成并保存', () => {
     for (const [field, override] of [
       ['region', { city: '' }],
       ['region', { district: '' }],
-      ['type', { type: '' }],
+      ['type', { types: [] }],
       ['sellingPoints', { sellingPoints: [] }],
       ['audiences', { audiences: [] }],
     ] as [string, Partial<HotelProfile>][]) {
@@ -107,7 +107,7 @@ describe('Agent 基础资料必须完成并保存', () => {
       expect(r.body.missingFields).toContain(field);
     }
     await patch(readyMemory(m, { city: '123456' }), 400);
-    await patch(readyMemory(m, { type: '其他', customType: '' }), 409);
+    await patch(readyMemory(m, { types: ['其他'], customType: '' }), 409);
     await patch(
       readyMemory(m, {
         sellingPoints: Array.from({ length: 5 }, (_, i) => '长'.repeat(99) + i),
@@ -122,6 +122,68 @@ describe('Agent 基础资料必须完成并保存', () => {
     const n = (await patch(readyMemory(m, { name: '并发新酒店' }))).body;
     await patch(readyMemory(m, { name: '旧版本覆盖' }), 409);
     expect((await memory()).hotelProfile?.name).toBe(n.hotelProfile.name);
+  });
+  it('旧单选密文在读取时兼容，不丢失资料、不要求补填星级档次', async () => {
+    const m = await memory();
+    const legacy = { ...m.hotelProfile!, types: undefined, starRating: undefined };
+    const encryptedProfile = encryptSecret(
+      JSON.stringify({
+        schemaVersion: 2,
+        hotelProfile: { ...legacy, type: '民宿/客栈' },
+        creativePreferences: m.creativePreferences,
+        confirmed: true,
+        legacyFacts: m.legacyFacts,
+        legacyPreferences: m.legacyPreferences,
+      }),
+      '1'.repeat(64),
+      'agent:profile:' + uid + ':v1',
+    );
+    await f.database.agentMemory.update({ where: { userId: uid }, data: { encryptedProfile } });
+    const n = await memory();
+    expect(n.readiness).toBe('READY');
+    expect(n.hotelProfile).toMatchObject({ ...legacy, types: ['民宿/客栈'], starRating: '' });
+    expect(n.revision).toBe(m.revision);
+    expect(
+      (await f.database.agentMemory.findUniqueOrThrow({ where: { userId: uid } })).encryptedProfile,
+    ).toBe(encryptedProfile);
+  });
+  it('多选类型及选填档次加密保存、回显，并同步到助手事实；清除档次也可完成', async () => {
+    const m = await memory();
+    const n = (
+      await patch(
+        readyMemory(m, {
+          types: ['商务酒店', '主题酒店', '酒店公寓'],
+          starRating: '国家旅游局颁布四星级证书',
+        }),
+      )
+    ).body as AgentMemoryView;
+    expect(n.readiness).toBe('READY');
+    expect(n.facts).toContain('酒店类型：商务酒店、主题酒店、酒店公寓');
+    expect(n.facts).toContain('星级档次：国家旅游局颁布四星级证书');
+    expect((await memory()).hotelProfile).toEqual(n.hotelProfile);
+    const row = await f.database.agentMemory.findUniqueOrThrow({ where: { userId: uid } });
+    expect(row.encryptedProfile).not.toContain('四星级');
+    expect(row.encryptedFacts).not.toContain('主题酒店');
+    for (const override of [
+      { types: ['商务酒店', '商务酒店'] },
+      { starRating: '未知档次' },
+      { starRating: ['舒适型', '豪华型'] },
+    ]) {
+      await patch(
+        { ...n, hotelProfile: { ...n.hotelProfile, ...override }, saveMode: 'complete' },
+        400,
+      );
+    }
+    const cleared = (
+      await patch({
+        ...n,
+        hotelProfile: { ...n.hotelProfile, starRating: '' },
+        saveMode: 'complete',
+      })
+    ).body as AgentMemoryView;
+    expect(cleared.readiness).toBe('READY');
+    expect(cleared.facts).not.toContain('星级档次');
+    expect(cleared.hotelProfile?.types).toEqual(n.hotelProfile?.types);
   });
   it('清空后重新引导、阻止执行，不从原有内容恢复；密文约束保留', async () => {
     const m = await memory();

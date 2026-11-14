@@ -1,12 +1,34 @@
 import { z } from 'zod';
 
 export const hotelTypes = [
+  '经济型',
+  '快捷酒店',
   '商务酒店',
+  '主题酒店',
+  '情侣酒店',
+  '酒店公寓',
+  '客栈',
+  '民宿',
+  '青年旅舍',
+  '农家乐',
+  '家庭旅馆',
+  '招待所',
   '度假酒店',
-  '精品酒店',
-  '民宿/客栈',
-  '公寓酒店',
-  '其他',
+  '别墅',
+  '露营地',
+] as const;
+// Existing encrypted profiles keep their original classification until the user changes it.
+const legacyHotelTypes = ['精品酒店', '民宿/客栈', '公寓酒店', '其他'] as const;
+const hotelTypeSchema = z.enum([...hotelTypes, ...legacyHotelTypes]);
+export const hotelStarRatings = [
+  '国家旅游局颁布五星级证书',
+  '豪华型',
+  '国家旅游局颁布四星级证书',
+  '高档型',
+  '国家旅游局颁布三星级证书',
+  '舒适型',
+  '经济型',
+  '低档',
 ] as const;
 export const audienceOptions = [
   '商务出差',
@@ -38,8 +60,14 @@ export const hotelProfileSchema = z
     country: regionText(40),
     city: regionText(60),
     district: regionText(60),
-    type: z.union([z.enum(hotelTypes), z.literal('')]),
-    customType: text(40),
+    types: z
+      .array(hotelTypeSchema)
+      .max(hotelTypes.length + legacyHotelTypes.length)
+      .refine((v) => new Set(v).size === v.length, '请移除重复选项')
+      .optional(),
+    type: z.union([hotelTypeSchema, z.literal('')]).optional(),
+    customType: text(40).default(''),
+    starRating: z.union([z.enum(hotelStarRatings), z.literal('')]).default(''),
     sellingPoints: tags(5, 100),
     audiences: tags(5),
     address: text(120),
@@ -48,7 +76,11 @@ export const hotelProfileSchema = z
     contact: text(120),
     goal: text(120),
   })
-  .strict();
+  .strict()
+  .transform(({ type, types, ...profile }) => ({
+    ...profile,
+    types: types ?? (type ? [type] : []),
+  }));
 export const creativePreferencesSchema = z
   .object({
     tones: tags(3),
@@ -76,8 +108,9 @@ export const emptyHotelProfile = (): HotelProfile => ({
   country: '中国',
   city: '',
   district: '',
-  type: '',
+  types: [],
   customType: '',
+  starRating: '',
   sellingPoints: [],
   audiences: [],
   address: '',
@@ -106,19 +139,27 @@ export function missingMemoryFields(
     (domesticRegion(p.country) && p.district.trim().length < 2)
   )
     missing.push('region');
-  if (!p || !p.type || (p.type === '其他' && p.customType.trim().length < 2)) missing.push('type');
+  if (!p?.types.length || (p.types.includes('其他') && p.customType.trim().length < 2))
+    missing.push('type');
   if (!p?.sellingPoints.some((v) => v.trim())) missing.push('sellingPoints');
   if (!p?.audiences.some((v) => v.trim())) missing.push('audiences');
   if (!c.tones.some((v) => v.trim())) missing.push('tones');
   if (!c.visualStyles.some((v) => v.trim())) missing.push('visualStyles');
   return missing;
 }
+export function hotelProfileTypeLabel(p: HotelProfile): string {
+  return p.types
+    .map((v) => (v === '其他' ? p.customType : v))
+    .filter(Boolean)
+    .join('、');
+}
 export function hotelProfileFacts(p: HotelProfile): string {
   return [
     p.name && '酒店名称：' + p.name,
     [p.country, p.city, p.district].some(Boolean) &&
       '所在地区：' + [p.country, p.city, p.district].filter(Boolean).join(' / '),
-    p.type && '酒店类型：' + (p.type === '其他' ? p.customType : p.type),
+    p.types.length && '酒店类型：' + hotelProfileTypeLabel(p),
+    p.starRating && '星级档次：' + p.starRating,
     p.sellingPoints.length && '已确认卖点：' + p.sellingPoints.join('；'),
     p.audiences.length && '主要客群：' + p.audiences.join('、'),
     p.address && '详细地址与交通：' + p.address,

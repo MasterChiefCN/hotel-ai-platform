@@ -4104,7 +4104,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(memory.getByLabel(/^酒店名称/)).toHaveValue('示例杭州酒店');
     await memory.getByLabel('城市', { exact: true }).fill('杭州市');
     await memory.getByLabel('区/县', { exact: true }).fill('西湖区');
-    await memory.getByLabel(/^酒店类型/).selectOption('精品酒店');
+    await memory.getByRole('checkbox', { name: '商务酒店', exact: true }).check();
     await memory.getByRole('button', { name: '下一步', exact: true }).click();
     await memory.getByLabel(/^已确认卖点/).fill('客房采光好');
     await memory.getByRole('button', { name: '亲子家庭', exact: true }).click();
