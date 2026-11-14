@@ -1490,89 +1490,9 @@ textarea:focus {
   padding: 10px 24px;
   font-size: 13px;
 }
-.subscription-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-.subscription-price {
-  font-size: 19px;
-  margin: 10px 0 8px;
-}
-.renew-action {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 2px;
-  flex-shrink: 0;
-}
-.renew-action small {
-  font-size: 11px;
-}
 .blue {
   background: #edf3ff;
   color: var(--accent);
-}
-.billing-usage {
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-  margin-top: 24px;
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 30px;
-  align-items: center;
-}
-.billing-usage .usage-numbers {
-  margin-top: 0;
-}
-.billing-usage .usage-numbers strong {
-  font-size: 36px;
-}
-.billing-usage .usage-numbers p > span {
-  font-size: 22px;
-}
-.balance-metrics {
-  border-left: 1px solid var(--line);
-  padding-left: 30px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.balance-metrics > div {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.balance-metrics span {
-  font-size: 12px;
-  color: var(--muted);
-}
-.balance-metrics strong {
-  font-size: 27px;
-  font-weight: 550;
-  overflow-wrap: normal;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.balance-metrics > small {
-  grid-column: 1/-1;
-  font-size: 10px;
-  margin-top: 8px;
-}
-.next-period {
-  font-size: 12px;
-  padding-top: 20px;
-  color: var(--accent);
-}
-.billing-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  margin-top: 24px;
 }
 .tabs {
   display: flex;
@@ -1674,23 +1594,6 @@ td small {
   padding: 0;
   font-size: 18px;
   border-radius: 5px;
-}
-.order-status {
-  font-size: 11px;
-  background: var(--soft);
-  padding: 4px 8px;
-  border-radius: 5px;
-}
-.order-status.pending {
-  color: #9b6c20;
-  background: #faf3e6;
-}
-.order-status.paid {
-  color: #407657;
-  background: #eef7f0;
-}
-.billing-note {
-  margin-top: 20px;
 }
 .settings-stack {
   display: grid;
@@ -2025,18 +1928,6 @@ td small {
   }
   .compact .badge {
     font-size: 9px;
-  }
-  .billing-usage {
-    gap: 20px;
-  }
-  .balance-metrics {
-    padding-left: 20px;
-  }
-  .balance-metrics strong {
-    font-size: 23px;
-  }
-  .subscription-header .plan-title h2 {
-    font-size: 22px;
   }
 }
 @media (max-width: 800px) {
@@ -2578,73 +2469,12 @@ td small {
     min-height: 36px;
     font-size: 12px;
   }
-  .subscription-header {
-    flex-direction: column;
-    gap: 20px;
-  }
-  .subscription-header .plan-title h2 {
-    font-size: 23px;
-  }
-  .subscription-price {
-    font-size: 16px;
-    margin-top: 8px;
-  }
-  .subscription-header small {
-    font-size: 11px;
-  }
-  .renew-action {
-    align-items: flex-start;
-    gap: 5px;
-  }
-  .renew-action > button,
-  .renew-action > .button {
-    padding: 10px 18px;
-    min-height: 40px;
-    font-size: 13px;
-  }
-  .renew-action > small {
-    font-size: 10px;
-  }
-  .billing-usage {
-    grid-template-columns: 1fr;
-    gap: 22px;
-  }
-  .billing-usage .usage-numbers strong {
-    font-size: 32px;
-  }
-  .balance-metrics {
-    padding: 18px 0 0;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    border: 0;
-    border-top: 1px solid var(--line);
-    gap: 12px;
-  }
-  .balance-metrics strong {
-    font-size: 25px;
-  }
-  .balance-metrics span {
-    font-size: 11px;
-  }
-  .balance-metrics > small {
-    font-size: 10px;
-  }
-  .billing-toolbar {
-    gap: 8px;
-    margin-top: 18px;
-  }
   .tabs {
     gap: 18px;
   }
   .tabs button {
     font-size: 13px;
     padding: 12px 0;
-  }
-  .billing-toolbar > .text-button {
-    font-size: 11px;
-    padding: 5px;
-  }
-  .billing-toolbar > .text-button svg {
-    width: 13px;
   }
   .info-notice {
     flex-wrap: wrap;
@@ -2878,12 +2708,6 @@ select:focus-visible {
 }
 .native-payment-modal .text-button {
   margin-top: 14px;
-}
-.order-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
 }
 
 .reference-picker {
