@@ -106,7 +106,8 @@ export default function PlanDrawer({
 
             let buttonLabel = '选择此套餐';
             if (pending) buttonLabel = '已有待处理订单';
-            else if (isCurrent) buttonLabel = subscription?.nextPeriod ? '下期已续订' : '续订此套餐';
+            else if (isCurrent)
+              buttonLabel = subscription?.nextPeriod ? '下期已续订' : '续订此套餐';
             else if (upgradable) buttonLabel = '升级到此套餐';
             else if (downgradeBlocked) buttonLabel = '暂不可切换';
 

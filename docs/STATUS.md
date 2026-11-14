@@ -2,6 +2,12 @@
 
 日期：2026-11-14。已完成 Phase 0 基础工程、Docker/GHCR/Bash 部署，以及 Phase 1 账号、会话与普通用户/管理员权限、Phase 2 渠道与模型目录、Phase 3 月度套餐与积分事务、Phase 4 单渠道文本/图片生成，并补齐系统公告和 Phase 5 微信 Native 收款/交易对账。
 
+## 账单工作台 CI 格式修复（2026-11-14）
+
+- 分支 `feat/billing-ui-redesign` 的提交 `8b0b130` 在 [CI 43546156000](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43546156000) 的格式检查阶段失败，后续步骤未执行。本地复现相同的三个文件告警，使用锁定版本的 Prettier 修正 `overview.tsx`、`page.tsx` 和 `plan-drawer.tsx` 的换行格式。
+- 全仓 `pnpm format:check`、`git diff --check` 和完整 `pnpm check` 通过：185项单元/API、361项数据库回归（另2项环境条件跳过）、API/Worker及两端生产构建。数据库使用隔离PGlite，最多2个工作进程。
+- 完整32项浏览器回归全部通过（5.9分钟），包括订阅、续订、升级、余额流水、微信支付和对账。部署脚本Bash语法检查通过；本机无Docker和ShellCheck，未运行对应检查。业务逻辑、依赖与数据库迁移未变更。
+
 ## CI 注册响应同步修复（2026-11-14）
 
 - [main CI 43535369400](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43535369400/job/132262946840) 在视图工厂注册步骤耗尽默认5秒标题断言；Trace显示注册POST尚未返回，页面仍在处理中。辅助函数改为先监听并校验真实201响应，再检查控制台；错误响应直接报告正文，保留原有超时与重试配置。

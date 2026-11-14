@@ -123,7 +123,9 @@ export default function Billing() {
           </div>
           <div>
             <strong>续订与升级</strong>
-            <span>已付下期于本期结束后生效；有效期内升级立即置换积分并重算 30 天（已付下期顺延）。</span>
+            <span>
+              已付下期于本期结束后生效；有效期内升级立即置换积分并重算 30 天（已付下期顺延）。
+            </span>
           </div>
           <div>
             <strong>付款方式</strong>
