@@ -78,6 +78,10 @@ export interface PageResult<T> {
   total: number;
   page: number;
 }
+export const BILLING_PAGE_SIZES = [10, 20, 50] as const;
+export interface BillingPageResult<T> extends PageResult<T> {
+  pageSize: number;
+}
 export const orderStatusLabel: Record<OrderView['status'], string> = {
   PENDING: '待确认收款',
   PAID: '已开通',

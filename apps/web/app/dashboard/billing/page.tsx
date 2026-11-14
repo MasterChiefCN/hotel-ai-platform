@@ -5,7 +5,7 @@ import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import type {
   LedgerView,
   OrderView,
-  PageResult,
+  BillingPageResult,
 } from '../../../../../packages/contracts/src/billing';
 import type { PaymentCapability } from '../../../../../packages/contracts/src/payments';
 import { ErrorNotice, Icon, PageHeading, Skeleton } from '../../ui';
@@ -21,10 +21,12 @@ export default function Billing() {
   const { summary, summaryError, refresh, revision, openSubscription, openPayment } =
     useDashboard();
   const [tab, setTab] = useState<'ledger' | 'orders'>('ledger');
-  const [orders, setOrders] = useState<PageResult<OrderView>>();
-  const [ledger, setLedger] = useState<PageResult<LedgerView>>();
+  const [orders, setOrders] = useState<BillingPageResult<OrderView>>();
+  const [ledger, setLedger] = useState<BillingPageResult<LedgerView>>();
   const [orderPage, setOrderPage] = useState(1);
   const [ledgerPage, setLedgerPage] = useState(1);
+  const [orderPageSize, setOrderPageSize] = useState(10);
+  const [ledgerPageSize, setLedgerPageSize] = useState(10);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,8 +53,12 @@ export default function Billing() {
     let active = true;
     setLoading(true);
     Promise.all([
-      api<PageResult<OrderView>>(`/billing/orders?page=${orderPage}`),
-      api<PageResult<LedgerView>>(`/billing/ledger?page=${ledgerPage}`),
+      api<BillingPageResult<OrderView>>(
+        `/billing/orders?page=${orderPage}&pageSize=${orderPageSize}`,
+      ),
+      api<BillingPageResult<LedgerView>>(
+        `/billing/ledger?page=${ledgerPage}&pageSize=${ledgerPageSize}`,
+      ),
     ])
       .then(([o, l]) => {
         if (active) {
@@ -73,7 +79,7 @@ export default function Billing() {
     return () => {
       active = false;
     };
-  }, [revision, orderPage, ledgerPage, router]);
+  }, [revision, orderPage, ledgerPage, orderPageSize, ledgerPageSize, router]);
 
   async function cancel(order: OrderView) {
     setBusy(true);
@@ -98,6 +104,16 @@ export default function Billing() {
   function changePage(page: number) {
     if (tab === 'ledger') setLedgerPage(page);
     else setOrderPage(page);
+  }
+
+  function changePageSize(pageSize: number) {
+    if (tab === 'ledger') {
+      setLedgerPageSize(pageSize);
+      setLedgerPage(1);
+    } else {
+      setOrderPageSize(pageSize);
+      setOrderPage(1);
+    }
   }
 
   return (
@@ -187,6 +203,8 @@ export default function Billing() {
         ledgerPage={ledgerPage}
         orderPage={orderPage}
         onPageChange={changePage}
+        pageSize={tab === 'ledger' ? ledgerPageSize : orderPageSize}
+        onPageSizeChange={changePageSize}
         loading={loading}
         busy={busy}
         wechatEnabled={Boolean(capability?.wechat.enabled)}

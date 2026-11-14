@@ -10,6 +10,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
+import { BILLING_PAGE_SIZES } from '../../../../../packages/contracts/src/billing';
 import { positiveCreditsSchema } from '../../../../../packages/contracts/src/credit-schemas';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
@@ -32,7 +33,17 @@ const planSchema = z.object({
   priceMinor: positive,
   expectedVersion: z.number().int().positive().optional(),
 });
-const pageSchema = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) });
+const pageSchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine(
+      (value) => BILLING_PAGE_SIZES.some((size) => size === value),
+      '每页条数须为 10、20 或 50',
+    )
+    .default(20),
+});
 const orderInclude = {
   user: { select: { username: true } },
   period: true,
@@ -266,15 +277,15 @@ export class BillingService {
     });
   }
   async orders(query: unknown, userId?: string) {
-    const { page } = parse(pageSchema, query);
+    const { page, pageSize } = parse(pageSchema, query);
     const where = userId ? { userId } : {};
     const [orders, total] = await Promise.all([
       this.infra.database.order.findMany({
         where,
         include: orderInclude,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 20,
-        skip: (page - 1) * 20,
+        take: pageSize,
+        skip: (page - 1) * pageSize,
       }),
       this.infra.database.order.count({ where }),
     ]);
@@ -286,17 +297,18 @@ export class BillingService {
       ),
       total,
       page,
+      pageSize,
     };
   }
   async ledger(userId: string, query: unknown) {
-    const { page } = parse(pageSchema, query);
+    const { page, pageSize } = parse(pageSchema, query);
     await this.summary(userId);
     const [items, total] = await Promise.all([
       this.infra.database.creditLedger.findMany({
         where: { userId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * 20,
-        take: 20,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       }),
       this.infra.database.creditLedger.count({ where: { userId } }),
     ]);
@@ -311,6 +323,7 @@ export class BillingService {
       })),
       total,
       page,
+      pageSize,
     };
   }
   async create(req: AuthRequest, body: unknown) {

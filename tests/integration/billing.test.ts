@@ -883,6 +883,80 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       await lockAccount(t, otherId);
     });
   });
+  it('流水与订单支持可选页长，遍历完整历史不遗漏、不重复、不越权，兼容原每页20条', async () => {
+    const reader = agent();
+    const readerId = (
+      await mutate(reader, '/auth/register', {
+        username: 'billing_pagination',
+        password: fixturePassword,
+      })
+    ).body.user.id;
+    const now = new Date();
+    const batch = await grant(readerId, 53n, now, periodEnd(now));
+    const ledgerRows = Array.from({ length: 53 }, () => ({
+      id: randomUUID(),
+      userId: readerId,
+      grantId: batch.id,
+      kind: 'GRANT' as const,
+      deltaRemaining: 1n,
+      deltaHeld: 0n,
+      operationKey: randomUUID(),
+      reason: '分页测试发放',
+      createdAt: now,
+    }));
+    const orderRows = Array.from({ length: 53 }, () => ({
+      id: randomUUID(),
+      userId: readerId,
+      planVersionId: versionId,
+      orderNo: randomUUID(),
+      amountMinor: 1500n,
+      status: 'CANCELED',
+      idempotencyKey: randomUUID(),
+      startsAt: now,
+      endsAt: periodEnd(now),
+      expiresAt: new Date(now.getTime() + 30 * 60000),
+      createdAt: now,
+    }));
+    await f.database.creditLedger.createMany({ data: ledgerRows });
+    await f.database.order.createMany({ data: orderRows });
+
+    for (const [endpoint, rows] of [
+      ['ledger', ledgerRows],
+      ['orders', orderRows],
+    ] as const) {
+      const path = `/api/v1/billing/${endpoint}`;
+      const defaults = await reader.get(path).expect(200);
+      expect(defaults.body).toMatchObject({ total: 53, page: 1, pageSize: 20 });
+      expect(defaults.body.items).toHaveLength(20);
+      const expectedIds: string[] = rows
+        .map((row) => row.id)
+        .sort()
+        .reverse();
+      for (const pageSize of [10, 20, 50]) {
+        const ids: string[] = [];
+        for (let page = 1; page <= Math.ceil(53 / pageSize); page++) {
+          const response = await reader
+            .get(`${path}?page=${page}&pageSize=${pageSize}`)
+            .expect(200);
+          expect(response.body).toMatchObject({ total: 53, page, pageSize });
+          ids.push(...response.body.items.map((item: { id: string }) => item.id));
+        }
+        expect(ids).toEqual(expectedIds);
+        expect((await reader.get(`${path}?page=7&pageSize=${pageSize}`)).body.items).toEqual([]);
+      }
+      const foreign = await stranger.get(`${path}?pageSize=50&userId=${readerId}`).expect(200);
+      expect(foreign.body.items.some((item: { id: string }) => expectedIds.includes(item.id))).toBe(
+        false,
+      );
+      for (const pageSize of ['0', '-1', '5', '11', '100', '10.5', 'invalid', ''])
+        await reader.get(`${path}?pageSize=${pageSize}`).expect(400);
+      await reader.get(`${path}?page=0&pageSize=10`).expect(400);
+      await agent().get(`${path}?pageSize=10`).expect(401);
+    }
+    const adminOrders = await admin.get('/api/v1/admin/billing/orders').expect(200);
+    expect(adminOrders.body.pageSize).toBe(20);
+    expect(adminOrders.body.items).toHaveLength(20);
+  });
   it('请求守卫之后被撤销的管理员不能提交账务变更，事务内复核会话', async () => {
     const actor = await f.database.user.findUniqueOrThrow({ where: { id: adminId } });
     const session = await f.database.session.findFirstOrThrow({
