@@ -751,8 +751,38 @@ strong {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  margin: 24px 0 16px;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafaf8;
+}
+.wechat-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.wechat-account-info {
+  flex: 1;
+  min-width: 150px;
+}
+.wechat-account-info strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.wechat-account-info .fine-print {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
 }
 .wechat-account-row .button {
   margin-left: auto;
@@ -1603,39 +1633,206 @@ td small {
 .settings-stack > .success-notice {
   margin: 0;
 }
+.settings-bento-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+.settings-bento-primary {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-card-intro {
+  margin-top: 6px;
+}
+.settings-profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  margin: 16px 0 6px;
+  background: #f6f6f3;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.settings-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.settings-profile-meta {
+  min-width: 0;
+}
+.settings-profile-meta strong {
+  display: block;
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.settings-profile-meta .fine-print {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 2px;
+}
 .account-details {
-  margin: 16px 0;
+  margin: 8px 0 0;
 }
 .account-details > div {
   display: grid;
-  grid-template-columns: 180px 1fr;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
   font-size: 14px;
 }
 .account-details > div:last-child {
   border: 0;
+  padding-bottom: 0;
 }
 .account-details dt {
   color: var(--muted);
+  font-size: 13px;
 }
 .account-details dd {
   margin: 0;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.settings-email-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .email-binding {
-  margin-top: 18px;
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fafaf8;
 }
 .email-binding summary {
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 13px;
+  font-weight: 500;
   color: var(--accent);
+  list-style: none;
+}
+.email-binding summary::-webkit-details-marker {
+  display: none;
+}
+.email-binding-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.email-binding-chevron {
+  transition: transform 0.18s;
+}
+.email-binding[open] .email-binding-chevron {
+  transform: rotate(180deg);
 }
 .email-binding > p {
   font-size: 12px;
-  margin-top: 12px;
+  margin-top: 10px;
+}
+.settings-binding-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+  align-items: start;
+}
+.settings-binding-form > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.settings-binding-verify {
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.settings-password-panel {
+  display: flex;
+  flex-direction: column;
+}
+.settings-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 18px;
+  flex: 1;
+}
+.settings-field {
+  display: grid;
+  gap: 7px;
+}
+.settings-field label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.settings-field input {
+  background: #fff;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+.settings-field .password-input input {
+  padding-right: 46px;
+}
+.settings-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-field > small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.settings-length-ok {
+  color: #407657;
+  font-weight: 500;
+}
+.settings-security-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f6f6f3;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.settings-security-tip svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ink);
 }
 .inline-form {
   display: grid;
@@ -1663,6 +1860,10 @@ td small {
   gap: 20px;
   margin-top: 3px;
 }
+.settings-password-form .form-action-row {
+  margin-top: auto;
+  padding-top: 4px;
+}
 .form-action-row small {
   font-size: 12px;
 }
@@ -1682,22 +1883,66 @@ td small {
   padding: 8px 16px;
   min-height: 35px;
 }
+.settings-sessions-header {
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.settings-sessions-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.session-list {
+  display: grid;
+  gap: 10px;
+}
 .session {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafaf8;
   justify-content: flex-start;
+  gap: 14px;
+}
+.session.is-current {
+  background: #f5f9f6;
+  border-color: #cfe3d5;
+}
+.session-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.session.is-current .session-icon-box {
+  border-color: #cfe3d5;
+  color: #407657;
 }
 .session-description {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.session-description > strong {
-  font-size: 13px;
-  font-weight: 400;
+.session-headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.session-description .badge {
-  margin-left: 12px;
+.session-headline > strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.session-auth-badge {
+  background: #ecece8;
+  color: #5f5f5a;
 }
 .green {
   background: #eaf5ee;
@@ -1705,16 +1950,24 @@ td small {
 }
 .session-description small {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
 }
 .session-description + .text-button {
   white-space: nowrap;
+  padding: 6px 12px;
+  border-radius: 7px;
 }
 .session .danger {
   color: #a43f31;
 }
-.settings-stack .panel > .fine-print:last-child {
-  margin-top: 12px;
+.session .danger:not(:disabled):hover {
+  background: #fff3f0;
+  color: #8f3023;
+}
+.settings-sessions-panel > .fine-print:last-child {
+  margin-top: 14px;
 }
 .modal {
   border: 1px solid var(--line);
@@ -1928,6 +2181,11 @@ td small {
   }
   .compact .badge {
     font-size: 9px;
+  }
+}
+@media (max-width: 920px) {
+  .settings-bento-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 800px) {
@@ -2496,9 +2754,26 @@ td small {
   td {
     padding: 12px 17px;
   }
+  .settings-profile-hero {
+    padding: 12px 14px;
+    gap: 12px;
+  }
+  .settings-avatar {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
   .account-details > div {
-    grid-template-columns: 90px 1fr;
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 8px;
     font-size: 13px;
+  }
+  .settings-binding-form {
+    grid-template-columns: 1fr;
+  }
+  .wechat-account-row {
+    padding: 12px 14px;
+    gap: 12px;
   }
   .inline-form {
     grid-template-columns: 1fr;
@@ -2513,17 +2788,26 @@ td small {
     font-size: 11px;
   }
   .session {
-    gap: 12px;
+    padding: 12px 14px;
+    gap: 10px;
   }
-  .session > svg {
-    width: 22px;
+  .session-icon-box {
+    width: 34px;
+    height: 34px;
+  }
+  .session-headline > strong {
+    font-size: 13px;
   }
   .session-description small {
-    font-size: 10px;
+    font-size: 11px;
+  }
+  .session-description + .text-button {
+    font-size: 12px;
+    padding: 6px 8px;
   }
   .row > button {
     font-size: 11px;
-    padding: 7px 10px;
+    padding: 7px 12px;
   }
   .row {
     gap: 12px;

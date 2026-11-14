@@ -2,6 +2,12 @@
 
 日期：2026-11-14。已完成 Phase 0 基础工程、Docker/GHCR/Bash 部署，以及 Phase 1 账号、会话与普通用户/管理员权限、Phase 2 渠道与模型目录、Phase 3 月度套餐与积分事务、Phase 4 单渠道文本/图片生成，并补齐系统公告和 Phase 5 微信 Native 收款/交易对账。
 
+## 账号设置页面重构（2026-11-14）
+
+- 两栏 Bento 信息架构与响应式布局：`apps/web/app/dashboard/security.tsx`、`apps/web/app/dashboard/wechat-account.tsx` 与 `apps/web/app/styles.css` 将 `/dashboard/settings` 重构为桌面端 `2:1` 左叠右对齐两栏 Bento 矩阵（`基本信息` + `第三方账号` 对 `登录密码`）加底部全宽 `设备会话` 管理区，并在 `<= 920px` / `<= 600px` 视口平滑折叠为单栏、消除超宽表单留白与横向溢出。
+- 交互与视觉体验升级：补充首字母头像徽章、角色（`平台管理员`/`普通用户`）与邮箱状态徽标、注册时间展示、未绑定邮箱时的折叠式 `<details>` 绑定面板（邮箱 + 验证码两步流程与 `useId()` 唯一表单绑定）；`登录密码` 卡片新增 `显示/隐藏当前密码`、`显示/隐藏新密码` 切换及 `0/12 位` 实时长度反馈；`第三方账号` 保留单一状态徽章与按需关联入口（无解绑或额外弹窗）；`设备会话` 固定将 `current` 会话置顶高亮、按最近活跃时间降序排列、依据 UA 区分手机/桌面设备图标并展示 `微信登录`/`密码登录` 认证方式徽章与无其他设备时的 `退出其他设备` 禁用保护。
+- 本地验证：`pnpm check`（`prisma validate`、`eslint . --max-warnings=0`、`tsc --noEmit`、`@hotel/web`/`@hotel/admin` 生产构建、`unit`/`api` 35 个测试文件 203 项全过、`database` 基于 PGlite 的 41 个测试文件 367 项通过 / 2 项既有环境条件跳过）于全部 `apps/web` 与 `docs/USER-UI.md` 改动完成后通过；在 `tests/e2e/identity.spec.ts` 补齐布局/切换/会话置顶与微信关联断言后，`pnpm format:check` 与完整 `pnpm test:e2e`（35 项浏览器测试全部通过，耗时 5.9m）均通过，并已查看 `settings-desktop.png`（1440px）、`settings-mobile.png`（390px）与 `settings-wechat-1440.png`（1440px 微信已关联态）截图确认无溢出或遮挡；`docs/STATUS.md` 更新后复检 `pnpm format:check`。
+
 ## 运营策划思考阶段体验优化（方案 A+B2，2026-11-14）
 
 - 实时思考透传（B2）：`GenerationEngine.execute`、`apps/api/src/modules/generation/generation.controller.ts` 与 `packages/client/src/generation.ts` 的 `streamGeneration` 为非会话文本流（`!conversation`）新增瞬时 SSE `{ type: 'reasoning', text }` 事件，将上游 `reasoning_content` / `reasoning` 增量思考内容实时推送到运营策划工作台；思考文本不写入 `AiRequest.encryptedResult` 或 `OperationRevision`，刷新或完成后最终成稿仍不包含原始思考；Agent 工具循环（`conversation`）思考字段仍仅内部消化不外传；OTA 工作台与已有 3 参调用方保持兼容。

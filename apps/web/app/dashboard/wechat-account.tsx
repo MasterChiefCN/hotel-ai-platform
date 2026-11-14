@@ -27,30 +27,42 @@ export default function WechatAccount() {
     };
   }, [revision]);
   return (
-    <section className="panel">
-      <h2>第三方账号</h2>
+    <section className="panel settings-wechat-panel">
+      <div className="settings-card-head">
+        <h2>第三方账号</h2>
+        {value && (
+          <span className={`badge status-label ${value.linked ? 'green' : ''}`}>
+            {value.linked ? '已关联' : '未关联'}
+          </span>
+        )}
+      </div>
       {error && <ErrorNotice message={error} retry={() => setRevision((v) => v + 1)} />}
-      {!value && !error && <p role="status">正在读取关联状态…</p>}
+      {!value && !error && (
+        <p className="muted fine-print" role="status">
+          正在读取关联状态…
+        </p>
+      )}
       {value && (
-        <>
-          <div className="wechat-account-row">
+        <div className="wechat-account-row">
+          <span className="wechat-icon-box" aria-hidden="true">
             <WechatIcon />
+          </span>
+          <div className="wechat-account-info">
             <strong>微信</strong>
-            <span className="status-label">{value.linked ? '已关联' : '未关联'}</span>
-            {!value.linked && value.available && (
-              <Link className="button outline" href="/login/wechat?bind=1">
-                关联微信
-              </Link>
-            )}
+            <p className="muted fine-print">
+              {value.linked
+                ? `关联时间：${value.createdAt ? date(value.createdAt) : '—'}。`
+                : value.available
+                  ? '关联后可使用微信登录。'
+                  : '平台尚未启用微信登录。'}
+            </p>
           </div>
-          <p className="muted fine-print">
-            {value.linked
-              ? `关联时间：${value.createdAt ? date(value.createdAt) : '—'}。`
-              : value.available
-                ? '关联后可使用微信登录。'
-                : '平台尚未启用微信登录。'}
-          </p>
-        </>
+          {!value.linked && value.available && (
+            <Link className="button outline small-button" href="/login/wechat?bind=1">
+              关联微信
+            </Link>
+          )}
+        </div>
       )}
     </section>
   );

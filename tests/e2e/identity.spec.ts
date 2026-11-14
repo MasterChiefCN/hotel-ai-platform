@@ -657,6 +657,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
 });
 
 test('账号安全展示设备会话并可退出其他设备', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await login(page, 'regular_user');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   const context = await browser.newContext();
@@ -666,8 +667,35 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
     await expect(other.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
     await page.getByRole('link', { name: '账号设置', exact: true }).click();
     await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
+    await expect(page.locator('.session')).toHaveCount(2);
+    await expect(page.locator('.session').first()).toContainText('当前设备');
+    await expect(page.locator('.settings-sessions-panel')).toContainText('2 台有效设备');
+    await expect(page.locator('.settings-profile-panel')).toContainText('普通用户');
+    await expect(page.locator('.settings-profile-panel')).toContainText('注册时间');
+    const passwordPanel = page.locator('.settings-password-panel');
+    const [primaryBox, passwordBox] = await Promise.all([
+      page.locator('.settings-bento-primary').boundingBox(),
+      passwordPanel.boundingBox(),
+    ]);
+    expect(passwordBox!.x).toBeGreaterThan(primaryBox!.x + primaryBox!.width - 1);
+    const currentInput = passwordPanel.getByLabel('当前密码', { exact: true });
+    await passwordPanel.getByRole('button', { name: '显示当前密码', exact: true }).click();
+    await expect(currentInput).toHaveAttribute('type', 'text');
+    await passwordPanel.getByRole('button', { name: '隐藏当前密码', exact: true }).click();
+    await expect(currentInput).toHaveAttribute('type', 'password');
+    const newInput = passwordPanel.getByLabel('新密码', { exact: true });
+    await passwordPanel.getByRole('button', { name: '显示新密码', exact: true }).click();
+    await expect(newInput).toHaveAttribute('type', 'text');
+    await newInput.fill('short');
+    await expect(passwordPanel).toContainText('已输入 5 / 12 位');
+    await newInput.fill('Strong-Password-2026');
+    await expect(passwordPanel).toContainText('已输入 20 位 · 符合要求');
+    await newInput.fill('');
+    await passwordPanel.getByRole('button', { name: '隐藏新密码', exact: true }).click();
     await page.getByRole('button', { name: '退出其他设备', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('操作成功');
+    await expect(page.locator('.session')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: '退出其他设备', exact: true })).toBeDisabled();
     await other.reload();
     await expect(other.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
   } finally {
@@ -2847,6 +2875,9 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await page.goto(`${web}/dashboard/settings`);
   await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('settings-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath('settings-mobile.png'), fullPage: true });
   await page.goto(`${web}/pricing`);
   await page
     .getByRole('article', { name: '浏览器入门套餐' })
@@ -3361,7 +3392,9 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await expect(page.getByRole('heading', { name: '你好，wechat_browser_new' })).toBeVisible();
   await page.goto(`${web}/dashboard/settings`);
   await expect(page.getByText('已关联', { exact: true })).toBeVisible();
+  await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /解绑|解除关联/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('settings-wechat-1440.png'), fullPage: true });
   await logout(page);
   await page.getByRole('link', { name: '微信登录', exact: true }).click();
   await page
