@@ -99,7 +99,13 @@ async function register(page: Page, username: string) {
   await page.goto(`${web}/register`);
   await page.getByLabel('用户名', { exact: true }).fill(username);
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  const registered = page.waitForResponse(
+    (response) =>
+      response.url() === `${web}/api/v1/auth/register` && response.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: '注册并进入控制台' }).click();
+  const response = await registered;
+  expect(response.status(), await response.text()).toBe(201);
   await expect(page.getByRole('heading', { name: `你好，${username}` })).toBeVisible();
 }
 async function login(page: Page, identifier: string) {
@@ -160,7 +166,18 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.getByRole('button', { name: '创建管理员并进入控制台' }).click();
   await expect(page.getByRole('heading', { name: '你好，platform_admin' })).toBeVisible();
   await logout(page);
+  // Keep the real registration pending beyond the default 5 s UI assertion budget.
+  let registrationRequests = 0;
+  await page.route(`${web}/api/v1/auth/register`, async (route) => {
+    registrationRequests++;
+    const response = await route.fetch();
+    await expect(page.getByRole('button', { name: '处理中…', exact: true })).toBeDisabled();
+    await new Promise((resolve) => setTimeout(resolve, 5500));
+    await route.fulfill({ response });
+  });
   await register(page, 'regular_user');
+  await page.unroute(`${web}/api/v1/auth/register`);
+  expect(registrationRequests).toBe(1);
   await expect(page.getByLabel('邮箱', { exact: true })).toHaveCount(0);
   await expect(page.getByText('普通用户', { exact: true })).toBeVisible();
   await expect(page.getByLabel('当前工作空间')).toHaveCount(0);

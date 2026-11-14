@@ -4,6 +4,8 @@
 
 ## verify
 
+2026-11-14 的 [main CI 43535369400](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43535369400/job/132262946840) 在视图工厂用例的注册步骤失败：Trace 中注册 POST 尚未收到响应，页面仍显示“处理中…”，测试已耗尽默认 5 秒的标题可见性断言。注册辅助函数改为点击前监听该 POST，等待并校验真实 201 响应后，再检查控制台标题；HTTP 错误直接显示响应正文。首次账号浏览器回归在真实注册响应返回后额外保留 5.5 秒，验证处理中状态、单次提交及最终登录；旧辅助函数在相同场景稳定复现超时。保留原有断言超时、用例超时和重试配置，不重发注册请求。
+
 2026-11-12 的 [main CI 43187512587](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43187512587/job/131078296726) 中，酒店资料浏览器用例首次失败、重试通过，汇总为 `1 flaky`、`29 passed`。已受控复现：`page.route(..., { times: 1 })` 的次数包含 GET；GET 调用 `fallback()` 后临时路由自动移除，与上下文中尚未完成的 `route.fetch()`/`route.fulfill()` 竞争，产生 `Route is already handled!`，随后测试退出引发上下文关闭错误。首次 GET 也可能提前耗尽次数，让实际 PATCH 没有模拟响应丢失。资料用例改为在同一个稳定的上下文路由中，仅对下一次资料 PATCH 完成真实保存后中断响应；增加先发 GET、恰好丢失一次保存响应及页面主动回读恢复的断言。浏览器清理失败时仍关闭隔离服务；不增加重试、等待时间或屏蔽路由异常。
 
 公开登录/注册页截图先等待表单提交按钮可用，确认客户端 effect 已加载认证配置；只看到SSR标题不足以说明表单已经可交互。截图使用 `caret: 'initial'`，避免Playwright为隐藏光标临时改写输入框内联样式，与React hydration并发产生属性不一致。公开页面回归同时检查 `pageerror` 和通过 `console.error` 输出的hydration错误，不能仅凭测试退出码忽略日志中的React警告。对应问题见 [PR #8运行43168601938](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43168601938)。不屏蔽React错误、不增加重试或延迟，也不修改认证或助手资料必填规则。
