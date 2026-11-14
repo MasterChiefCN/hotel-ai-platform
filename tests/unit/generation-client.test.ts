@@ -6,7 +6,7 @@ afterEach(() => {
 });
 
 describe('文本流的思考状态与只读恢复', () => {
-  it('只把正文交给预览，思考进度独立通知，终态不额外查询', async () => {
+  it('把正文交给预览，思考内容与进度各自独立通知，终态不额外查询', async () => {
     const fetcher = vi.fn(async (path: string) =>
       path.endsWith('/csrf')
         ? Response.json({ csrfToken: 'fixture' })
@@ -14,6 +14,7 @@ describe('文本流的思考状态与只读恢复', () => {
             [
               ': heartbeat\n\n',
               'data: {"type":"progress","phase":"thinking"}\n\n',
+              'data: {"type":"reasoning","text":"先分析卖点"}\n\n',
               'data: {"type":"delta","text":"酒店方案"}\n\n',
               'data: {"type":"state","request":{"id":"original","status":"SUCCEEDED"}}\n\n',
             ].join(''),
@@ -22,11 +23,13 @@ describe('文本流的思考状态与只读恢复', () => {
     vi.stubGlobal('fetch', fetcher);
     const { streamGeneration } = await import('../../packages/client/src/generation');
     const delta = vi.fn(),
-      progress = vi.fn();
-    expect(await streamGeneration('original', delta, progress)).toMatchObject({
+      progress = vi.fn(),
+      reasoning = vi.fn();
+    expect(await streamGeneration('original', delta, progress, reasoning)).toMatchObject({
       status: 'SUCCEEDED',
     });
     expect(progress).toHaveBeenCalledExactlyOnceWith('thinking');
+    expect(reasoning).toHaveBeenCalledExactlyOnceWith('先分析卖点');
     expect(delta).toHaveBeenCalledExactlyOnceWith('酒店方案');
     expect(fetcher).toHaveBeenCalledTimes(2);
   });

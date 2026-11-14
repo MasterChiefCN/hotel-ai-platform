@@ -611,6 +611,7 @@ export class GenerationEngine {
     id: string,
     delta: (text: string) => void = () => {},
     progress: (phase: GenerationPhase) => void = () => {},
+    onReasoning: (text: string) => void = () => {},
   ) {
     const original = await this.db.aiRequest.findUnique({
       where: { id },
@@ -855,6 +856,8 @@ export class GenerationEngine {
                   )
                 )
                   throw new UpstreamError('RESPONSE_TOO_LARGE');
+              } else if (thinking) {
+                onReasoning(thinking);
               }
               if (choice.delta.content) {
                 text += choice.delta.content;

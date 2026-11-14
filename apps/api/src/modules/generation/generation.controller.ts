@@ -105,6 +105,7 @@ export class GenerationController {
         id,
         (text) => send({ type: 'delta', text }),
         (phase) => send({ type: 'progress', phase }),
+        (text) => send({ type: 'reasoning', text }),
       );
       send({ type: 'state', request: await this.service.engine.view(id, req.identity.user.id) });
     } catch {

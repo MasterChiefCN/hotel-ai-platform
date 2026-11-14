@@ -3830,12 +3830,20 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     expect((await user.request.post(reasoningControl)).ok()).toBe(true);
     try {
       await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
+      const thinkingBox = result.locator('.operation-thinking');
+      await expect(result).toContainText('生成中');
       await expect(result).toContainText('模型正在思考，请稍候…');
+      await expect(result.locator('.operation-stream-steps')).toBeVisible();
+      await expect(result.locator('.operation-stream-chapters')).toBeVisible();
+      await expect(thinkingBox).toHaveAttribute('open', '');
+      await expect(thinkingBox).toContainText('private-browser-thinking-fixture');
       await expect(result.locator('.operation-stream pre')).toBeEmpty();
-      await expect(result).not.toContainText('private-browser-thinking-fixture');
       for (const width of [1440, 390]) {
         await user.setViewportSize({ width, height: 1000 });
         await expect(result.getByText('模型正在思考，请稍候…', { exact: true })).toBeVisible();
+        await expect
+          .poll(() => result.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .toBe(true);
         await user.screenshot({
           path: testInfo.outputPath(`operations-thinking-${width}.png`),
           fullPage: true,
@@ -3844,6 +3852,7 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
       expect((await user.request.delete(reasoningControl)).ok()).toBe(true);
       const preview = result.locator('.operation-stream pre');
       await expect(preview).toContainText('long-activity-link-'.repeat(40));
+      await expect(thinkingBox).not.toHaveAttribute('open', '');
       for (const width of [1440, 768, 390, 360]) {
         await user.setViewportSize({ width, height: 1000 });
         await expect(result).toContainText('生成中');
@@ -3865,6 +3874,8 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
             animations: 'disabled',
           });
       }
+      await thinkingBox.locator('summary').click();
+      await expect(thinkingBox).toHaveAttribute('open', '');
       await user.reload();
       await expect(result).toContainText('模型正在处理，思考可能需要较长时间…');
       expect(calls).toHaveLength(1);
@@ -3874,6 +3885,8 @@ test('运营六场景首页、模板发布、版本编辑、按需分镜和视�
     }
     await expect(result).toContainText('已完成');
     await expect(result.getByRole('heading', { name: '酒店营销方案', exact: true })).toBeVisible();
+    await expect(result.locator('.operation-stream')).toHaveCount(0);
+    await expect(result).not.toContainText('private-browser-thinking-fixture');
     const creationId = new URL(user.url()).searchParams.get('creation')!;
     const savedWork = await (
       await readApi(user.request, `${web}/api/v1/operations/creations/${creationId}`)

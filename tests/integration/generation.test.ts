@@ -861,14 +861,17 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
           release = resolve;
         });
         const phases: string[] = [],
-          deltas: string[] = [];
+          deltas: string[] = [],
+          reasoning: string[] = [];
         const executing = engine.execute(
           r.view.id,
           (text) => deltas.push(text),
           (phase) => phases.push(phase),
+          (text) => reasoning.push(text),
         );
         try {
           await expect.poll(() => phases).toContain('thinking');
+          await expect.poll(() => reasoning.join('')).toBe('private-reasoning-fixture');
           expect(await engine.view(r.view.id, userId)).toMatchObject({
             status: 'RUNNING',
             text: null,
@@ -884,6 +887,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         }
         await executing;
         expect(phases).toEqual(['waiting', 'thinking', 'generating']);
+        expect(reasoning.join('')).toBe('private-reasoning-fixture');
         expect(deltas.join('')).toBe('酒店营销方案');
         expect(await engine.view(r.view.id, userId)).toMatchObject({
           status: 'SUCCEEDED',

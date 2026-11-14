@@ -9,6 +9,7 @@ export async function streamGeneration(
   id: string,
   delta: (text: string) => void,
   progress: (phase: GenerationPhase) => void = () => {},
+  reasoning: (text: string) => void = () => {},
 ): Promise<GenerationView> {
   const recover = () => api<GenerationView>(`/generations/${encodeURIComponent(id)}`);
   const csrf = await getCsrfToken();
@@ -37,6 +38,7 @@ export async function streamGeneration(
       phase?: GenerationPhase;
     };
     if (event.type === 'delta' && event.text) delta(event.text);
+    if (event.type === 'reasoning' && event.text) reasoning(event.text);
     if (event.type === 'state') state = event.request;
     if (
       event.type === 'progress' &&

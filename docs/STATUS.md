@@ -2,6 +2,12 @@
 
 日期：2026-11-14。已完成 Phase 0 基础工程、Docker/GHCR/Bash 部署，以及 Phase 1 账号、会话与普通用户/管理员权限、Phase 2 渠道与模型目录、Phase 3 月度套餐与积分事务、Phase 4 单渠道文本/图片生成，并补齐系统公告和 Phase 5 微信 Native 收款/交易对账。
 
+## 运营策划思考阶段体验优化（方案 A+B2，2026-11-14）
+
+- 实时思考透传（B2）：`GenerationEngine.execute`、`apps/api/src/modules/generation/generation.controller.ts` 与 `packages/client/src/generation.ts` 的 `streamGeneration` 为非会话文本流（`!conversation`）新增瞬时 SSE `{ type: 'reasoning', text }` 事件，将上游 `reasoning_content` / `reasoning` 增量思考内容实时推送到运营策划工作台；思考文本不写入 `AiRequest.encryptedResult` 或 `OperationRevision`，刷新或完成后最终成稿仍不包含原始思考；Agent 工具循环（`conversation`）思考字段仍仅内部消化不外传；OTA 工作台与已有 3 参调用方保持兼容。
+- 运营策划思考与生成工作台（A+B2）：`apps/web/app/dashboard/operations/operations-page.tsx` 与 `apps/web/app/dashboard/operations/styles.css` 在生成态展示旋转指示器、实时计时、`等待排队 → 深度思考 → 撰写成稿` 三步阶段条、可折叠实时思考过程卡片（思考阶段默认展开并随内容自动贴底滚动、人工上滚后暂停自动滚动、收到正文增量后自动折叠且支持手动重开）、按模板章节同步高亮的骨架占位（`.operation-stream-chapters`）与结构化 `previewText` 预览（覆盖 `title`/`heading`/`body`/`timeline`/`shots`/`imageSuggestions`）；同时修复生成首包等待期顶部状态徽章（`PENDING` 且已有 `activePhase` 时显示“生成中”）及运行态计费文案（显示“计费状态：生成完成后按实际用量结算”），空白 `<pre>` 隐藏且补齐 360/390/768/1440px 响应式适配。
+- 本地验证：在本机 Windows 环境完成 `pnpm install --offline`、`pnpm run setup`、`pnpm db:generate`，随后执行 `pnpm format:check`、`pnpm check`（含 `prisma validate`、`eslint . --max-warnings=0`、`tsc --noEmit`、`@hotel/web`/`@hotel/admin` 生产构建、`unit`/`api` 35 个测试文件 203 项全过、`database` 基于 PGlite 的 41 个测试文件 367 项通过 / 2 项既有环境条件跳过）及完整 `pnpm test:e2e`（35 项浏览器测试全部通过，耗时 6.1m），并已查看 `operations-thinking-1440.png`、`operations-thinking-390.png`、`operations-stream-1440.png` 与 `operations-stream-390.png` 截图确认无溢出或遮挡；未执行 Docker/Compose 容器构建或真实外部 PostgreSQL/Redis 部署验证。
+
 ## 运营策划成稿交付规则（2026-11-14）
 
 - 六个运营场景在公共提示词组装层补充目标读者与栏目用途，正文、口播、消息和直播话术直接交付成品，发布、发送、拍摄及配图说明留在对应栏目。营销活动保留可执行方案与合理建议，自由文案及消费者攻略尊重用户明确用途，不按“建议”等单词机械拦截。

@@ -73,17 +73,90 @@ function buildMarketingNodes(nodes: OperationNode[]): MarketingNode[] {
       brief: n.brief ?? '',
     }));
 }
+function formatElapsed(seconds: number) {
+  return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+function decodePartialString(raw: string) {
+  let value = raw;
+  if (value.endsWith('\\')) value = value.slice(0, -1);
+  else value = value.replace(/\\u[0-9a-fA-F]{0,3}$/, '');
+  try {
+    return JSON.parse('"' + value + '"') as string;
+  } catch {
+    return value
+      .replace(/\\n/g, '\n')
+      .replace(/\\t/g, '\t')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+  }
+}
 function previewText(raw: string) {
-  return [...raw.matchAll(/"(?:title|body|narration)"\s*:\s*"((?:\\.|[^"\\])*)/g)]
-    .map((m) => {
-      try {
-        return JSON.parse('"' + m[1]!.replace(/\\$/, '') + '"') as string;
-      } catch {
-        return '';
-      }
-    })
-    .filter(Boolean)
-    .join('\n\n');
+  const trimmed = raw.trimStart();
+  if (!trimmed) return '';
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('```')) return raw;
+  const parts: string[] = [];
+  for (const match of raw.matchAll(
+    /"(title|heading|body|timing|action|duration|visual|narration|advice)"\s*:\s*"((?:\\.|[^"\\])*)/g,
+  )) {
+    const key = match[1]!;
+    const text = decodePartialString(match[2] ?? '');
+    if (!text) continue;
+    if (key === 'title') parts.push(text);
+    else if (key === 'heading') parts.push(`【${text}】`);
+    else if (key === 'timing') parts.push(`• ${text}`);
+    else if (key === 'duration') parts.push(`镜头 · ${text}`);
+    else if (key === 'visual') parts.push(`画面：${text}`);
+    else if (key === 'narration') parts.push(`口播：${text}`);
+    else if (key === 'advice') parts.push(`拍摄建议：${text}`);
+    else parts.push(text);
+  }
+  const suggestionsMatch = raw.match(/"imageSuggestions"\s*:\s*\[([\s\S]*)$/);
+  if (suggestionsMatch?.[1]) {
+    const items = [...suggestionsMatch[1].matchAll(/"((?:\\.|[^"\\])*)/g)]
+      .map((m) => decodePartialString(m[1] ?? '').trim())
+      .filter(Boolean);
+    if (items.length)
+      parts.push(`【配图建议】\n${items.map((item, i) => `${i + 1}. ${item}`).join('\n')}`);
+  }
+  return parts.join('\n\n');
+}
+function streamedSectionsState(
+  raw: string,
+  templateSections: string[],
+  action: OperationRevision['action'],
+) {
+  if (action === 'storyboard') {
+    const hasShots = /"shots"\s*:/.test(raw);
+    const pastShots = /"imageSuggestions"\s*:/.test(raw);
+    return templateSections.map(() =>
+      pastShots ? ('done' as const) : hasShots ? ('active' as const) : ('pending' as const),
+    );
+  }
+  const trimmed = raw.trimStart();
+  if (trimmed && !trimmed.startsWith('{') && !trimmed.startsWith('```')) {
+    return templateSections.map((_, idx) =>
+      idx === 0 ? ('active' as const) : ('pending' as const),
+    );
+  }
+  const headings = [...raw.matchAll(/"heading"\s*:\s*"((?:\\.|[^"\\])*)/g)]
+    .map((m) => decodePartialString(m[1] ?? '').trim())
+    .filter(Boolean);
+  const pastSections = /"(?:timeline|shots|imageSuggestions)"\s*:/.test(raw);
+  const matchedIndices = headings.map((h) =>
+    templateSections.findIndex((s) => h === s || h.includes(s) || s.includes(h)),
+  );
+  const highestIndex = matchedIndices.reduce(
+    (max, matched, idx) => Math.max(max, matched >= 0 ? matched : idx),
+    -1,
+  );
+  return templateSections.map((_, idx) => {
+    const matchedPos = matchedIndices.indexOf(idx);
+    const activePos = matchedPos >= 0 ? matchedPos : idx <= highestIndex ? idx : -1;
+    if (activePos === -1) return 'pending' as const;
+    if (pastSections || activePos < headings.length - 1 || idx < highestIndex)
+      return 'done' as const;
+    return 'active' as const;
+  });
 }
 export default function OperationsPage() {
   const limits = useGenerationLimits();
@@ -107,6 +180,9 @@ export default function OperationsPage() {
     [mobileTab, setMobileTab] = useState('settings'),
     [more, setMore] = useState(false),
     [partial, setPartial] = useState(''),
+    [thinking, setThinking] = useState(''),
+    [thinkingOpen, setThinkingOpen] = useState(true),
+    [elapsed, setElapsed] = useState(0),
     [progress, setProgress] = useState<{ id: string; phase: GenerationPhase }>(),
     [instruction, setInstruction] = useState('');
   const [page, setPage] = useState(1),
@@ -123,7 +199,9 @@ export default function OperationsPage() {
     historySerial = useRef(0),
     lock = useRef(false),
     key = useRef(''),
-    catalogRef = useRef<OperationsCatalog>(undefined);
+    catalogRef = useRef<OperationsCatalog>(undefined),
+    thinkingBodyRef = useRef<HTMLDivElement>(null),
+    stickThinking = useRef(true);
   const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1);
   const template = catalog?.templates.find((t) => t.scene === scene),
     model = catalog?.generation,
@@ -131,6 +209,23 @@ export default function OperationsPage() {
   const running =
       revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
     usable = revision && (!revision.generation || revision.generation.status === 'SUCCEEDED');
+  const activePhase =
+    progress && progress.id === revision?.generation?.id ? progress.phase : undefined;
+  const displayStatus =
+    revision?.source === 'EDIT'
+      ? ('SUCCEEDED' as const)
+      : activePhase && revision?.generation?.status === 'PENDING'
+        ? ('RUNNING' as const)
+        : revision?.generation?.status;
+  const streamSections =
+    revision?.action === 'storyboard'
+      ? ['拍摄分镜']
+      : revision?.template.sections.length
+        ? revision.template.sections
+        : ['正文'];
+  const streamStates = revision
+    ? streamedSectionsState(partial, streamSections, revision.action)
+    : [];
   const missingFields = template?.fields.filter((f) => f.required && !form.values[f.key]?.trim());
   const generationIssue = !template
     ? '此场景暂未开放。'
@@ -176,6 +271,10 @@ export default function OperationsPage() {
     setLoading(false);
     setInstruction('');
     setPartial('');
+    setThinking('');
+    setThinkingOpen(true);
+    setProgress(undefined);
+    stickThinking.current = true;
     setMobileTab('settings');
     setMore(false);
     invalidate();
@@ -221,6 +320,10 @@ export default function OperationsPage() {
     });
     setInstruction('');
     setPartial('');
+    setThinking('');
+    setThinkingOpen(true);
+    setProgress(undefined);
+    stickThinking.current = true;
     setEdited(undefined);
     setEditing(false);
     invalidate();
@@ -358,6 +461,24 @@ export default function OperationsPage() {
     }, 2500);
     return () => clearInterval(timer);
   }, [work?.id, running, revision?.id]);
+  const generationCreatedAt = revision?.generation?.createdAt;
+  useEffect(() => {
+    if (!generationCreatedAt || !running) {
+      setElapsed(0);
+      return;
+    }
+    const from = Date.parse(generationCreatedAt);
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - from) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [generationCreatedAt, running]);
+  useEffect(() => {
+    const element = thinkingBodyRef.current;
+    if (element && thinkingOpen && stickThinking.current) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [thinking, thinkingOpen]);
   async function action(fn: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -375,15 +496,34 @@ export default function OperationsPage() {
   }
   async function follow(id: string) {
     setPartial('');
+    setThinking('');
+    setThinkingOpen(true);
+    stickThinking.current = true;
     setProgress({ id, phase: 'waiting' });
     const token = serial.current;
+    let collapsed = false;
+    const collapseThinking = () => {
+      if (!collapsed) {
+        collapsed = true;
+        setThinkingOpen(false);
+      }
+    };
     await streamGeneration(
       id,
       (text) => {
-        if (alive.current && token === serial.current) setPartial((p) => p + text);
+        if (alive.current && token === serial.current) {
+          collapseThinking();
+          setPartial((p) => p + text);
+        }
       },
       (phase) => {
-        if (alive.current && token === serial.current) setProgress({ id, phase });
+        if (alive.current && token === serial.current) {
+          setProgress({ id, phase });
+          if (phase === 'generating') collapseThinking();
+        }
+      },
+      (text) => {
+        if (alive.current && token === serial.current) setThinking((t) => t + text);
       },
     );
   }
@@ -1030,14 +1170,8 @@ export default function OperationsPage() {
                   <div className="panel operation-result-header">
                     <div className="operation-result-heading">
                       <h2>内容结果</h2>
-                      <span
-                        className={`operation-result-status operation-status-${
-                          revision.source === 'EDIT' ? 'SUCCEEDED' : revision.generation!.status
-                        }`}
-                      >
-                        {revision.source === 'EDIT'
-                          ? '手动编辑'
-                          : generationStatus[revision.generation!.status]}{' '}
+                      <span className={`operation-result-status operation-status-${displayStatus}`}>
+                        {revision.source === 'EDIT' ? '手动编辑' : generationStatus[displayStatus!]}{' '}
                         · V{revision.sequence}
                       </span>
                     </div>
@@ -1188,11 +1322,135 @@ export default function OperationsPage() {
                         />
                       ) : running ? (
                         <div role="status" className="operation-stream">
-                          <p>
-                            {progress && progress.id === revision.generation?.id
-                              ? generationPhaseLabel[progress.phase]
-                              : '模型正在处理，思考可能需要较长时间…'}
-                          </p>
+                          <div className="operation-stream-banner">
+                            <div className="operation-stream-status">
+                              <span className="operation-spinner" aria-hidden="true" />
+                              <div>
+                                <p className="operation-stream-label">
+                                  {activePhase
+                                    ? generationPhaseLabel[activePhase]
+                                    : '模型正在处理，思考可能需要较长时间…'}
+                                </p>
+                                <small className="operation-stream-hint">
+                                  已用时 {formatElapsed(elapsed)} ·
+                                  无需刷新页面，完成后将自动排版并按实际用量结算
+                                </small>
+                              </div>
+                            </div>
+                            {thinking && (
+                              <span className="operation-stream-counter">
+                                {activePhase === 'thinking' && !partial
+                                  ? `已思考 ${thinking.length} 字`
+                                  : `共思考 ${thinking.length} 字`}
+                              </span>
+                            )}
+                          </div>
+
+                          <ol className="operation-stream-steps" aria-label="生成进度">
+                            <li data-state="done">
+                              <span className="operation-step-badge" aria-hidden="true">
+                                ✓
+                              </span>
+                              <span>读取需求与酒店资料</span>
+                            </li>
+                            <li
+                              data-state={
+                                activePhase === 'generating' || partial ? 'done' : 'active'
+                              }
+                            >
+                              <span className="operation-step-badge" aria-hidden="true">
+                                {activePhase === 'generating' || partial ? '✓' : '2'}
+                              </span>
+                              <span>核对事实边界与深度思考</span>
+                            </li>
+                            <li
+                              data-state={
+                                activePhase === 'generating' || partial ? 'active' : 'pending'
+                              }
+                            >
+                              <span className="operation-step-badge" aria-hidden="true">
+                                3
+                              </span>
+                              <span>撰写各章节成稿</span>
+                            </li>
+                          </ol>
+
+                          {(activePhase === 'thinking' || thinking.length > 0) && (
+                            <details
+                              className="operation-thinking"
+                              open={thinkingOpen}
+                              onToggle={(event) => setThinkingOpen(event.currentTarget.open)}
+                            >
+                              <summary>
+                                <span className="operation-thinking-title">
+                                  <span
+                                    className="operation-thinking-dot"
+                                    data-active={activePhase === 'thinking' && !partial}
+                                    aria-hidden="true"
+                                  />
+                                  深度思考过程
+                                </span>
+                                <span className="operation-thinking-meta">
+                                  {activePhase === 'thinking' && !partial
+                                    ? '实时推演中'
+                                    : '已完成思考'}
+                                  {thinking.length > 0 ? ` · ${thinking.length} 字` : ''}
+                                  <Icon
+                                    name="down"
+                                    size={14}
+                                    className="operation-thinking-chevron"
+                                  />
+                                </span>
+                              </summary>
+                              <div
+                                className="operation-thinking-body"
+                                ref={thinkingBodyRef}
+                                onScroll={(event) => {
+                                  const el = event.currentTarget;
+                                  stickThinking.current =
+                                    el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                                }}
+                              >
+                                {thinking || '正在整理创作思路与事实边界…'}
+                              </div>
+                            </details>
+                          )}
+
+                          <div className="operation-stream-chapters" aria-label="章节进度">
+                            {streamSections.map((section, idx) => {
+                              const status = streamStates[idx] ?? 'pending';
+                              return (
+                                <div
+                                  key={section + '-' + idx}
+                                  className="operation-stream-chapter"
+                                  data-state={status}
+                                >
+                                  <div className="operation-stream-chapter-head">
+                                    <span className="operation-outline-index">
+                                      {String(idx + 1).padStart(2, '0')}
+                                    </span>
+                                    <strong>{section}</strong>
+                                    <small>
+                                      {status === 'done'
+                                        ? '✓ 已生成'
+                                        : status === 'active'
+                                          ? '正在生成…'
+                                          : activePhase === 'thinking' && idx === 0
+                                            ? '构思中…'
+                                            : '等待生成'}
+                                    </small>
+                                  </div>
+                                  {status !== 'done' && (
+                                    <div className="operation-shimmer" aria-hidden="true">
+                                      <span />
+                                      <span />
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
                           <pre>{previewText(partial)}</pre>
                         </div>
                       ) : revision.generation?.status === 'FAILED' ? (
@@ -1222,7 +1480,11 @@ export default function OperationsPage() {
                         <details className="operation-details">
                           <summary>请求与提交资料</summary>
                           <p>请求编号：{revision.generation.id}</p>
-                          <p>已结算 {revision.generation.charged} 积分</p>
+                          <p>
+                            {running
+                              ? '计费状态：生成完成后按实际用量结算'
+                              : `已结算 ${revision.generation.charged} 积分`}
+                          </p>
                           <p>酒店资料：{revision.form.facts || '未提供'}</p>
                           <p>需求：{revision.form.values.topic}</p>
                           {revision.generation.references.map((ref, i) => (
