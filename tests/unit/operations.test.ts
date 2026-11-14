@@ -54,6 +54,34 @@ describe('运营内容协议与事实边界', () => {
       compileOperationPrompt('video', defaultConfigs.video, form, 'storyboard', '', '既有脚本'),
     ).toContain('shots 必须非空');
   });
+  it.each([
+    { facts: '', product: undefined },
+    { facts: '   ', product: '  ' },
+    { facts: '亲子房一晚699元，含双早，不含接送。', product: '亲子房含双早' },
+  ])('组装需求时只传有值的模板字段，资料原文保留：%j', ({ facts, product }) => {
+    const config = {
+      ...defaultConfigs.xiaohongshu,
+      fields: defaultConfigs.xiaohongshu.fields.map((f) =>
+        f.key === 'topic' ? { ...f, label: '本次主题' } : f,
+      ),
+    };
+    const prompt = compileOperationPrompt(
+      'xiaohongshu',
+      config,
+      { ...form, facts, values: { topic: '周末亲子房', product, requirements: '' } },
+      'generate',
+    );
+    const demand = prompt.split('\n\n').find((block) => block.startsWith('当前需求：'))!;
+    expect(JSON.parse(demand.slice('当前需求：'.length))).toEqual({
+      本次主题: '周末亲子房',
+      ...(product?.trim() ? { 已有产品与权益: product } : {}),
+    });
+    const factsBlock = prompt.split('\n\n').find((block) => block.startsWith('用户真实资料'));
+    expect(factsBlock).toBe(
+      facts.trim() ? '用户真实资料（仅供本次创作）：' + JSON.stringify(facts) : undefined,
+    );
+    expect(prompt).not.toContain('未提供');
+  });
   it('文本导出保留段落、推广节奏和镜头内容，没有执行生成或 HTML 转换', () => {
     const o = operationFixture(true);
     o.sections[0]!.body = '<script>仅作为文本</script>';

@@ -225,6 +225,14 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       await write(user, '/generations/' + a.body.generation.id + '/stream', {}, 200);
       await engine.execute(a.body.generation.id);
       expect(upstream.state.calls).toHaveLength(before + 1);
+      expect(upstream.state.calls.at(-1)!.body).toMatchObject({
+        messages: [
+          {
+            role: 'user',
+            content: expect.stringContaining('交付用途（公共规则'),
+          },
+        ],
+      });
       const w = await detail(a.body.creationId);
       expect(w.revisions).toHaveLength(1);
       expect(w.revisions[0]!.generation?.charged).toBe('0.14');
@@ -308,6 +316,13 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
     w = await detail(first.creationId);
     expect(w.revisions[2]!.parentId).toBe(first.revisionId);
     expect(w.revisions[2]!.sequence).toBe(3);
+    expect(upstream.state.calls.at(-1)!.body).toMatchObject({
+      messages: [
+        {
+          content: expect.stringContaining('改正其中混入的创作指导'),
+        },
+      ],
+    });
     await write(
       user,
       '/operations/creations/' + works.get('free')!.creationId + '/revisions',
@@ -394,6 +409,92 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
       200,
       'patch',
     );
+  });
+  it('自定义发布模板复用公共交付规则，完整资料与仅主题均沿原链执行且思考不进入成品', async () => {
+    let templates = (await admin.get('/api/v1/admin/operations/templates'))
+      .body as AdminOperationTemplate[];
+    let t = templates.find((t) => t.scene === 'xiaohongshu')!;
+    const config = {
+      ...t.versions[0]!.config,
+      prompt: '自定义风格：语言简短，保留用户提供的价格与权益。',
+      sections: ['备选标题', '发布正文', '投放说明'],
+    };
+    const calls = upstream.state.calls.length;
+    const preview = (
+      await write(admin, '/admin/operations/templates/preview', { scene: t.scene, config })
+    ).body;
+    expect(preview.prompt).toContain(config.prompt);
+    expect(preview.prompt).toContain('可直接发布的小红书成稿');
+    expect(preview.sections).toEqual(config.sections);
+    expect(upstream.state.calls).toHaveLength(calls);
+    templates = (
+      await write(admin, '/admin/operations/templates/' + t.id + '/versions', {
+        revision: t.revision,
+        config,
+      })
+    ).body;
+    t = templates.find((r) => r.id === t.id)!;
+    await write(admin, '/admin/operations/templates/' + t.id + '/publish', {
+      revision: t.revision,
+    });
+    catalog = (await user.get('/api/v1/operations/templates')).body;
+
+    for (const sample of [
+      {
+        facts: '亲子房699元一晚，含双早。',
+        values: { topic: '周末带娃住酒店', product: '亲子房含双早，699元' },
+        body: '周末带娃换个节奏。亲子房699元一晚，含双早。',
+      },
+      {
+        facts: '',
+        values: { topic: '给消费者写亲子房选购攻略', product: '', source: ' ' },
+        body: '带娃选房，建议先核对床型、可住人数和早餐份数，再按自己的出行需要选择。',
+      },
+    ]) {
+      const output = {
+        ...operationFixture(false, false),
+        sections: [{ heading: '发布正文', body: sample.body }],
+      };
+      upstream.state.operationResponse = JSON.stringify(output);
+      upstream.state.reasoningChunks = [
+        { field: 'reasoning_content', text: 'private-delivery-thinking' },
+        { field: 'reasoning', text: 'private-generic-thinking' },
+      ];
+      const before = upstream.state.calls.length;
+      const body = input('xiaohongshu', { facts: sample.facts, values: sample.values });
+      let partial = '';
+      try {
+        const created = (await write(user, '/operations/creations', body)).body;
+        await engine.execute(created.generation.id, (text) => (partial += text));
+        await engine.execute(created.generation.id);
+        expect(upstream.state.calls).toHaveLength(before + 1);
+        const prompt = (
+          upstream.state.calls.at(-1)!.body!.messages as { role: string; content: string }[]
+        )[0]!.content;
+        expect(prompt).toContain(config.prompt);
+        expect(prompt).toContain('可直接发布的小红书成稿');
+        expect(prompt).toContain('分段结构：' + config.sections.join('、'));
+        expect(prompt).toContain(sample.values.topic);
+        expect(prompt).not.toContain('未提供');
+        expect(prompt).not.toContain('现已修改常用资料');
+        if (sample.facts) expect(prompt).toContain(sample.facts);
+        else expect(prompt).not.toContain('用户真实资料');
+        const revision = (await detail(created.creationId)).revisions[0]!;
+        expect(revision.form.facts).toBe(sample.facts);
+        expect(revision.output).toEqual(output);
+        expect(revision.generation?.charged).toBe('0.14');
+        expect(partial).toBe(JSON.stringify(output));
+        expect(JSON.stringify(revision)).not.toContain('private-');
+      } finally {
+        upstream.state.operationResponse = null;
+        upstream.state.reasoningChunks = [];
+      }
+    }
+    templates = (await admin.get('/api/v1/admin/operations/templates')).body;
+    expect(templates.find((r) => r.id === t.id)!.versions[0]!.config).toEqual(config);
+    expect(
+      (await detail(works.get('xiaohongshu')!.creationId)).revisions[0]!.template.versionId,
+    ).not.toBe(catalog.templates.find((r) => r.scene === 'xiaohongshu')!.versionId);
   });
   it('营销节点拒绝无效日期规则，允许保留无日期的停用节点', async () => {
     const nodes = (await admin.get('/api/v1/admin/operations/nodes'))
