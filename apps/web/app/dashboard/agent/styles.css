@@ -724,6 +724,8 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
+  min-width: 0;
+  overflow: hidden;
   gap: 8px;
   padding: 18px;
   border: 1px solid #e3e4dc;
@@ -835,12 +837,15 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .agent-dock-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
 }
 .agent-dock-head h3 {
   margin: 0;
@@ -849,6 +854,8 @@
   color: var(--ink);
 }
 .agent-page .agent-dock-link {
+  flex-shrink: 0;
+  white-space: nowrap;
   background: transparent;
   border: 0;
   padding: 2px 4px;
@@ -863,14 +870,22 @@
   color: #1746ac;
 }
 .agent-recent-list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  width: 100%;
 }
 .agent-page .agent-recent-item {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
   min-height: 36px;
   padding: 7px 10px;
   border: 1px solid transparent;
@@ -895,6 +910,7 @@
   font-weight: 500;
 }
 .agent-recent-item small {
+  flex-shrink: 0;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
@@ -940,24 +956,32 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .agent-brain-body strong {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .agent-brain-body > p {
   margin: 0;
   font-size: 12px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .agent-brain-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
+  min-width: 0;
 }
 .agent-brain-chips span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   padding: 3px 9px;
   border-radius: 999px;
@@ -2718,6 +2742,13 @@
   }
 }
 @media (max-width: 420px) {
+  .agent-dock-card {
+    padding: 14px;
+  }
+  .agent-page .agent-recent-item {
+    gap: 8px;
+    padding: 7px 8px;
+  }
   .agent-proposal-heading,
   .agent-proposal-body {
     padding-left: 16px;
