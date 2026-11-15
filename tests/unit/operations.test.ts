@@ -47,7 +47,7 @@ describe('运营内容协议与事实边界', () => {
   });
   it('提示词保留真实资料边界、仅生成所选平台，分镜需要明确动作', () => {
     const prompt = compileOperationPrompt('video', defaultConfigs.video, form, 'generate');
-    expect(prompt).toContain('不得编造设施');
+    expect(prompt).toContain('涉及具体事实时，不自行编造');
     expect(prompt).toContain('渠道：抖音');
     expect(prompt).toContain('本次不生成分镜');
     expect(
@@ -76,10 +76,11 @@ describe('运营内容协议与事实边界', () => {
       本次主题: '周末亲子房',
       ...(product?.trim() ? { 已有产品与权益: product } : {}),
     });
-    const factsBlock = prompt.split('\n\n').find((block) => block.startsWith('用户真实资料'));
+    const factsBlock = prompt.split('\n\n').find((block) => block.startsWith('背景资料（'));
     expect(factsBlock).toBe(
-      facts.trim() ? '用户真实资料（仅供本次创作）：' + JSON.stringify(facts) : undefined,
+      facts.trim() ? '背景资料（按需参考）：' + JSON.stringify(facts) : undefined,
     );
+    if (factsBlock) expect(prompt.indexOf(demand)).toBeLessThan(prompt.indexOf(factsBlock));
     expect(prompt).not.toContain('未提供');
   });
   it('文本导出保留段落、推广节奏和镜头内容，没有执行生成或 HTML 转换', () => {

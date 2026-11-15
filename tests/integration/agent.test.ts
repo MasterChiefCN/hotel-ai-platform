@@ -313,6 +313,10 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const copyCall = u.state.calls.find(
       (c) => c.endpoint === 'chat/completions' && !c.body?.tools,
     )!;
+    const copyPrompt = (copyCall.body!.messages as { content: string }[])[0]!.content;
+    expect(copyPrompt).toContain('周末亲子陪伴');
+    expect(copyPrompt).toContain('不写价格');
+    expect(copyPrompt.indexOf('当前需求：')).toBeLessThan(copyPrompt.indexOf('背景资料（'));
     expect(JSON.stringify(copyCall.body)).toContain('杭州精品酒店');
     expect(JSON.stringify(copyCall.body)).toContain('酒店类型：商务酒店、度假酒店');
     expect(JSON.stringify(copyCall.body)).toContain('星级档次：舒适型');
