@@ -47,7 +47,7 @@ describe('运营内容协议与事实边界', () => {
   });
   it('提示词保留真实资料边界、仅生成所选平台，分镜需要明确动作', () => {
     const prompt = compileOperationPrompt('video', defaultConfigs.video, form, 'generate');
-    expect(prompt).toContain('涉及具体事实时，不自行编造');
+    expect(prompt).toContain('具体事实不得编造');
     expect(prompt).toContain('渠道：抖音');
     expect(prompt).toContain('本次不生成分镜');
     expect(
