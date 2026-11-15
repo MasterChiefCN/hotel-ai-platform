@@ -54,6 +54,26 @@ describe('运营内容协议与事实边界', () => {
       compileOperationPrompt('video', defaultConfigs.video, form, 'storyboard', '', '既有脚本'),
     ).toContain('shots 必须非空');
   });
+  it('直播不继承隐藏的视频时长或固定房型栏目，明确的时长要求仍保留', () => {
+    const liveForm: OperationForm = {
+      ...form,
+      values: {
+        topic: '介绍会议会务服务',
+        product: '会议室及会议接待',
+        requirements: '讲解约5分钟，面向企业会务负责人',
+      },
+    };
+    const prompt = compileOperationPrompt('live', defaultConfigs.live, liveForm, 'generate');
+    expect(prompt).toContain('介绍会议会务服务');
+    expect(prompt).toContain('讲解约5分钟');
+    expect(prompt).not.toContain('视频时长：');
+    expect(prompt).not.toContain('房型');
+    expect(prompt).not.toContain('套餐');
+    expect(prompt).not.toContain('问答给三到五个');
+    expect(compileOperationPrompt('video', defaultConfigs.video, liveForm, 'generate')).toContain(
+      '视频时长：30秒',
+    );
+  });
   it.each([
     { facts: '', product: undefined },
     { facts: '   ', product: '  ' },

@@ -29,7 +29,7 @@ export const operationScenes = [
   {
     id: 'live',
     name: '直播话术',
-    description: '把房型和套餐讲清楚',
+    description: '讲清推广对象的用途与好处',
     detail: '开场 · 卖点 · 互动 · 收尾',
   },
   {
