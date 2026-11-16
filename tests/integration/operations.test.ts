@@ -477,8 +477,10 @@ describe('运营策划：六场景、真实文本调用、版本和模板事务'
         expect(prompt).toContain(sample.values.topic);
         expect(prompt).not.toContain('未提供');
         expect(prompt).not.toContain('现已修改常用资料');
-        if (sample.facts) expect(prompt).toContain(sample.facts);
-        else expect(prompt).not.toContain('用户真实资料');
+        if (sample.facts) {
+          expect(prompt).toContain(sample.facts);
+          expect(prompt.indexOf('当前需求：')).toBeLessThan(prompt.indexOf('背景资料（'));
+        } else expect(prompt).not.toContain('背景资料（');
         const revision = (await detail(created.creationId)).revisions[0]!;
         expect(revision.form.facts).toBe(sample.facts);
         expect(revision.output).toEqual(output);

@@ -47,12 +47,32 @@ describe('运营内容协议与事实边界', () => {
   });
   it('提示词保留真实资料边界、仅生成所选平台，分镜需要明确动作', () => {
     const prompt = compileOperationPrompt('video', defaultConfigs.video, form, 'generate');
-    expect(prompt).toContain('不得编造设施');
+    expect(prompt).toContain('具体事实不得编造');
     expect(prompt).toContain('渠道：抖音');
     expect(prompt).toContain('本次不生成分镜');
     expect(
       compileOperationPrompt('video', defaultConfigs.video, form, 'storyboard', '', '既有脚本'),
     ).toContain('shots 必须非空');
+  });
+  it('直播不继承隐藏的视频时长或固定房型栏目，明确的时长要求仍保留', () => {
+    const liveForm: OperationForm = {
+      ...form,
+      values: {
+        topic: '介绍会议会务服务',
+        product: '会议室及会议接待',
+        requirements: '讲解约5分钟，面向企业会务负责人',
+      },
+    };
+    const prompt = compileOperationPrompt('live', defaultConfigs.live, liveForm, 'generate');
+    expect(prompt).toContain('介绍会议会务服务');
+    expect(prompt).toContain('讲解约5分钟');
+    expect(prompt).not.toContain('视频时长：');
+    expect(prompt).not.toContain('房型');
+    expect(prompt).not.toContain('套餐');
+    expect(prompt).not.toContain('问答给三到五个');
+    expect(compileOperationPrompt('video', defaultConfigs.video, liveForm, 'generate')).toContain(
+      '视频时长：30秒',
+    );
   });
   it.each([
     { facts: '', product: undefined },
@@ -76,10 +96,11 @@ describe('运营内容协议与事实边界', () => {
       本次主题: '周末亲子房',
       ...(product?.trim() ? { 已有产品与权益: product } : {}),
     });
-    const factsBlock = prompt.split('\n\n').find((block) => block.startsWith('用户真实资料'));
+    const factsBlock = prompt.split('\n\n').find((block) => block.startsWith('背景资料（'));
     expect(factsBlock).toBe(
-      facts.trim() ? '用户真实资料（仅供本次创作）：' + JSON.stringify(facts) : undefined,
+      facts.trim() ? '背景资料（按需参考）：' + JSON.stringify(facts) : undefined,
     );
+    if (factsBlock) expect(prompt.indexOf(demand)).toBeLessThan(prompt.indexOf(factsBlock));
     expect(prompt).not.toContain('未提供');
   });
   it('文本导出保留段落、推广节奏和镜头内容，没有执行生成或 HTML 转换', () => {
