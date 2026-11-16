@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { testDatabase } from '../support/database';
 import { configSchema, defaultConfigs } from '../../packages/operations/src/templates';
+import { checkChars } from '../../packages/generation/src/limits';
+import { generationLimitsSchema } from '../../packages/contracts/src/generation-limits';
 
 describe('直播模板升级：围绕推广对象并保留历史与自定义设置', () => {
   let f: Awaited<ReturnType<typeof testDatabase>>,
@@ -158,5 +160,81 @@ describe('直播模板升级：围绕推广对象并保留历史与自定义设�
     await f.database.$executeRawUnsafe(sql);
     expect(await detail()).toEqual(before);
     expect(await f.database.operationTemplateVersion.count()).toBe(count);
+  });
+  it.each([
+    { limit: 3000, emoji: false },
+    { limit: 3000, emoji: true },
+    { limit: 100, emoji: false },
+    { limit: null, emoji: true },
+  ])('尊重当前模板长度上限并保留发布内容、草稿和历史：%j', async ({ limit, emoji }) => {
+    const settings = await f.database.platformSettings.findUniqueOrThrow({
+      where: { id: 'default' },
+    });
+    const limits = generationLimitsSchema.parse(settings.generationLimits);
+    await f.database.platformSettings.update({
+      where: { id: 'default' },
+      data: {
+        generationLimits: { ...limits, templatePromptChars: limit },
+        generationRevision: { increment: 1 },
+      },
+    });
+    try {
+      const maximum = limit ?? 3000;
+      const prefix = emoji
+        ? '🏨'.repeat(Math.floor((maximum - legacy.prompt.length) / 2))
+        : '保留管理员的直播要求。'.repeat(maximum).slice(0, maximum - legacy.prompt.length);
+      const config = configSchema.parse({ ...legacy, prompt: prefix + legacy.prompt });
+      checkChars(config.prompt, limit, '模板提示词');
+      const draft = { ...legacy, name: '待发布直播草稿' };
+      const version = await append(config);
+      await f.database.operationTemplate.update({
+        where: { id: templateId },
+        data: { currentVersionId: version.id, draft, revision: { increment: 1 } },
+      });
+      const before = await detail();
+      const count = await f.database.operationTemplateVersion.count();
+      await f.database.$executeRawUnsafe(sql);
+      const after = await detail();
+      const publishedConfig = configSchema.parse(after.currentVersion!.config);
+      const draftConfig = configSchema.parse(after.draft);
+      for (const updated of [publishedConfig, draftConfig]) {
+        expect(() => checkChars(updated.prompt, limit, '模板提示词')).not.toThrow();
+        expect(updated.prompt).not.toContain(legacy.prompt);
+        expect(updated.prompt).toContain('本次');
+        expect(updated.prompt).toContain('观众');
+      }
+      expect(publishedConfig.prompt.startsWith(prefix)).toBe(true);
+      if (limit === null) expect(publishedConfig.prompt).toBe(prefix + defaultConfigs.live.prompt);
+      if (limit === null || limit >= defaultConfigs.live.prompt.length)
+        expect(draftConfig.prompt).toBe(defaultConfigs.live.prompt);
+      expect(publishedConfig).toEqual({
+        ...config,
+        prompt: publishedConfig.prompt,
+        description: defaultConfigs.live.description,
+        sections: defaultConfigs.live.sections,
+      });
+      expect(draftConfig).toEqual({
+        ...draft,
+        prompt: draftConfig.prompt,
+        description: defaultConfigs.live.description,
+        sections: defaultConfigs.live.sections,
+      });
+      expect(after.revision).toBe(before.revision + 1);
+      expect(await f.database.operationTemplateVersion.count()).toBe(count + 1);
+      expect(
+        await f.database.operationTemplateVersion.findUniqueOrThrow({ where: { id: version.id } }),
+      ).toEqual(version);
+      await f.database.$executeRawUnsafe(sql);
+      expect(await detail()).toEqual(after);
+      expect(await f.database.operationTemplateVersion.count()).toBe(count + 1);
+    } finally {
+      await f.database.platformSettings.update({
+        where: { id: 'default' },
+        data: {
+          generationLimits: limits,
+          generationRevision: { increment: 1 },
+        },
+      });
+    }
   });
 });

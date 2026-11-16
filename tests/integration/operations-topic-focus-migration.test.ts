@@ -130,4 +130,49 @@ describe('运营主题规则升级：移除遗留比例并保留模板历史', (
     expect(await detail()).toEqual(before);
     expect(await f.database.operationTemplateVersion.count()).toBe(count);
   });
+  it.each(
+    [legacy, `${legacy}\n\t${legacy}`, `${legacy}\u00a0\ufeff\u3000${legacy}`].flatMap((prompt) => [
+      { published: true, draft: false, prompt },
+      { published: false, draft: true, prompt },
+      { published: true, draft: true, prompt },
+    ]),
+  )('清理后只剩空白时发布内容和草稿仍有效且重复执行不新增：%j', async (target) => {
+    const minimal = configSchema.parse({
+      ...defaultConfigs.xiaohongshu,
+      prompt: target.prompt,
+    });
+    const version = await append(target.published ? minimal : defaultConfigs.xiaohongshu);
+    await f.database.operationTemplate.update({
+      where: { id: templateId },
+      data: {
+        currentVersionId: version.id,
+        draft: target.draft ? minimal : { ...defaultConfigs.xiaohongshu },
+        revision: { increment: 1 },
+      },
+    });
+    const before = await detail();
+    const count = await f.database.operationTemplateVersion.count();
+    await f.database.$executeRawUnsafe(sql);
+    const after = await detail();
+    const fallback = { ...minimal, prompt: '围绕本次主题完成内容。' };
+    expect(configSchema.parse(after.currentVersion!.config)).toEqual(
+      target.published ? fallback : defaultConfigs.xiaohongshu,
+    );
+    expect(configSchema.parse(after.draft)).toEqual(
+      target.draft ? fallback : defaultConfigs.xiaohongshu,
+    );
+    expect(after.revision).toBe(before.revision + 1);
+    expect(after.currentVersionId === version.id).toBe(!target.published);
+    expect(await f.database.operationTemplateVersion.count()).toBe(
+      count + Number(target.published),
+    );
+    expect(
+      await f.database.operationTemplateVersion.findUniqueOrThrow({ where: { id: version.id } }),
+    ).toEqual(version);
+    await f.database.$executeRawUnsafe(sql);
+    expect(await detail()).toEqual(after);
+    expect(await f.database.operationTemplateVersion.count()).toBe(
+      count + Number(target.published),
+    );
+  });
 });
