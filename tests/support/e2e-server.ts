@@ -8,6 +8,7 @@ import { testWechatLogin } from './wechat-login';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { testSearch } from './search';
 import { Ota } from '../../packages/ota/src/service';
+import { VisualFactoryService } from '../../apps/api/src/modules/visual-factory/visual-factory.service';
 import { OtaRenderer } from '../../packages/ota/src/renderer';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
@@ -46,14 +47,18 @@ async function main() {
   const pump = setInterval(() => {
     if (pumping) return;
     pumping = true;
-    void engine
-      .dispatch(async (id) => {
-        const task = engine.execute(id);
-        running.add(task);
-        void task
-          .catch(() => console.error('测试生成任务失败'))
-          .finally(() => running.delete(task));
-      })
+    void fixture.app
+      .get(VisualFactoryService)
+      .batches.tick()
+      .then(() =>
+        engine.dispatch(async (id) => {
+          const task = engine.execute(id);
+          running.add(task);
+          void task
+            .catch(() => console.error('测试生成任务失败'))
+            .finally(() => running.delete(task));
+        }),
+      )
       .then(() => payments.reconciler.tick())
       .then(() =>
         otaRenderer.tick(async (id) => {

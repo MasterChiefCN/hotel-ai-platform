@@ -40,15 +40,24 @@ export type VisualScene = (typeof visualScenes)[number]['id'];
 export function visualCategoryName(scene: VisualScene, category?: string | null) {
   return category?.trim() || visualScenes.find((s) => s.id === scene)!.name;
 }
+export type VisualOption = {
+  id: string;
+  label: string;
+  prompt: string;
+};
 export interface VisualConfig {
   name: string;
   description: string;
   prompt: string;
-  styles: string[];
-  defaultStyle: string;
+  /** Legacy snapshots only; no longer displayed or sent to the model. */
+  styles?: string[];
+  defaultStyle?: string;
   defaultModelId: string | null;
   category?: string;
-  referenceMode?: 'primary' | 'compose';
+  referenceMode?: 'primary' | 'compose' | 'tableware';
+  allowBatch?: boolean;
+  creditsPerImage?: string;
+  options?: VisualOption[];
 }
 export function visualReferenceMinimum(
   scene: VisualScene,
@@ -64,12 +73,18 @@ export interface VisualTemplateView {
   scene: VisualScene;
   category: string;
   versionId: string;
+  freePriceVersionId?: string | null;
   version: number;
   name: string;
   description: string;
-  styles: string[];
-  defaultStyle: string;
+  /** Legacy snapshots only; no longer displayed or sent to the model. */
+  styles?: string[];
+  defaultStyle?: string;
   defaultModelId: string | null;
+  referenceMode?: VisualConfig['referenceMode'];
+  allowBatch?: boolean;
+  creditsPerImage?: string;
+  options?: Pick<VisualOption, 'id' | 'label'>[];
   requiresReference: boolean;
   minReferenceImages?: number;
   /** 后台换上的卡面图签名地址；只有前台卡片墙用，没有上传时前端回落到仓库内置图。 */
@@ -86,13 +101,17 @@ export interface VisualCatalog {
 }
 export interface VisualForm {
   templateVersionId: string;
+  freePriceVersionId?: string | null;
   modelId?: string;
-  style: string;
+  style?: string;
+  selectedOptionIds?: string[];
   description: string;
   headline: string;
   copy: string;
   size: string;
   materialIds: string[];
+  /** Only the dish inputs become batch items; this optional reference is shared. */
+  tablewareMaterialId?: string;
   instruction: string;
 }
 export interface VisualRevisionView {
@@ -176,3 +195,33 @@ export const retiredVisualTemplateKeys = [
   'promo-festival',
   'promo-brand',
 ];
+
+export interface VisualBatchView {
+  id: string;
+  createdAt: string;
+  template: VisualTemplateView;
+  form: VisualForm;
+  items: {
+    id: string;
+    position: number;
+    materialId: string;
+    creationId: string | null;
+    status: 'QUEUED' | GenerationView['status'];
+    error: string | null;
+    thumbnailUrl: string | null;
+    charged: string;
+  }[];
+}
+
+export interface VisualBatchSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  itemCount: number;
+}
+
+export interface VisualFreePricing {
+  revision: number;
+  versionId: string | null;
+  creditsPerImage: string | null;
+}

@@ -2,6 +2,8 @@
 
 安装基线为 `202611170001_initial`（77张表），追加 `202611170002_agent_capabilities` 后共84张业务表。首次使用空数据库安装；已安装该基线的环境通过正式迁移追加Agent能力，不重写基线。基线包含平台模板与规则、约束、索引和触发器，追加迁移包含Skill版本、计划、经验、素材理解及OTA关联，详见[Agent能力](AGENT-SKILLS.md)。
 
+视图工厂追加 `202611170003_visual_batch_options`、`202611170004_visual_free_price`、`202611170005_visual_tableware_references`，新增VisualBatch、VisualBatchItem和VisualFreePriceVersion，共87张业务表。追加迁移保留主线基线与Agent能力；批次原图/共用餐具使用同用户外键，批次输入和价格版本不可改写。详见[视图工厂](VISUAL-FACTORY.md)。
+
 模型源为 prisma/schema.prisma。使用 PostgreSQL；本地 Compose 为 PostgreSQL 17。UUID 作为实体 ID，时间使用 timestamptz(3)，保存 UTC。Prisma UUID 由客户端生成，原生 SQL 插入时需要显式提供 ID。
 
 ## 实体

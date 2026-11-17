@@ -51,7 +51,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       form: {
         templateVersionId: t.versionId,
         modelId,
-        style: t.defaultStyle,
+        selectedOptionIds: [],
         description: '保留真实窗景，改善采光',
         headline: '',
         copy: '',
@@ -234,7 +234,11 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     const w = await work();
     expect(w.revisions[0]!.generation.status).toBe('SUCCEEDED');
     expect(w.revisions[0]!.generation.charged).toBe('5.00');
-    expect(w.revisions[0]!.form).toEqual({ ...firstBody.form, modelId: undefined });
+    expect(w.revisions[0]!.form).toEqual({
+      ...firstBody.form,
+      modelId: undefined,
+      selectedOptionIds: [],
+    });
     expect(w.revisions[0]!.thumbnailUrl).toBeTruthy();
     const stored = await f.database.visualRevision.findUniqueOrThrow({
       where: { id: first.revisionId },
@@ -710,5 +714,517 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     expect(upstream.state.calls.at(-1)!.body?.images).toHaveLength(1);
     expect(upstream.state.calls.at(-1)!.body?.prompt).toContain('本轮以第一张已生成图片为基准');
     expect((await work(created.creationId)).revisions).toHaveLength(2);
+  });
+  it('餐具双上传按角色固定顺序，选传餐具不额外计费，四张菜品共用一张参考图', async () => {
+    const { factory, batches } = f.app.get(VisualFactoryService);
+    const upload = async (agent: Agent, color: string) => {
+      const csrf = (await agent.get('/api/v1/auth/csrf')).body.csrfToken;
+      const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: color } })
+        .png()
+        .toBuffer();
+      return (
+        await agent
+          .post('/api/v1/materials')
+          .set('Origin', 'http://localhost:3000')
+          .set('x-csrf-token', csrf)
+          .attach('file', png, { filename: 'plate.png', contentType: 'image/png' })
+          .expect(201)
+      ).body.id as string;
+    };
+    const target = await upload(user, '#00aacc');
+    await write(
+      other,
+      '/auth/login',
+      { identifier: 'visual_other', password: fixturePassword },
+      200,
+    );
+    const foreignTarget = await upload(other, '#ccaa00');
+    const dishes = [materialId];
+    for (const color of ['#aa0000', '#00aa00', '#0000aa']) dishes.push(await upload(user, color));
+    const original = catalog.templates.find((t) => t.key === 'food-plate')!;
+    expect(original.referenceMode).toBe('tableware');
+    const ordinary = (await factory.adminTemplates()).find((t) => t.key === 'food-background')!;
+    const ordinaryConfig = ordinary.versions.find(
+      (v) => v.id === ordinary.currentVersionId,
+    )!.config;
+    await write(
+      admin,
+      '/admin/visual-factory/templates/' + ordinary.id + '/versions',
+      {
+        revision: ordinary.revision,
+        config: { ...ordinaryConfig, referenceMode: 'tableware' },
+      },
+      400,
+    );
+    await write(
+      admin,
+      '/admin/visual-factory/templates',
+      {
+        id: randomUUID(),
+        scene: 'food',
+        config: { ...ordinaryConfig, referenceMode: 'tableware' },
+      },
+      400,
+    );
+    const body = input('food-plate', { materialIds: [materialId], tablewareMaterialId: target });
+    await write(
+      user,
+      '/visual-factory/creations',
+      {
+        ...body,
+        idempotencyKey: randomUUID(),
+        form: { ...body.form, tablewareMaterialId: materialId },
+      },
+      400,
+    );
+    await write(
+      user,
+      '/visual-factory/creations',
+      {
+        ...body,
+        idempotencyKey: randomUUID(),
+        form: { ...body.form, tablewareMaterialId: foreignTarget },
+      },
+      400,
+    );
+    await write(
+      user,
+      '/visual-factory/creations',
+      input('room-daylight', { tablewareMaterialId: target }),
+      400,
+    );
+    const single = (await write(user, '/visual-factory/creations', body)).body;
+    await engine.execute(single.generation.id);
+    const first = (await work(single.creationId)).revisions[0]!;
+    expect(first.form.materialIds).toEqual([materialId]);
+    expect(first.form.tablewareMaterialId).toBe(target);
+    expect(first.generation.references.map((r) => r.id)).toEqual([materialId, target]);
+    expect(first.generation.charged).toBe('5.00');
+    expect(upstream.state.calls.at(-1)!.body?.images).toHaveLength(2);
+    expect(upstream.state.calls.at(-1)!.body?.prompt).toContain('第二张图片仅为目标盘子／餐具参考');
+    const noTarget = (await write(user, '/visual-factory/creations', input('food-plate'))).body;
+    await engine.execute(noTarget.generation.id);
+    expect(upstream.state.calls.at(-1)!.body?.images).toHaveLength(1);
+    expect((await work(noTarget.creationId)).revisions[0]!.generation.charged).toBe('5.00');
+    let t = (await factory.adminTemplates()).find((t) => t.key === 'food-plate')!;
+    t = (
+      await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
+        revision: t.revision,
+        config: {
+          ...t.versions.find((v) => v.id === t.currentVersionId)!.config,
+          allowBatch: true,
+          creditsPerImage: '2.00',
+        },
+      })
+    ).body.find((row: AdminVisualTemplate) => row.id === t.id);
+    t = (
+      await write(admin, '/admin/visual-factory/templates/' + t.id + '/publish', {
+        revision: t.revision,
+      })
+    ).body.find((row: AdminVisualTemplate) => row.id === t.id);
+    const batchBody = {
+      ...body,
+      idempotencyKey: randomUUID(),
+      form: { ...body.form, templateVersionId: t.currentVersionId, materialIds: dishes },
+    };
+    await f.database.providerModel.update({
+      where: { id: providerModelId },
+      data: { maxReferenceImages: 1 },
+    });
+    await write(user, '/visual-factory/batches', batchBody, 409);
+    await f.database.providerModel.update({
+      where: { id: providerModelId },
+      data: { maxReferenceImages: 9 },
+    });
+    const batch = (await write(user, '/visual-factory/batches', batchBody)).body;
+    expect(batch.items).toHaveLength(4);
+    expect((await write(user, '/visual-factory/batches', batchBody)).body.id).toBe(batch.id);
+    await write(user, '/materials/' + target, {}, 409, 'delete');
+    const before = await f.database.aiRequest.count();
+    for (let index = 0; index < 4; index++) {
+      await batches.tick();
+      const row = await batches.detail(userId, batch.id);
+      const creation = await factory.detail(userId, row.items[index]!.creationId!);
+      const r = creation.revisions[0]!;
+      expect(r.generation.references.map((ref) => ref.id)).toEqual([dishes[index], target]);
+      await engine.execute(r.generation.id);
+      expect(upstream.state.calls.at(-1)!.body?.images).toHaveLength(2);
+    }
+    const completed = await batches.detail(userId, batch.id);
+    expect(completed.items.map((item) => item.charged)).toEqual(Array(4).fill('2.00'));
+    expect(await f.database.aiRequest.count()).toBe(before + 4);
+    await write(user, '/materials/' + target, {}, 200, 'delete');
+    await expect(
+      f.database.visualBatch.create({
+        data: {
+          id: randomUUID(),
+          userId,
+          sessionId: randomUUID(),
+          templateVersionId: t.currentVersionId!,
+          creditEpoch: 0,
+          idempotencyKey: randomUUID(),
+          payloadHash: '0'.repeat(64),
+          encryptedInput: 'test',
+          tablewareMaterialId: foreignTarget,
+        },
+      }),
+    ).rejects.toThrow();
+  });
+  it('批量逐张排队、重复提交幂等、选项与单价锁定，刷新恢复且不混合原图', async () => {
+    const { batches, factory } = f.app.get(VisualFactoryService);
+    let t = (await factory.adminTemplates()).find((t) => t.key === 'room-bedding')!;
+    const car = randomUUID(),
+      tree = randomUUID();
+    const config = {
+      ...t.versions.find((v) => v.id === t.currentVersionId)!.config,
+      description: '只展示在首页的功能描述',
+      prompt: '后台批量专用提示词',
+      allowBatch: true,
+      creditsPerImage: '2.35',
+      options: [
+        { id: car, label: '移除车辆', prompt: '移除车辆并补齐地面' },
+        { id: tree, label: '移除树木', prompt: '删除树木专用要求' },
+      ],
+    };
+    t = (
+      await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
+        revision: t.revision,
+        config,
+      })
+    ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+    t = (
+      await write(admin, '/admin/visual-factory/templates/' + t.id + '/publish', {
+        revision: t.revision,
+      })
+    ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+    const publicCatalog = (await user.get('/api/v1/visual-factory/templates'))
+      .body as VisualCatalog;
+    const card = publicCatalog.templates.find((r) => r.id === t.id)!;
+    expect(card).toMatchObject({
+      allowBatch: true,
+      creditsPerImage: '2.35',
+      description: config.description,
+    });
+    expect(card.options).toEqual([
+      { id: car, label: '移除车辆' },
+      { id: tree, label: '移除树木' },
+    ]);
+    expect(JSON.stringify(publicCatalog)).not.toContain(config.prompt);
+    expect(JSON.stringify(publicCatalog)).not.toContain(config.options[0]!.prompt);
+    expect(card).not.toHaveProperty('styles');
+    const refs = [materialId];
+    const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
+    for (const color of ['#842342', '#342184', '#214284']) {
+      const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: color } })
+        .png()
+        .toBuffer();
+      refs.push(
+        (
+          await user
+            .post('/api/v1/materials')
+            .set('Origin', 'http://localhost:3000')
+            .set('x-csrf-token', csrf)
+            .attach('file', png, { filename: 'batch.png', contentType: 'image/png' })
+            .expect(201)
+        ).body.id,
+      );
+    }
+    const body = {
+      form: {
+        ...input('room-bedding').form,
+        templateVersionId: card.versionId,
+        materialIds: refs,
+        selectedOptionIds: [car],
+        style: '已移除的旧风格',
+        description: config.description,
+      },
+      idempotencyKey: randomUUID(),
+    };
+    await f.database.providerModel.update({
+      where: { id: providerModelId },
+      data: { maxReferenceImages: 1 },
+    });
+    const countsBefore = await f.database.aiRequest.count();
+    const first = (await write(user, '/visual-factory/batches', body)).body;
+    expect((await write(user, '/visual-factory/batches', body)).body.id).toBe(first.id);
+    await write(
+      user,
+      '/visual-factory/batches',
+      { ...body, form: { ...body.form, selectedOptionIds: [] } },
+      409,
+    );
+    await write(
+      user,
+      '/visual-factory/batches',
+      {
+        ...body,
+        idempotencyKey: randomUUID(),
+        form: { ...body.form, selectedOptionIds: [randomUUID()] },
+      },
+      409,
+    );
+    await write(user, '/visual-factory/creations', { ...body, idempotencyKey: randomUUID() }, 400);
+    await write(
+      other,
+      '/auth/login',
+      { identifier: 'visual_other', password: fixturePassword },
+      200,
+    );
+    await other.get('/api/v1/visual-factory/batches/' + first.id).expect(404);
+    await write(user, '/materials/' + refs[3], {}, 409, 'delete');
+    // Change the live price and disable batching while this accepted batch is still waiting.
+    t = (
+      await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
+        revision: t.revision,
+        config: { ...config, allowBatch: false, creditsPerImage: '8.00' },
+      })
+    ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+    t = (
+      await write(admin, '/admin/visual-factory/templates/' + t.id + '/publish', {
+        revision: t.revision,
+      })
+    ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+    await write(
+      user,
+      '/visual-factory/batches',
+      {
+        ...body,
+        idempotencyKey: randomUUID(),
+        form: { ...body.form, templateVersionId: t.currentVersionId },
+      },
+      400,
+    );
+    for (let n = 0; n < 4; n++) await batches.tick();
+    let row = await batches.detail(userId, first.id);
+    expect(row.items.map((i) => i.status)).toEqual(['PENDING', 'PENDING', 'PENDING', 'QUEUED']);
+    const callCount = upstream.state.calls.length;
+    for (const item of row.items.slice(0, 3)) {
+      const creation = await factory.detail(userId, item.creationId!);
+      await engine.execute(creation.revisions[0]!.generation.id);
+    }
+    await batches.tick();
+    row = await batches.detail(userId, first.id);
+    const last = await factory.detail(userId, row.items[3]!.creationId!);
+    await engine.execute(last.revisions[0]!.generation.id);
+    await batches.tick();
+    row = (await user.get('/api/v1/visual-factory/batches/' + first.id).expect(200)).body;
+    expect(row.items.map((i) => i.status)).toEqual(Array(4).fill('SUCCEEDED'));
+    expect(row.items.map((i) => i.charged)).toEqual(Array(4).fill('2.35'));
+    expect(await f.database.aiRequest.count()).toBe(countsBefore + 4);
+    expect(upstream.state.calls).toHaveLength(callCount + 4);
+    for (const call of upstream.state.calls.slice(callCount)) {
+      expect(call.body?.images).toHaveLength(1);
+      expect(call.body?.prompt).toContain('后台批量专用提示词');
+      expect(call.body?.prompt).toContain('移除车辆并补齐地面');
+      expect(call.body?.prompt).not.toContain(config.description);
+      expect(call.body?.prompt).not.toContain('删除树木专用要求');
+      expect(call.body?.prompt).not.toContain('已移除的旧风格');
+    }
+    const revisions = await f.database.visualRevision.findMany({
+      where: { creationId: { in: row.items.map((i) => i.creationId!) } },
+    });
+    for (const r of revisions) {
+      const usage = await f.database.usageRecord.findFirstOrThrow({
+        where: { attempt: { requestId: r.requestId } },
+      });
+      expect(usage.priceSnapshot).toMatchObject({ creditRates: { creditsPerImage: '2.35' } });
+    }
+    // New database guards prevent rewriting accepted inputs and cross-user relationships.
+    await expect(
+      f.database.visualBatch.update({
+        where: { id: first.id },
+        data: { encryptedInput: 'tampered' },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualBatchItem.update({
+        where: { id: row.items[0]!.id },
+        data: { userId: otherId },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualBatchItem.create({
+        data: { batchId: first.id, userId: otherId, materialId, position: 8 },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualTemplateVersion.create({
+        data: { templateId: t.id, version: 99, config: { ...config, creditsPerImage: '-1' } },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualTemplateVersion.create({
+        data: {
+          templateId: t.id,
+          version: 100,
+          config: { ...config, options: [config.options[0]!, config.options[0]!] },
+        },
+      }),
+    ).rejects.toThrow();
+  });
+  it('自由创作统一单价、个人卡片复用和历史锁价，助手内部生图仍走模型价格', async () => {
+    const { factory } = f.app.get(VisualFactoryService);
+    const path = '/admin/visual-factory/templates/free-price';
+    await user.get('/api/v1' + path).expect(403);
+    await write(user, path, { revision: 0, creditsPerImage: '1.00' }, 403, 'patch');
+    const initial = (await admin.get('/api/v1' + path).expect(200)).body;
+    expect(initial).toMatchObject({ revision: 0, versionId: null, creditsPerImage: '5.00' });
+    for (const value of ['-1', '1.001', '1e2'])
+      await write(admin, path, { revision: 0, creditsPerImage: value }, 400, 'patch');
+    const templateBefore = await f.database.visualTemplate.findUniqueOrThrow({
+      where: { key: 'free-general' },
+    });
+    const price = (await write(admin, path, { revision: 0, creditsPerImage: '2.25' }, 200, 'patch'))
+      .body;
+    await write(admin, path, { revision: 0, creditsPerImage: '8.00' }, 409, 'patch');
+    expect(
+      await f.database.visualTemplate.findUniqueOrThrow({ where: { id: templateBefore.id } }),
+    ).toEqual(templateBefore);
+    const form = { ...input('free-general').form, freePriceVersionId: price.versionId };
+    const firstBody = { form, idempotencyKey: randomUUID() };
+    const pending = (await write(user, '/visual-factory/creations', firstBody)).body;
+    const price2 = (
+      await write(admin, path, { revision: 1, creditsPerImage: '3.50' }, 200, 'patch')
+    ).body;
+    await engine.execute(pending.generation.id);
+    expect((await engine.view(pending.generation.id, userId)).charged).toBe('2.25');
+    expect((await write(user, '/visual-factory/creations', firstBody)).body.creationId).toBe(
+      pending.creationId,
+    );
+    await write(user, '/visual-factory/creations', { form, idempotencyKey: randomUUID() }, 409);
+    const live = (await user.get('/api/v1/visual-factory/templates')).body as VisualCatalog;
+    expect(live.templates.find((t) => t.key === 'free-general')).toMatchObject({
+      creditsPerImage: '3.50',
+      freePriceVersionId: price2.versionId,
+    });
+    for (const name of ['自由卡片甲', '自由卡片乙'])
+      await write(user, '/visual-factory/cards', { name, form });
+    const cards = (await factory.savedCards(userId)).filter((c) => c.name.startsWith('自由卡片'));
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.form.freePriceVersionId).toBe(price2.versionId);
+      const created = (
+        await write(user, '/visual-factory/creations', {
+          form: card.form,
+          idempotencyKey: randomUUID(),
+        })
+      ).body;
+      await engine.execute(created.generation.id);
+      expect((await engine.view(created.generation.id, userId)).charged).toBe('3.50');
+    }
+    // Trusted assistant extension: no free-creation price is applied and no agent code is changed.
+    const session = await f.database.session.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+    });
+    const assistant = await factory.submit(
+      userId,
+      session.id,
+      { form: { ...form, freePriceVersionId: price2.versionId }, idempotencyKey: randomUUID() },
+      undefined,
+      {
+        context: { facts: '', preferences: [] },
+        validate: async () => {},
+        attach: async () => {},
+      },
+    );
+    await engine.execute(assistant.generation.id);
+    expect((await engine.view(assistant.generation.id, userId)).charged).toBe('5.00');
+    // A failed free-creation request can be explicitly retried at its original locked price.
+    const failed = (
+      await write(user, '/visual-factory/creations', {
+        form: { ...form, freePriceVersionId: price2.versionId },
+        idempotencyKey: randomUUID(),
+      })
+    ).body;
+    upstream.state.status = 500;
+    await engine.execute(failed.generation.id);
+    upstream.state.status = 200;
+    await write(admin, path, { revision: 2, creditsPerImage: '4.00' }, 200, 'patch');
+    const retry = (
+      await write(user, '/visual-factory/creations/' + failed.creationId + '/retry', {
+        revisionId: failed.revisionId,
+        idempotencyKey: randomUUID(),
+      })
+    ).body;
+    await engine.execute(retry.generation.id);
+    expect((await engine.view(retry.generation.id, userId)).charged).toBe('3.50');
+    const attempt = await f.database.aiAttempt.findFirstOrThrow({
+      where: { requestId: retry.generation.id },
+    });
+    expect(attempt.routeSnapshot).toMatchObject({
+      priceSource: 'visual-free',
+      freePriceVersionId: price2.versionId,
+    });
+    await expect(
+      f.database.visualFreePriceVersion.update({
+        where: { id: price.versionId },
+        data: { amount: 1n },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualFreePriceVersion.delete({ where: { id: price.versionId } }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualFreePriceVersion.create({ data: { version: 0, amount: 1n } }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.visualFreePriceVersion.create({ data: { version: 99, amount: -1n } }),
+    ).rejects.toThrow();
+  });
+  it('卡片收费封顶后零余额仍能使用免费批量，失败项不自动重调且免收', async () => {
+    const { batches, factory } = f.app.get(VisualFactoryService);
+    let t = (await factory.adminTemplates()).find((t) => t.key === 'room-bedding')!;
+    const base = t.versions.find((v) => v.id === t.currentVersionId)!.config;
+    async function publish(creditsPerImage: string, allowBatch: boolean) {
+      t = (
+        await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
+          revision: t.revision,
+          config: { ...base, creditsPerImage, allowBatch, options: [] },
+        })
+      ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+      t = (
+        await write(admin, '/admin/visual-factory/templates/' + t.id + '/publish', {
+          revision: t.revision,
+        })
+      ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+    }
+    await publish('99999.00', false);
+    const paid = (
+      await write(user, '/visual-factory/creations', {
+        ...input('room-bedding'),
+        form: { ...input('room-bedding').form, templateVersionId: t.currentVersionId },
+      })
+    ).body;
+    await engine.execute(paid.generation.id);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0.00');
+    const source = (await factory.detail(userId, paid.creationId)).revisions[0]!.generation
+      .assets[0]!.id;
+    await publish('0.00', true);
+    const batch = (
+      await write(user, '/visual-factory/batches', {
+        form: {
+          ...input('room-bedding').form,
+          templateVersionId: t.currentVersionId,
+          materialIds: [materialId, source],
+        },
+        idempotencyKey: randomUUID(),
+      })
+    ).body;
+    await batches.tick();
+    await batches.tick();
+    const pending = await batches.detail(userId, batch.id);
+    const count = upstream.state.calls.length;
+    for (const [index, item] of pending.items.entries()) {
+      upstream.state.status = index === 0 ? 500 : 200;
+      const creation = await factory.detail(userId, item.creationId!);
+      await engine.execute(creation.revisions[0]!.generation.id);
+    }
+    upstream.state.status = 200;
+    await batches.tick();
+    const done = await batches.detail(userId, batch.id);
+    expect(done.items.map((i) => i.status)).toEqual(['FAILED', 'SUCCEEDED']);
+    expect(done.items.map((i) => i.charged)).toEqual(['0.00', '0.00']);
+    expect(upstream.state.calls).toHaveLength(count + 2);
+    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0.00');
   });
 });

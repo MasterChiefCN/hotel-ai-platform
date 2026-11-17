@@ -14,6 +14,8 @@ import { RecoveryMailer } from '../../../packages/mail/src/recovery';
 import { AgentPlatform } from '../../../packages/agent/src/service';
 import { AgentRunner } from '../../../packages/agent/src/runtime';
 import { Ota } from '../../../packages/ota/src/service';
+import { VisualFactory } from '../../../packages/visual-factory/src/service';
+import { VisualBatches } from '../../../packages/visual-factory/src/batches';
 import { OtaRenderer } from '../../../packages/ota/src/renderer';
 
 const env = loadEnvironment();
@@ -64,6 +66,7 @@ const engine = new GenerationEngine(
   new OpenAiTransport(),
   new StorageManager(database, env),
 );
+const visualBatches = new VisualBatches(new VisualFactory(engine));
 const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
 const otaRenderer = new OtaRenderer(new Ota(engine));
 const otaQueue = new Queue<{ renderId: string }>('hotel-ota-render', { connection });
@@ -140,6 +143,7 @@ async function dispatch() {
   dispatching = true;
   try {
     await engine.recover();
+    await visualBatches.tick();
     await engine.dispatch(async (requestId) => {
       await generationQueue.add(
         'image',

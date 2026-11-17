@@ -12,14 +12,17 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及Agent追加迁移创建84张表，保留独立文案领域清理结果', async () => {
+  it('安装基线及Agent追加迁移创建87张表，保留独立文案领域清理结果', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
+      '202611170003_visual_batch_options',
+      '202611170004_visual_free_price',
+      '202611170005_visual_tableware_references',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(84);
+    expect(tables).toHaveLength(87);
     expect(tables.filter((t) => /^Operation/.test(t.tablename))).toEqual([]);
     const columns = await fixture.database.$queryRaw<
       { column_name: string; is_nullable: string }[]
