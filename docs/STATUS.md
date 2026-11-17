@@ -2,6 +2,13 @@
 
 日期：2026-11-17。
 
+## CI 素材容量查询事务超时修复
+
+- 定位 run 44047613128：350项数据库测试中仅素材配额用例失败，`Materials.summary` 的默认5秒交互事务耗时5896ms，触发Prisma P2028。
+- 容量摘要改为普通读取，首次账户用冲突忽略方式初始化；容量预留、发布、清理及管理员配置仍走原锁与revision校验。补充并发初始化不重置账户，以及真实PostgreSQL行锁竞争回归；后者修复前稳定失败、修复后通过。
+- 本地Prisma校验、ESLint、全部应用类型检查、Prettier和diff检查通过；193项单元/API测试通过；PostgreSQL 17.6的29文件351项数据库测试通过，1项Redis条件用例因未配置TEST_REDIS_URL跳过。PGlite参考图专项23项通过，真实PostgreSQL锁竞争项按条件跳过。
+- API/Worker、Next用户端及Vite后台生产构建通过。首次Next构建因已有16.4.2安全升级提示中止，按提示重跑后通过，依赖升级仍需单独处理。本机无Docker，未执行真实容器或安装器验收；本次未改界面，浏览器与完整容器链由远程CI验证。
+
 ## 智能助手 Workbuddy / Codex 工作台体验升级
 
 已完成用户端智能助手（`/dashboard/agent`）Workbuddy / Codex 风格体验升级并合入文档与测试：

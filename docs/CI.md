@@ -92,6 +92,8 @@ COS 使用模拟 SDK，不访问腾讯云；SMTP 使用本机协议，不投递�
 
 ## CI 失败记录
 
+2026-11-17，[CI run 44047613128](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/44047613128/job/133917125186) 的参考图配额用例在 `Materials.summary` 提交事务时触发 Prisma P2028：默认 5000ms 的交互事务耗时 5896ms。容量摘要复用了写入路径的配置共享锁与账户排他锁，普通统计也要等待写事务。改为直接读取已提交账户，仅首次查询以 `createMany(skipDuplicates)` 初始化后回读，保留写入链原有行锁、配额与 revision 校验。新增首次并发查询不重复建账、不重置计数/覆盖额度的回归，以及真实 PostgreSQL 下持有配置与账户锁时统计仍能完成的回归；后者修复前稳定复现 P2028，修复后通过。未增加事务超时、测试重试或移除原有业务断言。
+
 2026-11-02，修复 [CI run 41419440233](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/41419440233) 的安装器文件备份缺失。verify、镜像构建和 Compose 冒烟通过，更新仅生成数据库备份，随后缺失 local-storage.tar.gz 的断言失败。部署脚本以 `dc config --volumes | grep -Fxq storage_data` 判断文件卷，匹配后消费者提前关闭管道，生产者可能因 SIGPIPE 失败；在 pipefail 下整条管道为假，备份被静默跳过。改为先完整捕获卷列表，查询失败终止，再做精确匹配。新增五项直接执行实际备份函数的回归：长卷列表稳定复现原故障、真实 tar 归档还原字节、配置查询失败、归档/校验失败中止，以及无文件卷配置的数据库备份。生命周期脚本追加只记录失败行号和退出码的诊断，不输出命令或凭据；原有真实容器归档/数据库恢复及迁移失败门槛保留。
 
 2026-10-27，排查 [CI run 40431926078](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/40431926078)：格式、类型、构建、真实 PostgreSQL/Redis 集成、十八份迁移、两次 seed 及视图工厂浏览器流程均通过；失败在 COS 用例清空 CDN 后立即读取配置。trace 中保存 POST 尚未完成，后续 GET 已读到旧的 CDN 和连接测试时间。测试仍以已取消的确认弹窗不可见作为等待条件，该条件会立即成立。所有成功保存改为等待真实 POST 201、成功提示与按钮恢复；清空场景主动挂起写入，验证期间无弹窗、按钮禁用且服务端仍为旧值，放行后核对响应、重新读取及刷新后的清空结果。未增加重试或超时，不修改存储业务。

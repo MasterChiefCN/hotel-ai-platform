@@ -637,7 +637,12 @@ export class Materials {
     return { items: await Promise.all(items.map((m) => this.view(m))), total, page };
   }
   async summary(userId: string): Promise<MaterialSummary> {
-    const account = await this.db.$transaction((tx) => this.lock(tx, userId));
+    // 统计只读已提交数据，不争用上传、清理或配额配置的写锁。
+    let account = await this.db.storageAccount.findUnique({ where: { userId } });
+    if (!account) {
+      await this.db.storageAccount.createMany({ data: [{ userId }], skipDuplicates: true });
+      account = await this.db.storageAccount.findUniqueOrThrow({ where: { userId } });
+    }
     const settings = await this.db.materialSettings.findUniqueOrThrow({ where: { id: 'default' } });
     const files = await this.db.materialFile.groupBy({
       by: ['materialId'],

@@ -624,6 +624,50 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       }),
     ).rejects.toThrow();
   });
+  it('首次并发查询容量只初始化一个账户，后续查询保留用量、覆盖额度和修订', async () => {
+    const fresh = await f.database.user.create({
+      data: { username: 'material_summary_first_use', passwordHash: 'fixture' },
+    });
+    const summaries = await Promise.all([
+      engine.materials.summary(fresh.id),
+      engine.materials.summary(fresh.id),
+    ]);
+    expect(summaries[0]).toEqual(summaries[1]);
+    expect(summaries[0]).toMatchObject({
+      usedBytes: '0',
+      reservedBytes: '0',
+      count: 0,
+      uploadBytes: '0',
+      generatedBytes: '0',
+      revision: 1,
+      quotaOverride: null,
+    });
+    expect(await f.database.storageAccount.count({ where: { userId: fresh.id } })).toBe(1);
+    await f.database.storageAccount.update({
+      where: { userId: fresh.id },
+      data: { usedBytes: 200n, reservedBytes: 100n, quotaOverride: 1000n, revision: 2 },
+    });
+    expect(await engine.materials.summary(fresh.id)).toMatchObject({
+      quotaBytes: '1000',
+      usedBytes: '200',
+      reservedBytes: '100',
+      availableBytes: '700',
+      quotaOverride: '1000',
+      revision: 2,
+    });
+  });
+  it.skipIf(!process.env.TEST_DATABASE_URL)(
+    '容量查询在配置和账户被其他事务锁定时仍能读取已提交统计',
+    async () => {
+      // PGlite 只有一个连接；真实 PostgreSQL 才能验证独立事务的行锁竞争。
+      const before = await engine.materials.summary(userId);
+      await f.database.$transaction(async (tx) => {
+        await engine.materials.lock(tx, userId);
+        await tx.$queryRaw`SELECT id FROM "MaterialSettings" WHERE id = 'default' FOR UPDATE`;
+        expect(await engine.materials.summary(userId)).toEqual(before);
+      });
+    },
+  );
   it('上传写入失败保留位置及预留，物理清理完成后才释放，不清理已提交素材', async () => {
     const put = vi.fn().mockRejectedValue(new Error('network-secret'));
     vi.spyOn(f.storage, 'forWrite').mockResolvedValue({
