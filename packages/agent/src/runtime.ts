@@ -216,9 +216,7 @@ export class AgentRunner {
       policy: runPolicy(run),
       modelId: ['generate_image', 'revise_image'].includes(step.name)
         ? (config.imageModelId ?? undefined)
-        : ((['generate_copy', 'revise_copy'].includes(step.name)
-            ? config.copyModelId
-            : config.plannerModelId) ?? undefined),
+        : (config.plannerModelId ?? undefined),
       validate: async (tx: Prisma.TransactionClient) => {
         const { current } = await this.p.guard(tx, run, lease);
         if (
@@ -298,8 +296,7 @@ export class AgentRunner {
       await this.completed(run, lease, step, { content: out.content, toolCalls: out.toolCalls });
       return out;
     }
-    const op = await this.p.db.operationRevision.findUnique({ where: { requestId: v.id } }),
-      image = await this.p.db.visualRevision.findUnique({ where: { requestId: v.id } });
+    const image = await this.p.db.visualRevision.findUniqueOrThrow({ where: { requestId: v.id } });
     const id = step.id;
     await this.p.db.agentArtifact.upsert({
       where: { stepId: step.id },
@@ -309,8 +306,7 @@ export class AgentRunner {
         taskId: run.taskId,
         runId: run.id,
         userId: run.userId,
-        operationRevisionId: op?.id,
-        visualRevisionId: image?.id,
+        visualRevisionId: image.id,
       },
       update: {},
     });
@@ -318,7 +314,6 @@ export class AgentRunner {
       status: 'SUCCEEDED',
       artifactId: id,
       requestId: v.id,
-      text: op ? clipContent(v.text ?? '', runPolicy(run).limits.toolResultChars) : '',
       materialIds: v.assets.map((a) => a.id),
     });
   }
@@ -400,16 +395,11 @@ export class AgentRunner {
     } else if (name === 'read_creation') {
       const a = toolSchemas.read_creation.parse(args),
         item = await artifact(a.artifactId);
-      result = item.operationRevisionId
-        ? await this.p.operations.revision(userId, item.operationRevisionId)
-        : await this.p.visual.detail(
-            userId,
-            (
-              await this.p.db.visualRevision.findUniqueOrThrow({
-                where: { id: item.visualRevisionId! },
-              })
-            ).creationId,
-          );
+      result = await this.p.visual.detail(
+        userId,
+        (await this.p.db.visualRevision.findUniqueOrThrow({ where: { id: item.visualRevisionId } }))
+          .creationId,
+      );
     } else if (name === 'update_profile' || name === 'update_preferences') {
       const a = toolSchemas[name].parse(args),
         m = await this.p.memory(userId);
@@ -531,67 +521,6 @@ export class AgentRunner {
         });
       if (!s?.requestId) fail('原请求不存在', 404);
       result = await this.p.engine.view(s.requestId, userId);
-    } else if (name === 'generate_copy' || name === 'revise_copy') {
-      if (!config.copyModelId) fail('文本服务暂不可用', 409);
-      const catalog = await this.p.operations.catalog(),
-        memory = await this.p.memory(userId);
-      let creationId: string | undefined, body: unknown;
-      if (name === 'generate_copy') {
-        const a = toolSchemas.generate_copy.parse(args),
-          t = catalog.templates.find((t) => t.scene === a.scene);
-        if (!t) fail('此运营模板未发布或已停用', 409);
-        body = {
-          idempotencyKey: step.id,
-          action: 'generate',
-          instruction: '',
-          form: {
-            templateVersionId: t.versionId,
-            modelId: config.copyModelId,
-            facts: memory.facts,
-            style: t.defaultStyle,
-            length: '标准',
-            platform: a.platform,
-            duration: '30秒',
-            values: {
-              topic: a.topic,
-              requirements: [a.requirements, ...memory.preferences].join('\n'),
-            },
-            materialIds: a.materialIds ?? q.materialIds,
-          },
-        };
-      } else {
-        const a = toolSchemas.revise_copy.parse(args),
-          r = await artifact(a.artifactId);
-        if (!r.operationRevisionId) fail('此成果不是文案');
-        const parent = await this.p.operations.revision(userId, r.operationRevisionId);
-        creationId = (
-          await this.p.db.operationRevision.findUniqueOrThrow({ where: { id: parent.id } })
-        ).creationId;
-        body = {
-          idempotencyKey: step.id,
-          action: 'refine',
-          parentId: parent.id,
-          instruction: a.instruction,
-          form: {
-            ...parent.form,
-            modelId: config.copyModelId,
-            facts: memory.facts,
-            values: {
-              ...parent.form.values,
-              requirements: memory.preferences.join('\n'),
-            },
-          },
-        };
-      }
-      const r = await this.p.operations.submit(
-        userId,
-        sessionId,
-        body,
-        creationId,
-        this.extension(run, lease, step, config),
-      );
-      await this.streamRequest(run, lease, step, r.generation.id);
-      return this.finishJob(run, lease, { ...step, requestId: r.generation.id });
     } else if (name === 'generate_image' || name === 'revise_image') {
       if (!config.imageModelId) fail('图片生成服务暂不可用', 409);
       const catalog = await this.p.visual.catalog(),
@@ -898,9 +827,9 @@ export class AgentRunner {
       }));
       const summary = artifacts.artifacts.map((a) => ({
         artifactId: a.id,
-        title: a.operation?.output?.title ?? a.visual?.template.name,
-        type: a.operation ? 'copy' : 'image',
-        version: a.operation?.sequence ?? a.visual?.sequence,
+        title: a.visual?.template.name,
+        type: 'image',
+        version: a.visual?.sequence,
         selected: a.id === q.targetArtifactId,
       }));
       const system = [

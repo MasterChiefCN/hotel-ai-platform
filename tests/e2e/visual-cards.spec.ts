@@ -136,7 +136,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     });
     await manager.goto(admin + '/#visual-factory');
     await expect(manager.getByRole('heading', { name: '创作模板', exact: true })).toBeVisible();
-    const imagePanel = manager.getByRole('tabpanel', { name: '图片模板', exact: true });
+    const imagePanel = manager.getByRole('main');
     const cards = imagePanel.locator('.visual-template-item');
     const choose = async (label: string, option: string) => {
       const select = manager.getByRole('combobox', { name: label, exact: true });
@@ -201,36 +201,6 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
         fullPage: false,
       });
     }
-    await manager.getByRole('tab', { name: '运营模板', exact: true }).click();
-    const operationPanel = manager.getByRole('tabpanel', { name: '运营模板', exact: true });
-    const operationCards = operationPanel.locator('.visual-template-item');
-    await expect(operationCards).toHaveCount(6);
-    await expect
-      .poll(async () => {
-        const left = await operationPanel.locator('.visual-template-sidebar').boundingBox();
-        const right = await operationPanel
-          .locator('.visual-admin-layout > .module-stack')
-          .boundingBox();
-        return left && right ? Math.abs(left.height - right.height) : Infinity;
-      })
-      .toBeLessThan(1);
-    await manager.setViewportSize({ width: 1440, height: 720 });
-    await operationPanel.getByLabel('运营模板排序').scrollIntoViewIfNeeded();
-    await expect(operationCards.first()).toBeInViewport();
-    await operationCards.last().scrollIntoViewIfNeeded();
-    await expect(operationCards.last()).toBeInViewport();
-    await manager.screenshot({ path: info.outputPath('operations-sidebar-scrolled.png') });
-    await operationCards.last().click();
-    await expect(operationPanel.getByLabel('场景名称', { exact: true })).toHaveValue('自由文案');
-    for (const width of [390, 768, 1440]) {
-      await manager.setViewportSize({ width, height: 1000 });
-      await manager.evaluate(() => window.scrollTo(0, 0));
-      await expect
-        .poll(() => manager.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        .toBe(true);
-      await manager.screenshot({ path: info.outputPath(`operations-layout-${width}.png`) });
-    }
-    await manager.getByRole('tab', { name: '图片模板', exact: true }).click();
     await choose('筛选板块', '客房与空间（8）');
     await expect(
       manager.locator('.visual-template-item strong').filter({ hasText: /^(客房|大堂|门头)$/ }),

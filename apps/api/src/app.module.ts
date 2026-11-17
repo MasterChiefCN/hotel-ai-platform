@@ -5,11 +5,6 @@ import { AgentController, AdminAgentController } from './modules/agent/agent.con
 import { AgentService } from './modules/agent/agent.service';
 import { DeepSeekSearchTransport } from '../../../packages/agent/src/search-transport';
 import {
-  OperationsController,
-  AdminOperationsController,
-} from './modules/operations/operations.controller';
-import { OperationsService } from './modules/operations/operations.service';
-import {
   VisualFactoryController,
   AdminVisualFactoryController,
 } from './modules/visual-factory/visual-factory.controller';
@@ -75,8 +70,6 @@ import {
     AdminOtaController,
     AgentController,
     AdminAgentController,
-    OperationsController,
-    AdminOperationsController,
     VisualFactoryController,
     AdminVisualFactoryController,
     MaterialsController,
@@ -104,7 +97,6 @@ import {
     OtaService,
     DeepSeekSearchTransport,
     AgentService,
-    OperationsService,
     VisualFactoryService,
     MaterialsService,
     InfrastructureService,

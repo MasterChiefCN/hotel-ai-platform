@@ -43,8 +43,6 @@ const labels: Record<string, string> = {
   read_profile: '读取酒店资料',
   find_materials: '查找素材',
   read_creation: '读取创作版本',
-  generate_copy: '生成文案',
-  revise_copy: '调整文案',
   generate_image: '制作配图',
   revise_image: '调整图片',
   get_job_result: '查询生成结果',
@@ -57,19 +55,6 @@ function statusMessage(value: string) {
   if (value === 'AGENT_PROFILE_INCOMPLETE') return '请完善酒店资料与偏好后，发送新的要求继续。';
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
   return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
-}
-function readable(raw: string) {
-  if (!raw.startsWith('{')) return raw;
-  return [...raw.matchAll(/"(?:title|body|narration)"\s*:\s*"((?:\\.|[^"\\])*)/g)]
-    .map((m) => {
-      try {
-        return JSON.parse('"' + m[1]!.replace(/\\$/, '') + '"') as string;
-      } catch {
-        return '';
-      }
-    })
-    .filter(Boolean)
-    .join('\n\n');
 }
 function Execution({ run }: { run: Run }) {
   const current = run.steps.find((s) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status));
@@ -669,11 +654,9 @@ export default function AgentWorkspace() {
   const preview = (
     <ArtifactPreview
       artifacts={task?.artifacts ?? []}
-      sources={task?.sources ?? []}
       selectedId={selectedId}
       onSelect={setSelectedId}
       onAdjust={adjust}
-      onCopy={(text) => void copy(text)}
       onDownload={downloadMaterial}
       onClose={() => setPanel(false)}
     />
@@ -894,6 +877,19 @@ export default function AgentWorkspace() {
                               </div>
                             </div>
                           ))}
+                        {r.steps
+                          .filter(
+                            (s) => s.name === 'planner' && s.status === 'WAITING' && s.preview,
+                          )
+                          .map((s) => (
+                            <div
+                              className="agent-message assistant"
+                              key={s.id}
+                              aria-label="正在撰写回复"
+                            >
+                              <RichText text={s.preview} sources={task.sources} />
+                            </div>
+                          ))}
                         {r.errorCode && <p className="agent-info">{statusMessage(r.errorCode)}</p>}
                         {task.proposals
                           .filter((proposal) => proposal.runId === r.id)
@@ -926,19 +922,6 @@ export default function AgentWorkspace() {
                               重试失败步骤
                             </button>
                           )}
-                        {r.steps
-                          .filter(
-                            (s) =>
-                              s.status === 'WAITING' &&
-                              s.preview &&
-                              ['generate_copy', 'revise_copy'].includes(s.name),
-                          )
-                          .map((s) => (
-                            <div className="agent-stream" key={s.id}>
-                              <p>{labels[s.name]}中…</p>
-                              <RichText text={readable(s.preview)} sources={task.sources} />
-                            </div>
-                          ))}
                         <div className="agent-artifact-list">
                           {task.artifacts
                             .filter((a) => a.runId === r.id)
@@ -1005,8 +988,7 @@ export default function AgentWorkspace() {
               <div className="agent-target">
                 <Icon name="edit" size={16} />
                 <span>
-                  正在调整：{artifactName(selectedTarget)} · V
-                  {selectedTarget.operation?.sequence ?? selectedTarget.visual?.sequence}
+                  正在调整：{artifactName(selectedTarget)} · V{selectedTarget.visual?.sequence}
                 </span>
                 <button
                   type="button"
@@ -1237,7 +1219,7 @@ export default function AgentWorkspace() {
                           <span>03</span>
                           <div>
                             <strong>交付与多轮精修</strong>
-                            <p>一键预览文案/成图并在专业工作台继续调整</p>
+                            <p>文案在对话中继续修改，图片可预览并打开专业工作台</p>
                           </div>
                         </li>
                       </ol>

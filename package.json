@@ -50,7 +50,6 @@
     "cos-nodejs-sdk-v5": "^2.15.0",
     "helmet": "^8.1.0",
     "ioredis": "^5.7.0",
-    "lunar-typescript": "1.8.6",
     "nodemailer": "10.2.1",
     "prisma": "6.19.3",
     "qrcode": "1.5.4",

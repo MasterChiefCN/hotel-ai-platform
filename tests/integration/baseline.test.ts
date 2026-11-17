@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testDatabase } from '../support/database';
+import { migrationFolders } from '../support/migrations';
+import { visualConfigSchema } from '../../packages/visual-factory/src/templates';
+
+describe('全新安装基线', () => {
+  let fixture: Awaited<ReturnType<typeof testDatabase>>;
+  beforeAll(async () => {
+    fixture = await testDatabase();
+  });
+  afterAll(async () => {
+    await fixture?.close();
+  });
+
+  it('单份迁移创建77张表，删除整个独立文案领域及来源字段', async () => {
+    expect(await migrationFolders()).toEqual(['202611170001_initial']);
+    const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
+    expect(tables).toHaveLength(77);
+    expect(tables.filter((t) => /^Operation/.test(t.tablename))).toEqual([]);
+    const columns = await fixture.database.$queryRaw<
+      { column_name: string; is_nullable: string }[]
+    >`
+      SELECT column_name,is_nullable FROM information_schema.columns
+      WHERE table_schema=current_schema() AND table_name IN ('AgentArtifact','VisualCreation')`;
+    expect(columns.some((c) => /operation/i.test(c.column_name))).toBe(false);
+    expect(columns.find((c) => c.column_name === 'visualRevisionId')?.is_nullable).toBe('NO');
+  });
+
+  it('保留图片、OTA、账务及授权的跨表约束和不可变触发器', async () => {
+    const triggers = await fixture.database.$queryRaw<{ tgname: string }[]>`
+      SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+      JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname=current_schema() AND NOT t.tgisinternal`;
+    const names = triggers.map((t) => t.tgname);
+    for (const name of [
+      'agent_artifact_immutable',
+      'agent_message_immutable',
+      'visual_revision_immutable',
+      'visual_revision_scope',
+      'usage_immutable',
+    ])
+      expect(names).toContain(name);
+    const guards = await fixture.database.$queryRaw<{ name: string; definition: string }[]>`
+      SELECT p.proname AS name,pg_get_functiondef(p.oid) AS definition FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=current_schema() AND p.prokind='f'`;
+    expect(
+      guards.some((g) =>
+        /OperationRevision|OperationCreation|sourceOperationRevisionId|operationRevisionId/.test(
+          g.definition,
+        ),
+      ),
+    ).toBe(false);
+    const artifact = guards.find((g) => g.name === 'agent_artifact_consistency')!;
+    expect(artifact.definition).toContain('VisualRevision');
+    expect(artifact.definition).toContain('requestId');
+  });
+
+  it('图片初始模板可解析，发布版本仍禁止改写', async () => {
+    const templates = await fixture.database.visualTemplate.findMany({
+      where: { enabled: true },
+      include: { currentVersion: true },
+    });
+    expect(new Set(templates.map((t) => t.scene))).toEqual(
+      new Set(['room', 'food', 'promo', 'free']),
+    );
+    for (const t of templates)
+      expect(visualConfigSchema.safeParse(t.currentVersion?.config).success).toBe(true);
+    const version = templates[0]!.currentVersion!;
+    await expect(
+      fixture.database.visualTemplateVersion.update({
+        where: { id: version.id },
+        data: { config: version.config! },
+      }),
+    ).rejects.toThrow();
+    expect(
+      await fixture.database.otaRule.count({ where: { enabled: true, deletedAt: null } }),
+    ).toBe(6);
+  });
+});

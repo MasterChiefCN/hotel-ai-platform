@@ -10,7 +10,6 @@ import { asReference } from '../../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
 import {
   visualScenes,
-  visualFreeTemplate,
   retiredVisualTemplateKeys,
   type VisualCatalog,
   type VisualCreationView,
@@ -27,7 +26,6 @@ import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
 import VisualHistory from './history';
 import { BoardHeader, SceneBento, StudioHeader, VersionStrip, WallCard } from './parts';
-import type { OperationBrief } from '../../../../../packages/contracts/src/operations';
 
 const blank: VisualForm = {
   templateVersionId: '',
@@ -45,7 +43,6 @@ function imageCredits(c?: VisualCatalog) {
 
 export default function FactoryPage() {
   const limits = useGenerationLimits();
-  const [operationSource, setOperationSource] = useState('');
   const [savedCards, setSavedCards] = useState<VisualSavedCard[]>([]);
   const [cardName, setCardName] = useState('');
   const [personalCard, setPersonalCard] = useState<VisualSavedCard>();
@@ -131,7 +128,6 @@ export default function FactoryPage() {
     keep?: Partial<VisualForm>,
     pick?: VisualTemplateView,
   ) {
-    setOperationSource('');
     setCardName('');
     setPersonalCard(undefined);
     setCardTouched({ name: false, description: false });
@@ -306,45 +302,6 @@ export default function FactoryPage() {
       return;
     }
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
-    if (q.get('operation')) {
-      const target = pick?.scene === 'promo' ? pick : visualFreeTemplate(c.templates);
-      start(target?.scene ?? 'free', c, undefined, target);
-      const version = serial.current;
-      if (!target) {
-        setForm(blank);
-        setError('配图模板不可用，请刷新后重试');
-        return;
-      }
-      try {
-        const source = await api<OperationBrief>(
-          '/operations/revisions/' +
-            encodeURIComponent(q.get('operation')!) +
-            '/brief?idea=' +
-            encodeURIComponent(q.get('idea') ?? '0'),
-        );
-        const minimum = target.minReferenceImages ?? (target.requiresReference ? 1 : 0);
-        const model = c.generation;
-        if (!model || model.maxReferenceImages < Math.max(minimum, source.materialIds.length))
-          throw new Error('图片服务暂不可用或参考图数量超过上限');
-        const refs = await Promise.all(
-          source.materialIds.map((id) => api<MaterialView>('/materials/' + id)),
-        );
-        if (version === serial.current && alive.current) {
-          setOperationSource(source.revisionId);
-          setReferences(refs.map((m) => ({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' })));
-          setForm((f) => ({
-            ...f,
-            modelId: undefined,
-            description: source.description,
-            headline: source.title.slice(0, 100),
-            materialIds: source.materialIds,
-          }));
-        }
-      } catch (e) {
-        if (version === serial.current && alive.current) setError(messageOf(e));
-      }
-      return;
-    }
     if (q.get('material')) {
       start('free', c);
       const version = serial.current;
@@ -494,7 +451,6 @@ export default function FactoryPage() {
           form: { ...form, materialIds: references.map((r) => r.id) },
           ...(work && revision ? { parentId: revision.id } : {}),
           idempotencyKey: submitKey.current,
-          ...(!work && operationSource ? { sourceOperationRevisionId: operationSource } : {}),
         },
       );
       if (alive.current && version === serial.current) {
@@ -946,28 +902,27 @@ export default function FactoryPage() {
                       />
                     </label>
                   )}
-                  {(scene === 'promo' || !!operationSource || !!work?.sourceOperationRevisionId) &&
-                    !refining && (
-                      <div className="vf-copy-fields">
-                        <label>
-                          指定标题（可选）
-                          <input
-                            maxLength={limits?.imageDescriptionChars ?? undefined}
-                            value={form.headline}
-                            onChange={(e) => update({ headline: e.target.value })}
-                          />
-                        </label>
-                        <label>
-                          指定正文（可选）
-                          <ContentTextarea
-                            rows={2}
-                            maxLength={limits?.imageDescriptionChars ?? undefined}
-                            value={form.copy}
-                            onChange={(e) => update({ copy: e.target.value })}
-                          />
-                        </label>
-                      </div>
-                    )}
+                  {scene === 'promo' && !refining && (
+                    <div className="vf-copy-fields">
+                      <label>
+                        指定标题（可选）
+                        <input
+                          maxLength={limits?.imageDescriptionChars ?? undefined}
+                          value={form.headline}
+                          onChange={(e) => update({ headline: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        指定正文（可选）
+                        <ContentTextarea
+                          rows={2}
+                          maxLength={limits?.imageDescriptionChars ?? undefined}
+                          value={form.copy}
+                          onChange={(e) => update({ copy: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  )}
                   <label>
                     画面风格
                     <select value={form.style} onChange={(e) => update({ style: e.target.value })}>

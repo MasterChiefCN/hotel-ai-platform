@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
 import { SseParser } from '../../packages/contracts/src/sse';
-import { operationFixture } from './operations';
 import { otaFixture } from './ota';
 import { RequestDeadline } from '../../packages/providers/src/deadline';
 export const fixturePng =
@@ -19,9 +18,8 @@ export async function testUpstream() {
     status: 200,
     invalid: false,
     missingUsage: false,
-    operationResponse: null as string | null,
     otaResponse: null as string | null,
-    operationStreamHold: null as Promise<void> | null,
+    textResponse: null as string | null,
     reasoningChunks: [] as { field: 'reasoning_content' | 'reasoning'; text: string }[],
     reasoningStreamHold: null as Promise<void> | null,
     finishReason: 'stop' as 'stop' | 'length',
@@ -125,7 +123,6 @@ export async function testUpstream() {
       }
       const prompt = JSON.stringify(body.messages);
       const ota = prompt.includes('智宿AI酒店OTA运营助手');
-      const operation = prompt.includes('智宿AI运营结果') || ota;
       const firstContent = (
         body.messages as { content: string | { type: string; text?: string }[] }[]
       )[0]!.content;
@@ -133,22 +130,13 @@ export async function testUpstream() {
         typeof firstContent === 'string'
           ? firstContent
           : (firstContent.find((c) => c.type === 'text')?.text ?? '');
-      const resultText = operation
-        ? ota
-          ? (state.otaResponse ?? JSON.stringify(otaFixture(textPrompt)))
-          : (state.operationResponse ??
-            JSON.stringify(
-              operationFixture(
-                prompt.includes('本次只根据基准脚本生成分镜'),
-                prompt.includes('场景：marketing'),
-              ),
-            ))
-        : '酒店营销方案';
-      const mid = operation ? Math.floor(resultText.length / 2) : 2;
+      const resultText = ota
+        ? (state.otaResponse ?? JSON.stringify(otaFixture(textPrompt)))
+        : (state.textResponse ?? '酒店营销方案');
+      const mid = ota ? Math.floor(resultText.length / 2) : 2;
       res.write(
         `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(0, mid) }, finish_reason: null }] })}\n\n`,
       );
-      if (operation) await state.operationStreamHold;
       await new Promise<void>((resolve) => setImmediate(resolve));
       res.write(
         `data: ${JSON.stringify({ id: 'chat_fixture', choices: [{ index: 0, delta: { content: resultText.slice(mid) }, finish_reason: state.finishReason }] })}\n\n`,

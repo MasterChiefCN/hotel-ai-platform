@@ -1,5 +1,4 @@
 import { readApi } from '../support/read-api';
-import { parseCredits } from '../../packages/contracts/src/credits';
 import {
   test,
   expect,
@@ -13,7 +12,6 @@ import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
-import type { VisualCreationView } from '../../packages/contracts/src/visual-factory';
 import type { BillingSummary } from '../../packages/contracts/src/billing';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
@@ -38,7 +36,27 @@ async function setGlobalModels(
   });
   expect(response.status(), await response.text()).toBe(200);
 }
-let assistantAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+async function personalPost(page: Page, endpoint: string, data: object) {
+  const csrf = (await (await readApi(page.request, web + '/api/v1/auth/csrf')).json()).csrfToken;
+  const response = await page.request.post(web + '/api/v1' + endpoint, {
+    headers: { Origin: web, 'x-csrf-token': csrf },
+    data,
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return response;
+}
+async function createText(page: Page, prompt: string, materialIds: string[] = []) {
+  const created = await (
+    await personalPost(page, '/generations', {
+      kind: 'text',
+      prompt,
+      materialIds,
+      idempotencyKey: crypto.randomUUID(),
+    })
+  ).json();
+  await personalPost(page, '/generations/' + created.id + '/stream', {});
+  return (await readApi(page.request, web + '/api/v1/generations/' + created.id)).json();
+}
 let billingAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 async function expectTextFocus(field: Locator) {
   await field.focus();
@@ -1801,19 +1819,10 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     await expect(
       subscriber.getByRole('heading', { name: '你好，billing_browser_user' }),
     ).toBeVisible();
-    await subscriber.goto(`${web}/dashboard/operations?scene=free`);
-    await subscriber.getByLabel('创作主题').fill('写一份酒店营销方案');
-    await expect(subscriber.getByRole('button', { name: '计算预算' })).toHaveCount(0);
-    await expect(subscriber.getByText(/我确认使用本人积分/)).toHaveCount(0);
     const submitted: Record<string, unknown>[] = [];
     subscriber.on('request', (request) => {
       if (new URL(request.url()).pathname === '/api/v1/generations' && request.method() === 'POST')
         submitted.push(request.postDataJSON() as Record<string, unknown>);
-      if (
-        new URL(request.url()).pathname === '/api/v1/operations/creations' &&
-        request.method() === 'POST'
-      )
-        submitted.push(request.postDataJSON().form as Record<string, unknown>);
       if (
         new URL(request.url()).pathname === '/api/v1/visual-factory/creations' &&
         request.method() === 'POST'
@@ -1821,15 +1830,8 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
         submitted.push(request.postDataJSON().form as Record<string, unknown>);
       expect(new URL(request.url()).pathname).not.toBe('/api/v1/generations/quote');
     });
-    await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
-    const result = subscriber.getByRole('region', { name: '内容结果' });
-    await expect(result).toContainText('已完成');
-    await expect(result).toContainText('酒店营销方案');
-    await expect(result).toContainText('已结算 0.01 积分');
-    await subscriber.screenshot({
-      path: testInfo.outputPath('text-generation.png'),
-      fullPage: true,
-    });
+    const text = await createText(subscriber, '写一份酒店营销方案');
+    expect(text).toMatchObject({ status: 'SUCCEEDED', text: '酒店营销方案', charged: '0.01' });
     await subscriber.goto(`${web}/dashboard/visual-factory`);
     await subscriber.getByRole('button', { name: /自由创作/ }).click();
     await subscriber.getByRole('button', { name: /新建自定义卡片/ }).click();
@@ -1846,13 +1848,13 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
     await subscriber.getByRole('button', { name: /生成图片/ }).click();
     const imageResult = subscriber.getByRole('region', { name: '生成结果' });
     await expect(imageResult.getByText('已完成', { exact: true })).toBeVisible({ timeout: 15000 });
-    expect(submitted).toHaveLength(2);
+    expect(submitted).toHaveLength(1);
     for (const body of submitted) {
       expect(body).not.toHaveProperty('modelId');
       expect(body).not.toHaveProperty('maxCredits');
       expect(body).not.toHaveProperty('priceVersionId');
     }
-    expect(submitted[1]!.size).toBe('auto');
+    expect(submitted[0]!.size).toBe('auto');
     const image = imageResult.getByRole('img', { name: '本次生成的图片' });
     await expect(image).toBeVisible();
     const downloadResponse = await readApi(
@@ -1897,63 +1899,24 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
       path: testInfo.outputPath('image-generation-mobile.png'),
       fullPage: true,
     });
-    await subscriber.goto(`${web}/dashboard/operations?scene=free`);
-    await subscriber.getByLabel('创作主题').fill('核对缺失用量的酒店营销方案');
-    const created = subscriber.waitForResponse(
-      (response) =>
-        response.url() === `${web}/api/v1/operations/creations` &&
-        response.request().method() === 'POST',
-    );
     let failedId: string;
     expect(
       (await subscriber.request.post('http://127.0.0.1:43401/upstream/missing-usage')).ok(),
     ).toBe(true);
     try {
-      await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
-      failedId = (await (await created).json()).generation.id;
-      await expect(subscriber.getByRole('region', { name: '内容结果' })).toContainText(
-        '本次失败调用不收积分',
-      );
-      await expect(subscriber.getByRole('button', { name: '重试生成', exact: true })).toBeEnabled();
-      await subscriber.screenshot({
-        path: testInfo.outputPath('generation-failed-mobile.png'),
-        fullPage: true,
-      });
+      const failed = await createText(subscriber, '核对缺失用量的酒店营销方案');
+      failedId = failed.id;
+      expect(failed).toMatchObject({ status: 'FAILED', charged: '0.00' });
     } finally {
-      expect(
-        (await subscriber.request.delete('http://127.0.0.1:43401/upstream/missing-usage')).ok(),
-      ).toBe(true);
+      await subscriber.request.delete('http://127.0.0.1:43401/upstream/missing-usage');
     }
-    expect(
-      await (await readApi(subscriber.request, `${web}/api/v1/generations/${failedId}`)).json(),
-    ).toMatchObject({ status: 'FAILED', charged: '0.00' });
     const beforeRetry = await (
-      await readApi(subscriber.request, `${web}/api/v1/billing/summary`)
+      await readApi(subscriber.request, web + '/api/v1/billing/summary')
     ).json();
     expect(beforeRetry.available).toBe('49.99');
-    const retried = subscriber.waitForResponse(
-      (r) => r.url().endsWith('/retry') && r.request().method() === 'POST',
-    );
-    await subscriber.getByRole('button', { name: '重试生成', exact: true }).click();
-    const retry = await (await retried).json();
-    expect(retry.generation.id).not.toBe(failedId);
-    await expect(subscriber.getByRole('region', { name: '内容结果' })).toContainText(
-      '酒店营销方案',
-    );
-    await expect
-      .poll(
-        async () =>
-          (
-            await (
-              await readApi(subscriber.request, `${web}/api/v1/generations/${retry.generation.id}`)
-            ).json()
-          ).status,
-      )
-      .toBe('SUCCEEDED');
-    await subscriber.screenshot({
-      path: testInfo.outputPath('failed-generation-retry-mobile.png'),
-      fullPage: true,
-    });
+    const retried = await createText(subscriber, '核对缺失用量的酒店营销方案');
+    expect(retried.id).not.toBe(failedId);
+    expect(retried).toMatchObject({ status: 'SUCCEEDED', text: '酒店营销方案', charged: '0.01' });
     await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
     await page.getByRole('tab', { name: '超时核对', exact: true }).click();
     await expect(page.getByRole('region', { name: '超时核对', exact: true })).toContainText(
@@ -2075,7 +2038,9 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       .png()
       .toBuffer();
     expect(png.length).toBeGreaterThan(65536);
-    await subscriber.goto(`${web}/dashboard/operations?scene=free`);
+    await subscriber.goto(`${web}/dashboard/visual-factory`);
+    await subscriber.getByRole('button', { name: /自由创作/ }).click();
+    await subscriber.getByRole('button', { name: /新建自定义卡片/ }).click();
     await uploadWithVisibleProgress(
       subscriber,
       () =>
@@ -2096,12 +2061,14 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await expect(subscriber.getByRole('img', { name: '参考图 9', exact: true })).toBeVisible();
     await expect(subscriber.getByRole('progressbar', { name: '图片上传进度' })).toBeHidden();
     await expect(subscriber.getByLabel('上传参考图', { exact: true })).toBeDisabled();
-    await subscriber.getByLabel('创作主题').fill('根据参考图写一份酒店介绍');
-    await subscriber.getByRole('button', { name: '开始生成 →', exact: true }).click();
-    const result = subscriber.getByRole('region', { name: '内容结果' });
-    await expect(result).toContainText('已完成');
-    await expect(result).toContainText('参考图 1');
-    await expect(result).toContainText('已结算 0.01 积分');
+    const uploaded = await (await readApi(subscriber.request, web + '/api/v1/materials')).json();
+    const text = await createText(
+      subscriber,
+      '根据参考图写一份酒店介绍',
+      uploaded.items.map((m: { id: string }) => m.id).reverse(),
+    );
+    expect(text).toMatchObject({ status: 'SUCCEEDED', charged: '0.01' });
+    expect(text.references).toHaveLength(9);
     const history = await (await readApi(subscriber.request, `${web}/api/v1/generations`)).json();
     expect(history.items[0].references).toHaveLength(9);
     const reference = history.items[0].references[0];
@@ -2779,7 +2746,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     .click();
   await expect(page).toHaveURL(`${web}/pricing`);
   await page.screenshot({ path: testInfo.outputPath('pricing-mobile.png'), fullPage: true });
-  await page.goto(`${web}/dashboard/operations`);
+  await page.goto(`${web}/dashboard/visual-factory`);
   await expect(page).toHaveURL(`${web}/login`);
   await page.getByLabel('用户名或邮箱').fill('regular_user');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
@@ -2794,11 +2761,6 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await page.getByRole('button', { name: '打开导航' }).click();
   const drawer = page.getByRole('dialog', { name: '控制台导航', exact: true });
   await expect(drawer).toBeVisible();
-  await drawer.getByRole('link', { name: /运营策划/ }).click();
-  await expect(drawer).toBeHidden();
-  await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
-  await expect(page.locator('.operation-scene')).toHaveCount(6);
-  await page.getByRole('button', { name: '打开导航' }).click();
   // 前一用例已启用参考图。开发模式可能重复请求，检查期间须挂起全部目录请求。
   const modelsUrl = `${web}/api/v1/visual-factory/templates`;
   let interceptedModels = 0;
@@ -2848,7 +2810,6 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     await page.setViewportSize({ width, height: 1000 });
     for (const route of [
       '/dashboard',
-      '/dashboard/operations',
       '/dashboard/visual-factory',
       '/dashboard/billing',
       '/dashboard/settings',
@@ -2863,9 +2824,6 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await page.goto(`${web}/dashboard`);
   await expect(page.getByTestId('available-credits')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('dashboard-desktop.png'), fullPage: true });
-  await page.goto(`${web}/dashboard/operations`);
-  await expect(page.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('operations-desktop.png'), fullPage: true });
   await page.goto(`${web}/dashboard/visual-factory`);
   await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
   await page.screenshot({
@@ -3676,422 +3634,15 @@ test('SMTP 开启时注册验证邮箱，密码登录及微信登录和关联均
   await expect(page.getByRole('heading', { name: '你好，wechat_smtp_new' })).toBeVisible();
 });
 
-test('运营六场景首页、模板发布、版本编辑、按需分镜和视图工厂衔接', async ({
-  page,
-  browser,
-}, testInfo) => {
-  test.setTimeout(90000);
-  await page.goto(admin);
-  await page.getByLabel('用户名或邮箱').fill('platform_admin');
-  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-  await page.getByRole('button', { name: '登录后台' }).click();
-  await page.getByRole('menuitem', { name: '创作模板', exact: true }).click();
-  assistantAdminState = await page.context().storageState();
-  await page.getByRole('tab', { name: '运营模板', exact: true }).click();
-  await expect(page.getByText('营销活动 · 运营模板', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '预览运营模板', exact: true }).click();
-  await expect(page.locator('pre').filter({ hasText: '智宿AI运营结果' })).toBeVisible();
-  await page.getByRole('button', { name: '保存运营草稿', exact: true }).click();
-  await expect(page.getByText('草稿已保存', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '发布运营模板', exact: true }).click();
-  await expect(page.getByText('运营模板已发布', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      .toBe(true);
-    await page.screenshot({
-      path: testInfo.outputPath(`operations-admin-${width}.png`),
-      fullPage: true,
-      animations: 'disabled',
-    });
-  }
-  const context = await browser.newContext(),
-    user = await context.newPage();
-  try {
-    await login(user, 'billing_browser_user');
-    await expect(
-      user.getByRole('heading', { name: '你好，billing_browser_user', exact: true }),
-    ).toBeVisible();
-    await user.goto(`${web}/dashboard/operations`);
-    await expect(user.locator('.operation-scene')).toHaveCount(6);
-    for (const width of [1440, 1200, 1024, 768, 390, 320]) {
-      await user.setViewportSize({ width, height: 1000 });
-      const layout = await user.locator('.operation-home-grid').evaluate((element) => {
-        const scenes = element.querySelector('.operation-scenes')!;
-        const nodes = element.querySelector('.operation-node-list')!;
-        const rect = scenes.getBoundingClientRect();
-        const nodeRect = nodes.getBoundingClientRect();
-        return {
-          overflow: document.documentElement.scrollWidth > innerWidth,
-          top: Math.abs(rect.top - nodeRect.top),
-          bottom: Math.abs(rect.bottom - nodeRect.bottom),
-          colors: [...scenes.querySelectorAll('.operation-scene')].map((card) => {
-            const style = getComputedStyle(card);
-            const symbol = getComputedStyle(card.querySelector('.operation-scene-symbol')!);
-            return [style.backgroundColor, style.borderColor, symbol.color, symbol.backgroundColor];
-          }),
-          textAligned: [...nodes.querySelectorAll('.operation-node')].every((node) => {
-            const left = node.getBoundingClientRect().left;
-            return [...node.children].every(
-              (child) => Math.abs(child.getBoundingClientRect().left - left) <= 1,
-            );
-          }),
-        };
-      });
-      expect(layout.overflow).toBe(false);
-      expect(layout.textAligned).toBe(true);
-      expect(new Set(layout.colors.map((color) => JSON.stringify(color))).size).toBe(1);
-      if (width > 1100) {
-        expect(layout.top).toBeLessThanOrEqual(1);
-        expect(layout.bottom).toBeLessThanOrEqual(1);
-      }
-      await user.screenshot({
-        path: testInfo.outputPath('operations-home-' + width + '.png'),
-        fullPage: true,
-      });
-    }
-    await user.setViewportSize({ width: 1440, height: 1000 });
-    await user.getByRole('button', { name: '常用资料', exact: true }).click();
-    const profile = user.getByRole('dialog', { name: '常用资料', exact: true });
-    await profile
-      .getByLabel('酒店资料', { exact: true })
-      .fill('真实亲子房，含双早；没有接送和赠品。');
-    await profile.getByRole('button', { name: '保存资料', exact: true }).click();
-    await expect(profile).toBeHidden();
-    await user.screenshot({ path: testInfo.outputPath('operations-home.png'), fullPage: true });
-    const node = user.locator('.operation-node').first();
-    expect(
-      await node.evaluate((element) =>
-        Math.abs(
-          element.getBoundingClientRect().left -
-            element.querySelector('strong')!.getBoundingClientRect().left,
-        ),
-      ),
-    ).toBeLessThanOrEqual(1);
-    const nodeTitle = await node.locator('strong').innerText();
-    await expect(node.locator('small')).toHaveText(/进行中|今天|\d+天后/);
-    await node.click();
-    await expect(user.getByLabel('创作主题')).toHaveValue(nodeTitle);
-    await expect(user.getByLabel('补充要求')).not.toHaveValue('');
-    await expect(user.getByLabel('酒店真实资料', { exact: true })).toHaveCount(0);
-    await user.goto(`${web}/dashboard/operations`);
-    const calls: string[] = [];
-    user.on('request', (req) => {
-      const path = new URL(req.url()).pathname;
-      if (
-        req.method() === 'POST' &&
-        /^\/api\/v1\/operations\/creations(?:\/[^/]+\/revisions)?$/.test(path)
-      )
-        calls.push(path);
-    });
-    const before = (await (await readApi(user.request, `${web}/api/v1/billing/summary`)).json())
-      .available;
-    await user
-      .locator('.operation-scene')
-      .filter({ hasText: '营销活动' })
-      .getByRole('button', { name: '开始创作 →' })
-      .click();
-    await expect(user.getByText('内容基于常用资料生成，资料没写的不编。')).toBeVisible();
-    let releaseCatalog!: () => void;
-    const catalogReleased = new Promise<void>((resolve) => {
-      releaseCatalog = resolve;
-    });
-    let catalogRequests = 0;
-    await user.route(`${web}/api/v1/operations/templates`, async (route) => {
-      catalogRequests++;
-      if (catalogRequests === 1) await catalogReleased;
-      await route.continue();
-    });
-    try {
-      await user.reload();
-      await user.getByLabel('创作主题').fill('周末亲子活动方案');
-      await expect.poll(() => catalogRequests).toBeGreaterThan(1);
-    } finally {
-      releaseCatalog();
-      await user.unrouteAll({ behavior: 'wait' });
-    }
-    await expect(user.getByLabel('创作主题')).toHaveValue('周末亲子活动方案');
-    await user.getByLabel('已有产品与权益').fill('亲子房一晚，含双早，699元；每周五和周六可用。');
-    await expect(user.locator('.operation-outline-sheet h3')).toHaveText('周末亲子活动方案');
-    for (const width of [1440, 1024, 768, 390, 320]) {
-      await user.setViewportSize({ width, height: 900 });
-      await expect
-        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        .toBe(true);
-      await expect(user.locator('.operation-settings')).toHaveCSS('overflow-y', 'visible');
-      const alignment = await user.locator('.operation-field-topic').evaluate((field) => {
-        const label = field.querySelector('label')!.getBoundingClientRect();
-        const input = field.querySelector('input')!.getBoundingClientRect();
-        return Math.abs(label.left - input.left);
-      });
-      expect(alignment).toBeLessThanOrEqual(1);
-      if (width === 1440) {
-        const panelAlignment = await user.locator('.operation-workspace').evaluate((workspace) => {
-          const form = workspace.querySelector('.operation-settings')!;
-          const preview = workspace.querySelector('.operation-outline')!;
-          return {
-            panels: Math.abs(
-              form.getBoundingClientRect().top - preview.getBoundingClientRect().top,
-            ),
-            headings: Math.abs(
-              form.querySelector('h2')!.getBoundingClientRect().top -
-                preview.querySelector('h2')!.getBoundingClientRect().top,
-            ),
-          };
-        });
-        expect(panelAlignment.panels).toBeLessThanOrEqual(1);
-        expect(panelAlignment.headings).toBeLessThanOrEqual(1);
-      }
-      const generate = await user
-        .getByRole('button', { name: '开始生成 →', exact: true })
-        .boundingBox();
-      expect(generate!.y).toBeGreaterThanOrEqual(0);
-      expect(generate!.y + generate!.height).toBeLessThanOrEqual(901);
-      if (width === 1440 || width === 390)
-        await user.screenshot({
-          path: testInfo.outputPath(`operations-create-${width}.png`),
-          fullPage: true,
-        });
-    }
-    await user.setViewportSize({ width: 1440, height: 1000 });
-    const result = user.getByRole('region', { name: '内容结果' });
-    const streamControl = 'http://127.0.0.1:43401/upstream/operation-stream';
-    const reasoningControl = 'http://127.0.0.1:43401/upstream/reasoning-stream';
-    expect((await user.request.post(streamControl)).ok()).toBe(true);
-    expect((await user.request.post(reasoningControl)).ok()).toBe(true);
-    try {
-      await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
-      const thinkingBox = result.locator('.operation-thinking');
-      await expect(result).toContainText('生成中');
-      await expect(result).toContainText('模型正在思考，请稍候…');
-      await expect(result.locator('.operation-stream-steps')).toBeVisible();
-      await expect(result.locator('.operation-stream-chapters')).toBeVisible();
-      await expect(thinkingBox).toHaveAttribute('open', '');
-      await expect(thinkingBox).toContainText('private-browser-thinking-fixture');
-      await expect(result.locator('.operation-stream pre')).toBeEmpty();
-      for (const width of [1440, 390]) {
-        await user.setViewportSize({ width, height: 1000 });
-        await expect(result.getByText('模型正在思考，请稍候…', { exact: true })).toBeVisible();
-        await expect
-          .poll(() => result.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-          .toBe(true);
-        await user.screenshot({
-          path: testInfo.outputPath(`operations-thinking-${width}.png`),
-          fullPage: true,
-        });
-      }
-      expect((await user.request.delete(reasoningControl)).ok()).toBe(true);
-      const preview = result.locator('.operation-stream pre');
-      await expect(preview).toContainText('long-activity-link-'.repeat(40));
-      await expect(thinkingBox).not.toHaveAttribute('open', '');
-      for (const width of [1440, 768, 390, 360]) {
-        await user.setViewportSize({ width, height: 1000 });
-        await expect(result).toContainText('生成中');
-        await expect
-          .poll(() =>
-            preview.evaluate((element) => ({
-              pageFits: document.documentElement.scrollWidth <= innerWidth,
-              textFits: element.scrollWidth <= element.clientWidth + 1,
-              panelFits:
-                element.getBoundingClientRect().right <=
-                element.closest('.operation-result')!.getBoundingClientRect().right,
-            })),
-          )
-          .toEqual({ pageFits: true, textFits: true, panelFits: true });
-        if (width === 1440 || width === 390)
-          await user.screenshot({
-            path: testInfo.outputPath(`operations-stream-${width}.png`),
-            fullPage: true,
-            animations: 'disabled',
-          });
-      }
-      await thinkingBox.locator('summary').click();
-      await expect(thinkingBox).toHaveAttribute('open', '');
-      await user.reload();
-      await expect(result).toContainText('模型正在处理，思考可能需要较长时间…');
-      expect(calls).toHaveLength(1);
-    } finally {
-      expect((await user.request.delete(reasoningControl)).ok()).toBe(true);
-      expect((await user.request.delete(streamControl)).ok()).toBe(true);
-    }
-    await expect(result).toContainText('已完成');
-    await expect(result.getByRole('heading', { name: '酒店营销方案', exact: true })).toBeVisible();
-    await expect(result.locator('.operation-stream')).toHaveCount(0);
-    await expect(result).not.toContainText('private-browser-thinking-fixture');
-    const creationId = new URL(user.url()).searchParams.get('creation')!;
-    const savedWork = await (
-      await readApi(user.request, `${web}/api/v1/operations/creations/${creationId}`)
-    ).json();
-    expect(savedWork.revisions[0].form.facts).toBe('真实亲子房，含双早；没有接送和赠品。');
-    await expect(result.locator('.operation-stream')).toHaveCount(0);
-    await expect
-      .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      .toBe(true);
-    await user.setViewportSize({ width: 1440, height: 1000 });
-    expect(calls).toHaveLength(1);
-    const charged = (await (await readApi(user.request, `${web}/api/v1/billing/summary`)).json())
-      .available;
-    expect(parseCredits(before) - parseCredits(charged)).toBe(1n);
-    await result.getByRole('button', { name: '手动编辑', exact: true }).click();
-    await result.getByLabel('作品标题', { exact: true }).fill('亲子活动方案 · 编辑版');
-    await result
-      .getByLabel('第 1 段正文', { exact: true })
-      .fill('保留真实套餐价格与权益，先展示房型，再介绍早餐。');
-    await result.getByRole('button', { name: '保存编辑版本', exact: true }).click();
-    await expect(
-      result.getByRole('heading', { name: '亲子活动方案 · 编辑版', exact: true }),
-    ).toBeVisible();
-    expect(calls).toHaveLength(1);
-    expect(
-      (await (await readApi(user.request, `${web}/api/v1/billing/summary`)).json()).available,
-    ).toBe(charged);
-    await user.reload();
-    await expect(
-      user.getByRole('heading', { name: '亲子活动方案 · 编辑版', exact: true }),
-    ).toBeVisible();
-    expect(calls).toHaveLength(1);
-    await user.getByLabel('调整要求', { exact: true }).fill('表达更简洁，保留已有权益。');
-    await expect(user.getByRole('button', { name: '生成新版本 →', exact: true })).toHaveCSS(
-      'background-color',
-      'rgb(23, 23, 23)',
-    );
-    await expect(user.getByRole('button', { name: '生成新版本 →', exact: true })).toHaveCSS(
-      'color',
-      'rgb(255, 255, 255)',
-    );
-    await user.getByRole('button', { name: '生成新版本 →', exact: true }).click();
-    await expect(result).toContainText('已完成 · V3');
-    expect(calls).toHaveLength(2);
-    await result.locator('.operation-export summary').click();
-    const download = user.waitForEvent('download');
-    await result.getByRole('button', { name: '下载 Markdown', exact: true }).click();
-    expect((await download).suggestedFilename()).toMatch(/\.md$/);
-    await expect(result.locator('.operation-export')).not.toHaveAttribute('open', '');
-    for (const width of [360, 390, 768, 1440]) {
-      await user.setViewportSize({ width, height: 1000 });
-      if (width <= 900) await user.getByRole('tab', { name: '内容结果', exact: true }).click();
-      await expect
-        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        .toBe(true);
-      if (width === 390 || width === 1440)
-        await user.screenshot({
-          path: testInfo.outputPath(`operations-work-${width}.png`),
-          fullPage: true,
-          animations: 'disabled',
-        });
-    }
-    const prior = (await (await readApi(user.request, `${web}/api/v1/generations`)).json()).total;
-    await result.getByRole('link', { name: '去制作配图 →' }).first().click();
-    await user.waitForURL(/\/dashboard\/visual-factory\?operation=/);
-    await expect(user.getByRole('textbox', { name: '创作描述', exact: true })).toHaveValue(
-      /使用真实客房照片/,
-    );
-    const operationImageUrl = user.url();
-    const sourceQuery = new URL(user.url()).searchParams;
-    const sourceDescription = await user.getByLabel('创作描述', { exact: true }).inputValue();
-    const sourceTitle = await user.getByLabel('指定标题（可选）', { exact: true }).inputValue();
-    await expect(user.getByLabel('图片用途')).toHaveCount(0);
-    await user.reload();
-    await expect(user.getByLabel('图片用途')).toHaveCount(0);
-    await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(sourceDescription);
-    await expect(user.getByLabel('指定标题（可选）', { exact: true })).toHaveValue(sourceTitle);
-    expect(new URL(user.url()).searchParams.get('operation')).toBe(sourceQuery.get('operation'));
-    expect(new URL(user.url()).searchParams.get('idea')).toBe(sourceQuery.get('idea'));
-    expect((await (await readApi(user.request, `${web}/api/v1/generations`)).json()).total).toBe(
-      prior,
-    );
-    for (const key of ['free-general', 'promo-meal-offer']) {
-      if (key !== 'free-general') {
-        await user.goto(operationImageUrl + '&template=' + key);
-        await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
-      }
-      const submitted = user.waitForRequest(
-        (request) =>
-          request.method() === 'POST' &&
-          new URL(request.url()).pathname === '/api/v1/visual-factory/creations',
-      );
-      await user.getByRole('button', { name: /生成图片/ }).click();
-      expect((await submitted).postDataJSON().sourceOperationRevisionId).toBe(
-        sourceQuery.get('operation'),
-      );
-      await user.waitForURL(/visual-factory\?creation=/);
-      await expect(user.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
-        timeout: 15000,
-      });
-      const creationId = new URL(user.url()).searchParams.get('creation')!;
-      const creation = (await (
-        await readApi(user.request, `${web}/api/v1/visual-factory/creations/${creationId}`)
-      ).json()) as VisualCreationView;
-      expect(creation.sourceOperationRevisionId).toBe(sourceQuery.get('operation'));
-      expect(creation.revisions[0]!.template.key).toBe(key);
-      expect(creation.revisions[0]!.form.description).toBe(sourceDescription);
-      expect(creation.revisions[0]!.form.headline).toBe(sourceTitle);
-      await user.reload();
-      await expect(user.getByLabel('指定标题（可选）', { exact: true })).toHaveValue(sourceTitle);
-    }
-    await user.goto(operationImageUrl + '&template=brand-collage');
-    await expect(user.getByLabel('宣传主题', { exact: true })).toHaveValue(sourceDescription);
-    await expect(user.getByText('至少上传两张图片，所有参考图共同参与合成。')).toBeVisible();
-    await expect(user.getByRole('button', { name: /生成图片/ })).toBeDisabled();
-    await user.goto(`${web}/dashboard/operations?scene=video`);
-    await user.getByLabel('创作主题').fill('晨光里的酒店周末');
-    await user.getByRole('button', { name: '开始生成 →', exact: true }).click();
-    await expect(user.getByRole('region', { name: '内容结果' })).toContainText('已完成');
-    const videoId = new URL(user.url()).searchParams.get('creation')!;
-    const scriptCalls = calls.length;
-    await user.reload();
-    await expect(user.getByRole('button', { name: '生成分镜', exact: true })).toBeVisible();
-    expect(calls).toHaveLength(scriptCalls);
-    await user.getByRole('button', { name: '生成分镜', exact: true }).click();
-    await expect(user.getByRole('heading', { name: '拍摄分镜', exact: true })).toBeVisible();
-    expect(calls).toHaveLength(scriptCalls + 1);
-    for (const width of [1440, 390]) {
-      await user.setViewportSize({ width, height: 1000 });
-      if (width === 390) await user.getByRole('tab', { name: '内容结果', exact: true }).click();
-      await expect
-        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        .toBe(true);
-      await user.screenshot({
-        path: testInfo.outputPath(`operations-storyboard-${width}.png`),
-        fullPage: true,
-        animations: 'disabled',
-      });
-    }
-    await user.getByRole('button', { name: '删除记录', exact: true }).click();
-    await expect(user.getByRole('heading', { name: '运营策划', exact: true })).toBeVisible();
-    expect(
-      (await readApi(user.request, `${web}/api/v1/operations/creations/${videoId}`)).status(),
-    ).toBe(404);
-    await user.goto(`${web}/dashboard/operations?creation=${creationId}`);
-    await expect(user.getByRole('region', { name: '内容结果' })).toContainText('V3');
-    expect(calls).toHaveLength(scriptCalls + 1);
-  } catch (e) {
-    await user
-      .screenshot({ path: testInfo.outputPath('operations-user-failure.png'), fullPage: true })
-      .catch(() => undefined);
-    throw e;
-  } finally {
-    await context.close();
-  }
-});
-
-test('智能助手配置、首次资料引导、Pi文案配图任务与定向修改', async ({
+test('智能助手配置、首次资料引导、对话文案、图片成果与持续改写', async ({
   page,
   browser,
 }, testInfo) => {
   test.setTimeout(120000);
-  // Reuse the preceding admin session instead of spending another login rate-limit slot.
-  if (assistantAdminState) {
-    await page.context().addCookies(assistantAdminState.cookies);
-    await page.goto(admin);
-  } else {
-    await page.goto(admin);
-    await page.getByLabel('用户名或邮箱').fill('platform_admin');
-    await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-    await page.getByRole('button', { name: '登录后台' }).click();
-  }
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('menuitem', { name: '智能助手', exact: true }).click();
   const settings = (await (
     await readApi(page.request, admin + '/api/v1/admin/agent/settings')
@@ -4118,7 +3669,6 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
   ).json();
   expect(published.versions[0].config).toMatchObject({
     plannerModelId: text.id,
-    copyModelId: text.id,
     imageModelId: image.id,
     enabled: true,
   });
@@ -4141,6 +3691,11 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await expect(
       user.getByRole('heading', { name: '你好，billing_browser_user', exact: true }),
     ).toBeVisible();
+    await expect(
+      user.locator('.sidebar').getByRole('link', { name: '运营策划', exact: true }),
+    ).toHaveCount(0);
+    const removedPage = await user.goto(web + '/dashboard/operations');
+    expect(removedPage?.status()).toBe(404);
     await user.goto(web + '/dashboard/agent');
     // Use the real personal API to reset this test account to its empty, first-use state.
     await user.evaluate(async () => {
@@ -4307,7 +3862,6 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       '概览',
       '智能助手',
       '系统公告',
-      '运营策划',
       '视图工厂',
       'OTA 运营',
       '素材库',
@@ -4319,7 +3873,6 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.getByRole('checkbox', { name: '联网搜索', exact: true }).uncheck();
     for (const [name, path] of [
       ['概览', ''],
-      ['运营策划', '/operations'],
       ['视图工厂', '/visual-factory'],
       ['素材库', '/materials'],
     ]) {
@@ -4342,66 +3895,35 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
         {
           tools: [
             {
-              name: 'generate_copy',
-              arguments: {
-                scene: 'xiaohongshu',
-                topic: '周末亲子推广',
-                platform: '小红书',
-                requirements: '不写价格',
-              },
-            },
-          ],
-        },
-        {
-          tools: [
-            {
               name: 'generate_image',
               arguments: { description: '制作一张周末亲子宣传图，不写价格', size: 'auto' },
             },
           ],
         },
-        { content: '文案和配图已完成。' },
+        { content: '## 周末亲子推广\n\n在采光明亮的客房里，和家人一起享受周末。配图已完成。' },
       ],
     });
     await user
       .getByLabel('创作需求', { exact: true })
       .fill('做一篇小红书文案和一张周末亲子宣传图，不写价格');
     await user.getByLabel('创作需求', { exact: true }).press('Enter');
-    await expect(user.locator('.agent-artifact')).toHaveCount(2, { timeout: 30000 });
+    await expect(user.locator('.agent-artifact')).toHaveCount(1, { timeout: 30000 });
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
     await expect(user.locator('.agent-preview')).toHaveCount(0);
     const taskUrl = user.url();
     await user.reload();
-    await expect(user.locator('.agent-artifact')).toHaveCount(2);
-    const copy = user.locator('.agent-artifact').filter({ hasText: '文案' });
-    await copy.getByRole('button').click();
-    await expect(user.locator('.agent-preview')).toBeVisible();
-    await user.getByRole('button', { name: '调整此文案', exact: true }).click();
-    await expect(user.locator('.agent-target')).toContainText('V1');
-    const target = await user.evaluate(async () => {
-      const id = new URLSearchParams(location.search).get('task');
-      const t = await (await fetch('/api/v1/agent/tasks/' + id)).json();
-      return t.artifacts.find((v: { operation: unknown }) => v.operation).id as string;
-    });
+    await expect(user.locator('.agent-artifact')).toHaveCount(1);
+    await expect(user.locator('.agent-turn')).toContainText('在采光明亮的客房里');
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
-      data: [
-        {
-          tools: [
-            {
-              name: 'revise_copy',
-              arguments: { artifactId: target, instruction: '更自然，图片保持原样' },
-            },
-          ],
-        },
-        { content: '已更新文案，原图保持不变。' },
-      ],
+      data: [{ content: '周末留给家人，在明亮客房里享受相伴时光。' }],
     });
     await user.getByLabel('创作需求', { exact: true }).fill('只调整文案更自然，图片保持原样');
     await user.getByRole('button', { name: '发送', exact: true }).click();
-    await expect(user.locator('.agent-artifact')).toHaveCount(3, { timeout: 30000 });
+    await expect(user.locator('.agent-artifact')).toHaveCount(1, { timeout: 30000 });
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
-    await user.getByLabel('成果版本', { exact: true }).selectOption({ label: 'V2' });
-    await expect(user.getByRole('link', { name: '在运营策划中打开' })).toHaveAttribute(
+    await expect(user.locator('.agent-turn').last()).toContainText('周末留给家人');
+    await user.locator('.agent-artifact').getByRole('button').click();
+    await expect(user.getByRole('link', { name: '在视图工厂中打开' })).toHaveAttribute(
       'href',
       /revision=/,
     );
@@ -4409,17 +3931,17 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await user.getByLabel('创作需求', { exact: true }).fill('继续调整之前先查看其他页面');
     await user.locator('.sidebar').getByRole('link', { name: '智能助手', exact: true }).click();
     await expect(user).toHaveURL(taskUrl);
-    await user.locator('.sidebar').getByRole('link', { name: '运营策划', exact: true }).click();
-    await expect(user).toHaveURL(web + '/dashboard/operations');
+    await user.locator('.sidebar').getByRole('link', { name: '素材库', exact: true }).click();
+    await expect(user).toHaveURL(web + '/dashboard/materials');
     await user.locator('.sidebar').getByRole('link', { name: '智能助手', exact: true }).click();
     await expect(user).toHaveURL(taskUrl);
-    await expect(user.locator('.agent-artifact')).toHaveCount(3);
+    await expect(user.locator('.agent-artifact')).toHaveCount(1);
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
       '继续调整之前先查看其他页面',
     );
     await expect(user.getByLabel('成果版本', { exact: true })).toHaveValue(/./);
     await expect(user.getByLabel('成果版本', { exact: true }).locator('option:checked')).toHaveText(
-      'V2',
+      'V1',
     );
     await user.getByRole('button', { name: '历史对话', exact: true }).click();
     const historyPanel = user.getByRole('dialog', { name: '历史对话', exact: true });
@@ -4442,7 +3964,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     }
     await user.setViewportSize({ width: 1440, height: 1000 });
     await user.goto(taskUrl);
-    await expect(user.locator('.agent-artifact')).toHaveCount(3);
+    await expect(user.locator('.agent-artifact')).toHaveCount(1);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
@@ -4512,7 +4034,6 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
       '概览',
       '智能助手',
       '系统公告',
-      '运营策划',
       '视图工厂',
       'OTA 运营',
       '素材库',
@@ -4532,7 +4053,7 @@ test('智能助手配置、首次资料引导、Pi文案配图任务与定向修
     await historyPanel.locator('.agent-history-item').filter({ hasText: '做一篇小红书' }).click();
     await expect(historyPanel).toBeHidden();
     await expect(user).toHaveURL(taskUrl);
-    await expect(user.locator('.agent-artifact')).toHaveCount(3);
+    await expect(user.locator('.agent-artifact')).toHaveCount(1);
     const ledger = await (await readApi(user.request, web + '/api/v1/billing/ledger')).json();
     expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();

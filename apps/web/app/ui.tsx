@@ -92,7 +92,7 @@ export function Brand() {
     </Link>
   );
 }
-export function Geometry({ variant = 'hero' }: { variant?: 'hero' | 'operations' | 'visual' }) {
+export function Geometry({ variant = 'hero' }: { variant?: 'hero' | 'visual' }) {
   return (
     <svg
       className={`geometry geometry-${variant}`}
@@ -113,15 +113,7 @@ export function Geometry({ variant = 'hero' }: { variant?: 'hero' | 'operations'
           <stop offset="1" stopColor="#fafaf8" stopOpacity="0" />
         </linearGradient>
       </defs>
-      {variant === 'operations' ? (
-        <g stroke="#727272" strokeWidth="1.5">
-          <rect x="227" y="140" width="108" height="136" rx="7" fill="url(#plane-operations)" />
-          <path d="M252 174h58m-58 25h58m-58 25h36" />
-          <path d="M181 224h45m109-49h40v-54" strokeDasharray="4 5" />
-          <rect x="155" y="213" width="26" height="26" rx="4" />
-          <rect x="363" y="95" width="26" height="26" rx="4" />
-        </g>
-      ) : (
+      {
         <>
           <g stroke="#d0d0cb" strokeWidth="1">
             <path d="m20 338 515-76M28 365l510 14" />
@@ -149,7 +141,7 @@ export function Geometry({ variant = 'hero' }: { variant?: 'hero' | 'operations'
             </g>
           )}
         </>
-      )}
+      }
     </svg>
   );
 }
@@ -161,10 +153,10 @@ export function FeatureCards({ dashboard = false }: { dashboard?: boolean }) {
     <div className="feature-grid">
       {[
         {
-          title: '运营策划',
-          name: 'document' as const,
-          slug: 'operations',
-          text: '面向 OTA 运营与营销策划的 AI 助手。',
+          title: '智能助手',
+          name: 'bulb' as const,
+          slug: 'agent',
+          text: '结合酒店资料，完成文案、方案与图片创作。',
         },
         {
           title: '视图工厂',

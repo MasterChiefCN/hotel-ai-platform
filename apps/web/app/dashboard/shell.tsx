@@ -43,7 +43,6 @@ const links = [
   { href: '/dashboard', label: '概览', icon: 'chart' as const },
   { href: '/dashboard/agent', label: '智能助手', icon: 'bulb' as const },
   { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const },
-  { href: '/dashboard/operations', label: '运营策划', icon: 'document' as const, soon: false },
   { href: '/dashboard/visual-factory', label: '视图工厂', icon: 'grid' as const, soon: false },
   { href: '/dashboard/ota', label: 'OTA 运营', icon: 'document' as const },
   { href: '/dashboard/materials', label: '素材库', icon: 'image' as const },

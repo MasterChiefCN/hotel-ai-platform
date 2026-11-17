@@ -497,14 +497,14 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       expect(body).not.toHaveProperty('max_tokens');
       expect(JSON.stringify(body.messages)).toContain('文'.repeat(40000));
       expect((await engine.view(long.view.id, userId)).status).toBe('SUCCEEDED');
-      const previousResponse = upstream.state.operationResponse;
+      const previousResponse = upstream.state.textResponse;
       try {
-        upstream.state.operationResponse = '字'.repeat(750000);
-        const result = await create(user, textId, { prompt: '智宿AI运营结果：测试长输出' });
+        upstream.state.textResponse = '字'.repeat(750000);
+        const result = await create(user, textId, { prompt: '通用文本：测试长输出' });
         await engine.execute(result.view.id);
         expect((await engine.view(result.view.id, userId)).text).toHaveLength(750000);
         await save({ ...unlimited, textResultChars: 1 });
-        const rejected = await create(user, textId, { prompt: '智宿AI运营结果：测试长度拒绝' });
+        const rejected = await create(user, textId, { prompt: '通用文本：测试长度拒绝' });
         await engine.execute(rejected.view.id);
         expect(await engine.view(rejected.view.id, userId)).toMatchObject({
           status: 'FAILED',
@@ -513,7 +513,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         });
         await save(unlimited);
       } finally {
-        upstream.state.operationResponse = previousResponse;
+        upstream.state.textResponse = previousResponse;
       }
       const audit = await f.database.auditLog.findFirstOrThrow({
         where: { action: 'generation.settings-updated' },

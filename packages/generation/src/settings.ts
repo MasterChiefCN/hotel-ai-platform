@@ -17,7 +17,6 @@ export function applyModels(config: AgentConfig, snapshot: unknown): AgentConfig
   return {
     ...config,
     plannerModelId: models.textModelId,
-    copyModelId: models.textModelId,
     imageModelId: models.imageModelId,
   };
 }

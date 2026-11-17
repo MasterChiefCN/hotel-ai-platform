@@ -6,14 +6,14 @@ describe('Agent 工具流协议', () => {
     const c = new ToolCallCollector();
     c.add([
       { index: 1, id: 'b', function: { name: 'read_profile', arguments: '{' } },
-      { index: 0, id: 'a', function: { name: 'generate_copy', arguments: '{"topic":"亲' } },
+      { index: 0, id: 'a', function: { name: 'generate_image', arguments: '{"topic":"亲' } },
     ]);
     c.add([
       { index: 0, function: { arguments: '子"}' } },
       { index: 1, function: { arguments: '}' } },
     ]);
     expect(c.finish()).toEqual([
-      { id: 'a', name: 'generate_copy', arguments: { topic: '亲子' } },
+      { id: 'a', name: 'generate_image', arguments: { topic: '亲子' } },
       { id: 'b', name: 'read_profile', arguments: {} },
     ]);
   });

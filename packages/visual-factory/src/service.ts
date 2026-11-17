@@ -147,7 +147,6 @@ export class VisualFactory {
     return {
       id: work.id,
       title: work.title,
-      sourceOperationRevisionId: work.sourceOperationRevisionId,
       scene: sceneSchema.parse(work.scene),
       updatedAt: work.updatedAt.toISOString(),
       revisions: await Promise.all(
@@ -309,7 +308,6 @@ export class VisualFactory {
     const q = read(visualSubmitSchema, body);
     const legacyForm = { ...q.form };
     delete q.form.modelId;
-    if (creationId && q.sourceOperationRevisionId) fail('来源只可在新建创作时设置');
     if (!!creationId !== !!q.parentId) fail('请选择同一创作的基准版本');
     const version = await this.db.visualTemplateVersion.findUnique({
       where: { id: q.form.templateVersionId },
@@ -346,9 +344,6 @@ export class VisualFactory {
             ...form,
             parentId: q.parentId ?? null,
             creationId: creationId ?? null,
-            ...(q.sourceOperationRevisionId
-              ? { sourceOperationRevisionId: q.sourceOperationRevisionId }
-              : {}),
           }),
         )
         .digest('hex');
@@ -384,18 +379,6 @@ export class VisualFactory {
           );
           checkChars(q.form.instruction, limits.imageInstructionChars, '调整要求');
           checkChars(config.prompt, limits.templatePromptChars, '模板提示词');
-          if (q.sourceOperationRevisionId) {
-            const source = await tx.operationRevision.findFirst({
-              where: { id: q.sourceOperationRevisionId, userId, creation: { deletedAt: null } },
-            });
-            if (!source) fail('运营来源版本不存在', 404);
-            if (
-              source.requestId &&
-              (await tx.aiRequest.findUniqueOrThrow({ where: { id: source.requestId } })).status !==
-                'SUCCEEDED'
-            )
-              fail('运营来源尚未完成', 409);
-          }
           // Account lock is already held. Admin publishers take the same template row lock.
           await tx.$queryRaw`SELECT id FROM "VisualTemplate" WHERE id=${version.templateId}::uuid FOR SHARE`;
           const head = await tx.visualTemplate.findUniqueOrThrow({
@@ -435,7 +418,6 @@ export class VisualFactory {
                 id: workId,
                 userId,
                 scene,
-                sourceOperationRevisionId: q.sourceOperationRevisionId,
                 title: config.name + '创作 ' + new Date().toISOString().slice(0, 10),
               },
             });

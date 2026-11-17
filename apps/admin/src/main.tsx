@@ -54,8 +54,7 @@ const modules = [
     label: '创作模板',
     group: '平台管理',
     icon: 'image',
-    keywords:
-      'visual factory template image operations 视图 工厂 创作 模板 风格 运营 策划 营销 节点',
+    keywords: 'visual factory template image 视图 工厂 创作 模板 风格',
   },
   {
     key: 'users',

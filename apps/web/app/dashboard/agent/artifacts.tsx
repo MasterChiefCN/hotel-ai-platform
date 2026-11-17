@@ -1,29 +1,18 @@
 'use client';
 import Link from 'next/link';
-import type { AgentTaskView, SearchSource } from '../../../../../packages/contracts/src/agent';
-import { operationText } from '../../../../../packages/contracts/src/operations';
+import type { AgentTaskView } from '../../../../../packages/contracts/src/agent';
 import { BrandMark, Icon } from '../../ui';
-import RichText from './rich-text';
 import DownloadImageButton from '../../download-image-button';
 
 export type Artifact = AgentTaskView['artifacts'][number];
 export function artifactName(a: Artifact) {
-  return (
-    a.operation?.output?.title ??
-    a.operation?.template.name ??
-    a.visual?.template.name ??
-    '原创作已删除'
-  );
+  return a.visual?.template.name ?? '原创作已删除';
 }
 export function artifactKey(a: Artifact) {
-  return a.operationCreationId
-    ? 'copy:' + a.operationCreationId
-    : a.visualCreationId
-      ? 'image:' + a.visualCreationId
-      : a.id;
+  return a.visualCreationId ? 'image:' + a.visualCreationId : a.id;
 }
 export function artifactSequence(a: Artifact) {
-  return a.operation?.sequence ?? a.visual?.sequence ?? 0;
+  return a.visual?.sequence ?? 0;
 }
 export function artifactGroups(artifacts: Artifact[]) {
   const groups = new Map<string, Artifact[]>();
@@ -54,14 +43,14 @@ export function ArtifactCard({
             referrerPolicy="no-referrer"
           />
         ) : (
-          <span className="agent-artifact-symbol" data-kind={artifact.visual ? 'visual' : 'copy'}>
-            {artifact.visual ? <BrandMark size={26} /> : <Icon name="document" size={20} />}
+          <span className="agent-artifact-symbol" data-kind={'visual'}>
+            <BrandMark size={26} />
           </span>
         )}
         <span className="agent-artifact-meta">
           <strong>{artifactName(artifact)}</strong>
           <small>
-            {artifact.operation ? '文案' : artifact.visual ? '图片' : '成果不可用'}
+            {artifact.visual ? '图片' : '成果不可用'}
             {artifactSequence(artifact) > 0 && ' · V' + artifactSequence(artifact)}
           </small>
         </span>
@@ -75,20 +64,16 @@ export function ArtifactCard({
 
 export default function ArtifactPreview({
   artifacts,
-  sources,
   selectedId,
   onSelect,
   onAdjust,
-  onCopy,
   onDownload,
   onClose,
 }: {
   artifacts: Artifact[];
-  sources: SearchSource[];
   selectedId: string;
   onSelect(id: string): void;
   onAdjust(a: Artifact): void;
-  onCopy(text: string): void;
   onDownload(id: string): Promise<void>;
   onClose(): void;
 }) {
@@ -136,9 +121,7 @@ export default function ArtifactPreview({
             </div>
             <div className="agent-preview-meta">
               <span className="agent-preview-template">
-                {selected.operation?.template.name ??
-                  selected.visual?.template.name ??
-                  '原创作已删除'}
+                {selected.visual?.template.name ?? '原创作已删除'}
               </span>
               {versions.length > 0 && artifactSequence(selected) > 0 && (
                 <label>
@@ -159,21 +142,7 @@ export default function ArtifactPreview({
             </div>
           </div>
           <div className="agent-preview-content" key={selected.id}>
-            {selected.operation ? (
-              <article className="agent-document">
-                <h2>{selected.operation.output?.title ?? '文案结果'}</h2>
-                {selected.operation.output ? (
-                  selected.operation.output.sections.map((s, i) => (
-                    <section key={i}>
-                      <h3>{s.heading}</h3>
-                      <RichText text={s.body} sources={sources} />
-                    </section>
-                  ))
-                ) : (
-                  <RichText text={selected.operation.rawText} sources={sources} />
-                )}
-              </article>
-            ) : selected.visual ? (
+            {selected.visual ? (
               <div className="agent-image-preview">
                 <div className="agent-image-mat">
                   {selected.visual.thumbnailUrl ? (
@@ -198,51 +167,29 @@ export default function ArtifactPreview({
               <p className="muted">原创作已删除</p>
             )}
           </div>
-          {(selected.operation || selected.visual) && (
+          {selected.visual && (
             <footer className="agent-preview-actions">
               <button type="button" className="primary" onClick={() => onAdjust(selected)}>
-                {selected.operation ? '调整此文案' : '调整此图片'}
+                调整此图片
               </button>
-              {selected.operation ? (
-                <button
-                  type="button"
-                  className="outline"
-                  onClick={() =>
-                    onCopy(
-                      selected.operation!.output
-                        ? operationText(selected.operation!.output)
-                        : selected.operation!.rawText,
-                    )
-                  }
-                >
-                  <Icon name="copy" size={16} />
-                  复制文案
-                </button>
-              ) : (
-                <DownloadImageButton
-                  className="outline"
-                  disabled={!selected.visual!.generation.assets.some((a) => a.available)}
-                  download={() =>
-                    onDownload(selected.visual!.generation.assets.find((a) => a.available)!.id)
-                  }
-                />
-              )}
+              <DownloadImageButton
+                className="outline"
+                disabled={!selected.visual!.generation.assets.some((a) => a.available)}
+                download={() =>
+                  onDownload(selected.visual!.generation.assets.find((a) => a.available)!.id)
+                }
+              />
+
               <Link
                 className="agent-open-editor"
                 href={
-                  selected.operation
-                    ? '/dashboard/operations?creation=' +
-                      selected.operationCreationId +
-                      '&revision=' +
-                      selected.operation.id
-                    : '/dashboard/visual-factory?creation=' +
-                      selected.visualCreationId +
-                      '&revision=' +
-                      selected.visual!.id
+                  '/dashboard/visual-factory?creation=' +
+                  selected.visualCreationId +
+                  '&revision=' +
+                  selected.visual!.id
                 }
               >
-                {selected.operation ? '在运营策划中打开' : '在视图工厂中打开'}{' '}
-                <Icon name="external" size={14} />
+                在视图工厂中打开 <Icon name="external" size={14} />
               </Link>
             </footer>
           )}

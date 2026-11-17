@@ -37,7 +37,6 @@ packages/storage   ObjectStore、持久化本地存储、COS、动态选择与�
 packages/providers OpenAI 兼容传输、SSRF 与协议响应校验
 packages/billing   个人账户锁、30 天订阅、冻结/结算/到期共用核心
 packages/generation 请求幂等、价格快照、单次执行、素材和恢复/核对共用核心
-packages/operations 六场景运营模板、常用资料、创作版本及配图衔接
 prisma             56 张表、十九份基线/追加迁移及数据库约束
 tests              unit / api / integration / e2e
 docs               数据库、计费、COS、实施状态
@@ -45,7 +44,7 @@ docs               数据库、计费、COS、实施状态
 
 ## 模块顺序
 
-identity → providers/models → plans/subscriptions → billing → generation → audit/operations → hotel-tools。
+identity → providers/models → plans/subscriptions → billing → generation → audit → hotel-tools。
 API 模块放 apps/api/src/modules。identity、platform、mail、channels、billing、storage、generation、announcements 和 health 已实现；billing 提供套餐/个人余额/订单与人工收款，Worker 复用账务核心进行每分钟到期维护。channels 提供目录、路由、价格版本和受限连接测试；generation 接入用户文本 SSE、图片任务、实际用量收费和人工核对。规则见 docs/GENERATION.md、docs/BILLING.md、docs/CHANNELS.md 和 docs/IDENTITY.md。
 
 ## 接口规则

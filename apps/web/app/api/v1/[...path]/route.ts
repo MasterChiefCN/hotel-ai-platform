@@ -34,9 +34,7 @@ async function proxy(request: Request) {
       request.method === 'POST' &&
       [REFERENCE_UPLOAD_PATH, MATERIAL_UPLOAD_PATH].includes(incoming.pathname)
         ? REFERENCE_UPLOAD_BODY_LIMIT
-        : /^\/api\/v1\/(generations|agent|operations|visual-factory|ota)(?:\/|$)/.test(
-              incoming.pathname,
-            )
+        : /^\/api\/v1\/(generations|agent|visual-factory|ota)(?:\/|$)/.test(incoming.pathname)
           ? Number.MAX_SAFE_INTEGER
           : 65536;
     if (Number(request.headers.get('content-length') ?? 0) > maximum)

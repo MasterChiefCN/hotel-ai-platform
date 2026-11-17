@@ -139,7 +139,6 @@ describe('助手Logo与完整对话上下文', () => {
         ...defaultConfig,
         enabled: true,
         plannerModelId: modelId,
-        copyModelId: modelId,
         imageModelId: imageId,
       },
     });
@@ -220,7 +219,6 @@ describe('助手Logo与完整对话上下文', () => {
       f.database.agentMemory.update({ where: { userId }, data: { logoMaterialId: foreign } }),
     ).rejects.toThrow();
     expect((await other.get('/api/v1/agent/memory')).body.logoMaterialId).toBeNull();
-    expect((await user.get('/api/v1/operations/profile')).body.facts).toBe('');
   });
   it('Logo和场景有明确顺序，排队保护源文件，恢复不重复派发生图', async () => {
     u.state.agentResponses.push(

@@ -40,8 +40,6 @@ const names: Record<string, string> = {
   read_profile: '读取酒店资料',
   find_materials: '查找本人素材',
   read_creation: '读取创作版本',
-  generate_copy: '生成文案',
-  revise_copy: '调整文案',
   generate_image: '生成图片',
   revise_image: '调整图片',
   get_job_result: '查询原请求',
@@ -95,7 +93,7 @@ export default function AgentAdmin() {
     setError('');
     try {
       const values = await form.validateFields();
-      const config = { ...values, plannerModelId: null, copyModelId: null, imageModelId: null };
+      const config = { ...values, plannerModelId: null, imageModelId: null };
       const value = await api<Settings>(
         publish ? '/admin/agent/publish' : '/admin/agent/settings',
         publish ? 'POST' : 'PATCH',

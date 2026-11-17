@@ -105,7 +105,6 @@ async function main() {
       ...defaultConfig,
       enabled: true,
       plannerModelId: models.text,
-      copyModelId: models.text,
       imageModelId: models['image-generation'],
     },
   });

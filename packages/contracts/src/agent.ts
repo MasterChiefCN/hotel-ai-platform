@@ -1,4 +1,3 @@
-import type { OperationRevision } from './operations';
 import type { VisualRevisionView } from './visual-factory';
 import type { AgentMemoryDetails } from './agent-memory';
 
@@ -6,8 +5,6 @@ export const agentTools = [
   'read_profile',
   'find_materials',
   'read_creation',
-  'generate_copy',
-  'revise_copy',
   'generate_image',
   'revise_image',
   'get_job_result',
@@ -20,7 +17,6 @@ export type AgentToolName = (typeof agentTools)[number] | 'propose_action';
 export interface AgentConfig {
   enabled: boolean;
   plannerModelId: string | null;
-  copyModelId: string | null;
   imageModelId: string | null;
   instructions: string;
   tools: (typeof agentTools)[number][];
@@ -82,9 +78,7 @@ export interface AgentTaskView {
   artifacts: {
     id: string;
     runId: string;
-    operation: OperationRevision | null;
     visual: VisualRevisionView | null;
-    operationCreationId: string | null;
     visualCreationId: string | null;
   }[];
 }

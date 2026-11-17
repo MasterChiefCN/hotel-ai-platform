@@ -1545,21 +1545,6 @@
   color: var(--ink);
   border-color: var(--ink);
 }
-.agent-stream {
-  padding: 16px 18px;
-  margin: 12px 0;
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid #d4e2ff;
-  box-shadow: 0 2px 14px rgba(37, 99, 235, 0.06);
-  min-width: 0;
-}
-.agent-stream > p {
-  color: var(--accent);
-  margin: 0 0 10px;
-  font-size: 12px;
-  font-weight: 500;
-}
 .agent-rich-text {
   overflow-wrap: anywhere;
   min-width: 0;
@@ -1821,31 +1806,6 @@
   min-height: 0;
   overscroll-behavior: contain;
   background: #fafaf8;
-}
-.agent-document {
-  background: #ffffff;
-  border: 1px solid #e6e7df;
-  border-radius: 14px;
-  padding: 20px 22px;
-  box-shadow: 0 2px 10px rgba(23, 23, 23, 0.02);
-}
-.agent-document > h2 {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.45;
-  margin: 0 0 18px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #f0f0ea;
-  letter-spacing: -0.4px;
-  overflow-wrap: anywhere;
-}
-.agent-document h3 {
-  font-size: 15px;
-  font-weight: 600;
-  margin: 18px 0 8px;
-}
-.agent-document .agent-rich-text {
-  font-size: 13px;
 }
 .agent-image-preview {
   display: grid;
@@ -2700,9 +2660,6 @@
   }
   .agent-artifact-list {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .agent-document .agent-rich-text {
-    font-size: 14px;
   }
   .agent-history-modal {
     inset-block-start: 72px;

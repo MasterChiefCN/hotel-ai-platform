@@ -292,28 +292,6 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       404,
       'patch',
     );
-    const templates = (await user.get('/api/v1/operations/templates').expect(200)).body;
-    const template = templates.templates.find((t: { scene: string }) => t.scene === 'marketing');
-    await write(
-      user,
-      '/operations/creations',
-      {
-        idempotencyKey: randomUUID(),
-        form: {
-          sourceOtaRevisionId: randomUUID(),
-          templateVersionId: template.versionId,
-          modelId,
-          facts: '',
-          style: template.defaultStyle,
-          length: '标准',
-          platform: '通用',
-          duration: '30秒',
-          values: { topic: '活动计划', requirements: '整理执行步骤' },
-          materialIds: [],
-        },
-      },
-      400,
-    );
     expect(await f.database.aiRequest.count()).toBe(requests);
     expect(await f.database.creditLedger.count()).toBe(ledger);
     expect(upstream.state.calls).toHaveLength(before);

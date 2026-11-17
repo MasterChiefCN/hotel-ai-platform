@@ -4,7 +4,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type AgentRun } from '@prisma/client';
 import { z } from 'zod';
 import { GenerationEngine } from '../../generation/src/engine';
-import { Operations } from '../../operations/src/service';
 import { VisualFactory } from '../../visual-factory/src/service';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
@@ -36,7 +35,6 @@ export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return p.data;
 }
 export class AgentPlatform {
-  readonly operations: Operations;
   readonly visual: VisualFactory;
   readonly search: AgentSearch;
   readonly proposals: AgentProposals;
@@ -44,7 +42,6 @@ export class AgentPlatform {
     readonly engine: GenerationEngine,
     searchTransport?: DeepSeekSearchTransport,
   ) {
-    this.operations = new Operations(engine);
     this.visual = new VisualFactory(engine);
     this.search = new AgentSearch(this, searchTransport);
     this.proposals = new AgentProposals(this);
@@ -72,7 +69,6 @@ export class AgentPlatform {
   }
   async memory(userId: string, db: Tx | typeof this.db = this.db): Promise<AgentMemoryView> {
     const m = await db.agentMemory.findUnique({ where: { userId } });
-    // Keep the original encryption purpose so migrated ciphertext remains readable.
     const facts = m?.encryptedFacts
       ? z
           .string()
@@ -81,7 +77,7 @@ export class AgentPlatform {
               decryptSecret(
                 m.encryptedFacts,
                 this.engine.env.CHANNEL_ENCRYPTION_KEY,
-                'operations:profile:' + userId + ':v1',
+                'agent:facts:' + userId + ':v1',
               ),
             ),
           )
@@ -188,7 +184,7 @@ export class AgentPlatform {
       const encryptedFacts = encryptSecret(
         JSON.stringify(facts),
         this.engine.env.CHANNEL_ENCRYPTION_KEY,
-        'operations:profile:' + userId + ':v1',
+        'agent:facts:' + userId + ':v1',
       );
       // Preserve the existing facts revision on preference-only/onboarding edits.
       const changed = m.facts !== facts;
@@ -314,7 +310,6 @@ export class AgentPlatform {
     q.config = applyModels(q.config, await globalModels(this.db));
     for (const [id, kind] of [
       [q.config.plannerModelId, 'text'],
-      [q.config.copyModelId, 'text'],
       [q.config.imageModelId, 'image-generation'],
     ] as const)
       if (id && !models.some((m) => m.id === id && m.kind === kind))
@@ -644,19 +639,8 @@ export class AgentPlatform {
     });
     const artifacts = await Promise.all(
       rows.map(async (a) => {
-        let operation = null,
-          visual = null,
-          operationCreationId = null,
+        let visual = null,
           visualCreationId = null;
-        if (a.operationRevisionId) {
-          const r = await this.db.operationRevision.findFirst({
-            where: { id: a.operationRevisionId, userId, creation: { deletedAt: null } },
-          });
-          if (r) {
-            operation = await this.operations.revision(userId, r.id);
-            operationCreationId = r.creationId;
-          }
-        }
         if (a.visualRevisionId) {
           const r = await this.db.visualRevision.findFirst({
             where: { id: a.visualRevisionId, userId, creation: { deletedAt: null } },
@@ -670,9 +654,7 @@ export class AgentPlatform {
         return {
           id: a.id,
           runId: a.runId,
-          operation,
           visual,
-          operationCreationId,
           visualCreationId,
         };
       }),
@@ -800,7 +782,6 @@ export class AgentPlatform {
       current: {
         ...s.config,
         plannerModelId: models.plannerModelId,
-        copyModelId: models.copyModelId,
         imageModelId: models.imageModelId,
       },
     };

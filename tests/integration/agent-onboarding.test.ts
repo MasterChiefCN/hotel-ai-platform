@@ -222,7 +222,7 @@ describe('Agent 基础资料必须完成并保存', () => {
         encryptedFacts: encryptSecret(
           JSON.stringify('旧版原始事实'),
           '1'.repeat(64),
-          'operations:profile:' + uid + ':v1',
+          'agent:facts:' + uid + ':v1',
         ),
       },
     });
