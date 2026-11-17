@@ -11,17 +11,23 @@ import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import { webSearchSchema } from './search-query';
 import { hotelProfileSchema, creativePreferencesSchema } from '../../contracts/src/agent-memory';
 
+export const removedAgentTools = ['search_experiences', 'save_experience', 'delete_experience'];
+export function withoutRemovedTools(value: unknown) {
+  return Array.isArray(value) ? value.filter((v) => !removedAgentTools.includes(String(v))) : value;
+}
 export const configSchema = z
   .object({
     enabled: z.boolean(),
     plannerModelId: z.uuid().nullable().default(null),
     imageModelId: z.uuid().nullable().default(null),
     instructions: z.string().trim(),
-    tools: z
-      .array(z.enum(agentTools))
-      .min(1)
-      .max(agentTools.length)
-      .refine((a) => new Set(a).size === a.length),
+    tools: z.preprocess(
+      withoutRemovedTools,
+      z
+        .array(z.enum(agentTools))
+        .max(agentTools.length)
+        .refine((a) => new Set(a).size === a.length),
+    ),
     maxTurns: z.number().int().min(1),
     maxTools: z.number().int().min(1),
     maxImages: z.number().int().min(0),
@@ -51,6 +57,11 @@ export const submitSchema = z
       .max(REFERENCE_MAX_FILES)
       .refine((a) => new Set(a).size === a.length)
       .default([]),
+    skillIds: z
+      .array(z.uuid())
+      .max(10)
+      .refine((a) => new Set(a).size === a.length)
+      .optional(),
     targetArtifactId: z.uuid().optional(),
     webSearch: z.boolean().default(false),
   })

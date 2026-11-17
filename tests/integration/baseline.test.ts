@@ -19,10 +19,14 @@ describe('全新安装基线', () => {
       '202611170003_visual_batch_options',
       '202611170004_visual_free_price',
       '202611170005_visual_tableware_references',
+      '202611170006_markdown_skills',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
     expect(tables).toHaveLength(87);
+    expect(tables.some((t) => t.tablename === 'AgentExperience')).toBe(false);
+    expect(tables.some((t) => t.tablename === 'UserAgentSkill')).toBe(true);
+    expect(await fixture.database.agentSkill.count()).toBe(0);
     expect(tables.filter((t) => /^Operation/.test(t.tablename))).toEqual([]);
     const columns = await fixture.database.$queryRaw<
       { column_name: string; is_nullable: string }[]

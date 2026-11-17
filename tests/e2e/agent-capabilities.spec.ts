@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { fixturePassword } from '../support/constants';
 import { fixturePng } from '../support/upstream';
 
-test('技能后台发布与版本恢复、任务计划、经验管理、素材标签在桌面和窄屏可用', async ({
+test('技能后台发布与版本恢复、任务计划、用户技能选择、素材标签在桌面和窄屏可用', async ({
   browser,
 }, info) => {
   test.setTimeout(120000);
@@ -64,16 +64,15 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
     await login(manager, 'http://127.0.0.1:3001');
     await manager.goto('http://127.0.0.1:3001/#agent');
     await manager.getByRole('tab', { name: '技能管理', exact: true }).click();
-    await manager.getByRole('button', { name: '新增技能', exact: true }).click();
+    const skillMarkdown =
+      '---\ncode: browser-garden\nname: 庭院推广技能\ndescription: 围绕真实庭院卖点完成推广。\ncategory: 内容创作\ntools: []\n---\n\n先核对事实，再交付简短文案。';
+    await manager.getByLabel('导入技能文件', { exact: true }).setInputFiles({
+      name: '庭院文案.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(skillMarkdown, 'utf8'),
+    });
     const drawer = manager.getByRole('dialog', { name: '新增技能', exact: true });
-    await drawer.getByLabel('技能名称', { exact: true }).fill('庭院推广技能');
-    await drawer.getByLabel('唯一标识', { exact: true }).fill('browser-garden');
-    await drawer.getByLabel('简短说明', { exact: true }).fill('围绕真实庭院卖点完成推广。');
-    await drawer.getByLabel('适用场景', { exact: true }).fill('庭院酒店推广。');
-    await drawer
-      .getByLabel('工作方法（Markdown）', { exact: true })
-      .fill('先核对事实，再交付简短文案。');
-    await drawer.getByLabel('交付要求（每行一项）', { exact: true }).fill('朋友圈正文');
+    await expect(drawer.getByLabel('技能 Markdown', { exact: true })).toHaveValue(skillMarkdown);
     await drawer.getByRole('button', { name: '校验与预览' }).click();
     await expect(drawer.getByText(/共 \d+ 字符/)).toBeVisible();
     await drawer.getByRole('button', { name: '发布技能', exact: true }).click();
@@ -87,7 +86,9 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
       .getByRole('button', { name: '编辑', exact: true })
       .click();
     const edit = manager.getByRole('dialog', { name: '编辑技能 · 庭院推广技能', exact: true });
-    await edit.getByLabel('工作方法（Markdown）', { exact: true }).fill('新版方法：保留真实卖点。');
+    await edit
+      .getByLabel('技能 Markdown', { exact: true })
+      .fill(skillMarkdown.replace('先核对事实，再交付简短文案。', '新版方法：保留真实卖点。'));
     await edit.getByRole('button', { name: '发布技能', exact: true }).click();
     await expect(edit).not.toBeVisible();
     await manager
@@ -97,8 +98,8 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
       .click();
     await edit.getByRole('combobox').click();
     await manager.getByTitle(/^V1 ·/).click();
-    await expect(edit.getByLabel('工作方法（Markdown）', { exact: true })).toHaveValue(
-      '先核对事实，再交付简短文案。',
+    await expect(edit.getByLabel('技能 Markdown', { exact: true })).toHaveValue(
+      /先核对事实，再交付简短文案。/,
     );
     await edit.getByRole('button', { name: '保存草稿', exact: true }).click();
     await expect(edit).not.toBeVisible();
@@ -106,6 +107,20 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
     await manager.setViewportSize({ width: 390, height: 844 });
     await expect(manager.getByRole('button', { name: '新增技能', exact: true })).toBeVisible();
     await manager.screenshot({ path: info.outputPath('skills-mobile.png'), fullPage: true });
+
+    await manager.getByLabel('导入技能文件', { exact: true }).setInputFiles({
+      name: '更新庭院文案.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(
+        skillMarkdown.replace('先核对事实，再交付简短文案。', '再次导入的新草稿。'),
+      ),
+    });
+    await manager.getByRole('button', { name: '作为已有技能的新草稿', exact: true }).click();
+    await manager
+      .getByRole('dialog', { name: '编辑技能 · 庭院推广技能', exact: true })
+      .getByRole('button', { name: '保存草稿', exact: true })
+      .click();
+    await expect(manager.getByRole('dialog')).not.toBeVisible();
 
     const user = await pageFor();
     await login(user, 'http://127.0.0.1:3000');
@@ -125,11 +140,20 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
         server.send({ type, token });
       });
     };
+    await user.getByRole('button', { name: /技能 · 已启用 0 项/ }).click();
+    const skillSelector = user.getByRole('dialog', { name: '技能选择', exact: true });
+    await expect(skillSelector.getByRole('checkbox', { name: '庭院推广技能' })).not.toBeChecked();
+    await skillSelector.getByRole('checkbox', { name: '庭院推广技能' }).check();
+    await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
+    await user.keyboard.press('Escape');
+    await user.reload();
+    await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeVisible();
     await sendRpc('capabilities');
     await user.getByLabel('创作需求', { exact: true }).fill('写一条庭院推广朋友圈，只要文案');
     await user.getByRole('button', { name: '开始创作', exact: true }).click();
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
+    await expect(user.locator('.agent-skill-used')).toContainText('已使用');
     await expect(user.locator('.agent-results-trigger')).toContainText('1');
     await user.locator('.agent-execution summary').click();
     await expect(user.locator('.agent-steps')).toContainText('进展 0/1');
@@ -144,29 +168,15 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
     await expect(user.locator('.agent-doc-paper')).toContainText('庭院小憩，让这个周末慢下来。');
     await user.getByRole('button', { name: '收起成果', exact: true }).click();
     await expect(user.locator('.agent-preview')).toHaveCount(0);
-    await user.getByRole('button', { name: '保存为经验', exact: true }).click();
-    const save = user.getByRole('dialog', { name: '保存可复用经验', exact: true });
-    await save.getByLabel('经验名称', { exact: true }).fill('庭院推广经验');
-    await save.getByRole('button', { name: '保存经验', exact: true }).click();
-    await expect(save).not.toBeVisible();
-    await user.getByRole('button', { name: '已保存经验', exact: true }).click();
-    const experiences = user.getByRole('dialog', { name: '已保存经验', exact: true });
-    await expect(experiences).toContainText('庭院推广经验');
-    await experiences.getByRole('button', { name: '编辑', exact: true }).click();
-    await experiences
-      .getByLabel('内容', { exact: true })
-      .fill('庭院推广经验：保持简洁、自然和真实。');
+    await expect(user.getByRole('button', { name: '保存为经验', exact: true })).toHaveCount(0);
+    await expect(user.getByRole('button', { name: '已保存经验', exact: true })).toHaveCount(0);
     await user.setViewportSize({ width: 390, height: 844 });
-    await user.screenshot({ path: info.outputPath('experience-edit-mobile.png'), fullPage: true });
-    await experiences.getByRole('button', { name: '保存修改', exact: true }).click();
-    await expect(
-      experiences.getByRole('button', { name: '保存修改', exact: true }),
-    ).not.toBeVisible();
-    await expect(experiences).toContainText('庭院推广经验：保持简洁、自然和真实。');
-    await user.setViewportSize({ width: 390, height: 844 });
-    await user.screenshot({ path: info.outputPath('experiences-mobile.png'), fullPage: true });
-    await experiences.getByRole('button', { name: '删除', exact: true }).click();
-    await expect(experiences).toContainText('共 0 条');
+    await user.getByRole('button', { name: /技能 · 已启用 1 项/ }).click();
+    const skillsMobile = user.getByRole('dialog', { name: '技能选择', exact: true });
+    await expect(skillsMobile.getByRole('checkbox', { name: '庭院推广技能' })).toBeChecked();
+    await user.screenshot({ path: info.outputPath('skills-user-mobile.png'), fullPage: true });
+    await skillsMobile.getByRole('checkbox', { name: '庭院推广技能' }).uncheck();
+    await expect(user.getByRole('button', { name: /技能 · 已启用 0 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await sendRpc('clarify');

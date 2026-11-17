@@ -1,97 +1,41 @@
-import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Drawer,
-  Form,
-  Input,
-  Select,
-  Space,
-  Table,
-  Tag,
-} from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, Card, Drawer, Form, Input, Select, Space, Table, Tag } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
-import { agentTools } from '../../../packages/contracts/src/agent';
-import {
-  capabilityLabels,
-  skillSchema,
-  type SkillDefinition,
-  type SkillView,
+import type {
+  SkillDefinition,
+  SkillView,
 } from '../../../packages/contracts/src/agent-capabilities';
 
 type Page = { items: SkillView[]; total: number; page: number };
-type Editor = Omit<
-  SkillDefinition,
-  'requiredInputs' | 'optionalInputs' | 'deliverables' | 'checks' | 'examples'
-> &
-  Record<'requiredInputs' | 'optionalInputs' | 'deliverables' | 'checks' | 'examples', string>;
-const arrayFields = [
-  'requiredInputs',
-  'optionalInputs',
-  'deliverables',
-  'checks',
-  'examples',
-] as const;
-function editor(c: SkillDefinition): Editor {
-  return {
-    ...c,
-    requiredInputs: c.requiredInputs.join('\n'),
-    optionalInputs: c.optionalInputs.join('\n'),
-    deliverables: c.deliverables.join('\n'),
-    checks: c.checks.join('\n'),
-    examples: c.examples.join('\n'),
-  };
-}
-function definition(c: Editor): SkillDefinition {
-  return skillSchema.parse({
-    ...c,
-    ...Object.fromEntries(
-      arrayFields.map((k) => [
-        k,
-        c[k]
-          .split('\n')
-          .map((v) => v.trim())
-          .filter(Boolean),
-      ]),
-    ),
-  });
-}
-const empty: SkillDefinition = {
-  code: '',
-  name: '',
-  category: '酒店运营',
-  description: '',
-  applicability: '',
-  exclusions: '',
-  requiredInputs: [],
-  optionalInputs: [],
-  instructions: '',
-  tools: [],
-  deliverables: [],
-  checks: [],
-  examples: [],
+type Preview = {
+  existingSkillId?: string | null;
+  config: SkillDefinition | null;
+  metadata: Partial<SkillDefinition>;
+  missingFields: string[];
+  instructions: string;
+  characters: number;
+  unavailableTools: string[];
 };
+const emptyMetadata = { code: '', name: '', description: '', category: '' };
 
 export default function AgentSkillsAdmin() {
-  const [data, setData] = useState<Page>(),
-    [page, setPage] = useState(1),
-    [open, setOpen] = useState(false),
-    [selected, setSelected] = useState<SkillView>(),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
-    [preview, setPreview] = useState<{
-      instructions: string;
-      unavailableTools: string[];
-      characters: number;
-    }>();
-  const [form] = Form.useForm<Editor>();
+  const [data, setData] = useState<Page>();
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<SkillView>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [markdown, setMarkdown] = useState('');
+  const [fileName, setFileName] = useState('skill.md');
+  const [metadata, setMetadata] = useState(emptyMetadata);
+  const [preview, setPreview] = useState<Preview>();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const hasHeader = /^\uFEFF?---[ \t]*\r?\n/.test(markdown);
   async function reload() {
-    const v = await api<Page>('/admin/agent/skills?page=' + page);
-    setData(v);
-    return v;
+    const result = await api<Page>('/admin/agent/skills?page=' + page);
+    setData(result);
+    return result;
   }
   useEffect(() => {
     let alive = true;
@@ -106,60 +50,107 @@ export default function AgentSkillsAdmin() {
       alive = false;
     };
   }, [page]);
-  function edit(row?: SkillView, copy = false) {
-    setSelected(copy ? undefined : row);
-    setPreview(undefined);
+  function body() {
+    return {
+      fileName,
+      markdown,
+      ...(hasHeader
+        ? {}
+        : { metadata: Object.fromEntries(Object.entries(metadata).filter(([, v]) => v.trim())) }),
+    };
+  }
+  async function inspect() {
+    const result = await api<Preview>('/admin/agent/skills/import-preview', 'POST', body());
+    setPreview(result);
+    return result;
+  }
+  async function edit(row?: SkillView) {
     setError('');
-    form.setFieldsValue(
-      editor(
-        row
-          ? {
-              ...row.draft,
-              ...(copy
-                ? { code: row.code.slice(0, 54) + '-copy', name: row.draft.name + ' 副本' }
-                : {}),
-            }
-          : empty,
-      ),
-    );
-    setOpen(true);
+    setPreview(undefined);
+    setSelected(row);
+    setMetadata(emptyMetadata);
+    if (row) {
+      setBusy(true);
+      try {
+        const source = await api<{ fileName: string; markdown: string }>(
+          '/admin/agent/skills/' + row.id + '/export',
+        );
+        setFileName(source.fileName);
+        setMarkdown(source.markdown);
+        setOpen(true);
+      } catch (e) {
+        setError(messageOf(e));
+      } finally {
+        setBusy(false);
+      }
+    } else {
+      setFileName('skill.md');
+      setMarkdown('');
+      setOpen(true);
+    }
+  }
+  async function importFile(file: File) {
+    setError('');
+    setPreview(undefined);
+    try {
+      if (!/\.md$/i.test(file.name) || file.size > 64 * 1024)
+        throw new Error('请选择不超过 64 KiB 的 .md 文件');
+      const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      const result = await api<Preview>('/admin/agent/skills/import-preview', 'POST', {
+        fileName: file.name,
+        markdown: source,
+      });
+      setFileName(file.name);
+      setMarkdown(source);
+      setPreview(result);
+      setSelected(undefined);
+      setMetadata({
+        code: result.metadata.code ?? '',
+        name: result.metadata.name ?? '',
+        description: result.metadata.description ?? '',
+        category: result.metadata.category ?? '',
+      });
+      setOpen(true);
+    } catch (e) {
+      setError(messageOf(e));
+    }
   }
   async function save(publish: boolean) {
     setBusy(true);
     setError('');
     try {
-      const config = definition(await form.validateFields());
-      let id = selected?.id;
-      if (!id) {
-        const result = await api<{ id: string; revision: number }>('/admin/agent/skills', 'POST', {
+      const checked = await inspect();
+      if (!checked.config) throw new Error('请补齐唯一标识、技能名称和简短说明');
+      if (checked.existingSkillId && checked.existingSkillId !== selected?.id)
+        throw new Error('技能标识已存在，请先选择作为已有技能的新草稿');
+      let current = selected;
+      if (!current) {
+        const created = await api<{ id: string; revision: number }>('/admin/agent/skills', 'POST', {
           revision: 0,
-          config,
+          ...body(),
         });
-        id = result.id;
-        const created: SkillView = {
-          id,
-          code: config.code,
-          revision: result.revision,
+        current = {
+          ...created,
+          code: checked.config.code,
           enabled: false,
           currentVersionId: null,
-          draft: config,
+          draft: checked.config,
           versions: [],
         };
-        setSelected(created);
+        setSelected(current);
         if (publish)
-          await api('/admin/agent/skills/' + id + '/publish', 'POST', {
-            revision: created.revision,
-            config,
+          await api('/admin/agent/skills/' + current.id + '/publish', 'POST', {
+            revision: current.revision,
+            ...body(),
           });
       } else
         await api(
-          '/admin/agent/skills/' + id + (publish ? '/publish' : ''),
+          '/admin/agent/skills/' + current.id + (publish ? '/publish' : ''),
           publish ? 'POST' : 'PATCH',
-          { revision: selected!.revision, config },
+          { revision: current.revision, ...body() },
         );
-      const list = await reload();
-      setSelected(list.items.find((s) => s.id === id));
-      setNotice(publish ? '技能已发布' : '草稿已保存');
+      await reload();
+      setNotice(publish ? '技能已发布并启用' : '草稿已保存');
       setOpen(false);
     } catch (e) {
       setError(messageOf(e));
@@ -182,32 +173,51 @@ export default function AgentSkillsAdmin() {
       setBusy(false);
     }
   }
+  async function download(row: SkillView) {
+    try {
+      const result = await api<{ fileName: string; markdown: string }>(
+        '/admin/agent/skills/' + row.id + '/export',
+      );
+      const url = URL.createObjectURL(
+        new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' }),
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = result.fileName;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
   return (
     <Card
       title="技能管理"
       extra={
         <Space wrap>
-          <Button disabled={busy} onClick={() => edit()}>
+          <Button disabled={busy} onClick={() => void edit()}>
             新增技能
           </Button>
-          <Button
-            loading={busy}
-            onClick={() => {
-              setBusy(true);
-              setError('');
-              void api('/admin/agent/skills/import-builtins', 'POST', {})
-                .then(reload)
-                .catch((e) => setError(messageOf(e)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            添加酒店示例技能
+          <Button type="primary" disabled={busy} onClick={() => fileInput.current?.click()}>
+            导入 Markdown
           </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            aria-label="导入技能文件"
+            accept=".md,text/markdown"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importFile(file);
+            }}
+          />
         </Space>
       }
     >
       <p className="muted">
-        按任务加载业务方法。发布版本不可改写，恢复旧版内容后可再次发布；已停用技能会阻止后续执行。
+        上传 .md 文件维护技能。发布后由用户自主启用；发布版本不可改写，停用后会阻止后续执行。
       </p>
       {error && <Alert type="error" message={error} showIcon />}
       {notice && <Alert type="success" message={notice} showIcon />}
@@ -216,52 +226,55 @@ export default function AgentSkillsAdmin() {
         dataSource={data?.items}
         pagination={false}
         scroll={{ x: 760 }}
+        locale={{ emptyText: '暂无技能，请导入 Markdown 文件' }}
         columns={[
           {
             title: '名称',
-            render: (_, r: SkillView) => (
+            render: (_, row: SkillView) => (
               <>
-                <strong>{r.draft.name}</strong>
-                <div className="muted">{r.code}</div>
+                <strong>{row.draft.name}</strong>
+                <div className="muted">{row.code}</div>
               </>
             ),
           },
-          { title: '分类', render: (_, r: SkillView) => r.draft.category },
+          { title: '分类', render: (_, row: SkillView) => row.draft.category },
           {
             title: '发布版本',
-            render: (_, r: SkillView) =>
-              r.versions.find((v) => v.id === r.currentVersionId)?.version ?? '草稿',
+            render: (_, row: SkillView) =>
+              row.versions.find((v) => v.id === row.currentVersionId)?.version ?? '草稿',
           },
           {
             title: '状态',
-            render: (_, r: SkillView) => (
-              <Tag color={r.enabled ? 'success' : 'default'}>{r.enabled ? '已启用' : '未启用'}</Tag>
+            render: (_, row: SkillView) => (
+              <Tag color={row.enabled ? 'success' : 'default'}>
+                {row.enabled ? '已启用' : '未启用'}
+              </Tag>
             ),
           },
           {
             title: '操作',
-            render: (_, r: SkillView) => (
+            render: (_, row: SkillView) => (
               <Space wrap>
-                <Button size="small" disabled={busy} onClick={() => edit(r)}>
+                <Button size="small" disabled={busy} onClick={() => void edit(row)}>
                   编辑
                 </Button>
-                <Button size="small" disabled={busy} onClick={() => edit(r, true)}>
-                  复制
+                <Button size="small" disabled={busy} onClick={() => void download(row)}>
+                  导出 .md
                 </Button>
                 <Button
                   size="small"
-                  disabled={busy || !r.currentVersionId}
-                  onClick={() => void toggle(r)}
+                  disabled={busy || !row.currentVersionId}
+                  onClick={() => void toggle(row)}
                 >
-                  {r.enabled ? '停用' : '启用'}
+                  {row.enabled ? '停用' : '启用'}
                 </Button>
               </Space>
             ),
           },
         ]}
       />
-      <Space style={{ marginTop: 16 }}>
-        <Button disabled={page === 1 || busy} onClick={() => setPage(page - 1)}>
+      <Space wrap style={{ marginTop: 16 }}>
+        <Button disabled={page <= 1 || busy} onClick={() => setPage(page - 1)}>
           上一页
         </Button>
         <span>
@@ -281,16 +294,20 @@ export default function AgentSkillsAdmin() {
         title={selected ? '编辑技能 · ' + selected.draft.name : '新增技能'}
         open={open}
         width={760}
-        destroyOnHidden
         onClose={() => {
           if (!busy) setOpen(false);
         }}
         extra={
           <Space>
-            <Button disabled={busy} onClick={() => void save(false)}>
+            <Button disabled={busy || !markdown.trim()} onClick={() => void save(false)}>
               保存草稿
             </Button>
-            <Button type="primary" loading={busy} onClick={() => void save(true)}>
+            <Button
+              type="primary"
+              loading={busy}
+              disabled={!markdown.trim()}
+              onClick={() => void save(true)}
+            >
               发布技能
             </Button>
           </Space>
@@ -307,105 +324,119 @@ export default function AgentSkillsAdmin() {
                 label: `V${v.version} · ${new Date(v.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`,
               }))}
               onChange={(id) => {
-                const v = selected.versions.find((v) => v.id === id);
-                if (v) {
-                  form.setFieldsValue(editor(v.config));
-                  setPreview(undefined);
+                const version = selected.versions.find((v) => v.id === id);
+                if (version) {
+                  // Exporting a historical definition uses a JSON endpoint, without altering the version.
+                  setBusy(true);
+                  void api<{ fileName: string; markdown: string }>(
+                    '/admin/agent/skills/' +
+                      selected.id +
+                      '/export?versionId=' +
+                      encodeURIComponent(id),
+                  )
+                    .then((v) => {
+                      setMarkdown(v.markdown);
+                      setFileName(v.fileName);
+                      setPreview(undefined);
+                    })
+                    .catch((e) => setError(messageOf(e)))
+                    .finally(() => setBusy(false));
                 }
               }}
             />
           </Form.Item>
         )}
-        <Form name="agent-skill-editor" form={form} layout="vertical" disabled={busy}>
-          <Form.Item name="name" label="技能名称" rules={[{ required: true }]}>
-            <Input maxLength={80} />
-          </Form.Item>
-          <Form.Item
-            name="code"
-            label="唯一标识"
-            rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{1,59}$/ }]}
-          >
-            <Input disabled={!!selected} placeholder="例如 hotel-promotion" maxLength={60} />
-          </Form.Item>
-          <Form.Item name="category" label="分类">
-            <Input maxLength={60} />
-          </Form.Item>
-          {(
-            [
-              ['description', '简短说明'],
-              ['applicability', '适用场景'],
-              ['exclusions', '不适用场景'],
-              ['requiredInputs', '必要资料（每行一项）'],
-              ['optionalInputs', '可选资料（每行一项）'],
-              ['instructions', '工作方法（Markdown）'],
-              ['deliverables', '交付要求（每行一项）'],
-              ['checks', '交付检查（每行一项）'],
-              ['examples', '示例需求（每行一项）'],
-            ] as const
-          ).map(([name, label]) => (
-            <Form.Item
-              key={name}
-              name={name}
-              label={label}
-              rules={
-                ['description', 'applicability', 'instructions', 'deliverables'].includes(name)
-                  ? [{ required: true }]
-                  : []
-              }
-            >
-              <Input.TextArea rows={name === 'instructions' ? 10 : 3} />
-            </Form.Item>
-          ))}
-          <Form.Item name="tools" label="可使用的业务工具">
-            <Checkbox.Group
-              options={[...agentTools, 'propose_action'].map((value) => ({
-                value,
-                label:
-                  capabilityLabels[value as keyof typeof capabilityLabels] ??
-                  (
-                    {
-                      read_profile: '读取酒店资料',
-                      find_materials: '查找素材',
-                      read_creation: '读取创作版本',
-                      generate_image: '生成图片',
-                      revise_image: '调整图片',
-                      get_job_result: '查询请求',
-                      update_profile: '更新资料',
-                      update_preferences: '更新偏好',
-                      web_search: '联网搜索',
-                      read_webpage: '阅读网页',
-                      propose_action: '提出配图建议',
-                    } as Record<string, string>
-                  )[value],
-              }))}
+        <Form layout="vertical" disabled={busy}>
+          <Form.Item label="文件名" htmlFor="skill-file-name">
+            <Input
+              id="skill-file-name"
+              value={fileName}
+              onChange={(e) => setFileName(e.target.value)}
             />
           </Form.Item>
+          <Form.Item label="技能 Markdown" htmlFor="skill-markdown">
+            <Input.TextArea
+              id="skill-markdown"
+              rows={18}
+              value={markdown}
+              onChange={(e) => {
+                setMarkdown(e.target.value);
+                setPreview(undefined);
+              }}
+              placeholder="上传 .md 文件，或粘贴 Markdown 工作方法。文件头可声明 code、name、description、category、tools。"
+            />
+          </Form.Item>
+          {!hasHeader && (
+            <>
+              <p className="muted">此文件没有元数据文件头，请补充以下信息。</p>
+              {(
+                [
+                  ['code', '唯一标识'],
+                  ['name', '技能名称'],
+                  ['description', '简短说明'],
+                  ['category', '分类'],
+                ] as const
+              ).map(([key, label]) => (
+                <Form.Item key={key} label={label} htmlFor={'skill-' + key}>
+                  <Input
+                    id={'skill-' + key}
+                    disabled={key === 'code' && !!selected}
+                    value={metadata[key]}
+                    onChange={(e) => {
+                      setMetadata({ ...metadata, [key]: e.target.value });
+                      setPreview(undefined);
+                    }}
+                  />
+                </Form.Item>
+              ))}
+            </>
+          )}
           <p className="muted">
-            任务计划与交付工具由系统提供。业务工具仍须在助手配置中启用，并满足当前用户授权。
+            业务工具在文件头 tools 中声明，必须已由平台注册并开放。系统没有内置技能。
           </p>
         </Form>
         <Button
-          disabled={busy}
+          disabled={busy || !markdown.trim()}
           onClick={() => {
-            void form
-              .validateFields()
-              .then(definition)
-              .then((config) =>
-                api<{ instructions: string; unavailableTools: string[]; characters: number }>(
-                  '/admin/agent/skills/preview',
-                  'POST',
-                  config,
-                ),
-              )
-              .then(setPreview)
-              .catch((e) => setError(messageOf(e)));
+            setError('');
+            void inspect().catch((e) => setError(messageOf(e)));
           }}
         >
           校验与预览
         </Button>
         {preview && (
           <>
+            {preview.existingSkillId && preview.existingSkillId !== selected?.id && (
+              <Alert
+                type="warning"
+                message="相同标识的技能已存在，可将本次导入内容保存为该技能的新草稿。"
+                action={
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      setBusy(true);
+                      void api<SkillView>('/admin/agent/skills/' + preview.existingSkillId)
+                        .then(setSelected)
+                        .catch((e) => setError(messageOf(e)))
+                        .finally(() => setBusy(false));
+                    }}
+                  >
+                    作为已有技能的新草稿
+                  </Button>
+                }
+              />
+            )}
             <p>共 {preview.characters} 字符</p>
+            {preview.config && (
+              <p>
+                <strong>{preview.config.name}</strong> · {preview.config.code}
+                <br />
+                {preview.config.description}
+              </p>
+            )}
+            {!!preview.missingFields.length && (
+              <Alert type="warning" message={'请补齐：' + preview.missingFields.join('、')} />
+            )}
             {!!preview.unavailableTools.length && (
               <Alert
                 type="warning"

@@ -4,11 +4,15 @@ import { listingSchema, otaPlatformSchema, otaSceneSchema } from './ota';
 const text = z.string().trim();
 export const skillSchema = z
   .object({
+    schemaVersion: z.literal(2).optional(),
+    sourceMarkdown: z.string().optional(),
+    sourceFileName: text.max(160).optional(),
+    contentHash: text.regex(/^[a-f0-9]{64}$/).optional(),
     code: text.regex(/^[a-z][a-z0-9-]{1,59}$/),
     name: text.min(1).max(80),
     category: text.max(60).default('酒店运营'),
     description: text.min(1).max(400),
-    applicability: text.min(1).max(1200),
+    applicability: text.max(1200).default(''),
     exclusions: text.max(1200).default(''),
     requiredInputs: z.array(text.min(1).max(200)).max(20).default([]),
     optionalInputs: z.array(text.min(1).max(200)).max(20).default([]),
@@ -16,8 +20,9 @@ export const skillSchema = z
     tools: z
       .array(text.min(1))
       .max(40)
-      .refine((v) => new Set(v).size === v.length),
-    deliverables: z.array(text.min(1).max(300)).min(1).max(20),
+      .refine((v) => new Set(v).size === v.length)
+      .default([]),
+    deliverables: z.array(text.min(1).max(300)).max(20).default([]),
     checks: z.array(text.min(1).max(300)).max(20).default([]),
     examples: z.array(text.min(1).max(500)).max(10).default([]),
   })
@@ -85,16 +90,6 @@ export interface UnderstandingView {
   tags: string[];
   source: 'MANUAL' | 'AI';
 }
-export interface ExperienceView {
-  id: string;
-  revision: number;
-  title: string;
-  content: string;
-  sourceMessageId: string;
-  sourceTaskId: string;
-  updatedAt: string;
-  valid: boolean;
-}
 export const capabilitySchemas = {
   read_task_message: z
     .object({ messageId: z.uuid(), offset: z.number().int().min(0).default(0) })
@@ -102,18 +97,6 @@ export const capabilitySchemas = {
   load_skill: z.object({ versionId: z.uuid() }).strict(),
   update_task_plan: taskPlanSchema,
   finish_run: outcomeSchema,
-  search_experiences: z
-    .object({
-      query: text.max(200).default(''),
-      experienceId: z.uuid().optional(),
-      offset: z.number().int().min(0).default(0),
-    })
-    .strict()
-    .refine((v) => !!v.query || !!v.experienceId, '提供检索词或经验ID'),
-  save_experience: z
-    .object({ sourceMessageId: z.uuid(), title: text.min(1).max(100), sourceQuote: text.min(1) })
-    .strict(),
-  delete_experience: z.object({ experienceId: z.uuid(), sourceQuote: text.min(1) }).strict(),
   understand_material: z.object({ materialId: z.uuid() }).strict(),
   analyze_ota: z
     .object({
@@ -148,9 +131,6 @@ export const capabilityLabels: Record<keyof typeof capabilitySchemas, string> = 
   load_skill: '加载业务技能',
   update_task_plan: '更新任务计划',
   finish_run: '提交交付结果',
-  search_experiences: '检索已保存经验',
-  save_experience: '保存可复用经验',
-  delete_experience: '删除已保存经验',
   understand_material: '识别素材内容',
   analyze_ota: '分析OTA业务',
   read_ota: '读取OTA版本',
@@ -167,4 +147,22 @@ export interface OtaResultLink {
   title: string;
   text: string;
   materialId: string | null;
+}
+
+export interface UserSkillView {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  category: string;
+  version: number;
+  userEnabled: boolean;
+  revision: number;
+}
+export interface UserSkillPage {
+  items: UserSkillView[];
+  total: number;
+  page: number;
+  selectedIds: string[];
+  maxSkills: number;
 }

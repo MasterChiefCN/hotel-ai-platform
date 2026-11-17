@@ -6,6 +6,8 @@
 
 模型源为 prisma/schema.prisma。使用 PostgreSQL；本地 Compose 为 PostgreSQL 17。UUID 作为实体 ID，时间使用 timestamptz(3)，保存 UTC。Prisma UUID 由客户端生成，原生 SQL 插入时需要显式提供 ID。
 
+`202611170006_markdown_skills` 新增 UserAgentSkill、AgentRun.skillSelectionVersion，并移除 AgentExperience，当前总表数仍为87。技能原文和元数据复用草稿/发布版本 JSON，旧版本不可改写；升级会清除经验记录，先停旧 API/Worker 并备份。详见[Markdown技能](AGENT-SKILLS.md)。
+
 ## 实体
 
 | 领域       | 表                                                                                             |

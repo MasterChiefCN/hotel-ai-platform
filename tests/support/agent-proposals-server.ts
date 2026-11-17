@@ -125,9 +125,15 @@ async function main() {
         running = undefined;
       });
   }, 100);
-  process.on('message', (raw: { type: string; token?: string }) => {
+  process.on('message', async (raw: { type: string; token?: string }) => {
     if (raw.type === 'capabilities') {
+      const skill = await fixture.database.agentSkill.findUnique({
+        where: { code: 'browser-garden' },
+      });
       upstream.state.agentResponses = [
+        ...(skill?.currentVersionId
+          ? [{ tools: [{ name: 'load_skill', arguments: { versionId: skill.currentVersionId } }] }]
+          : []),
         {
           tools: [
             {

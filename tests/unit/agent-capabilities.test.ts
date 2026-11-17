@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { defaultConfig, enabledAgentTools, toolSchemas } from '../../packages/agent/src/config';
 import { conversationSchema } from '../../packages/providers/src/agent-protocol';
 import { searchTerms } from '../../packages/agent/src/knowledge';
-import { memoryCommand } from '../../packages/agent/src/knowledge-intent';
 import { boundedExcerpt } from '../../packages/agent/src/excerpts';
 
 describe('Agent能力协议回归', () => {
@@ -21,14 +20,6 @@ describe('Agent能力协议回归', () => {
     }
     expect(restored).toBe(content);
     expect(() => boundedExcerpt(content, 0, 10)).toThrow();
-  });
-  it('逐字引文不能替代当前用户的明确记忆动作', () => {
-    expect(memoryCommand('请把这套方案保存为经验。', '请把这套方案保存为经验', 'save')).toBe(true);
-    expect(memoryCommand('不错，帮我保存这段。', '帮我保存这段', 'save')).toBe(true);
-    expect(memoryCommand('同事说“保存这段”是什么意思？', '保存这段', 'save')).toBe(false);
-    expect(memoryCommand('假设客户说保存这段', '保存这段', 'save')).toBe(false);
-    expect(memoryCommand('不要保存这段', '保存这段', 'save')).toBe(false);
-    expect(memoryCommand('请删除庭院方案', '请删除庭院方案', 'delete')).toBe(true);
   });
   it('文本、图片及框架工具可同时声明，额外的未注册数量不能进入协议', () => {
     const tools = enabledAgentTools({

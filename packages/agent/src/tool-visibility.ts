@@ -21,8 +21,6 @@ export function visibleTools(
     if (name === 'render_ota') return /长图|排版/.test(message);
     if (name === 'understand_material')
       return !!input.materialIds.length && /识别|识图|分析/.test(message);
-    if (name === 'save_experience') return /保存|记住|存为|存成/.test(message);
-    if (name === 'delete_experience') return /删除|移除|忘记/.test(message);
     if (name === 'update_profile' || name === 'update_preferences')
       return /记住|以后|长期|保存|修改|更新|改为|改成|删除|清空|替换|偏好|资料/.test(message);
     if (

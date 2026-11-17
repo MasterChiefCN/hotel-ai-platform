@@ -258,6 +258,7 @@ export class AgentProposals {
             await this.p.touch(tx, taskId);
             return { error: issue };
           }
+          await this.p.skills.assertReusable(source, tx);
           await this.p.skills.guard(tx, source);
           requireAgentMemory(await this.p.memory(userId, tx));
           if (

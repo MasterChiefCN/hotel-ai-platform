@@ -23,7 +23,8 @@ import { useDashboard } from '../shell';
 import MemoryEditor from './memory-editor';
 import RichText from './rich-text';
 import ActionProposal from './action-proposal';
-import { TaskProgress, SaveExperience, ExperienceManager } from './capabilities';
+import { TaskProgress } from './capabilities';
+import { SkillSelector } from './skills';
 import { capabilityLabels } from '../../../../../packages/contracts/src/agent-capabilities';
 import ArtifactPreview, {
   ArtifactCard,
@@ -185,6 +186,8 @@ export default function AgentWorkspace() {
     latestView = useRef(agentView.current);
   const [catalog, setCatalog] = useState<AgentCatalog>(),
     [memory, setMemory] = useState<AgentMemoryView>();
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [skillsReady, setSkillsReady] = useState(false);
   const [history, setHistory] = useState<TaskPage>(),
     [historyError, setHistoryError] = useState(''),
     [page, setPage] = useState(1);
@@ -435,7 +438,14 @@ export default function AgentWorkspace() {
       if (memory) setEditor(true);
       return;
     }
-    if (lock.current || uploading || !message.trim() || !catalog?.ready || (taskId && !task))
+    if (
+      lock.current ||
+      uploading ||
+      !message.trim() ||
+      !catalog?.ready ||
+      !skillsReady ||
+      (taskId && !task)
+    )
       return;
     const submittingId = taskId,
       wasRunning = running;
@@ -446,6 +456,7 @@ export default function AgentWorkspace() {
     try {
       const body = {
           message: message.trim(),
+          skillIds: [...selectedSkillIds].sort(),
           materialIds: refs.map((r) => r.id),
           webSearch: webSearch && !!catalog.searchEnabled,
           ...(target ? { targetArtifactId: target } : {}),
@@ -844,7 +855,6 @@ export default function AgentWorkspace() {
             <Icon name="history" size={15} />
             历史对话
           </button>
-          <ExperienceManager className="agent-toolbar-btn" showIcon />
         </div>
         {taskId && (
           <div className="agent-heading">
@@ -856,6 +866,7 @@ export default function AgentWorkspace() {
           </div>
         )}
         <div className="agent-topbar-right">
+          <SkillSelector onChange={setSelectedSkillIds} onReady={setSkillsReady} />
           {taskId && task && (
             <div className="agent-top-actions">
               <button
@@ -966,6 +977,20 @@ export default function AgentWorkspace() {
               ) : (
                 task && (
                   <div className="agent-timeline">
+                    {!!task.runs[0]?.skills?.length && (
+                      <p className="agent-skill-used">
+                        本轮技能：
+                        {task.runs[0].skills
+                          .map(
+                            (s) =>
+                              s.name +
+                              ' V' +
+                              s.version +
+                              (s.loaded ? ' · 已使用' : ' · 待按需使用'),
+                          )
+                          .join('；')}
+                      </p>
+                    )}
                     <TaskProgress task={task} onFillMissing={fillReplyTemplate} />
                     {task.messages
                       .filter((m) => !m.runId || !knownRuns.has(m.runId))
@@ -1044,11 +1069,6 @@ export default function AgentWorkspace() {
                                         在工作台展开
                                       </button>
                                     )}
-                                    <SaveExperience
-                                      taskId={task.id}
-                                      messageId={m.id}
-                                      content={m.content}
-                                    />
                                     <button
                                       type="button"
                                       className="icon-button agent-copy-message"
@@ -1289,6 +1309,7 @@ export default function AgentWorkspace() {
                           uploading ||
                           !message.trim() ||
                           !catalog?.ready ||
+                          !skillsReady ||
                           memory?.readiness !== 'READY' ||
                           !!(taskId && !task)
                         }

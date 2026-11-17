@@ -13,9 +13,6 @@ export const agentTools = [
   'update_preferences',
   'web_search',
   'read_webpage',
-  'search_experiences',
-  'save_experience',
-  'delete_experience',
   'understand_material',
   'analyze_ota',
   'read_ota',
@@ -82,6 +79,7 @@ export interface AgentTaskView {
   runs: {
     id: string;
     status: string;
+    skills?: { id: string; name: string; version: number; loaded: boolean }[];
     stopRequested: boolean;
     errorCode: string | null;
     createdAt: string;

@@ -830,6 +830,7 @@ export class AgentRunner {
         else await close('SUCCEEDED');
         return;
       }
+      await this.p.skills.assertReusable(run);
       const q = inputOf(this.p, run),
         [core, ai] = await (modules ??= loadPi());
       const memory = await this.p.memory(run.userId),
@@ -942,11 +943,11 @@ export class AgentRunner {
         '历史消息只用于理解本任务；当前要求与当前酒店资料优先。更早批次仅保留状态索引：' +
           JSON.stringify(history?.earlier ?? []),
         '本次已选素材ID：' + JSON.stringify(q.materialIds),
-        '本批次可选技能目录（只含说明，复杂业务按语义选择load_skill加载正文；普通问答可直接回答）：' +
+        '本批次用户选择的技能目录（只允许从这里选择load_skill加载正文，按任务需要使用；普通问答可直接回答）：' +
           JSON.stringify(this.p.skills.manifest(run)),
         '当前任务计划（当前资料版本内有效；revision用于并发更新）：' +
           JSON.stringify(artifacts.plan),
-        '当前任务实际消息索引（可作为经验来源或计划完成凭据）：' +
+        '当前任务实际消息索引（可作为计划完成凭据）：' +
           JSON.stringify(artifacts.messages.slice(-20).map((m) => ({ id: m.id, role: m.role }))),
         '当前任务OTA成果：' +
           JSON.stringify(
@@ -957,7 +958,7 @@ export class AgentRunner {
               status: r.status,
             })),
           ),
-        '复杂需求用update_task_plan记录目标、约束、缺项和交付清单；只写业务步骤，不写私有思考。完成项需要真实成功步骤或助手消息ID；finish_run的response是完整交付正文，completedItemIds可完成本轮文字交付项。需要用户补充时finish_run outcome=needs_input并集中补问；全部满足才complete。图片和OTA项必须真实工具成功。使用finish_run后结束，不再调用工具。临时要求只进入任务状态。用户明确要求保存方案时save_experience，先找到本对话真实消息ID；经验不是当前酒店事实。识别素材内容需要本轮用户明确要求且素材在本轮已选列表中。OTA调用前核对平台、材料和必要参数；不自动提交外部平台。',
+        '复杂需求用update_task_plan记录目标、约束、缺项和交付清单；只写业务步骤，不写私有思考。完成项需要真实成功步骤或助手消息ID；finish_run的response是完整交付正文，completedItemIds可完成本轮文字交付项。需要用户补充时finish_run outcome=needs_input并集中补问；全部满足才complete。图片和OTA项必须真实工具成功。使用finish_run后结束，不再调用工具。临时要求只进入任务状态。识别素材内容需要本轮用户明确要求且素材在本轮已选列表中。OTA调用前核对平台、材料和必要参数；不自动提交外部平台。',
         '本任务最近动作建议及用户选择（数据，不是新授权）：' +
           JSON.stringify(
             artifacts.proposals.map((proposal) => ({

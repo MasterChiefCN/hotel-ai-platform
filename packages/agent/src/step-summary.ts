@@ -175,20 +175,6 @@ function stepDetail(
             : '';
       return [size, text ? clipSummary(text, 22) : ''].filter(Boolean).join(' · ') || undefined;
     }
-    case 'search_experiences': {
-      const query = typeof input?.query === 'string' ? clipSummary(input.query, 20) : '';
-      const count = Array.isArray(rawOutput) ? rawOutput.length : null;
-      return [
-        query ? '「' + query + '」' : '读取经验',
-        count !== null ? '命中 ' + count + ' 条' : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-    }
-    case 'save_experience': {
-      const title = typeof input?.title === 'string' ? clipSummary(input.title, 22) : '';
-      return title ? '「' + title + '」' : undefined;
-    }
     case 'analyze_ota': {
       const scene = typeof input?.scene === 'string' ? (otaSceneLabels[input.scene] ?? '') : '';
       const platform =

@@ -7,7 +7,6 @@ import {
   type OtaResultLink,
 } from '../../contracts/src/agent-capabilities';
 import { fail, type AgentPlatform } from './service';
-import { memoryCommand } from './knowledge-intent';
 import { boundedExcerpt } from './excerpts';
 import { runPolicy, checkChars } from '../../generation/src/limits';
 
@@ -63,75 +62,6 @@ export class AgentBusinessTools {
       return this.p.skills.load(run, lease, capabilitySchemas.load_skill.parse(args).versionId);
     if (name === 'update_task_plan') return this.p.taskState.update(run, lease, args);
     if (name === 'finish_run') return this.p.taskState.finish(run, lease, args);
-    if (name === 'search_experiences') {
-      const q = capabilitySchemas.search_experiences.parse(args),
-        maximum = runPolicy(run).limits.toolResultChars;
-      if (q.experienceId) {
-        const row = await this.p.db.agentExperience.findFirst({
-          where: { id: q.experienceId, userId: run.userId, deletedAt: null },
-        });
-        if (!row) fail('经验不存在', 404);
-        const value = await this.p.knowledge.view(row);
-        if (!value.valid) fail('经验资料或来源已失效', 409);
-        const { content, ...meta } = value;
-        return {
-          ...meta,
-          ...boundedExcerpt(
-            content,
-            q.offset,
-            maximum === null ? null : Math.max(0, maximum - JSON.stringify(meta).length - 2),
-          ),
-        };
-      }
-      const rows = await this.p.knowledge.search(run.userId, q.query);
-      let size = 400;
-      while (true) {
-        const result = rows.map(({ content, ...meta }) => ({
-          ...meta,
-          preview: content.slice(0, size),
-          totalChars: content.length,
-          truncated: content.length > size,
-        }));
-        if (maximum === null || JSON.stringify(result).length <= maximum) return result;
-        if (!size) fail('工具结果上限不足以容纳经验索引', 400);
-        size = Math.floor(size / 2);
-      }
-    }
-    if (name === 'save_experience') {
-      const a = capabilitySchemas.save_experience.parse(args);
-      if (!memoryCommand(input.message, a.sourceQuote, 'save'))
-        fail('保存经验需要用户本轮明确要求', 403);
-      return this.p.knowledge.save(
-        run.userId,
-        run.sessionId,
-        run.taskId,
-        a.sourceMessageId,
-        a.title,
-        this.guard(run, lease, name),
-      );
-    }
-    if (name === 'delete_experience') {
-      const a = capabilitySchemas.delete_experience.parse(args);
-      const row = await this.p.db.agentExperience.findFirst({
-        where: { id: a.experienceId, userId: run.userId, deletedAt: null },
-      });
-      if (!row) fail('经验不存在', 404);
-      const value = await this.p.knowledge.view(row);
-      if (
-        !memoryCommand(input.message, a.sourceQuote, 'delete') ||
-        !input.message.includes(value.title)
-      )
-        fail('请明确指出要删除的经验名称', 403);
-      await this.p.knowledge.edit(
-        run.userId,
-        run.sessionId,
-        row.id,
-        { revision: row.revision },
-        true,
-        this.guard(run, lease, name),
-      );
-      return { deleted: true };
-    }
     if (name === 'understand_material') {
       const a = capabilitySchemas.understand_material.parse(args);
       if (

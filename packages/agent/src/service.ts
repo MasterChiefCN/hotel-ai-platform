@@ -550,6 +550,7 @@ export class AgentPlatform {
           const source = await tx.agentRun.findFirstOrThrow({
             where: { id: retryRunId, userId, taskId: tid },
           });
+          await this.skills.assertReusable(source, tx);
           await this.skills.guard(tx, source);
           if (source.skillCatalog)
             inheritedSkillCatalog = source.skillCatalog as Prisma.InputJsonValue;
@@ -589,7 +590,11 @@ export class AgentPlatform {
             configVersionId: published.id,
             skillCatalog:
               inheritedSkillCatalog ??
-              ((await this.skills.catalog(tx, q.message)) as unknown as Prisma.InputJsonValue),
+              ((await this.skills.catalog(
+                tx,
+                q.skillIds ?? [],
+                published.config,
+              )) as unknown as Prisma.InputJsonValue),
             generationPolicy: await generationPolicy(tx),
             modelSnapshot: {
               textModelId: published.config.plannerModelId,
@@ -700,6 +705,9 @@ export class AgentPlatform {
         };
       }),
     );
+    const loadedSkills = await this.db.agentRunSkill.findMany({
+      where: { userId, runId: { in: t.runs.map((r) => r.id) } },
+    });
     const sources = await this.search.sources(userId, id);
     const open = <T>(key: string, value: string) => this.open<T>(key, value);
     return {
@@ -721,6 +729,12 @@ export class AgentPlatform {
       runs: t.runs.map((r) => ({
         id: r.id,
         status: r.status,
+        skills: this.skills.manifest(r).map((s) => ({
+          id: s.id,
+          name: s.name,
+          version: s.version,
+          loaded: loadedSkills.some((v) => v.runId === r.id && v.skillId === s.id),
+        })),
         stopRequested: r.stopRequested,
         errorCode: r.errorCode,
         createdAt: r.createdAt.toISOString(),
