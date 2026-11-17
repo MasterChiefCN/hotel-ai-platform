@@ -25,11 +25,14 @@ import { useDashboard } from '../shell';
 import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
 import VisualHistory from './history';
+import { VisualBatchResults, RecentBatches } from './batch-results';
+import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
+import type { VisualBatchView } from '../../../../../packages/contracts/src/visual-factory';
 import { BoardHeader, SceneBento, StudioHeader, VersionStrip, WallCard } from './parts';
 
 const blank: VisualForm = {
   templateVersionId: '',
-  style: '',
+  selectedOptionIds: [],
   description: '',
   headline: '',
   copy: '',
@@ -43,6 +46,7 @@ function imageCredits(c?: VisualCatalog) {
 
 export default function FactoryPage() {
   const limits = useGenerationLimits();
+  const [batchId, setBatchId] = useState('');
   const [savedCards, setSavedCards] = useState<VisualSavedCard[]>([]);
   const [cardName, setCardName] = useState('');
   const [personalCard, setPersonalCard] = useState<VisualSavedCard>();
@@ -60,9 +64,11 @@ export default function FactoryPage() {
     [selected, setSelected] = useState(''),
     [form, setForm] = useState<VisualForm>(blank),
     [references, setReferences] = useState<SelectedReference[]>([]);
+  const [tablewareReference, setTablewareReference] = useState<SelectedReference>();
+  const [tablewareUploading, setTablewareUploading] = useState(false);
   const [refining, setRefining] = useState(false),
     [busy, setBusy] = useState(false),
-    [uploading, setUploading] = useState(false),
+    [mainUploading, setUploading] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState('');
   const [more, setMore] = useState(false),
@@ -91,16 +97,28 @@ export default function FactoryPage() {
     shownCards = shownCategory
       ? boardCards.filter((t) => t.category === shownCategory)
       : boardCards,
-    cardCredits = imageCredits(catalog);
-  const limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0),
-    active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
+    freeCredits =
+      catalog?.templates.find((t) => t.scene === 'free')?.creditsPerImage ?? imageCredits(catalog),
+    cardCredits =
+      template?.creditsPerImage ??
+      (scene === 'free' || board === 'free' ? freeCredits : imageCredits(catalog));
+  const batching = !!template?.allowBatch && !work && scene !== 'free';
+  const tablewareMode = template?.key === 'food-plate' && template.referenceMode === 'tableware';
+  const uploading = mainUploading || tablewareUploading;
+  const limit =
+    batching && (model?.maxReferenceImages ?? 0) > 0
+      ? REFERENCE_MAX_FILES
+      : Math.min(
+          scene !== 'free' && template?.minReferenceImages !== 2 ? 1 : REFERENCE_MAX_FILES,
+          model?.maxReferenceImages ?? 0,
+        );
+  const active = revision && ['PENDING', 'RUNNING'].includes(revision.generation.status);
   const readonly = !!work && !refining;
   const newCard = scene === 'free' && !work && !personalCard;
   const validateCard = newCard && (cardTouched.name || cardTouched.description);
   const cardChanged =
     !!personalCard &&
     (form.description.trim() !== personalCard.form.description.trim() ||
-      form.style !== personalCard.form.style ||
       form.size !== personalCard.form.size);
   function update(p: Partial<VisualForm>) {
     submitKey.current = '';
@@ -119,7 +137,7 @@ export default function FactoryPage() {
       ...blank,
       materialIds: [],
       templateVersionId: t.versionId,
-      style: t.defaultStyle,
+      ...(t.scene === 'free' ? { freePriceVersionId: t.freePriceVersionId ?? null } : {}),
     };
   }
   function start(
@@ -128,6 +146,7 @@ export default function FactoryPage() {
     keep?: Partial<VisualForm>,
     pick?: VisualTemplateView,
   ) {
+    setBatchId('');
     setCardName('');
     setPersonalCard(undefined);
     setCardTouched({ name: false, description: false });
@@ -140,14 +159,13 @@ export default function FactoryPage() {
     setSelected('');
     setRefining(false);
     setReferences([]);
+    setTablewareReference(undefined);
     setEditing(false);
     setScene(s);
     setMobileTab('settings');
     submitKey.current = '';
     const t = pick ?? c.templates.find((t) => t.scene === s);
-    setForm(
-      t ? { ...baseForm(t, c), description: s === 'free' ? '' : t.description, ...keep } : blank,
-    );
+    setForm(t ? { ...baseForm(t, c), ...keep } : blank);
   }
   async function savePersonalCard() {
     if (savingCard || !newCard) return;
@@ -241,7 +259,11 @@ export default function FactoryPage() {
     setForm(r.form);
     setRefining(false);
     submitKey.current = '';
-    setReferences(r.generation.references.map((ref) => ({ ...ref, previewUrl: '' })));
+    function restoreReferences(refs: SelectedReference[]) {
+      setReferences(refs.filter((ref) => ref.id !== r.form.tablewareMaterialId));
+      setTablewareReference(refs.find((ref) => ref.id === r.form.tablewareMaterialId));
+    }
+    restoreReferences(r.generation.references.map((ref) => ({ ...ref, previewUrl: '' })));
     const refs = await Promise.all(
       r.generation.references.map(async (ref) => {
         if (!ref.available) return { ...ref, previewUrl: '' };
@@ -253,7 +275,7 @@ export default function FactoryPage() {
         }
       }),
     );
-    if (alive.current && version === serial.current) setReferences(refs);
+    if (alive.current && version === serial.current) restoreReferences(refs);
   }
   async function open(id: string, choose?: string) {
     const version = ++serial.current;
@@ -284,6 +306,11 @@ export default function FactoryPage() {
   }
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
+    if (q.get('batch')) {
+      setBatchId(q.get('batch')!);
+      return;
+    }
+    setBatchId('');
     const pick = q.get('template')
       ? c.templates.find((t) => t.key === q.get('template'))
       : undefined;
@@ -418,12 +445,17 @@ export default function FactoryPage() {
       if (version !== serial.current || !alive.current) return;
       if (m.state !== 'READY') throw new Error('基准素材已删除或不可用');
       setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
+      setTablewareReference(undefined);
       setForm({
         ...revision.form,
         templateVersionId: t.versionId,
-        style: t.styles.includes(revision.form.style) ? revision.form.style : t.defaultStyle,
+        ...(t.scene === 'free' ? { freePriceVersionId: t.freePriceVersionId ?? null } : {}),
+        selectedOptionIds:
+          revision.form.selectedOptionIds?.filter((id) => t.options?.some((o) => o.id === id)) ??
+          [],
         instruction: '',
         materialIds: [base.id],
+        tablewareMaterialId: undefined,
       });
       setRefining(true);
       setMobileTab('settings');
@@ -444,6 +476,19 @@ export default function FactoryPage() {
     const version = serial.current;
     submitKey.current ||= crypto.randomUUID();
     try {
+      if (batching && references.length > 0) {
+        const batch = await api<VisualBatchView>('/visual-factory/batches', 'POST', {
+          form: { ...form, materialIds: references.map((r) => r.id) },
+          idempotencyKey: submitKey.current,
+        });
+        if (alive.current && version === serial.current) {
+          setBatchId(batch.id);
+          url('batch=' + batch.id);
+          submitKey.current = '';
+          void refresh();
+        }
+        return;
+      }
       const r = await api<{ creationId: string; revisionId: string }>(
         work ? '/visual-factory/creations/' + work.id + '/revisions' : '/visual-factory/creations',
         'POST',
@@ -540,11 +585,31 @@ export default function FactoryPage() {
     !!template &&
     references.length <= limit &&
     references.every((r) => r.available) &&
+    (!tablewareReference ||
+      (tablewareMode &&
+        tablewareReference.available &&
+        model.maxReferenceImages >= 2 &&
+        !references.some((r) => r.id === tablewareReference.id))) &&
     references.length >=
       (refining ? 1 : (template.minReferenceImages ?? (template.requiresReference ? 1 : 0))) &&
     (refining
       ? !!form.instruction.trim()
-      : !!form.description.trim() || !!template.requiresReference);
+      : scene === 'free' || scene === 'promo'
+        ? !!form.description.trim()
+        : true);
+  if (batchId)
+    return (
+      <VisualBatchResults
+        id={batchId}
+        onBack={() => {
+          setBatchId('');
+          setScene(undefined);
+          setTab('history');
+          url('history=1');
+          setReload((v) => v + 1);
+        }}
+      />
+    );
   return (
     <section className="vf-page">
       {!scene ? (
@@ -554,7 +619,6 @@ export default function FactoryPage() {
             description="从酒店实景到营销物料，开始一次创作。"
             children={
               <div className="vf-heading-controls">
-                {!!cardCredits && <span className="vf-rate-pill">单张 {cardCredits} 积分</span>}
                 <div className="vf-segmented-switch">
                   <button
                     type="button"
@@ -619,7 +683,10 @@ export default function FactoryPage() {
               )}
               {board === 'free' && (
                 <section className="vf-saved-cards" aria-label="我的卡片">
-                  <p className="muted">这里的卡片仅自己可见，保存常用描述和设置，下次直接复用。</p>
+                  <p className="muted">
+                    这里的卡片仅自己可见，保存常用描述和设置，下次直接复用。
+                    {freeCredits !== '' && <> 自由创作统一 {freeCredits} 积分 / 张。</>}
+                  </p>
                   <div className="vf-scene-grid vf-action-grid">
                     <button
                       type="button"
@@ -678,7 +745,7 @@ export default function FactoryPage() {
                   {shownCards.map((t) => (
                     <WallCard
                       card={t}
-                      credits={cardCredits}
+                      credits={t.creditsPerImage ?? imageCredits(catalog)}
                       key={t.id}
                       onOpen={() => openCard(t, catalog!)}
                     />
@@ -686,6 +753,15 @@ export default function FactoryPage() {
                 </div>
               )}
             </>
+          )}
+          {catalog && (
+            <RecentBatches
+              key={'batches-' + settled}
+              onOpen={(id) => {
+                setBatchId(id);
+                url('batch=' + id);
+              }}
+            />
           )}
           {catalog && (
             // reload 会重跑整个 bootstrap 冲掉表单，所以列表用独立计数，两者只增
@@ -825,11 +901,16 @@ export default function FactoryPage() {
                     <div className="vf-reference-field">
                       <ReferencePicker
                         compact
+                        label={tablewareMode ? '菜品原图' : undefined}
                         value={references}
                         maximum={limit}
                         disabled={busy || readonly}
                         onBusyChange={setUploading}
                         onChange={(refs) => {
+                          if (refs.some((r) => r.id === tablewareReference?.id)) {
+                            setError('菜品原图与餐具参考图不能使用同一张图片');
+                            return;
+                          }
                           setReferences(refs);
                           update({ materialIds: refs.map((r) => r.id) });
                         }}
@@ -838,12 +919,44 @@ export default function FactoryPage() {
                         <p className="vf-field-note">
                           {refining
                             ? '以当前成图为基准，按本轮要求继续调整。'
-                            : template.minReferenceImages === 2
-                              ? '至少上传两张图片，所有参考图共同参与合成。'
-                              : scene === 'food'
-                                ? '按卡片任务处理餐品或环境，未要求更改的内容保持原样。'
-                                : '首张图作为场景依据，保留空间与设施。'}
+                            : batching
+                              ? '批量修图：每张原图独立生成1张结果，按成功张数结算。'
+                              : template.minReferenceImages === 2
+                                ? '至少上传两张图片，所有参考图共同参与合成。'
+                                : scene === 'food'
+                                  ? '按卡片任务处理餐品或环境，未要求更改的内容保持原样。'
+                                  : '首张图作为场景依据，保留空间与设施。'}
                         </p>
+                      )}
+                    </div>
+                  )}
+                  {model && tablewareMode && (
+                    <div className="vf-reference-field">
+                      <ReferencePicker
+                        compact
+                        label="目标盘子／餐具参考图（选传）"
+                        value={tablewareReference ? [tablewareReference] : []}
+                        maximum={1}
+                        disabled={busy || readonly || model.maxReferenceImages < 2}
+                        onBusyChange={setTablewareUploading}
+                        onChange={(refs) => {
+                          if (refs.some((r) => references.some((dish) => dish.id === r.id))) {
+                            setError('餐具参考图不能与菜品原图相同');
+                            return;
+                          }
+                          setTablewareReference(refs[0]);
+                          update({ tablewareMaterialId: refs[0]?.id });
+                        }}
+                      />
+                      <p className="vf-field-note">
+                        {model.maxReferenceImages < 2
+                          ? '当前图片服务暂不支持餐具参考图。'
+                          : batching
+                            ? '所有菜品共用这张餐具参考图；不上传则由 AI 搭配，参考图不另收费。'
+                            : '只参考盘子或餐具，不使用图中的食物；不上传则由 AI 搭配。'}
+                      </p>
+                      {tablewareReference && !tablewareReference.available && (
+                        <p className="field-error">餐具参考图已不可用，请移除后重新选择。</p>
                       )}
                     </div>
                   )}
@@ -859,20 +972,13 @@ export default function FactoryPage() {
                         onChange={(e) => update({ instruction: e.target.value })}
                       />
                     </label>
-                  ) : (
+                  ) : scene === 'free' || scene === 'promo' ? (
                     <label>
-                      {scene === 'promo' ? '宣传主题' : scene === 'free' ? '创作描述' : '补充要求'}
-                      {(scene === 'room' || scene === 'food') && <small>（可选）</small>}
+                      {scene === 'promo' ? '宣传主题' : '创作描述'}
                       <ContentTextarea
                         rows={4}
                         maxLength={limits?.imageDescriptionChars ?? undefined}
-                        aria-label={
-                          scene === 'promo'
-                            ? '宣传主题'
-                            : scene === 'free'
-                              ? '创作描述'
-                              : '补充要求'
-                        }
+                        aria-label={scene === 'promo' ? '宣传主题' : '创作描述'}
                         value={form.description}
                         placeholder={sceneCopy?.example}
                         onChange={(e) => update({ description: e.target.value })}
@@ -885,13 +991,13 @@ export default function FactoryPage() {
                         }
                       />
                     </label>
-                  )}
+                  ) : null}
                   {newCard && (
                     <p id="card-description-error" className="vf-card-error">
                       {validateCard && !form.description.trim() ? '请填写创作描述' : '\u00a0'}
                     </p>
                   )}
-                  {readonly && !!form.instruction && (
+                  {readonly && !!form.instruction && (scene === 'free' || scene === 'promo') && (
                     <label>
                       基础创作描述
                       <ContentTextarea
@@ -923,18 +1029,43 @@ export default function FactoryPage() {
                       </label>
                     </div>
                   )}
-                  <label>
-                    画面风格
-                    <select value={form.style} onChange={(e) => update({ style: e.target.value })}>
-                      {template?.styles.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
+                  {!!template?.options?.length && (
+                    <div className="vf-option-grid" role="group" aria-label="可选要求">
+                      {template.options.map((option) => {
+                        const checked = form.selectedOptionIds?.includes(option.id) ?? false;
+                        return (
+                          <div className="vf-option" key={option.id}>
+                            <span id={'option-' + option.id}>{option.label}</span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={checked}
+                              aria-labelledby={'option-' + option.id}
+                              onClick={() =>
+                                update({
+                                  selectedOptionIds: checked
+                                    ? (form.selectedOptionIds ?? []).filter(
+                                        (id) => id !== option.id,
+                                      )
+                                    : [...(form.selectedOptionIds ?? []), option.id],
+                                })
+                              }
+                            >
+                              <span className="vf-option-state" aria-hidden="true">
+                                {checked ? '是' : '否'}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className="vf-size-field">
                     <div className="vf-size-header">
                       <span>图片比例</span>
-                      <small className="muted">1K · 每次生成 1 张</small>
+                      <small className="muted">
+                        1K · {batching ? '每张原图生成 1 张' : '每次生成 1 张'}
+                      </small>
                     </div>
                     <div className="vf-size-options">
                       {['auto', ...(model?.imageSizes ?? []).filter((s) => s !== 'auto')]
@@ -971,7 +1102,17 @@ export default function FactoryPage() {
                     <p className="vf-warning">有参考素材已删除，请重新选择。</p>
                   )}
                   {!readonly && cardCredits !== '' && (
-                    <p className="muted">图片生成 {cardCredits} 积分 / 张，完成后结算。</p>
+                    <p className="muted">
+                      图片生成 {cardCredits} 积分 / 张，完成后结算。
+                      {batching && references.length > 0 && (
+                        <>
+                          {' '}
+                          共 {references.length} 张，预计{' '}
+                          {creditsString(parseCredits(cardCredits) * BigInt(references.length))}{' '}
+                          积分；失败不收费。
+                        </>
+                      )}
+                    </p>
                   )}
                   {readonly && revision && (
                     <p className="muted">本次已结算 {revision.generation.charged} 积分</p>
@@ -983,7 +1124,13 @@ export default function FactoryPage() {
                       disabled={busy || uploading || savingCard || !valid}
                       onClick={() => void submit()}
                     >
-                      {busy ? '正在提交…' : refining ? '生成新版本' : '生成图片'}{' '}
+                      {busy
+                        ? '正在提交…'
+                        : refining
+                          ? '生成新版本'
+                          : batching && references.length > 0
+                            ? '批量修图（' + references.length + '张）'
+                            : '生成图片'}{' '}
                       <span aria-hidden>→</span>
                     </button>
                   )}

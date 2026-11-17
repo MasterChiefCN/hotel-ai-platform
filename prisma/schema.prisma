@@ -58,6 +58,7 @@ model User {
   requests           AiRequest[]
   visualCreations    VisualCreation[]
   visualSavedCards   VisualSavedCard[]
+  visualBatches      VisualBatch[]
   otaCreations       OtaCreation[]
   agentTasks         AgentTask[]
   agentMemory        AgentMemory?
@@ -521,6 +522,55 @@ model AiRequest {
   @@index([userId, createdAt])
 }
 
+// Uniform standalone free-creation prices; assistant pricing remains on the model chain.
+model VisualFreePriceVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  version   Int      @unique
+  amount    BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model VisualBatch {
+  id                  String                @id @default(uuid()) @db.Uuid
+  userId              String                @db.Uuid
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sessionId           String                @db.Uuid
+  templateVersionId   String                @db.Uuid
+  templateVersion     VisualTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  creditEpoch         Int
+  idempotencyKey      String                @db.VarChar(100)
+  payloadHash         String                @db.Char(64)
+  encryptedInput      String
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  items               VisualBatchItem[]
+  tablewareMaterialId String?               @db.Uuid
+  tablewareMaterial   Material?             @relation(fields: [tablewareMaterialId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@unique([id, userId])
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([tablewareMaterialId])
+}
+
+model VisualBatchItem {
+  id         String          @id @default(uuid()) @db.Uuid
+  batchId    String          @db.Uuid
+  userId     String          @db.Uuid
+  batch      VisualBatch     @relation(fields: [batchId, userId], references: [id, userId], onDelete: Restrict)
+  position   Int
+  materialId String          @db.Uuid
+  material   Material        @relation(fields: [materialId, userId], references: [id, userId], onDelete: Restrict)
+  creationId String?         @unique @db.Uuid
+  creation   VisualCreation? @relation(fields: [creationId, userId], references: [id, userId], onDelete: Restrict)
+  error      String?         @db.VarChar(200)
+
+  @@unique([creationId, userId])
+  @@unique([batchId, position])
+  @@unique([batchId, materialId])
+  @@index([creationId, error])
+  @@index([materialId, creationId])
+}
+
 model VisualTemplate {
   id               String                  @id @default(uuid()) @db.Uuid
   key              String                  @unique @db.VarChar(40)
@@ -548,6 +598,7 @@ model VisualTemplateVersion {
   published  VisualTemplate?   @relation("PublishedTemplate")
   revisions  VisualRevision[]
   savedCards VisualSavedCard[]
+  batches    VisualBatch[]
 
   @@unique([templateId, version])
   @@unique([id, templateId])
@@ -578,6 +629,7 @@ model VisualCreation {
   deletedAt DateTime?        @db.Timestamptz(3)
   user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   revisions VisualRevision[]
+  batchItem VisualBatchItem?
 
   @@unique([id, userId])
   @@index([userId, updatedAt])
@@ -1191,28 +1243,30 @@ model StorageAccount {
 }
 
 model Material {
-  id                String            @id @default(uuid()) @db.Uuid
-  userId            String            @db.Uuid
-  user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  source            String            @db.VarChar(10)
-  name              String            @db.VarChar(120)
-  state             String            @default("UPLOADING") @db.VarChar(20)
-  width             Int?
-  height            Int?
-  requestId         String?           @db.Uuid
-  legacyReferenceId String?           @unique @db.Uuid
-  legacyAssetId     String?           @unique @db.Uuid
-  indexed           Boolean           @default(true)
-  cleanupToken      String?           @db.Uuid
-  leaseUntil        DateTime?         @db.Timestamptz(3)
-  cleanupError      String?           @db.VarChar(60)
-  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
-  deletedAt         DateTime?         @db.Timestamptz(3)
-  files             MaterialFile[]
-  references        RequestMaterial[]
-  agentMemories     AgentMemory[]
-  otaRenders        OtaRender[]
-  otaRenderInputs   OtaRenderInput[]
+  id                     String            @id @default(uuid()) @db.Uuid
+  userId                 String            @db.Uuid
+  user                   User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  source                 String            @db.VarChar(10)
+  name                   String            @db.VarChar(120)
+  state                  String            @default("UPLOADING") @db.VarChar(20)
+  width                  Int?
+  height                 Int?
+  requestId              String?           @db.Uuid
+  legacyReferenceId      String?           @unique @db.Uuid
+  legacyAssetId          String?           @unique @db.Uuid
+  indexed                Boolean           @default(true)
+  cleanupToken           String?           @db.Uuid
+  leaseUntil             DateTime?         @db.Timestamptz(3)
+  cleanupError           String?           @db.VarChar(60)
+  createdAt              DateTime          @default(now()) @db.Timestamptz(3)
+  deletedAt              DateTime?         @db.Timestamptz(3)
+  files                  MaterialFile[]
+  references             RequestMaterial[]
+  agentMemories          AgentMemory[]
+  otaRenders             OtaRender[]
+  otaRenderInputs        OtaRenderInput[]
+  visualBatchInputs      VisualBatchItem[]
+  visualTablewareBatches VisualBatch[]
 
   @@unique([id, userId])
   @@index([userId, createdAt, id])

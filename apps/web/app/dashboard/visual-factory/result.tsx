@@ -232,7 +232,7 @@ export default function VisualResult({
                 <strong>01</strong> 上传实景或参考素材
               </span>
               <span>
-                <strong>02</strong> 设定画面风格与比例
+                <strong>02</strong> 选择所需功能与比例
               </span>
               <span>
                 <strong>03</strong> 生成高清成图并对比微调

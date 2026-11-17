@@ -2,15 +2,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GenerationService } from '../generation/generation.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import type { VisualCoverSlot } from '../../../../../packages/contracts/src/visual-factory';
+import { VisualBatches } from '../../../../../packages/visual-factory/src/batches';
 import { VisualFactory } from '../../../../../packages/visual-factory/src/service';
 @Injectable()
 export class VisualFactoryService {
   readonly factory: VisualFactory;
+  readonly batches: VisualBatches;
   constructor(
     @Inject(GenerationService) generation: GenerationService,
     @Inject(SecurityService) readonly security: SecurityService,
   ) {
     this.factory = new VisualFactory(generation.engine);
+    this.batches = new VisualBatches(this.factory);
   }
   async submit(req: AuthRequest, body: unknown, id?: string) {
     await this.security.limit('generation-create', req.identity.user.id, 60, 3600);

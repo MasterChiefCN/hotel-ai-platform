@@ -697,6 +697,12 @@ export class Materials {
       if (
         (m!.leaseUntil && m!.leaseUntil > new Date()) ||
         (await tx.requestMaterial.count({ where: { materialId: id, request: active } })) ||
+        (await tx.visualBatchItem.count({
+          where: { materialId: id, creationId: null, error: null },
+        })) ||
+        (await tx.visualBatch.count({
+          where: { tablewareMaterialId: id, items: { some: { creationId: null, error: null } } },
+        })) ||
         (await tx.otaRenderInput.count({
           where: { materialId: id, render: { status: { in: ['PENDING', 'RUNNING'] } } },
         }))

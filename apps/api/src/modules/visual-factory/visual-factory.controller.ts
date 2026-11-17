@@ -60,6 +60,16 @@ export class VisualFactoryController {
     await this.service.security.limit('visual-card-write', req.identity.user.id, 60, 3600);
     return this.service.factory.removeCard(req.identity.user.id, req.identity.session.id, uuid(id));
   }
+  @Get('batches') batches(@Req() req: AuthRequest) {
+    return this.service.batches.list(req.identity.user.id);
+  }
+  @Get('batches/:id') batch(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.service.batches.detail(req.identity.user.id, uuid(id));
+  }
+  @Post('batches') async createBatch(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.security.limit('visual-batch-create', req.identity.user.id, 20, 3600);
+    return this.service.batches.create(req.identity.user.id, req.identity.session.id, body);
+  }
   @Get('creations') list(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.factory.list(req.identity.user.id, query);
   }
@@ -109,6 +119,17 @@ export class VisualFactoryController {
 @UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
 export class AdminVisualFactoryController {
   constructor(@Inject(VisualFactoryService) readonly service: VisualFactoryService) {}
+  @Get('free-price') freePrice() {
+    return this.service.factory.adminFreePrice();
+  }
+  @Patch('free-price') async setFreePrice(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.security.limit('visual-config', req.identity.user.id, 60, 3600);
+    return this.service.factory.adminSetFreePrice(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+    );
+  }
   @Get() list() {
     return this.service.factory.adminTemplates();
   }

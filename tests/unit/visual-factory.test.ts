@@ -4,6 +4,7 @@ import {
   compileVisualPrompt,
   visualConfigSchema,
   visualFormSchema,
+  visualMaterialIds,
 } from '../../packages/visual-factory/src/templates';
 const config = {
   name: '客房',
@@ -25,11 +26,25 @@ const form = {
   instruction: '',
 };
 describe('酒店场景模板编译', () => {
+  it('餐具参考只有指定角色，不把第二张图的食物或背景复制到菜品', () => {
+    const configWithRoles = { ...config, referenceMode: 'tableware' as const };
+    const target = '40000000-0000-4000-8000-000000000002';
+    const withTarget = { ...form, tablewareMaterialId: target };
+    expect(visualReferenceMinimum('food', configWithRoles)).toBe(1);
+    expect(visualMaterialIds(withTarget)).toEqual([...form.materialIds, target]);
+    const prompt = compileVisualPrompt('food', configWithRoles, withTarget, false);
+    expect(prompt).toContain('第一张图片是菜品原图');
+    expect(prompt).toContain('第二张图片仅为目标盘子／餐具参考');
+    expect(prompt).toContain('不得把第二张图里的食物、背景');
+    expect(prompt).not.toContain('第二张及后续图片为补充参考');
+    expect(compileVisualPrompt('food', configWithRoles, form, false)).toContain('未提供餐具参考图');
+  });
   it('实景持续保留布局、设施与招牌，普通补充要求不是系统配置', () => {
     const prompt = compileVisualPrompt('room', config, form, false);
     expect(prompt).toContain('不添加不存在的设施');
     expect(prompt).toContain('招牌文字');
-    expect(prompt).toContain('保持窗景');
+    expect(prompt).not.toContain('保持窗景');
+    expect(prompt).not.toContain('画面风格：');
     expect(prompt).not.toContain('本轮以第一张已生成图片');
   });
   it('宣传使用实际文字，不编造价格日期；菜品保留真实份量', () => {
@@ -66,6 +81,22 @@ describe('酒店场景模板编译', () => {
     expect(visualReferenceMinimum('promo', config)).toBe(0);
     expect(visualConfigSchema.safeParse({ ...config, referenceMode: 'all' }).success).toBe(false);
   });
+  it('可选要求默认全否，只有选中的要求进入提示词', () => {
+    const id = '40000000-0000-4000-8000-000000000003';
+    const c = { ...config, options: [{ id, label: '移除车辆', prompt: '删除所有车辆并补全地面' }] };
+    expect(compileVisualPrompt('room', c, form, false)).not.toContain('删除所有车辆');
+    expect(compileVisualPrompt('room', c, { ...form, selectedOptionIds: [id] }, false)).toContain(
+      '删除所有车辆并补全地面',
+    );
+    expect(visualConfigSchema.safeParse({ ...c, creditsPerImage: '1.001' }).success).toBe(false);
+    expect(visualConfigSchema.safeParse({ ...c, creditsPerImage: '-1' }).success).toBe(false);
+    expect(
+      visualConfigSchema.safeParse({ ...c, allowBatch: true, referenceMode: 'compose' }).success,
+    ).toBe(false);
+    expect(
+      visualConfigSchema.safeParse({ ...c, options: [c.options[0], c.options[0]] }).success,
+    ).toBe(false);
+  });
   it('新版本使用基准与本轮指令，不假定遮罩编辑', () => {
     const prompt = compileVisualPrompt(
       'room',
@@ -77,11 +108,15 @@ describe('酒店场景模板编译', () => {
     expect(prompt).toContain('本轮调整要求：光线更柔和');
     expect(prompt).not.toContain('遮罩');
   });
-  it('默认风格必须属于选项，拒绝重复风格、额外费用参数与重复素材', () => {
-    expect(visualConfigSchema.safeParse({ ...config, defaultStyle: '不存在' }).success).toBe(false);
+  it('不再需要风格配置，拒绝费用注入与重复素材', () => {
     expect(
-      visualConfigSchema.safeParse({ ...config, styles: ['自然通透', '自然通透'] }).success,
-    ).toBe(false);
+      visualConfigSchema.safeParse({
+        name: '卡片',
+        description: '功能介绍',
+        prompt: '后台提示词',
+        defaultModelId: null,
+      }).success,
+    ).toBe(true);
     expect(visualFormSchema.safeParse({ ...form, maxCredits: '1' }).success).toBe(false);
     expect(
       visualFormSchema.safeParse({

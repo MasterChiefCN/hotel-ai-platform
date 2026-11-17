@@ -5,6 +5,8 @@ import { Prisma, type VisualTemplate, type VisualTemplateVersion } from '@prisma
 import { z } from 'zod';
 import { GenerationEngine, type GenerationExtension } from '../../generation/src/engine';
 import { BillingError } from '../../billing/src/calendar';
+import { creditAmountSchema } from '../../contracts/src/credit-schemas';
+import { creditsString, parseCredits } from '../../contracts/src/credits';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
 import {
@@ -18,12 +20,15 @@ import {
   type VisualCreationPage,
   type VisualCreationView,
   type VisualForm,
+  type VisualFreePricing,
   type VisualSavedCard,
   type VisualTemplateView,
 } from '../../contracts/src/visual-factory';
 import { coverKey, prepareCardCover } from './covers';
 import {
   compileVisualPrompt,
+  visualMaterialIds,
+  validTablewareReference,
   retiredVisualTemplateKeys,
   visualConfigSchema,
   visualFormSchema,
@@ -39,7 +44,7 @@ function read<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!q.success) fail('创作参数无效，请检查输入');
   return q.data;
 }
-function templateView(
+export function templateView(
   t: VisualTemplate,
   v: VisualTemplateVersion,
   covers?: Record<VisualCoverSlot, string | null>,
@@ -48,9 +53,11 @@ function templateView(
   const config = {
     name: c.name,
     description: c.description,
-    styles: c.styles,
-    defaultStyle: c.defaultStyle,
+    allowBatch: c.allowBatch,
+    creditsPerImage: c.creditsPerImage,
+    options: c.options.map(({ id, label }) => ({ id, label })),
     defaultModelId: null,
+    referenceMode: c.referenceMode,
   };
   const scene = sceneSchema.parse(t.scene);
   return {
@@ -72,6 +79,51 @@ export class VisualFactory {
   get db() {
     return this.engine.db;
   }
+  private currentFreePrice(db: Pick<Prisma.TransactionClient, 'visualFreePriceVersion'> = this.db) {
+    return db.visualFreePriceVersion.findFirst({ orderBy: { version: 'desc' } });
+  }
+  async adminFreePrice(): Promise<VisualFreePricing> {
+    const price = await this.currentFreePrice();
+    const generation = price ? null : await this.engine.capabilities('image-generation');
+    return {
+      revision: price?.version ?? 0,
+      versionId: price?.id ?? null,
+      creditsPerImage: price
+        ? creditsString(price.amount)
+        : generation?.rates.kind === 'image-generation'
+          ? generation.rates.creditsPerImage
+          : null,
+    };
+  }
+  async adminSetFreePrice(userId: string, sessionId: string, body: unknown) {
+    const q = read(
+      z.object({ revision: z.number().int().min(0), creditsPerImage: creditAmountSchema }).strict(),
+      body,
+    );
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      // Reuse the neutral template's lock without changing its version, prompt or assistant consumers.
+      const lock = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM "VisualTemplate" WHERE key='free-general' FOR UPDATE`;
+      if (!lock.length) fail('自由创作模板不存在', 409);
+      const old = await this.currentFreePrice(tx);
+      if ((old?.version ?? 0) !== q.revision) fail('自由创作价格已更新，请刷新后重试', 409);
+      const price = await tx.visualFreePriceVersion.create({
+        data: { version: q.revision + 1, amount: parseCredits(q.creditsPerImage) },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'visual.free-price.updated',
+          targetType: 'VisualFreePriceVersion',
+          targetId: price.id,
+          detail: { revision: price.version, creditsPerImage: q.creditsPerImage },
+        },
+      });
+    });
+    return this.adminFreePrice();
+  }
   private encode(id: string, form: VisualForm) {
     return encryptSecret(
       JSON.stringify(form),
@@ -80,11 +132,13 @@ export class VisualFactory {
     );
   }
   private decode(id: string, value: string): VisualForm {
-    return visualFormSchema.parse(
+    const form = visualFormSchema.parse(
       JSON.parse(
         decryptSecret(value, this.engine.env.CHANNEL_ENCRYPTION_KEY, 'visual-form:' + id + ':v1'),
       ),
     );
+    delete form.style;
+    return form;
   }
   async catalog(): Promise<VisualCatalog> {
     const rows = await this.db.visualTemplate.findMany({
@@ -96,10 +150,22 @@ export class VisualFactory {
       include: { currentVersion: true },
       orderBy: [{ sort: 'asc' }, { key: 'asc' }],
     });
-    const cover = await this.coverSigner(rows);
+    const [cover, freePrice, generation] = await Promise.all([
+      this.coverSigner(rows),
+      this.currentFreePrice(),
+      this.engine.capabilities('image-generation'),
+    ]);
     return {
-      templates: rows.map((t) => templateView(t, t.currentVersion!, cover(t))),
-      generation: await this.engine.capabilities('image-generation'),
+      templates: rows.map((t) => ({
+        ...templateView(t, t.currentVersion!, cover(t)),
+        ...(t.scene === 'free'
+          ? {
+              freePriceVersionId: freePrice?.id ?? null,
+              creditsPerImage: freePrice ? creditsString(freePrice.amount) : undefined,
+            }
+          : {}),
+      })),
+      generation,
     };
   }
   /** 卡面图挂在头行、不进版本，所以每次读列表现签；一批卡片只取一次存储配置，返回按行取地址的函数。 */
@@ -304,6 +370,13 @@ export class VisualFactory {
       context: { facts: string; preferences: string[] };
       referenceGuidance?: string;
     },
+    batchItem?: {
+      id: string;
+      batchId: string;
+      modelId: string;
+      creditsPerImage: string;
+      policy: import('../../contracts/src/generation-limits').GenerationPolicy;
+    },
   ) {
     const q = read(visualSubmitSchema, body);
     const legacyForm = { ...q.form };
@@ -316,11 +389,25 @@ export class VisualFactory {
     if (!version) fail('创作模板不存在', 404);
     const config = visualConfigSchema.parse(version.config);
     const scene = sceneSchema.parse(version.template.scene);
-    if (!config.styles.includes(q.form.style)) fail('所选风格不属于此模板');
+    if (!validTablewareReference(config, q.form))
+      fail('餐具参考图仅可用于更换餐具，且不能与菜品原图相同');
+    if (config.referenceMode === 'tableware' && q.form.materialIds.length !== 1)
+      fail('请选择一张菜品原图，多张菜品请使用批量修图');
+    const freePrice = scene === 'free' && !agentExtension ? await this.currentFreePrice() : null;
+    if (q.form.selectedOptionIds.some((id) => !config.options.some((o) => o.id === id)))
+      fail('可选要求已变化，请刷新后重新选择', 409);
     const minimum = visualReferenceMinimum(scene, config);
     if (!q.parentId && q.form.materialIds.length < minimum)
       fail(minimum === 2 ? '此用途至少需要两张参考图片' : '此用途至少需要一张参考图片');
-    if (!q.parentId && !minimum && !q.form.description) fail('请填写创作主题或描述');
+    if (!q.parentId && (scene === 'free' || scene === 'promo') && !q.form.description)
+      fail('请填写创作主题或描述');
+    if (
+      !q.parentId &&
+      scene !== 'free' &&
+      config.referenceMode !== 'compose' &&
+      q.form.materialIds.length > 1
+    )
+      fail('请使用批量修图入口逐张处理图片');
     if (q.parentId && !q.form.instruction) fail('请填写本轮调整要求');
     // Only the assistant's internal tool call can supply its memory context.
     // Standalone HTTP submissions use the explicit form and template alone.
@@ -342,6 +429,7 @@ export class VisualFactory {
         .update(
           JSON.stringify({
             ...form,
+            selectedOptionIds: form.selectedOptionIds?.length ? form.selectedOptionIds : undefined,
             parentId: q.parentId ?? null,
             creationId: creationId ?? null,
           }),
@@ -356,7 +444,7 @@ export class VisualFactory {
         kind: 'image-generation',
         modelId: legacyForm.modelId,
         prompt,
-        materialIds: q.form.materialIds,
+        materialIds: visualMaterialIds(q.form),
         size: q.form.size,
         quality: 'auto',
         maxOutputTokens: 1024,
@@ -365,13 +453,32 @@ export class VisualFactory {
       false,
       {
         kind: 'image-generation',
-        policy: agentExtension?.policy,
-        modelId: agentExtension?.modelId,
+        policy: batchItem?.policy ?? agentExtension?.policy,
+        modelId: batchItem?.modelId ?? agentExtension?.modelId,
+        imagePrice:
+          scene === 'free'
+            ? freePrice
+              ? {
+                  creditsPerImage: creditsString(freePrice.amount),
+                  templateVersionId: version.id,
+                  freePriceVersionId: freePrice.id,
+                }
+              : undefined
+            : (batchItem?.creditsPerImage ?? config.creditsPerImage) === undefined
+              ? undefined
+              : {
+                  creditsPerImage: batchItem?.creditsPerImage ?? config.creditsPerImage!,
+                  templateVersionId: version.id,
+                },
         fingerprint,
         legacyFingerprint: fingerprintOf(legacyForm),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
-          const limits = (agentExtension?.policy ?? (await generationPolicy(tx))).limits;
+          const limits = (
+            batchItem?.policy ??
+            agentExtension?.policy ??
+            (await generationPolicy(tx))
+          ).limits;
           checkContent(
             [q.form.description, q.form.headline, q.form.copy],
             limits.imageDescriptionChars,
@@ -384,10 +491,42 @@ export class VisualFactory {
           const head = await tx.visualTemplate.findUniqueOrThrow({
             where: { id: version.templateId },
           });
+          if (scene === 'free' && !agentExtension) {
+            const current = await this.currentFreePrice(tx);
+            if (
+              (current?.id ?? null) !== (freePrice?.id ?? null) ||
+              (q.form.freePriceVersionId !== undefined &&
+                q.form.freePriceVersionId !== (freePrice?.id ?? null))
+            )
+              fail('自由创作价格已更新，请刷新后重新提交', 409);
+          }
+          if (batchItem) {
+            const item = await tx.visualBatchItem.findFirst({
+              where: {
+                id: batchItem.id,
+                batchId: batchItem.batchId,
+                userId,
+                creationId: null,
+                error: null,
+              },
+              include: { batch: true },
+            });
+            if (
+              !item ||
+              item.batch.templateVersionId !== version.id ||
+              item.materialId !== q.form.materialIds[0] ||
+              item.batch.tablewareMaterialId !== (q.form.tablewareMaterialId ?? null)
+            )
+              fail('批量任务已变化', 409);
+            const account = await tx.creditAccount.findUniqueOrThrow({ where: { userId } });
+            if (account.creditEpoch !== item.batch.creditEpoch)
+              fail('订阅已升级，请重新提交剩余图片', 409);
+          }
           if (
-            retiredVisualTemplateKeys.includes(head.key) ||
-            !head.enabled ||
-            head.currentVersionId !== version.id
+            !batchItem &&
+            (retiredVisualTemplateKeys.includes(head.key) ||
+              !head.enabled ||
+              head.currentVersionId !== version.id)
           )
             fail('模板已更新或停用，请刷新并重新选择', 409);
           if (creationId && q.parentId) {
@@ -421,7 +560,7 @@ export class VisualFactory {
                 title: config.name + '创作 ' + new Date().toISOString().slice(0, 10),
               },
             });
-          else
+          if (creationId)
             await tx.visualCreation.update({
               where: { id: workId },
               data: { updatedAt: new Date() },
@@ -438,6 +577,11 @@ export class VisualFactory {
               encryptedForm: this.encode(revisionId, q.form),
             },
           });
+          if (batchItem)
+            await tx.visualBatchItem.update({
+              where: { id: batchItem.id },
+              data: { creationId: workId },
+            });
           await agentExtension?.attach(tx, requestId);
         },
       },
@@ -503,6 +647,7 @@ export class VisualFactory {
         templateVersion: { include: { template: { include: { currentVersion: true } } } },
       },
     });
+    const freePrice = await this.currentFreePrice();
     return rows.map((row) => {
       const template = row.templateVersion.template;
       const form = visualSavedFormSchema.parse(
@@ -514,8 +659,8 @@ export class VisualFactory {
           ),
         ),
       );
+      delete form.style;
       const live = template.currentVersion;
-      const config = live ? visualConfigSchema.parse(live.config) : null;
       return {
         id: row.id,
         name: row.name,
@@ -525,7 +670,7 @@ export class VisualFactory {
         form: {
           ...form,
           templateVersionId: live?.id ?? form.templateVersionId,
-          style: config && !config.styles.includes(form.style) ? config.defaultStyle : form.style,
+          freePriceVersionId: freePrice?.id ?? null,
           materialIds: [],
           instruction: '',
         },
@@ -541,6 +686,8 @@ export class VisualFactory {
     if (!q.form.description.trim()) fail('请填写创作描述');
     const id = randomUUID();
     delete q.form.modelId;
+    delete q.form.freePriceVersionId;
+    delete q.form.tablewareMaterialId;
     const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
     const encryptedForm = encryptSecret(
       JSON.stringify(form),
@@ -561,8 +708,6 @@ export class VisualFactory {
       });
       if (!version || version.template.scene !== 'free' || !version.template.enabled)
         fail('请选择可用的自由创作模板', 409);
-      if (!visualConfigSchema.parse(version.config).styles.includes(form.style))
-        fail('所选风格不属于此模板');
       await tx.visualSavedCard.create({
         data: { id, userId, templateVersionId: version.id, name: q.name, encryptedForm },
       });
@@ -585,6 +730,8 @@ export class VisualFactory {
     );
     if (!q.form.description.trim()) fail('请填写创作描述');
     delete q.form.modelId;
+    delete q.form.freePriceVersionId;
+    delete q.form.tablewareMaterialId;
     const form = { ...q.form, materialIds: [], instruction: '', headline: '', copy: '' };
     const encryptedForm = encryptSecret(
       JSON.stringify(form),
@@ -616,8 +763,6 @@ export class VisualFactory {
         !version.template.enabled
       )
         fail('请选择可用的自由创作模板', 409);
-      if (!visualConfigSchema.parse(version.config).styles.includes(form.style))
-        fail('所选风格不属于此模板');
       await tx.visualSavedCard.update({
         where: { id: row.id },
         data: { encryptedForm, revision: { increment: 1 } },
@@ -668,6 +813,7 @@ export class VisualFactory {
       await this.engine.authorize(tx, userId, sessionId, true);
       const existing = await tx.visualTemplate.findUnique({ where: { id: q.id } });
       if (existing) fail('卡片已创建，请刷新列表', 409);
+      if (q.config.referenceMode === 'tableware') fail('双上传仅用于更换盘子餐具卡片');
       const last = await tx.visualTemplate.findFirst({
         where: { scene: q.scene },
         orderBy: { sort: 'desc' },
@@ -713,13 +859,13 @@ export class VisualFactory {
       enabled: t.enabled,
       sort: t.sort,
       revision: t.revision,
-      draft: t.draft ? visualConfigSchema.parse(t.draft) : null,
+      draft: t.draft ? adminConfig(t.draft) : null,
       currentVersionId: t.currentVersionId,
       covers: cover(t),
       versions: t.versions.map((v) => ({
         id: v.id,
         version: v.version,
-        config: visualConfigSchema.parse(v.config),
+        config: adminConfig(v.config),
         createdAt: v.createdAt.toISOString(),
       })),
     }));
@@ -753,10 +899,12 @@ export class VisualFactory {
           fail('模板不存在', 404);
         if (head.revision !== q.revision) fail('模板已变化，请刷新', 409);
         const validateGlobal = async (value: unknown) => {
+          const config = visualConfigSchema.parse(value);
+          if ((config.referenceMode === 'tableware') !== (head.key === 'food-plate'))
+            fail('双上传仅用于更换盘子餐具卡片，其他卡片请选择普通参考图方式');
           const selected = await globalModels(tx);
           if (!selected.imageModelId) return;
           const model = (await this.engine.models(tx)).find((m) => m.id === selected.imageModelId);
-          const config = visualConfigSchema.parse(value);
           if (
             !model ||
             model.maxReferenceImages < visualReferenceMinimum(sceneSchema.parse(head.scene), config)
@@ -764,6 +912,11 @@ export class VisualFactory {
             fail('全平台图片模型不可用或参考图上限不足，请先调整全平台配置', 409);
         };
         if (action === 'draft' && 'config' in q) {
+          if (
+            (visualConfigSchema.parse(q.config).referenceMode === 'tableware') !==
+            (head.key === 'food-plate')
+          )
+            fail('双上传仅用于更换盘子餐具卡片，其他卡片请选择普通参考图方式');
           checkChars(
             visualConfigSchema.parse(q.config).prompt,
             (await generationPolicy(tx)).limits.templatePromptChars,
@@ -966,7 +1119,6 @@ export class VisualFactory {
         {
           templateVersionId: '',
           modelId: '',
-          style: q.config.defaultStyle,
           description: '示例创作要求',
           headline: '',
           copy: '',
@@ -978,4 +1130,11 @@ export class VisualFactory {
       ),
     };
   }
+}
+
+function adminConfig(value: unknown) {
+  const config = visualConfigSchema.parse(value);
+  delete config.styles;
+  delete config.defaultStyle;
+  return config;
 }

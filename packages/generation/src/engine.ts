@@ -14,6 +14,7 @@ import { BillingError } from '../../billing/src/calendar';
 import { decryptSecret, encryptSecret } from '../../security/src';
 import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
 import { StorageManager } from '../../storage/src/manager';
+import { creditAmountSchema } from '../../contracts/src/credit-schemas';
 import { creditRatesSchema } from '../../contracts/src/prices';
 import type {
   GenerationModel,
@@ -55,6 +56,7 @@ type Tx = Prisma.TransactionClient;
 export interface GenerationExtension {
   kind: 'text' | 'image-generation';
   modelId?: string; // Trusted internal AgentRun snapshot only. Never accepted as an HTTP hook.
+  imagePrice?: { creditsPerImage: string; templateVersionId: string; freePriceVersionId?: string };
   fingerprint: string;
   legacyFingerprint?: string;
   policy?: GenerationPolicy;
@@ -401,7 +403,15 @@ export class GenerationEngine {
             409,
           );
         input.modelId = modelId;
-        const { model, price, route, rates } = await this.model(tx, modelId);
+        const { model, price, route, rates: modelRates } = await this.model(tx, modelId);
+        const rates =
+          extension?.imagePrice && model.kind === 'image-generation'
+            ? {
+                schemaVersion: 2 as const,
+                kind: 'image-generation' as const,
+                creditsPerImage: creditAmountSchema.parse(extension.imagePrice.creditsPerImage),
+              }
+            : modelRates;
         if (!isFree(rates, input)) await this.available(tx, userId, now);
         if (extension && model.kind !== extension.kind) invalid('创作服务与当前用途不匹配');
         this.referenceCapability(route.providerModel, input);
@@ -445,7 +455,18 @@ export class GenerationEngine {
               protocol: route.providerModel.protocol,
               configurationVersion: route.providerModel.provider.configurationVersion,
               priceVersionId: price.id,
-              creditRates: price.creditRates,
+              creditRates: extension?.imagePrice ? rates : price.creditRates,
+              ...(extension?.imagePrice
+                ? {
+                    priceSource: extension.imagePrice.freePriceVersionId
+                      ? 'visual-free'
+                      : 'visual-template',
+                    templateVersionId: extension.imagePrice.templateVersionId,
+                    ...(extension.imagePrice.freePriceVersionId
+                      ? { freePriceVersionId: extension.imagePrice.freePriceVersionId }
+                      : {}),
+                  }
+                : {}),
               providerCost: null,
               imageInput: route.providerModel.imageInput,
               maxReferenceImages: route.providerModel.maxReferenceImages,
@@ -571,9 +592,27 @@ export class GenerationEngine {
   ) {
     const source = await this.db.aiRequest.findFirst({
       where: { id: sourceId, userId, status: 'FAILED' },
+      include: { attempts: { take: 1 } },
     });
     if (!source?.encryptedInput) invalid('只有已失败的请求可以重试', 409);
     const input = JSON.parse(this.decrypt(sourceId, source.encryptedInput, 'input')) as Input;
+    const snapshot = source.attempts[0]?.routeSnapshot as Record<string, Prisma.JsonValue> | null;
+    const lockedRates =
+      snapshot && ['visual-template', 'visual-free'].includes(String(snapshot.priceSource))
+        ? creditRatesSchema.parse(snapshot.creditRates)
+        : null;
+    const imagePrice =
+      lockedRates?.kind === 'image-generation' &&
+      lockedRates.schemaVersion === 2 &&
+      typeof snapshot?.templateVersionId === 'string'
+        ? {
+            creditsPerImage: lockedRates.creditsPerImage,
+            templateVersionId: snapshot.templateVersionId,
+            ...(typeof snapshot.freePriceVersionId === 'string'
+              ? { freePriceVersionId: snapshot.freePriceVersionId }
+              : {}),
+          }
+        : undefined;
     return this.create(
       userId,
       sessionId,
@@ -587,7 +626,11 @@ export class GenerationEngine {
         idempotencyKey,
       },
       false,
-      { ...extension, fingerprint: extension.fingerprint + ':retry:' + sourceId },
+      {
+        ...extension,
+        imagePrice: extension.imagePrice ?? imagePrice,
+        fingerprint: extension.fingerprint + ':retry:' + sourceId,
+      },
     );
   }
   async history(userId: string, page: number) {
@@ -709,10 +752,7 @@ export class GenerationEngine {
             ))
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);
-        if (
-          !reservation &&
-          !isFree(creditRatesSchema.parse(original.priceVersion.creditRates), input)
-        )
+        if (!reservation && !isFree(lockedCreditRates(original), input))
           await this.available(tx, original.userId, original.createdAt, original.creditEpoch);
         if (
           original.priceVersion.creditRates &&
@@ -753,7 +793,7 @@ export class GenerationEngine {
           `provider:${p.id}:api-key:v1`,
         ),
       };
-      const rates = creditRatesSchema.parse(original.priceVersion.creditRates);
+      const rates = lockedCreditRates(original);
       const snapshot = attempt.routeSnapshot as Record<string, Prisma.JsonValue>;
       // 新任务锁定最终像素值；旧任务继续使用原参数和旧价格。
       const size = typeof snapshot.size === 'string' ? snapshot.size : input.size;
@@ -993,7 +1033,7 @@ export class GenerationEngine {
         try {
           const output = await this.materials.recoverGeneration(original.userId, id);
           if (output) {
-            const rates = creditRatesSchema.parse(original.priceVersion.creditRates);
+            const rates = lockedCreditRates(original);
             if (rates.kind !== 'image-generation')
               throw new Error('INVALID_IMAGE_PRICE', { cause: error });
             await this.finish(id, {
@@ -1158,7 +1198,7 @@ export class GenerationEngine {
               usageSource: result.usage || result.imageCount ? 'upstream' : 'unknown',
               priceSnapshot: {
                 priceVersionId: current.priceVersionId,
-                creditRates: current.priceVersion.creditRates,
+                creditRates: lockedCreditSnapshot(current),
                 route: a.routeSnapshot,
                 providerCost: null,
               },
@@ -1409,4 +1449,19 @@ function imageType(bytes: Buffer) {
   )
     return { extension: 'webp', contentType: 'image/webp' };
   throw new UpstreamError('INVALID_IMAGE');
+}
+
+// Route snapshots are immutable. Historical and other product requests retain model pricing.
+function lockedCreditSnapshot(request: {
+  priceVersion: { creditRates: Prisma.JsonValue };
+  attempts: { routeSnapshot: Prisma.JsonValue }[];
+}) {
+  const snapshot = request.attempts[0]?.routeSnapshot as Record<string, Prisma.JsonValue> | null;
+  return snapshot?.priceSource === 'visual-template' || snapshot?.priceSource === 'visual-free'
+    ? snapshot.creditRates!
+    : request.priceVersion.creditRates;
+}
+
+function lockedCreditRates(request: Parameters<typeof lockedCreditSnapshot>[0]) {
+  return creditRatesSchema.parse(lockedCreditSnapshot(request));
 }

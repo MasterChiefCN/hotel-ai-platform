@@ -2389,9 +2389,8 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await subscriber.locator('.vf-category-tabs').getByRole('button', { name: '客房' }).click();
     await expect(subscriber.locator('.vf-scene-card')).toHaveCount(3);
     await subscriber.getByRole('button', { name: /白天补光/ }).click();
-    await expect(subscriber.getByLabel('补充要求')).toHaveValue(
-      '窗外过曝、室内发暗，把采光调均匀，家具布局不动',
-    );
+    await expect(subscriber.getByLabel('补充要求')).toHaveCount(0);
+    await expect(subscriber.getByLabel('画面风格')).toHaveCount(0);
     await expect(subscriber.getByRole('button', { name: /生成图片/ })).toBeDisabled();
     const png = await sharp({
       create: { width: 32, height: 64, channels: 3, background: '#2463cc' },
@@ -2410,7 +2409,6 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
         ).toBeVisible();
       },
     );
-    await subscriber.getByLabel('补充要求').fill('保留布局，改善自然采光');
     await expect(subscriber.getByRole('button', { name: '自动', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -2480,16 +2478,12 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     });
     await subscriber.getByRole('button', { name: /^初版/ }).click();
     await expect(subscriber.getByLabel('本次调整要求', { exact: true })).toHaveCount(0);
-    const originalDescription = await subscriber
-      .getByLabel('补充要求', { exact: true })
-      .inputValue();
+    await expect(subscriber.getByLabel('补充要求', { exact: true })).toHaveCount(0);
     await subscriber.getByRole('button', { name: /^第 2 版/ }).click();
     await expect(subscriber.getByLabel('本次调整要求', { exact: true })).toHaveValue(
       '光线更柔和，其他保持不变',
     );
-    await expect(subscriber.getByLabel('基础创作描述', { exact: true })).toHaveValue(
-      originalDescription,
-    );
+    await expect(subscriber.getByLabel('基础创作描述', { exact: true })).toHaveCount(0);
     await expect(
       subscriber.getByRole('button', { name: '使用此设置新建', exact: true }),
     ).toHaveCount(0);
@@ -2498,9 +2492,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       '光线更柔和，其他保持不变',
     );
     await subscriber.getByRole('button', { name: /^初版/ }).click();
-    await expect(subscriber.getByLabel('补充要求', { exact: true })).toHaveValue(
-      originalDescription,
-    );
+    await expect(subscriber.getByLabel('补充要求', { exact: true })).toHaveCount(0);
     await result.getByRole('button', { name: /继续调整/ }).click();
     await subscriber.getByLabel('调整要求').fill('保留自然光，提高清晰度');
     await subscriber.getByRole('button', { name: /生成新版本/ }).click();
@@ -2700,6 +2692,72 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     );
     await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
     expect(retiredRequests).toEqual([]);
+    // Batch editing is independent per source, survives reload and uses the administrator's card price.
+    const templates = await (
+      await readApi(page.request, admin + '/api/v1/admin/visual-factory/templates')
+    ).json();
+    let card = templates.find((t: { key: string }) => t.key === 'room-daylight');
+    const optionId = crypto.randomUUID();
+    const config = {
+      ...card.versions.find((v: { id: string }) => v.id === card.currentVersionId).config,
+      creditsPerImage: '2.15',
+      allowBatch: true,
+      options: [{ id: optionId, label: '移除车辆', prompt: '移除车辆并自然补全地面' }],
+    };
+    card = (
+      await write(page, admin, '/admin/visual-factory/templates/' + card.id + '/versions', {
+        revision: card.revision,
+        config,
+      })
+    ).find((t: { id: string }) => t.id === card.id);
+    await write(page, admin, '/admin/visual-factory/templates/' + card.id + '/publish', {
+      revision: card.revision,
+    });
+    await subscriber.setViewportSize({ width: 1440, height: 1000 });
+    await subscriber.goto(web + '/dashboard/visual-factory?template=room-daylight');
+    const option = subscriber.getByRole('switch', { name: '移除车辆', exact: true });
+    await expect(option).toHaveAttribute('aria-checked', 'false');
+    await option.click();
+    await subscriber.getByLabel('上传参考图', { exact: true }).setInputFiles(
+      Array.from({ length: 4 }, (_, i) => ({
+        name: 'batch-' + i + '.png',
+        mimeType: 'image/png',
+        buffer: png,
+      })),
+    );
+    await expect(subscriber.getByRole('img', { name: /^参考图 [1-4]$/ })).toHaveCount(4);
+    const submit = subscriber.getByRole('button', { name: '批量修图（4张）', exact: true });
+    await expect(submit).toBeEnabled();
+    await expect(subscriber.getByText(/预计 8.60 积分/)).toBeVisible();
+    await submit.click();
+    await expect(subscriber).toHaveURL(/batch=/);
+    const batchUrl = subscriber.url();
+    await subscriber.reload();
+    await expect(subscriber.getByRole('status').filter({ hasText: /成功 4 张/ })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(subscriber.locator('.vf-batch-item')).toHaveCount(4);
+    await expect(
+      subscriber.getByRole('status').filter({ hasText: /已结算 8.60 积分/ }),
+    ).toBeVisible();
+    for (const width of [390, 1440]) {
+      await subscriber.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await subscriber.screenshot({
+        path: testInfo.outputPath('batch-results-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    await subscriber.getByRole('button', { name: '返回创作记录' }).click();
+    await subscriber
+      .getByRole('region', { name: '批量修图记录' })
+      .getByRole('button')
+      .first()
+      .click();
+    await expect(subscriber).toHaveURL(batchUrl);
+    await expect(subscriber.locator('.vf-batch-item')).toHaveCount(4);
   } finally {
     await context.close();
   }

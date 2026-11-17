@@ -125,7 +125,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       kind: 'image-generation',
       priceVersionId: randomUUID(),
       rates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '1.00' },
-      maxReferenceImages: 0,
+      maxReferenceImages: 2,
       imageSizes: ['1024x1024', '1824x1024'],
       defaultImageSize: 'auto',
     }));
@@ -211,7 +211,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(modal).toBeVisible({ timeout: 10000 });
     await modal.getByLabel('板块', { exact: true }).fill('会议室');
     await modal.getByLabel('卡片名称', { exact: true }).fill('浏览器新建动作');
-    await modal.getByLabel('预填描述', { exact: true }).fill('调整会议室桌面光线');
+    await modal.getByLabel('卡片功能描述', { exact: true }).fill('调整会议室桌面光线');
     await modal
       .getByLabel('卡片提示词', { exact: true })
       .fill('只调整会议室桌面光线，其他设施保持原样。');
@@ -247,6 +247,20 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await manager.getByRole('button', { name: '上移', exact: true }).click();
     await expect(meetingCards).toHaveText(['桌面清空', '白天换夜景', '浏览器新建动作']);
     await draftCard.click();
+    await expect(imagePanel.getByLabel('默认风格')).toHaveCount(0);
+    await manager.getByLabel('参考图使用方式', { exact: true }).focus();
+    await manager.getByLabel('参考图使用方式', { exact: true }).press('ArrowDown');
+    await expect(manager.getByRole('option', { name: /餐具/ })).toHaveCount(0);
+    await manager.keyboard.press('Escape');
+    await manager.getByLabel('单张积分价格', { exact: true }).fill('1.25');
+    await manager.getByRole('switch', { name: '允许批量修图', exact: true }).click();
+    await manager.getByRole('button', { name: '添加可选要求', exact: true }).click();
+    await manager.getByLabel('按钮名称', { exact: true }).fill('移除车辆');
+    await manager.getByLabel('选是时的提示词', { exact: true }).fill('移除车辆，保留地面纹理');
+    await manager.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(
+      manager.getByText('草稿已保存，发布后对新创作生效', { exact: true }),
+    ).toBeVisible();
     await manager.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
     await expect(manager.getByText('新版本已发布', { exact: true })).toBeVisible();
     await manager.getByRole('switch', { name: '启用此卡片' }).click();
@@ -273,24 +287,88 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await user.getByRole('button', { name: /白天补光/ }).click();
     await expect(user.getByLabel('图片用途')).toHaveCount(0);
     await expect(user).toHaveURL(/template=room-daylight/);
-    const daylightDescription = await user.getByLabel('补充要求').inputValue();
+    await expect(user.getByLabel('补充要求')).toHaveCount(0);
+    await expect(user.getByLabel('画面风格')).toHaveCount(0);
     await user.reload();
-    await expect(user.getByLabel('补充要求')).toHaveValue(daylightDescription);
+    await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await user.getByRole('button', { name: /返回视图工厂/ }).click();
     await user.getByRole('button', { name: /床品铺平/ }).click();
-    await expect(user.getByLabel('补充要求')).toHaveValue(
-      '床品有褶皱和压痕，铺平整，房间其他细节不动',
-    );
+    await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await expect(user).toHaveURL(/template=room-bedding/);
     await user.reload();
     await expect(user.getByLabel('图片用途')).toHaveCount(0);
-    await expect(user.getByLabel('补充要求')).toHaveValue(
-      '床品有褶皱和压痕，铺平整，房间其他细节不动',
-    );
+    await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await user.screenshot({ path: info.outputPath('card-form-1440.png'), fullPage: true });
     await user.goto(web + '/dashboard/visual-factory?board=room');
     await user.getByRole('button', { name: /浏览器新建动作/ }).click();
-    await expect(user.getByLabel('补充要求')).toHaveValue('调整会议室桌面光线');
+    await expect(user.getByLabel('补充要求')).toHaveCount(0);
+    await expect(user.getByRole('switch', { name: '移除车辆', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    const compactSwitch = user.getByRole('switch', { name: '移除车辆', exact: true });
+    await expect(compactSwitch).toHaveCSS('width', '46px');
+    await expect(compactSwitch).toHaveCSS('height', '26px');
+    await user
+      .getByRole('group', { name: '可选要求', exact: true })
+      .screenshot({ path: info.outputPath('option-switch-off.png') });
+    await user.getByRole('switch', { name: '移除车辆', exact: true }).click();
+    await user
+      .getByRole('group', { name: '可选要求', exact: true })
+      .screenshot({ path: info.outputPath('option-switch-on.png') });
+    await expect(user.getByRole('switch', { name: '移除车辆', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    for (const width of [390, 768, 1440]) {
+      await user.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await user.screenshot({ path: info.outputPath('options-' + width + '.png'), fullPage: true });
+    }
+    await test.step('更换餐具有两个独立上传口，窄屏不溢出，其他卡片不出现餐具入口', async () => {
+      await user.goto(web + '/dashboard/visual-factory?template=food-plate');
+      const dish = user.getByRole('group', { name: /^菜品原图/ });
+      const tableware = user.getByRole('group', {
+        name: /^目标盘子／餐具参考图（选传）/,
+      });
+      await expect(dish).toBeVisible();
+      await expect(tableware).toBeVisible();
+      const image = (color: string) =>
+        sharp({ create: { width: 100, height: 70, channels: 3, background: color } })
+          .png()
+          .toBuffer();
+      // Deliberately upload the target first: roles must not depend on chronological order.
+      await user.getByLabel('上传目标盘子／餐具参考图（选传）', { exact: true }).setInputFiles({
+        name: 'target-tableware.png',
+        mimeType: 'image/png',
+        buffer: await image('#b2c5d3'),
+      });
+      await expect(tableware.getByRole('img')).toHaveCount(1);
+      await user.getByLabel('上传菜品原图', { exact: true }).setInputFiles({
+        name: 'dish-original.png',
+        mimeType: 'image/png',
+        buffer: await image('#d6ae79'),
+      });
+      await expect(dish.getByRole('img')).toHaveCount(1);
+      await expect(tableware.getByRole('img')).toHaveCount(1);
+      for (const width of [1440, 390]) {
+        await user.setViewportSize({ width, height: 1000 });
+        await expect
+          .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .toBe(true);
+        await user.screenshot({
+          path: info.outputPath('tableware-' + width + '.png'),
+          fullPage: true,
+        });
+      }
+      await user.setViewportSize({ width: 1440, height: 1000 });
+      await user.goto(web + '/dashboard/visual-factory?template=food-background');
+      await expect(user.getByRole('group', { name: /^目标盘子／餐具参考图（选传）/ })).toHaveCount(
+        0,
+      );
+    });
     await user.goto(web + '/dashboard/visual-factory?board=free');
     await expect(user.getByRole('heading', { name: '平台卡片', exact: true })).toHaveCount(0);
     await user.getByRole('button', { name: /新建自定义卡片/ }).click();
@@ -337,18 +415,13 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       '修改后的庭院要求，夕阳光线',
     );
     const updateButton = user.getByRole('button', { name: '更新卡片', exact: true });
-    const style = user.getByLabel('画面风格');
+    await expect(user.getByLabel('画面风格')).toHaveCount(0);
     await expect(user.getByLabel('生成模型')).toHaveCount(0);
     await expect(
       user.getByText('图片生成 1.00 积分 / 张，完成后结算。', { exact: true }),
     ).toBeVisible();
     const ratio = user.getByRole('button', { name: /^16:9/ });
     for (const edit of [
-      {
-        name: '风格',
-        change: () => style.selectOption('商业摄影'),
-        verify: () => expect(style).toHaveValue('商业摄影'),
-      },
       {
         name: '比例',
         change: () => ratio.click(),
@@ -417,6 +490,55 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       await expect(user.getByLabel('创作描述', { exact: true })).toHaveValue(
         '再次编辑后的庭院要求',
       );
+    });
+    await test.step('后台统一定价立即同步到已有自由创作卡片', async () => {
+      await choose('筛选板块', '自由创作');
+      await expect(imagePanel.getByLabel('卡片名称', { exact: true })).toHaveCount(0);
+      const price = manager.getByLabel('自由创作单张价格', { exact: true });
+      await price.fill('2.75');
+      await manager.getByRole('button', { name: '保存自由创作价格', exact: true }).click();
+      await expect(
+        manager.getByText('自由创作价格已保存，对新任务生效', { exact: true }),
+      ).toBeVisible();
+      await user.reload();
+      await expect(
+        user.getByText('图片生成 2.75 积分 / 张，完成后结算。', { exact: true }),
+      ).toBeVisible();
+      await manager.reload();
+      await choose('筛选板块', '自由创作');
+      await expect(manager.getByLabel('自由创作单张价格', { exact: true })).toHaveValue('2.75');
+      await manager.getByLabel('自由创作单张价格', { exact: true }).fill('3.25');
+      await manager.getByRole('button', { name: '保存自由创作价格', exact: true }).click();
+      await expect(
+        manager.getByText('自由创作价格已保存，对新任务生效', { exact: true }),
+      ).toBeVisible();
+      await user.reload();
+      await expect(
+        user.getByText('图片生成 3.25 积分 / 张，完成后结算。', { exact: true }),
+      ).toBeVisible();
+      await manager
+        .locator('.ant-card')
+        .filter({ hasText: '自由创作 · 价格设置' })
+        .first()
+        .screenshot({ path: info.outputPath('free-pricing-admin.png') });
+      await manager.evaluate(() => window.scrollTo(0, 0));
+      const sharedLayout = imagePanel.locator('.visual-admin-layout');
+      await expect(sharedLayout.getByLabel('自由创作单张价格', { exact: true })).toBeVisible();
+      await manager.screenshot({
+        path: info.outputPath('free-pricing-layout-1440.png'),
+        fullPage: false,
+      });
+      await manager.setViewportSize({ width: 390, height: 1000 });
+      await expect
+        .poll(() => manager.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await manager.screenshot({
+        path: info.outputPath('free-pricing-layout-390.png'),
+        fullPage: true,
+      });
+      await manager.setViewportSize({ width: 1440, height: 1000 });
+      await user.goto(web + '/dashboard/visual-factory?board=free');
+      await expect(user.getByText(/自由创作统一 3.25 积分/)).toBeVisible();
     });
     await user.goto(web + '/dashboard/visual-factory?board=free');
     await expect(mine).toHaveCount(1);

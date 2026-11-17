@@ -85,7 +85,10 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     ).find((t) => t.id === createdId)!;
     expect(created.enabled).toBe(false);
     expect(created.currentVersionId).toBeNull();
-    expect(created.draft).toEqual(config);
+    const expectedConfig = { ...config };
+    delete expectedConfig.styles;
+    delete expectedConfig.defaultStyle;
+    expect(created.draft).toEqual({ ...expectedConfig, allowBatch: false, options: [] });
     await write(
       admin,
       '/admin/visual-factory/templates/' + createdId,
@@ -315,7 +318,7 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     const cards = (await user.get('/api/v1/visual-factory/cards').expect(200))
       .body as VisualSavedCard[];
     expect(cards[0]!.form.templateVersionId).toBe(fresh.id);
-    expect(cards[0]!.form.style).toBe('新风格');
+    expect(cards[0]!.form.style).toBeUndefined();
     expect(cards[0]!.form.description).toBe(form.description);
     const updated = (await write(
       user,
