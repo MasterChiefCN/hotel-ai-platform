@@ -41,6 +41,8 @@ function fail(message: string, status = 400): never {
 
 /** Only creates ordinary generation requests; delivery, recovery and billing remain in GenerationEngine. */
 export class VisualBatches {
+  private dispatchCursor?: { id: string; createdAt: Date };
+  private dispatchUntil?: { id: string; createdAt: Date };
   constructor(readonly factory: VisualFactory) {}
   get engine() {
     return this.factory.engine;
@@ -248,16 +250,48 @@ export class VisualBatches {
   }
   /** Safe to run in multiple Workers: stable item keys and transactional attachment prevent duplicates. */
   async tick() {
-    // One waiting item per batch per tick gives other users a turn and respects the original three-request cap.
+    const waiting = { items: { some: { creationId: null, error: null } } };
+    // Freeze each scan's end so new batches cannot postpone a return to older pending items.
+    this.dispatchUntil ??=
+      (await this.db.visualBatch.findFirst({
+        where: waiting,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, createdAt: true },
+      })) ?? undefined;
+    if (!this.dispatchUntil) return;
+    const until = this.dispatchUntil;
+    const cursor = this.dispatchCursor;
+    // Advance even past rate-limited batches; each tick still inspects at most thirty.
     const rows = await this.db.visualBatch.findMany({
-      where: { items: { some: { creationId: null, error: null } } },
-      orderBy: { createdAt: 'asc' },
+      where: {
+        ...waiting,
+        AND: [
+          {
+            OR: [
+              { createdAt: { lt: until.createdAt } },
+              { createdAt: until.createdAt, id: { lte: until.id } },
+            ],
+          },
+          ...(cursor
+            ? [
+                {
+                  OR: [
+                    { createdAt: { gt: cursor.createdAt } },
+                    { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 30,
       include: {
         items: { where: { creationId: null, error: null }, orderBy: { position: 'asc' }, take: 1 },
       },
     });
     for (const batch of rows) {
+      this.dispatchCursor = { id: batch.id, createdAt: batch.createdAt };
       const item = batch.items[0]!;
       const snapshot = this.decode(batch.id, batch.encryptedInput);
       try {
@@ -286,6 +320,10 @@ export class VisualBatches {
           data: { error: error.message.slice(0, 200) },
         });
       }
+    }
+    if (rows.length < 30 || rows.at(-1)?.id === until.id) {
+      this.dispatchCursor = undefined;
+      this.dispatchUntil = undefined;
     }
   }
 }

@@ -310,6 +310,7 @@ export default function FactoryPage() {
       setBatchId(q.get('batch')!);
       return;
     }
+    setBatchId('');
     const pick = q.get('template')
       ? c.templates.find((t) => t.key === q.get('template'))
       : undefined;

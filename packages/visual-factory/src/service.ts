@@ -474,7 +474,11 @@ export class VisualFactory {
         legacyFingerprint: fingerprintOf(legacyForm),
         validate: async (tx) => {
           await agentExtension?.validate(tx);
-          const limits = (agentExtension?.policy ?? (await generationPolicy(tx))).limits;
+          const limits = (
+            batchItem?.policy ??
+            agentExtension?.policy ??
+            (await generationPolicy(tx))
+          ).limits;
           checkContent(
             [q.form.description, q.form.headline, q.form.copy],
             limits.imageDescriptionChars,
