@@ -254,11 +254,22 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
   await page.getByRole('option', { name: '二级标题', exact: true }).click();
   await expect(richText.locator('h2')).toHaveText('平台通知已发布。');
   await dialog.getByLabel('文字颜色', { exact: true }).fill('#2563eb');
+  // Keep the initial zoom frame stable long enough to expose clicks before motion completes.
+  const slowLinkModalMotion = await page.addStyleTag({
+    content:
+      '.ant-modal.ant-zoom-appear, .ant-modal.ant-zoom-enter { animation-delay: 200ms !important; animation-duration: 800ms !important; }',
+  });
   await dialog.getByRole('button', { name: '链接', exact: true }).click();
   const linkDialog = page.getByRole('dialog', { name: '设置链接', exact: true });
+  await waitForDialogMotion(linkDialog);
   await linkDialog.getByLabel('链接地址', { exact: true }).fill('https://example.com/announcement');
-  await linkDialog.getByRole('button', { name: '应用链接', exact: true }).click();
+  // A slower pointer release must not land on a button that is still moving.
+  await linkDialog.getByRole('button', { name: '应用链接', exact: true }).click({ delay: 300 });
+  await expect(linkDialog).toBeHidden();
   await expect(richText.locator('a')).toHaveAttribute('href', 'https://example.com/announcement');
+  await slowLinkModalMotion.evaluate((element) => {
+    element.parentNode?.removeChild(element);
+  });
   await richText.press('End');
   await richText.press('Enter');
   const systemPng = await sharp({

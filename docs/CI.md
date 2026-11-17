@@ -4,6 +4,8 @@
 
 ## verify
 
+2026-11-17 的 [main CI 43998001812](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43998001812/job/133754737854) 在系统公告设置链接处失败。Trace 显示点击“应用链接”时弹窗仍带 `ant-zoom-appear-active`，按钮仅约18×8像素；点击后链接弹窗仍打开，正文未生成链接，后续18项串行用例未执行。公告用例复用 `waitForDialogMotion`，等待缩放入场完成后再填写和应用链接，并校验弹窗关闭及真实链接。回归延长入场起始延迟和动画，并保留300ms按下至释放间隔，修复前复现相同链接断言失败；不增加断言超时或重试，不修改产品编辑器。
+
 2026-11-14 的 [main CI 43535369400](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43535369400/job/132262946840) 在视图工厂用例的注册步骤失败：Trace 中注册 POST 尚未收到响应，页面仍显示“处理中…”，测试已耗尽默认 5 秒的标题可见性断言。注册辅助函数改为点击前监听该 POST，等待并校验真实 201 响应后，再检查控制台标题；HTTP 错误直接显示响应正文。首次账号浏览器回归在真实注册响应返回后额外保留 5.5 秒，验证处理中状态、单次提交及最终登录；旧辅助函数在相同场景稳定复现超时。保留原有断言超时、用例超时和重试配置，不重发注册请求。
 
 2026-11-12 的 [main CI 43187512587](https://github.com/MasterChiefCN/hotel-ai-platform/actions/runs/43187512587/job/131078296726) 中，酒店资料浏览器用例首次失败、重试通过，汇总为 `1 flaky`、`29 passed`。已受控复现：`page.route(..., { times: 1 })` 的次数包含 GET；GET 调用 `fallback()` 后临时路由自动移除，与上下文中尚未完成的 `route.fetch()`/`route.fulfill()` 竞争，产生 `Route is already handled!`，随后测试退出引发上下文关闭错误。首次 GET 也可能提前耗尽次数，让实际 PATCH 没有模拟响应丢失。资料用例改为在同一个稳定的上下文路由中，仅对下一次资料 PATCH 完成真实保存后中断响应；增加先发 GET、恰好丢失一次保存响应及页面主动回读恢复的断言。浏览器清理失败时仍关闭隔离服务；不增加重试、等待时间或屏蔽路由异常。
