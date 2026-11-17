@@ -23,6 +23,7 @@ import {
 } from '../identity/security.service';
 import { parse, uuid } from '../validation';
 import { AgentService } from './agent.service';
+import { skillSchema } from '../../../../../packages/contracts/src/agent-capabilities';
 
 const page = (q: unknown) =>
   parse(z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }).strict(), q).page;
@@ -30,6 +31,77 @@ const page = (q: unknown) =>
 @UseGuards(CsrfGuard, SessionGuard)
 export class AgentController {
   constructor(@Inject(AgentService) readonly service: AgentService) {}
+  @Get('experiences') experiences(@Req() req: AuthRequest, @Query() q: unknown) {
+    return this.service.platform.knowledge.list(req.identity.user.id, page(q));
+  }
+  @Post('experiences') async saveExperience(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    const q = parse(
+      z
+        .object({
+          taskId: z.uuid(),
+          sourceMessageId: z.uuid(),
+          title: z.string().trim().min(1).max(100),
+        })
+        .strict(),
+      body,
+    );
+    return this.service.platform.knowledge.save(
+      req.identity.user.id,
+      req.identity.session.id,
+      q.taskId,
+      q.sourceMessageId,
+      q.title,
+    );
+  }
+  @Patch('experiences/:id') async editExperience(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    await this.service.platform.knowledge.edit(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+    return { message: '经验已保存' };
+  }
+  @Delete('experiences/:id') async deleteExperience(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    await this.service.platform.knowledge.edit(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+      true,
+    );
+    return { message: '经验已删除' };
+  }
+  @Get('materials/:id/understanding') understanding(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+  ) {
+    return this.service.platform.knowledge.understanding(req.identity.user.id, uuid(id));
+  }
+  @Patch('materials/:id/understanding') async saveUnderstanding(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.knowledge.setUnderstanding(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Get('catalog') catalog() {
     return this.service.platform.catalog();
   }
@@ -184,6 +256,64 @@ export class AgentController {
 @UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
 export class AdminAgentController {
   constructor(@Inject(AgentService) readonly service: AgentService) {}
+  @Get('skills') skills(@Query() q: unknown) {
+    return this.service.platform.skills.list(page(q));
+  }
+  @Post('skills') async createSkill(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.skills.save(req.identity.user.id, req.identity.session.id, body);
+  }
+  @Post('skills/preview') async previewSkill(@Body() body: unknown) {
+    return this.service.platform.skills.preview(parse(skillSchema, body));
+  }
+  @Post('skills/import-builtins') async importSkills(@Req() req: AuthRequest) {
+    await this.service.limit(req);
+    return this.service.platform.skills.importBuiltins(
+      req.identity.user.id,
+      req.identity.session.id,
+    );
+  }
+  @Patch('skills/:id') async saveSkill(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.skills.save(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+      uuid(id),
+    );
+  }
+  @Post('skills/:id/publish') async publishSkill(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.skills.save(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+      uuid(id),
+      true,
+    );
+  }
+  @Patch('skills/:id/status') async toggleSkill(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    await this.service.platform.skills.toggle(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+    return { message: '技能状态已更新' };
+  }
   @Get('settings') settings() {
     return this.service.platform.admin();
   }

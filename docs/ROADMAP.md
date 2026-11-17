@@ -2,6 +2,10 @@
 
 按阶段完成可验收流程；每阶段更新 STATUS.md，避免同时扩展多个未完成模块。
 
+## Agent能力阶段一、二
+
+已实现管理员Skill草稿/发布版本/启停/复制及预览、候选目录与加载快照、任务计划和结构化交付、运行统计；用户经验检索/原文续读/编辑/删除，素材标签与授权AI识图，OTA分析和免费长图排版复用原业务及计费。迁移为202611170002_agent_capabilities；规则和验收见[Agent能力](AGENT-SKILLS.md)，实际检查结果见STATUS.md。固定30项人工对照任务位于tests/evaluations/agent-scenarios.json，真实付费模型效果评测与外部发布继续单独授权。
+
 ## Phase 0：基础工程（本次）
 
 四应用骨架、AGENTS.md、29 表 Prisma 设计与 SQL 约束、COS 适配器、Compose、CI 和分层测试。验收：安装、类型/代码检查、数据库迁移验证、测试、生产构建和页面冒烟。

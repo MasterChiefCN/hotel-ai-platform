@@ -18,6 +18,8 @@ import { api, messageOf } from '../../../packages/client/src';
 import { agentTools, agentStates, type AgentConfig } from '../../../packages/contracts/src/agent';
 import type { GenerationModel } from '../../../packages/contracts/src/generation';
 import AgentSearchSettings from './agent-search';
+import AgentSkillsAdmin from './agent-skills';
+import { capabilityLabels } from '../../../packages/contracts/src/agent-capabilities';
 type Settings = {
   revision: number;
   draft: AgentConfig;
@@ -26,6 +28,10 @@ type Settings = {
   models: GenerationModel[];
 };
 type Run = {
+  skills: { name: string; version: number }[];
+  deliveryCount: number;
+  completedCount: number;
+  charged: string;
   id: string;
   userId: string;
   taskId: string;
@@ -37,6 +43,7 @@ type Run = {
   createdAt: string;
 };
 const names: Record<string, string> = {
+  ...capabilityLabels,
   read_profile: '读取酒店资料',
   find_materials: '查找本人素材',
   read_creation: '读取创作版本',
@@ -155,12 +162,16 @@ export default function AgentAdmin() {
                       ['maxTools', '每批次工具次数', 1],
                       ['maxImages', '每批次图片次数', 0],
                       ['maxMinutes', '批次调度时限（分钟）', 1],
+                      ['maxSkills', '每批次最多加载技能', 1],
                     ].map(([name, label, min]) => (
                       <Form.Item key={String(name)} name={String(name)} label={label as string}>
                         <InputNumber min={Number(min)} precision={0} />
                       </Form.Item>
                     ))}
                   </div>
+                  <Form.Item name="maxSkillChars" label="每批次技能正文合计字符上限（留空不限制）">
+                    <InputNumber min={1} precision={0} />
+                  </Form.Item>
                   <Space wrap>
                     <Button type="primary" loading={busy} onClick={() => void save()}>
                       保存草稿
@@ -190,6 +201,7 @@ export default function AgentAdmin() {
             ),
           },
           { key: 'search', label: '联网搜索', children: <AgentSearchSettings /> },
+          { key: 'skills', label: '技能管理', children: <AgentSkillsAdmin /> },
           {
             key: 'runs',
             label: '运行记录',
@@ -226,6 +238,16 @@ export default function AgentAdmin() {
                       render: (_, r: Run) => `${r.turnCount} / ${r.toolCount} / ${r.imageCount}`,
                     },
                     { title: '说明', dataIndex: 'errorCode' },
+                    {
+                      title: '技能版本',
+                      render: (_, r: Run) =>
+                        r.skills.map((s) => `${s.name} V${s.version}`).join('、') || '通用能力',
+                    },
+                    {
+                      title: '交付',
+                      render: (_, r: Run) => `${r.completedCount}/${r.deliveryCount}`,
+                    },
+                    { title: '模型积分', dataIndex: 'charged' },
                   ]}
                 />
                 <Space style={{ marginTop: 20 }}>

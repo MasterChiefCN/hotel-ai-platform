@@ -1,5 +1,6 @@
 import type { VisualRevisionView } from './visual-factory';
 import type { AgentMemoryDetails } from './agent-memory';
+import type { TaskPlan, OtaResultLink } from './agent-capabilities';
 
 export const agentTools = [
   'read_profile',
@@ -12,8 +13,22 @@ export const agentTools = [
   'update_preferences',
   'web_search',
   'read_webpage',
+  'search_experiences',
+  'save_experience',
+  'delete_experience',
+  'understand_material',
+  'analyze_ota',
+  'read_ota',
+  'render_ota',
 ] as const;
-export type AgentToolName = (typeof agentTools)[number] | 'propose_action';
+export const agentFrameworkTools = [
+  'load_skill',
+  'update_task_plan',
+  'finish_run',
+  'read_task_message',
+] as const;
+export type AgentToolName =
+  (typeof agentTools)[number] | 'propose_action' | (typeof agentFrameworkTools)[number];
 export interface AgentConfig {
   enabled: boolean;
   plannerModelId: string | null;
@@ -24,6 +39,8 @@ export interface AgentConfig {
   maxTools: number;
   maxImages: number;
   maxMinutes: number;
+  maxSkills?: number;
+  maxSkillChars?: number | null;
 }
 export interface AgentMemoryView extends AgentMemoryDetails {
   facts: string;
@@ -47,6 +64,8 @@ export const agentStates: Record<string, string> = {
   FAILED: '执行失败',
 };
 export interface AgentTaskView {
+  plan?: TaskPlan | null;
+  otaResults?: OtaResultLink[];
   id: string;
   title: string;
   revision: number;

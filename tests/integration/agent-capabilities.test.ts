@@ -1,0 +1,719 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { testApplication, fixturePassword } from '../support/application';
+import { testUpstream, fixturePng } from '../support/upstream';
+import { configureTestModels } from '../support/global-models';
+import { readyMemory } from '../support/agent-memory';
+import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
+import { encryptSecret } from '../../packages/security/src';
+import { defaultConfig } from '../../packages/agent/src/config';
+import { builtinSkills } from '../../packages/agent/src/builtin-skills';
+import { OtaRenderer } from '../../packages/ota/src/renderer';
+import type { AgentTaskView } from '../../packages/contracts/src/agent';
+import type { SkillView } from '../../packages/contracts/src/agent-capabilities';
+
+describe('Agent阶段一、二：技能、计划、经验、素材与OTA', () => {
+  let f: Awaited<ReturnType<typeof testApplication>>,
+    u: Awaited<ReturnType<typeof testUpstream>>,
+    a: AgentService;
+  let admin: ReturnType<typeof request.agent>,
+    user: ReturnType<typeof request.agent>,
+    other: ReturnType<typeof request.agent>;
+  let userId: string, sessionId: string, materialId: string, lastTask: AgentTaskView;
+  async function write(
+    client: typeof user,
+    path: string,
+    body: object = {},
+    method = 'post',
+    status = 201,
+  ) {
+    const token = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+    const call =
+      method === 'patch'
+        ? client.patch('/api/v1' + path)
+        : method === 'delete'
+          ? client.delete('/api/v1' + path)
+          : client.post('/api/v1' + path);
+    return call
+      .set('Origin', 'http://localhost:3000')
+      .set('x-csrf-token', token)
+      .send(body)
+      .expect(status);
+  }
+  async function submit(message: string, materialIds: string[] = [], taskId?: string) {
+    const result = await write(
+      user,
+      taskId ? '/agent/tasks/' + taskId + '/messages' : '/agent/tasks',
+      { idempotencyKey: randomUUID(), message, materialIds, webSearch: false },
+    );
+    return result.body as AgentTaskView;
+  }
+  async function settle(id: string) {
+    for (let i = 0; i < 20; i++) {
+      await a.runner.tick();
+      await a.platform.engine.dispatch((id) => a.platform.engine.execute(id));
+      await new OtaRenderer(a.platform.ota).tick((id) =>
+        new OtaRenderer(a.platform.ota).process(id),
+      );
+      lastTask = await a.platform.detail(userId, id);
+      if (!['QUEUED', 'RUNNING', 'WAITING_TOOL'].includes(lastTask.runs[0]!.status)) break;
+    }
+    return lastTask;
+  }
+  beforeAll(async () => {
+    u = await testUpstream();
+    f = await testApplication({ transport: u.transport });
+    a = f.app.get(AgentService);
+    admin = request.agent(f.app.getHttpServer());
+    user = request.agent(f.app.getHttpServer());
+    other = request.agent(f.app.getHttpServer());
+    await write(admin, '/auth/setup', { username: 'cap_admin', password: fixturePassword });
+    userId = (
+      await write(user, '/auth/register', { username: 'cap_user', password: fixturePassword })
+    ).body.user.id;
+    await write(other, '/auth/register', { username: 'cap_other', password: fixturePassword });
+    sessionId = (await f.database.session.findFirstOrThrow({ where: { userId } })).id;
+    const plan = (
+      await write(admin, '/admin/billing/plans', {
+        code: 'capabilities',
+        name: '能力测试',
+        enabled: true,
+        periodCredits: '100.00',
+        priceMinor: '100',
+      })
+    ).body[0];
+    const order = (
+      await write(user, '/billing/orders', {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptBillingRules: true,
+      })
+    ).body;
+    await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '100',
+      reason: '测试收款',
+    });
+    const providerId = randomUUID();
+    await f.database.provider.create({
+      data: {
+        id: providerId,
+        name: '能力测试上游',
+        baseUrl: 'https://api.example.com/v1',
+        enabled: true,
+        encryptedApiKey: encryptSecret(
+          u.state.key,
+          '1'.repeat(64),
+          'provider:' + providerId + ':api-key:v1',
+        ),
+      },
+    });
+    const pm = await f.database.providerModel.create({
+      data: {
+        providerId,
+        upstreamId: 'cap-text',
+        protocol: 'chat_completions',
+        capabilities: ['text'],
+        enabled: true,
+        imageInput: 'auto',
+        maxReferenceImages: 9,
+      },
+    });
+    await f.database.platformModel.create({
+      data: {
+        slug: 'cap-text',
+        name: '测试文本',
+        kind: 'text',
+        enabled: true,
+        routes: { create: { providerModelId: pm.id, enabled: true } },
+        prices: {
+          create: {
+            version: 1,
+            effectiveAt: new Date(Date.now() - 1000),
+            creditRates: {
+              schemaVersion: 1,
+              kind: 'text',
+              inputPerMillion: '1000',
+              cachedInputPerMillion: '1000',
+              outputPerMillion: '1000',
+            },
+          },
+        },
+      },
+    });
+    const imageProvider = await f.database.providerModel.create({
+      data: {
+        providerId,
+        upstreamId: 'cap-image',
+        protocol: 'images_generations',
+        capabilities: ['image-generation'],
+        enabled: true,
+        maxReferenceImages: 9,
+      },
+    });
+    await f.database.platformModel.create({
+      data: {
+        slug: 'cap-image',
+        name: '测试图片',
+        kind: 'image-generation',
+        enabled: true,
+        routes: { create: { providerModelId: imageProvider.id, enabled: true } },
+        prices: {
+          create: {
+            version: 1,
+            effectiveAt: new Date(Date.now() - 1000),
+            creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5.00' },
+          },
+        },
+      },
+    });
+    await configureTestModels(f.database);
+    await write(admin, '/admin/agent/publish', {
+      revision: 0,
+      config: { ...defaultConfig, enabled: true },
+    });
+    const memory = (await user.get('/api/v1/agent/memory')).body;
+    await write(user, '/agent/memory', readyMemory(memory), 'patch', 200);
+    materialId = (
+      await a.platform.engine.materials.upload(userId, sessionId, Buffer.from(fixturePng, 'base64'))
+    ).id;
+  });
+  afterAll(async () => {
+    await f?.close();
+    await u?.close();
+  });
+
+  it('管理员添加发布技能、校验、并发版本及不可变约束', async () => {
+    await user.get('/api/v1/admin/agent/skills').expect(403);
+    await write(admin, '/admin/agent/skills', { invalid: true }, 'post', 400);
+    const config = {
+      ...builtinSkills[0]!,
+      code: 'custom-hotel',
+      name: '自定义业务',
+      tools: ['find_materials'],
+    };
+    const id = (await write(admin, '/admin/agent/skills', { revision: 0, config })).body.id;
+    await write(admin, '/admin/agent/skills/' + id + '/publish', { revision: 1, config });
+    const row = (await admin.get('/api/v1/admin/agent/skills')).body.items[0] as SkillView;
+    expect(row.enabled).toBe(true);
+    expect(row.versions).toHaveLength(1);
+    await write(admin, '/admin/agent/skills/' + id, { revision: 1, config }, 'patch', 409);
+    await write(admin, '/admin/agent/skills/preview', { ...config, tools: ['shell'] }, 'post', 400);
+    await write(
+      admin,
+      '/admin/agent/skills/preview',
+      { ...config, tools: ['constructor'] },
+      'post',
+      400,
+    );
+    await expect(
+      f.database.agentSkillVersion.update({
+        where: { id: row.currentVersionId! },
+        data: { config },
+      }),
+    ).rejects.toThrow();
+    const task = await submit('为我的酒店写推广文案');
+    await write(admin, '/admin/agent/skills/' + id + '/publish', {
+      revision: row.revision,
+      config: { ...config, instructions: '新版工作方法。' },
+    });
+    u.state.agentResponses = [
+      { tools: [{ name: 'load_skill', arguments: { versionId: row.currentVersionId } }] },
+      { content: '本次沿用已锁定的工作方法。' },
+    ];
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status).toBe('SUCCEEDED');
+    const loaded = await f.database.agentRunSkill.findFirstOrThrow({
+      where: { runId: task.runs[0]!.id },
+    });
+    expect(loaded.skillVersionId).toBe(row.currentVersionId);
+    await expect(f.database.agentRunSkill.delete({ where: { id: loaded.id } })).rejects.toThrow();
+    const current = (await admin.get('/api/v1/admin/agent/skills')).body.items[0] as SkillView;
+    await write(
+      admin,
+      '/admin/agent/skills/' + id + '/status',
+      { revision: current.revision, enabled: false },
+      'patch',
+      200,
+    );
+    const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: loaded.runId } });
+    await expect(f.database.$transaction((tx) => a.platform.skills.guard(tx, run))).rejects.toThrow(
+      '停用',
+    );
+  });
+
+  it('示例导入幂等、发布历史可追溯，技能不能加载批次外的版本', async () => {
+    await write(admin, '/admin/agent/skills/import-builtins');
+    const count = await f.database.agentSkill.count();
+    await write(admin, '/admin/agent/skills/import-builtins');
+    expect(await f.database.agentSkill.count()).toBe(count);
+    const task = await submit('普通问题');
+    u.state.agentResponses = [
+      { tools: [{ name: 'load_skill', arguments: { versionId: randomUUID() } }] },
+    ];
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status).toBe('PARTIAL');
+  });
+
+  it('停用技能使待批准建议失效，已批准批次继承版本且不能绕过停用', async () => {
+    let skill = (await admin.get('/api/v1/admin/agent/skills')).body.items.find(
+      (s: SkillView) => s.code === 'hotel-promotion',
+    ) as SkillView;
+    async function propose() {
+      const task = await submit('帮我准备一个周末推广方案');
+      u.state.agentResponses = [
+        { tools: [{ name: 'load_skill', arguments: { versionId: skill.currentVersionId } }] },
+        {
+          content: '已整理方案，建议配一张宣传图。',
+          tools: [
+            {
+              name: 'propose_action',
+              arguments: {
+                title: '周末庭院宣传图',
+                reason: '展示真实庭院卖点',
+                action: {
+                  tool: 'generate_image',
+                  args: { description: '自然庭院宣传图', size: 'auto' },
+                },
+              },
+            },
+          ],
+        },
+      ];
+      return settle(task.id);
+    }
+    let done = await propose();
+    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('WAITING_APPROVAL');
+    await write(
+      admin,
+      '/admin/agent/skills/' + skill.id + '/status',
+      { revision: skill.revision, enabled: false },
+      'patch',
+      200,
+    );
+    const proposal = done.proposals[0]!;
+    await write(
+      user,
+      `/agent/tasks/${done.id}/proposals/${proposal.id}/approve`,
+      { revision: proposal.revision, idempotencyKey: randomUUID() },
+      'post',
+      409,
+    );
+    skill = (await admin.get('/api/v1/admin/agent/skills')).body.items.find(
+      (s: SkillView) => s.id === skill.id,
+    );
+    await write(
+      admin,
+      '/admin/agent/skills/' + skill.id + '/status',
+      { revision: skill.revision, enabled: true },
+      'patch',
+      200,
+    );
+    skill = (await admin.get('/api/v1/admin/agent/skills')).body.items.find(
+      (s: SkillView) => s.id === skill.id,
+    );
+    done = await propose();
+    const next = done.proposals[0]!;
+    const approved = (
+      await write(user, `/agent/tasks/${done.id}/proposals/${next.id}/approve`, {
+        revision: next.revision,
+        idempotencyKey: randomUUID(),
+      })
+    ).body as AgentTaskView;
+    expect(
+      (await f.database.agentRunSkill.findFirstOrThrow({ where: { runId: approved.runs[0]!.id } }))
+        .skillVersionId,
+    ).toBe(skill.currentVersionId);
+    await write(
+      admin,
+      '/admin/agent/skills/' + skill.id + '/status',
+      { revision: skill.revision, enabled: false },
+      'patch',
+      200,
+    );
+    const before = u.state.calls.length;
+    expect((await settle(done.id)).runs[0]!.status).toBe('PARTIAL');
+    expect(u.state.calls.length).toBe(before);
+  });
+
+  it('计划与完整正文同批交付，状态由凭据决定且不会追加付费规划', async () => {
+    const task = await submit('写一条朋友圈，正文要简短，不需要图片');
+    const before = u.state.calls.length;
+    u.state.agentResponses = [
+      {
+        tools: [
+          {
+            name: 'update_task_plan',
+            arguments: {
+              revision: 0,
+              goal: '交付朋友圈文案',
+              constraints: ['不生成图片'],
+              items: [
+                {
+                  id: 'copy',
+                  kind: 'text',
+                  title: '朋友圈',
+                  criterion: '交付简短完整正文',
+                  status: 'TODO',
+                },
+              ],
+            },
+          },
+          {
+            name: 'finish_run',
+            arguments: {
+              outcome: 'complete',
+              response: '庭院小憩，让周末慢下来。',
+              completedItemIds: ['copy'],
+            },
+          },
+        ],
+      },
+    ];
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('SUCCEEDED');
+    expect(done.plan?.items[0]?.status).toBe('DONE');
+    expect(done.messages.some((m) => m.content === '庭院小憩，让周末慢下来。')).toBe(true);
+    expect(u.state.calls.length - before).toBe(1);
+    const metadata = (await admin.get('/api/v1/admin/agent/runs')).body[0];
+    expect(metadata.completedCount).toBe(1);
+    expect(metadata.deliveryCount).toBe(1);
+    expect(JSON.stringify(metadata)).not.toContain('庭院小憩');
+    expect((await other.get('/api/v1/agent/tasks/' + task.id)).status).toBe(404);
+  });
+
+  it('拒绝伪造完成凭据，并用结构化结果处理补问', async () => {
+    let task = await submit('做一张海报');
+    u.state.agentResponses = [
+      {
+        tools: [
+          {
+            name: 'update_task_plan',
+            arguments: {
+              revision: 0,
+              goal: '海报',
+              items: [
+                {
+                  id: 'image',
+                  kind: 'image',
+                  title: '海报',
+                  criterion: '真实图片成果',
+                  status: 'DONE',
+                  evidenceStepIds: [randomUUID()],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+    expect((await settle(task.id)).runs[0]!.status).toBe('PARTIAL');
+    task = await submit('准备活动推广');
+    u.state.agentResponses = [
+      {
+        tools: [
+          {
+            name: 'finish_run',
+            arguments: { outcome: 'needs_input', response: '请补充活动日期与实际优惠条件。' },
+          },
+        ],
+      },
+    ];
+    expect((await settle(task.id)).runs[0]!.status).toBe('WAITING_INPUT');
+    task = await submit('给一句带问号的标题');
+    u.state.agentResponses = [{ content: '周末，来庭院坐坐？' }];
+    expect((await settle(task.id)).runs[0]!.status).toBe('SUCCEEDED');
+  });
+
+  it('经验来自实际消息、加密索引、越权隔离、编辑与删除不复活', async () => {
+    const task = await submit('写一个庭院推广方案');
+    u.state.agentResponses = [{ content: '庭院推广方案：以亲子家庭为客群，突出庭院休闲。' }];
+    const done = await settle(task.id),
+      source = done.messages.find((m) => m.role === 'assistant')!;
+    const saved = (
+      await write(user, '/agent/experiences', {
+        taskId: task.id,
+        sourceMessageId: source.id,
+        title: '庭院推广方案',
+      })
+    ).body;
+    await write(user, '/agent/experiences', {
+      taskId: task.id,
+      sourceMessageId: source.id,
+      title: '庭院推广方案',
+    });
+    expect(await a.platform.knowledge.search(userId, '庭院推广')).toHaveLength(1);
+    const raw = await f.database.agentExperience.findUniqueOrThrow({ where: { id: saved.id } });
+    expect(raw.encryptedContent).not.toContain('庭院');
+    expect(raw.tokenHashes.every((t) => /^[a-f0-9]{64}$/.test(t))).toBe(true);
+    await write(other, '/agent/experiences/' + saved.id, { revision: 1 }, 'delete', 409);
+    await write(
+      user,
+      '/agent/experiences/' + saved.id,
+      { revision: 1, title: '庭院方案更新', content: '庭院主题与真实卖点。' },
+      'patch',
+      200,
+    );
+    await write(user, '/agent/experiences/' + saved.id, { revision: 1 }, 'delete', 409);
+    await write(user, '/agent/experiences/' + saved.id, { revision: 2 }, 'delete', 200);
+    expect(await a.platform.knowledge.search(userId, '庭院')).toHaveLength(0);
+    await write(
+      user,
+      '/agent/experiences',
+      { taskId: task.id, sourceMessageId: source.id, title: '庭院' },
+      'post',
+      409,
+    );
+  });
+
+  it('手工标签与AI看图可检索，重复恢复不重复识图，删除素材清除索引', async () => {
+    await write(
+      user,
+      '/agent/materials/' + materialId + '/understanding',
+      { revision: 0, description: '带落地窗的商务客房', tags: ['落地窗', '客房'] },
+      'patch',
+      200,
+    );
+    expect((await a.platform.knowledge.materials(userId, '落地窗客房', 1)).items[0]?.id).toBe(
+      materialId,
+    );
+    await other.get('/api/v1/agent/materials/' + materialId + '/understanding').expect(404);
+    await write(
+      user,
+      '/agent/materials/' + materialId + '/understanding',
+      { revision: 0, description: '旧值', tags: ['旧值'] },
+      'patch',
+      409,
+    );
+    u.state.textResponse = JSON.stringify({
+      description: '明亮的早餐餐厅',
+      tags: ['早餐', '餐厅'],
+    });
+    u.state.agentResponses = [
+      { tools: [{ name: 'understand_material', arguments: { materialId } }] },
+      { content: '已保存素材描述。' },
+    ];
+    const task = await submit('请识别这张素材并保存可检索的描述，不生成图片', [materialId]);
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('SUCCEEDED');
+    const count = u.state.calls.length;
+    await a.runner.tick();
+    expect(u.state.calls.length).toBe(count);
+    expect((await a.platform.knowledge.materials(userId, '早餐餐厅', 1)).items[0]?.id).toBe(
+      materialId,
+    );
+    expect((await a.platform.knowledge.understanding(userId, materialId))?.source).toBe('AI');
+    u.state.textResponse = null;
+  });
+
+  it('差评分析复用OTA版本和原请求；跨模块关联不能越权', async () => {
+    u.state.agentResponses = [
+      {
+        tools: [
+          {
+            name: 'analyze_ota',
+            arguments: {
+              scene: 'review',
+              platform: 'ctrip',
+              context: '请基于实际截图分析，背景尚未核实。',
+              materialIds: [materialId],
+            },
+          },
+        ],
+      },
+      { content: '已完成差评分析，请核对回复和证据清单。' },
+    ];
+    const task = await submit('分析这张差评截图并准备公开回复', [materialId]);
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('SUCCEEDED');
+    expect(done.otaResults).toHaveLength(1);
+    const link = await f.database.agentOtaLink.findFirstOrThrow({ where: { taskId: task.id } });
+    const step = await f.database.agentStep.findUniqueOrThrow({ where: { id: link.id } });
+    const revision = await f.database.otaRevision.findUniqueOrThrow({
+      where: { id: link.revisionId },
+    });
+    expect(step.requestId).toBe(revision.requestId);
+    expect((await a.platform.ota.revision(userId, revision.id)).output?.publicReply).toContain(
+      '感谢',
+    );
+    await expect(
+      f.database.agentOtaLink.update({
+        where: { id: link.id },
+        data: { revisionId: randomUUID() },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('详情优化和免费排版沿原成果完成，不调用图片模型', async () => {
+    const listing = {
+      style: 'business',
+      title: '庭院酒店',
+      description: '安静庭院与城市停留。',
+      heroId: materialId,
+      galleryIds: [],
+      sections: [],
+    };
+    const task = await submit('优化酒店详情页，完成后排版成长图', [materialId]);
+    u.state.agentResponses = [
+      {
+        tools: [
+          {
+            name: 'analyze_ota',
+            arguments: { scene: 'listing', platform: 'ctrip', listing, materialIds: [materialId] },
+          },
+        ],
+      },
+    ];
+    // First process creates the original OTA request; the next one observes it without resubmitting.
+    await a.runner.tick();
+    const link = await f.database.agentOtaLink.findFirstOrThrow({ where: { taskId: task.id } });
+    u.state.agentResponses = [
+      {
+        tools: [{ name: 'render_ota', arguments: { revisionId: link.revisionId, format: 'jpg' } }],
+      },
+      { content: '详情页长图已完成，可继续编辑或下载。' },
+    ];
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('SUCCEEDED');
+    expect(done.otaResults?.find((r) => r.renderId)?.materialId).toBeTruthy();
+    const steps = await f.database.agentStep.findMany({ where: { runId: task.runs[0]!.id } });
+    expect(steps.find((s) => s.name === 'render_ota')?.requestId).toBeNull();
+    expect(u.state.calls.filter((c) => c.endpoint.startsWith('images/'))).toHaveLength(0);
+  });
+
+  it('读取OTA真实版本后定向修改标题，创建子版本且保留其他字段', async () => {
+    const taskId = lastTask.id;
+    const revisionId = lastTask.otaResults!.find((r) => r.scene === 'listing')!.revisionId;
+    const base = await a.platform.ota.revision(userId, revisionId);
+    u.state.otaResponse = JSON.stringify({
+      listing: {
+        ...base.output!.listing!,
+        title: '仅修改后的标题',
+        description: '模型额外修改的描述不应采用',
+      },
+    });
+    const task = await submit('只修改标题，其他文字和照片都保留', [], taskId);
+    u.state.agentResponses = [
+      { tools: [{ name: 'read_ota', arguments: { revisionId } }] },
+      {
+        tools: [
+          {
+            name: 'analyze_ota',
+            arguments: {
+              scene: 'listing',
+              platform: 'ctrip',
+              revisionId,
+              field: 'title',
+              instruction: '仅修改标题，保留其他字段',
+            },
+          },
+        ],
+      },
+      { content: '标题已修改，其他字段保留。' },
+    ];
+    const done = await settle(task.id);
+    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('SUCCEEDED');
+    const row = await f.database.otaRevision.findFirstOrThrow({
+      where: { parentId: revisionId, userId },
+    });
+    const updated = await a.platform.ota.revision(userId, row.id);
+    expect(updated.output?.listing?.title).toBe('仅修改后的标题');
+    expect(updated.output?.listing?.description).toBe(base.output?.listing?.description);
+    expect(updated.output?.listing?.heroId).toBe(base.output?.listing?.heroId);
+    u.state.otaResponse = null;
+  });
+
+  it('数据库拒绝跨用户素材理解、跨任务状态、批次外技能及快照改写', async () => {
+    const run = await f.database.agentRun.findUniqueOrThrow({
+      where: { id: lastTask.runs[0]!.id },
+    });
+    const otherId = (await f.database.user.findUniqueOrThrow({ where: { username: 'cap_other' } }))
+      .id;
+    await expect(
+      f.database.materialUnderstanding.update({
+        where: { materialId },
+        data: { userId: otherId, revision: { increment: 1 } },
+      }),
+    ).rejects.toThrow();
+    const old = await f.database.agentRun.findFirstOrThrow({
+      where: { userId, taskId: { not: run.taskId } },
+    });
+    await expect(
+      f.database.agentTaskState.create({
+        data: {
+          taskId: run.taskId,
+          runId: old.id,
+          userId,
+          memoryRevision: run.memoryRevision,
+          profileRevision: run.profileRevision,
+          encryptedState: 'opaque',
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.agentRun.update({ where: { id: run.id }, data: { skillCatalog: [] } }),
+    ).rejects.toThrow();
+    const skill = await f.database.agentSkill.findFirstOrThrow({
+      where: { enabled: false, currentVersionId: { not: null } },
+    });
+    await expect(
+      f.database.agentRunSkill.create({
+        data: { runId: run.id, userId, skillId: skill.id, skillVersionId: skill.currentVersionId! },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('模型不能替用户自行保存经验，图片请求没有成果时不能声明完整交付', async () => {
+    const source = lastTask.messages.find((m) => m.role === 'assistant')!;
+    const count = await f.database.agentExperience.count();
+    const task = await submit('讨论一下推广方向', [], lastTask.id);
+    u.state.agentResponses = [
+      {
+        tools: [
+          {
+            name: 'save_experience',
+            arguments: {
+              sourceMessageId: source.id,
+              title: '擅自保存',
+              sourceQuote: '讨论一下推广方向',
+            },
+          },
+        ],
+      },
+    ];
+    expect((await settle(task.id)).runs[0]!.status).toBe('PARTIAL');
+    expect(await f.database.agentExperience.count()).toBe(count);
+    const imageTask = await submit('生成一张海报');
+    u.state.agentResponses = [
+      {
+        tools: [
+          { name: 'finish_run', arguments: { outcome: 'complete', response: '我已完成海报。' } },
+        ],
+      },
+    ];
+    expect((await settle(imageTask.id)).runs[0]!.status).toBe('PARTIAL');
+  });
+
+  it('资料变更使旧计划与经验检索失效，素材删除同步清除理解索引', async () => {
+    const source = lastTask.messages.find((m) => m.role === 'assistant')!;
+    const saved = (
+      await write(user, '/agent/experiences', {
+        taskId: lastTask.id,
+        sourceMessageId: source.id,
+        title: '详情页方案',
+      })
+    ).body;
+    const m = (await user.get('/api/v1/agent/memory')).body;
+    await write(user, '/agent/memory', readyMemory(m, { name: '更新后的酒店' }), 'patch', 200);
+    expect(await a.platform.knowledge.search(userId, '详情页方案')).toHaveLength(0);
+    expect(
+      (
+        await a.platform.knowledge.view(
+          await f.database.agentExperience.findUniqueOrThrow({ where: { id: saved.id } }),
+        )
+      ).valid,
+    ).toBe(false);
+    await a.platform.engine.materials.remove(userId, materialId, sessionId);
+    expect(await f.database.materialUnderstanding.findUnique({ where: { materialId } })).toBeNull();
+  });
+});

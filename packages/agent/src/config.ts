@@ -1,6 +1,12 @@
 import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
+import { capabilitySchemas, capabilityLabels } from '../../contracts/src/agent-capabilities';
 import { z } from 'zod';
-import { agentTools, type AgentConfig, type AgentToolName } from '../../contracts/src/agent';
+import {
+  agentTools,
+  agentFrameworkTools,
+  type AgentConfig,
+  type AgentToolName,
+} from '../../contracts/src/agent';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import { webSearchSchema } from './search-query';
 import { hotelProfileSchema, creativePreferencesSchema } from '../../contracts/src/agent-memory';
@@ -20,6 +26,8 @@ export const configSchema = z
     maxTools: z.number().int().min(1),
     maxImages: z.number().int().min(0),
     maxMinutes: z.number().int().min(1),
+    maxSkills: z.number().int().min(1).max(10).default(2),
+    maxSkillChars: z.number().int().min(1).nullable().default(12000),
   })
   .strict();
 export const defaultConfig: AgentConfig = {
@@ -128,10 +136,14 @@ export const proposalSchema = z
     action: imageActionSchema,
   })
   .strict();
-export const toolSchemas = { ...baseToolSchemas, propose_action: proposalSchema };
+export const toolSchemas = {
+  ...baseToolSchemas,
+  ...capabilitySchemas,
+  propose_action: proposalSchema,
+};
 // Proposal creation is derived from the enabled image tools, including older published configs.
 export function enabledAgentTools(config: AgentConfig) {
-  const tools: AgentToolName[] = [...config.tools];
+  const tools: AgentToolName[] = [...config.tools, ...agentFrameworkTools];
   if (
     config.imageModelId &&
     config.maxImages > 0 &&
@@ -141,6 +153,7 @@ export function enabledAgentTools(config: AgentConfig) {
   return tools;
 }
 export const toolLabels: Record<keyof typeof toolSchemas, string> = {
+  ...capabilityLabels,
   propose_action: '提出创作建议',
   read_profile: '读取酒店资料',
   find_materials: '查找素材',

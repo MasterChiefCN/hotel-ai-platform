@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UpstreamError } from './transport';
-import { agentTools } from '../../contracts/src/agent';
+import { agentTools, agentFrameworkTools } from '../../contracts/src/agent';
 import { exceeds } from '../../contracts/src/generation-limits';
 
 export const toolCallSchema = z
@@ -53,7 +53,11 @@ export const conversationSchema = z
           })
           .strict(),
       )
-      .max(agentTools.length + 1),
+      .max(agentTools.length + agentFrameworkTools.length + 1)
+      .refine(
+        (tools) => new Set(tools.map((t) => t.function.name)).size === tools.length,
+        '工具名称不能重复',
+      ),
   })
   .strict();
 export type AgentConversation = z.infer<typeof conversationSchema>;

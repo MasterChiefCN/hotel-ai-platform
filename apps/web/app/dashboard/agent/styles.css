@@ -2850,3 +2850,44 @@
     min-height: 44px;
   }
 }
+.agent-task-plan,
+.agent-ota-results article,
+.agent-experiences article {
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid var(--line, #e5e5e0);
+  border-radius: 12px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.agent-task-plan summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.agent-task-plan li {
+  margin: 10px 0;
+}
+.agent-task-plan li span {
+  color: #2563eb;
+}
+.agent-task-plan small,
+.agent-experiences small {
+  display: block;
+  color: #727272;
+  margin-top: 4px;
+}
+.agent-ota-results article {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.agent-experiences p {
+  white-space: pre-wrap;
+  max-height: 240px;
+  overflow: auto;
+}
+.agent-experiences button {
+  min-height: 44px;
+  margin-right: 16px;
+}

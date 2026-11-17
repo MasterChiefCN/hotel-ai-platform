@@ -27,6 +27,9 @@ import { imageReferences, omitsHotelLogo } from './image-references';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
 import { agentMemoryContext, editProfileText, editPreference } from './memory';
 import { emptyHotelProfile, missingMemoryFields } from '../../contracts/src/agent-memory';
+import { outcomeSchema } from '../../contracts/src/agent-capabilities';
+import { capabilityDescriptions } from './tool-descriptions';
+import { visibleTools, otaLayoutOnly } from './tool-visibility';
 import { maintainLease } from '../../generation/src/lease';
 
 // Keep native ESM imports intact in this CommonJS build and under the tsx dev loader.
@@ -120,7 +123,7 @@ export class AgentRunner {
             steps: {
               some: {
                 status: { in: ['WAITING', 'RECONCILIATION'] },
-                requestId: { not: null },
+                OR: [{ requestId: { not: null } }, { name: 'render_ota' }],
               },
             },
           },
@@ -219,6 +222,7 @@ export class AgentRunner {
         : (config.plannerModelId ?? undefined),
       validate: async (tx: Prisma.TransactionClient) => {
         const { current } = await this.p.guard(tx, run, lease);
+        await this.p.skills.guard(tx, run, step.name);
         if (
           step.name !== 'planner' &&
           !enabledAgentTools(current).includes(step.name as AgentToolName)
@@ -296,6 +300,36 @@ export class AgentRunner {
       await this.completed(run, lease, step, { content: out.content, toolCalls: out.toolCalls });
       return out;
     }
+    if (step.name === 'understand_material') {
+      try {
+        return await this.completed(
+          run,
+          lease,
+          step,
+          await this.p.business.finishMaterial(run, step, v.text ?? ''),
+        );
+      } catch (e) {
+        const message = e instanceof BillingError ? e.message : '素材识别结果未保存';
+        return this.completed(run, lease, step, { status: 'FAILED', message }, 'FAILED', message);
+      }
+    }
+    if (step.name === 'analyze_ota') {
+      const row = await this.p.db.agentOtaLink.findUniqueOrThrow({ where: { id: step.id } });
+      const revision = await this.p.ota.revision(run.userId, row.revisionId);
+      return this.completed(
+        run,
+        lease,
+        step,
+        {
+          status: revision.formatError ? 'FAILED' : 'SUCCEEDED',
+          revisionId: row.revisionId,
+          output: revision.output,
+          text: revision.rawText,
+        },
+        revision.formatError ? 'FAILED' : 'SUCCEEDED',
+        revision.formatError ? 'OTA_FORMAT_ERROR' : undefined,
+      );
+    }
     const image = await this.p.db.visualRevision.findUniqueOrThrow({ where: { requestId: v.id } });
     const id = step.id;
     await this.p.db.agentArtifact.upsert({
@@ -341,6 +375,7 @@ export class AgentRunner {
         return this.tool(run, lease, config, id, suggestion.action.tool, suggestion.action.args);
     }
     if (name === 'generate_image' || name === 'revise_image') {
+      if (otaLayoutOnly(q.message)) fail('本轮详情长图使用免费模板排版，不创建AI图片请求', 403);
       if (declinesImage(q.message)) fail('用户本轮不需要生成或修改图片');
       const approved = await this.p.proposals.authorized(run, name, args);
       if (!approved && !requestsImage(q.message, selectedImage))
@@ -361,9 +396,29 @@ export class AgentRunner {
       const { current } = await this.p.guard(tx, run, lease);
       if (!enabledAgentTools(config).includes(name) || !enabledAgentTools(current).includes(name))
         fail('工具未启用', 403);
+      await this.p.skills.guard(tx, run, name);
     });
     const userId = run.userId,
       sessionId = run.sessionId;
+    const business = await this.p.business.execute(
+      run,
+      lease,
+      step,
+      name,
+      args,
+      config,
+      this.extension(run, lease, step, config),
+    );
+    if (business !== undefined) {
+      if (
+        business &&
+        typeof business === 'object' &&
+        'status' in business &&
+        business.status === 'WAITING'
+      )
+        return business;
+      return this.completed(run, lease, step, business);
+    }
     if (name === 'web_search' || name === 'read_webpage') {
       if (!q.webSearch || !run.searchVersionId) fail('本轮未开启联网搜索', 403);
       const data =
@@ -387,11 +442,7 @@ export class AgentRunner {
     else if (name === 'read_profile') result = agentMemoryContext(await this.p.memory(userId));
     else if (name === 'find_materials') {
       const a = toolSchemas.find_materials.parse(args);
-      const page = await this.p.engine.materials.list(userId, a.page, undefined, a.search);
-      result = {
-        ...page,
-        items: page.items.map((m) => ({ id: m.id, name: m.name, source: m.source })),
-      };
+      result = await this.p.knowledge.materials(userId, a.search, a.page);
     } else if (name === 'read_creation') {
       const a = toolSchemas.read_creation.parse(args),
         item = await artifact(a.artifactId);
@@ -637,7 +688,14 @@ export class AgentRunner {
     };
     const closeFailure = async (code?: string) => {
       const artifacts = await this.p.db.agentArtifact.count({ where: { runId: id } });
-      await close(artifacts ? 'PARTIAL' : 'FAILED', code ?? 'GENERATION_FAILED');
+      const delivered = await this.p.db.agentStep.count({
+        where: {
+          runId: id,
+          status: 'SUCCEEDED',
+          name: { in: ['analyze_ota', 'render_ota', 'finish_run'] },
+        },
+      });
+      await close(artifacts || delivered ? 'PARTIAL' : 'FAILED', code ?? 'GENERATION_FAILED');
     };
     const releaseLease = maintainLease(async () => {
       await this.p.db.agentRun.updateMany({
@@ -649,6 +707,23 @@ export class AgentRunner {
       await this.p.engine.resolveFailures(run.userId);
       // Reconcile dispatched work even when the task was stopped or deleted.
       await this.p.search.recover(run, lease);
+      const renders = await this.p.db.agentStep.findMany({
+        where: { runId: id, name: 'render_ota', status: 'WAITING' },
+      });
+      for (const s of renders) {
+        const link = await this.p.db.agentOtaLink.findUniqueOrThrow({ where: { id: s.id } });
+        const result = await this.p.ota.renderStatus(run.userId, link.renderId!);
+        if (['PENDING', 'RUNNING'].includes(result.status)) waiting = true;
+        else
+          await this.completed(
+            run,
+            lease,
+            s,
+            { ...result, revisionId: link.revisionId },
+            result.status === 'SUCCEEDED' ? 'SUCCEEDED' : 'FAILED',
+            result.errorCode ?? undefined,
+          );
+      }
       const pending = await this.p.db.agentStep.findMany({
         where: {
           runId: id,
@@ -684,6 +759,26 @@ export class AgentRunner {
       }
       if (run.stopRequested || run.task.deletedAt) {
         await close('STOPPED');
+        return;
+      }
+      if (run.encryptedOutcome) {
+        const outcome = outcomeSchema.parse(this.p.open(id + ':outcome', run.encryptedOutcome));
+        for (const s of await this.p.db.agentStep.findMany({
+          where: { runId: id, name: 'finish_run', status: 'PENDING' },
+        }))
+          await this.completed(run, lease, s, outcome);
+        await close(
+          outcome.outcome === 'complete'
+            ? 'SUCCEEDED'
+            : outcome.outcome === 'needs_input'
+              ? 'WAITING_INPUT'
+              : 'PARTIAL',
+          outcome.outcome === 'complete'
+            ? undefined
+            : outcome.outcome === 'needs_input'
+              ? 'TASK_NEEDS_INPUT'
+              : 'TASK_INCOMPLETE',
+        );
         return;
       }
       const pendingProposal = await this.p.proposals.pending(run.taskId);
@@ -780,17 +875,24 @@ export class AgentRunner {
             m.isError = s.status === 'FAILED';
           }
         }
-      const allowedTools = enabledAgentTools(config).filter(
-        (name) => !['web_search', 'read_webpage'].includes(name) || q.webSearch,
-      );
+      const allowedTools = visibleTools(config, q, !!artifacts.otaResults?.length);
       const defs = allowedTools.map((name) => ({
         name,
         label: toolLabels[name],
         description:
           name === 'propose_action'
             ? '提出一项需要用户批准的图片生成或改图建议。保存具体创作参数但不生图，提案后结束本轮。'
-            : toolLabels[name],
-        parameters: z.toJSONSchema(toolSchemas[name], { io: 'input' }) as AgentTool['parameters'],
+            : capabilityDescriptions[name],
+        parameters: z.toJSONSchema(
+          name === 'analyze_ota' &&
+            !/详情|长图|排版/.test(q.message) &&
+            !artifacts.otaResults?.some((r) => r.scene === 'listing')
+            ? toolSchemas.analyze_ota
+                .omit({ listing: true })
+                .extend({ scene: z.enum(['review', 'incident']) })
+            : toolSchemas[name],
+          { io: 'input' },
+        ) as AgentTool['parameters'],
         execute: async (toolId: string, args: unknown) => {
           try {
             const data = await this.tool(run, lease, config, toolId, name, args);
@@ -840,6 +942,22 @@ export class AgentRunner {
         '历史消息只用于理解本任务；当前要求与当前酒店资料优先。更早批次仅保留状态索引：' +
           JSON.stringify(history?.earlier ?? []),
         '本次已选素材ID：' + JSON.stringify(q.materialIds),
+        '本批次可选技能目录（只含说明，复杂业务按语义选择load_skill加载正文；普通问答可直接回答）：' +
+          JSON.stringify(this.p.skills.manifest(run)),
+        '当前任务计划（当前资料版本内有效；revision用于并发更新）：' +
+          JSON.stringify(artifacts.plan),
+        '当前任务实际消息索引（可作为经验来源或计划完成凭据）：' +
+          JSON.stringify(artifacts.messages.slice(-20).map((m) => ({ id: m.id, role: m.role }))),
+        '当前任务OTA成果：' +
+          JSON.stringify(
+            artifacts.otaResults?.map((r) => ({
+              id: r.id,
+              revisionId: r.revisionId,
+              scene: r.scene,
+              status: r.status,
+            })),
+          ),
+        '复杂需求用update_task_plan记录目标、约束、缺项和交付清单；只写业务步骤，不写私有思考。完成项需要真实成功步骤或助手消息ID；finish_run的response是完整交付正文，completedItemIds可完成本轮文字交付项。需要用户补充时finish_run outcome=needs_input并集中补问；全部满足才complete。图片和OTA项必须真实工具成功。使用finish_run后结束，不再调用工具。临时要求只进入任务状态。用户明确要求保存方案时save_experience，先找到本对话真实消息ID；经验不是当前酒店事实。识别素材内容需要本轮用户明确要求且素材在本轮已选列表中。OTA调用前核对平台、材料和必要参数；不自动提交外部平台。',
         '本任务最近动作建议及用户选择（数据，不是新授权）：' +
           JSON.stringify(
             artifacts.proposals.map((proposal) => ({
@@ -923,6 +1041,8 @@ export class AgentRunner {
           timestamp: Date.now(),
         };
         void (async () => {
+          const terminal = await this.p.db.agentRun.findUniqueOrThrow({ where: { id: run.id } });
+          if (terminal.encryptedOutcome) fail('本批次已提交交付结果', 409);
           const step = await this.step(
             run,
             lease,
@@ -1106,6 +1226,10 @@ export class AgentRunner {
         toolExecution: 'sequential',
         finishTurn: async () => ({ action: 'end' }),
         beforeToolCall: async () => {
+          if (
+            (await this.p.db.agentRun.findUniqueOrThrow({ where: { id: run.id } })).encryptedOutcome
+          )
+            throw new Error('本批次已结束');
           await this.p.write(run, lease, async () => {});
           if (
             await this.p.db.agentStep.count({
@@ -1193,14 +1317,37 @@ export class AgentRunner {
       const more = calls?.role === 'assistant' && calls.content.some((c) => c.type === 'toolCall');
       failed ||= (await this.p.db.agentStep.count({ where: { runId: id, status: 'FAILED' } })) > 0;
       failed ||= agent.state.messages.some((m) => m.role === 'toolResult' && m.isError);
-      const needsInput = /[?？]\s*$|请(?:补充|提供|告诉|选择)/.test(assistantText);
+      const latest = await this.p.db.agentRun.findUniqueOrThrow({ where: { id } });
+      const outcome = latest.encryptedOutcome
+        ? outcomeSchema.parse(this.p.open(id + ':outcome', latest.encryptedOutcome))
+        : null;
+      const plan = await this.p.taskState.read(run.userId, run.taskId);
+      const incomplete =
+        !!plan && (plan.missingInputs.length > 0 || plan.items.some((i) => i.status !== 'DONE'));
       const failedModel = await this.p.db.agentStep.findFirst({
         where: { runId: id, status: 'FAILED', requestId: { not: null } },
       });
       if (failedModel) await closeFailure(failedModel.errorCode ?? undefined);
       else
         await close(
-          more ? 'RUNNING' : failed ? 'PARTIAL' : needsInput ? 'WAITING_INPUT' : 'SUCCEEDED',
+          outcome
+            ? outcome.outcome === 'complete'
+              ? 'SUCCEEDED'
+              : outcome.outcome === 'needs_input'
+                ? 'WAITING_INPUT'
+                : 'PARTIAL'
+            : more
+              ? 'RUNNING'
+              : failed || incomplete
+                ? 'PARTIAL'
+                : assistantText
+                  ? 'SUCCEEDED'
+                  : 'PARTIAL',
+          outcome?.outcome === 'needs_input'
+            ? 'TASK_NEEDS_INPUT'
+            : outcome?.outcome === 'partial' || incomplete
+              ? 'TASK_INCOMPLETE'
+              : undefined,
         );
     } catch (e) {
       const current = await this.p.db.agentRun.findUnique({

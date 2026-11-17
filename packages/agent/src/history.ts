@@ -17,9 +17,18 @@ export async function taskHistory(p: AgentPlatform, run: AgentRun, memory: Agent
       steps: { none: { name: { in: ['update_profile', 'update_preferences'] } } },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, status: true, encryptedInput: true },
+    select: {
+      id: true,
+      status: true,
+      encryptedInput: true,
+      steps: { select: { requestId: true } },
+    },
   });
-  const recent = limits.historyTurns === null ? prior : prior.slice(0, limits.historyTurns);
+  // Requests rejected before any upstream call are available through the message index, but
+  // must not crowd out useful history or make an oversized-context failure self-perpetuating.
+  const contextual = prior.filter((r) => r.steps.some((s) => s.requestId !== null));
+  const recent =
+    limits.historyTurns === null ? contextual : contextual.slice(0, limits.historyTurns);
   const replies = recent.length
     ? await p.db.agentMessage.findMany({
         where: {
@@ -33,6 +42,7 @@ export async function taskHistory(p: AgentPlatform, run: AgentRun, memory: Agent
     : [];
   let budget = limits.historyChars ?? Infinity;
   const rounds = [];
+  const included = new Set<string>();
   for (const r of recent) {
     const user = submitSchema.parse(p.open(r.id, r.encryptedInput)).message;
     if (budget < user.length) break;
@@ -49,9 +59,12 @@ export async function taskHistory(p: AgentPlatform, run: AgentRun, memory: Agent
         : raw;
     budget -= assistant.length;
     rounds.push({ user, assistant, status: r.status });
+    included.add(r.id);
   }
   return {
     rounds: rounds.reverse(),
-    earlier: prior.slice(rounds.length).map((r) => ({ runId: r.id, status: r.status })),
+    earlier: prior
+      .filter((r) => !included.has(r.id))
+      .map((r) => ({ runId: r.id, status: r.status })),
   };
 }

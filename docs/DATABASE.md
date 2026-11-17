@@ -1,6 +1,6 @@
 # 数据库设计
 
-当前安装基线为 `202611170001_initial`，共77张业务表。仅支持空数据库安装；基线包含完整初始结构、平台模板与规则、约束、索引和触发器。开发重部署时同时使用新的任务队列。数据库约束通过完整集成测试与基线专项验证。
+安装基线为 `202611170001_initial`（77张表），追加 `202611170002_agent_capabilities` 后共84张业务表。首次使用空数据库安装；已安装该基线的环境通过正式迁移追加Agent能力，不重写基线。基线包含平台模板与规则、约束、索引和触发器，追加迁移包含Skill版本、计划、经验、素材理解及OTA关联，详见[Agent能力](AGENT-SKILLS.md)。
 
 模型源为 prisma/schema.prisma。使用 PostgreSQL；本地 Compose 为 PostgreSQL 17。UUID 作为实体 ID，时间使用 timestamptz(3)，保存 UTC。Prisma UUID 由客户端生成，原生 SQL 插入时需要显式提供 ID。
 

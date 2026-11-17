@@ -142,6 +142,14 @@ export class AgentProposals {
       this.p.engine.models(db),
     ]);
     const data = this.content(row);
+    const loadedSkills = await db.agentRunSkill.findMany({ where: { runId: run.id } });
+    if (
+      loadedSkills.length &&
+      (await db.agentSkill.count({
+        where: { id: { in: loadedSkills.map((s) => s.skillId) }, enabled: true },
+      })) !== loadedSkills.length
+    )
+      return '方案使用的技能已停用，请重新整理需求';
     if (
       row.status === 'PENDING' &&
       run.generationPolicy &&
@@ -250,6 +258,7 @@ export class AgentProposals {
             await this.p.touch(tx, taskId);
             return { error: issue };
           }
+          await this.p.skills.guard(tx, source);
           requireAgentMemory(await this.p.memory(userId, tx));
           if (
             await tx.agentRun.count({
@@ -289,6 +298,9 @@ export class AgentProposals {
               taskId,
               sessionId,
               configVersionId: source.configVersionId,
+              ...(source.skillCatalog
+                ? { skillCatalog: source.skillCatalog as Prisma.InputJsonValue }
+                : {}),
               modelSnapshot: await globalModels(tx),
               generationPolicy: await generationPolicy(tx),
               idempotencyKey: q.idempotencyKey,
@@ -300,6 +312,16 @@ export class AgentProposals {
               profileRevision: source.profileRevision,
             },
           });
+          const skills = await tx.agentRunSkill.findMany({ where: { runId: source.id } });
+          if (skills.length)
+            await tx.agentRunSkill.createMany({
+              data: skills.map((s) => ({
+                runId: id,
+                userId,
+                skillId: s.skillId,
+                skillVersionId: s.skillVersionId,
+              })),
+            });
           await tx.agentActionProposal.update({
             where: { id: row.id },
             data: { status: desired, approvedRunId: id, decisionKey: q.idempotencyKey },

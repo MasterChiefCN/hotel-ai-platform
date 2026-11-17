@@ -1,0 +1,181 @@
+import { test, expect, type Page } from '@playwright/test';
+import { fork } from 'node:child_process';
+import { resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fixturePassword } from '../support/constants';
+import { fixturePng } from '../support/upstream';
+
+test('技能后台发布与版本恢复、任务计划、经验管理、素材标签在桌面和窄屏可用', async ({
+  browser,
+}, info) => {
+  test.setTimeout(120000);
+  const server = fork(resolve(__dirname, '../support/agent-proposals-server.ts'), {
+    execArgv: ['--import', 'tsx'],
+    silent: true,
+    windowsHide: true,
+  });
+  const contexts = [] as Awaited<ReturnType<typeof browser.newContext>>[];
+  server.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk));
+  try {
+    const port = await new Promise<number>((done, reject) => {
+      const timer = setTimeout(() => reject(new Error('隔离Agent服务启动超时')), 60000);
+      server.once('error', reject);
+      server.once('message', (raw: { port?: number }) => {
+        clearTimeout(timer);
+        if (raw.port) done(raw.port);
+        else reject(new Error('服务启动失败'));
+      });
+    });
+    const api = 'http://127.0.0.1:' + port;
+    async function pageFor() {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      contexts.push(context);
+      await context.route('**/api/v1/**', async (route) => {
+        const url = new URL(route.request().url()),
+          headers = { ...route.request().headers() };
+        if (url.port === '3001') headers['x-hotel-client'] = 'admin';
+        const response = await route.fetch({
+          url: api + url.pathname.replace(/\/events$/, '') + url.search,
+          headers,
+        });
+        if (url.pathname.endsWith('/events')) {
+          const data = await response.json();
+          await route.fulfill({
+            status: 200,
+            contentType: 'text/event-stream',
+            body: `retry: 300\nid: ${data.revision}\nevent: state\ndata: ${JSON.stringify(data)}\n\n`,
+          });
+        } else await route.fulfill({ response });
+      });
+      return context.newPage();
+    }
+    async function login(page: Page, origin: string) {
+      await page.goto(origin + '/login');
+      await page.getByLabel('用户名或邮箱').fill('proposal_browser');
+      await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+      await page
+        .getByRole('button', { name: origin.endsWith('3001') ? '登录后台' : '登录', exact: true })
+        .click();
+      if (origin.endsWith('3001'))
+        await expect(page.getByRole('button', { name: '登录后台', exact: true })).not.toBeVisible();
+      else await expect(page).not.toHaveURL(/\/login/);
+    }
+    const manager = await pageFor();
+    await login(manager, 'http://127.0.0.1:3001');
+    await manager.goto('http://127.0.0.1:3001/#agent');
+    await manager.getByRole('tab', { name: '技能管理', exact: true }).click();
+    await manager.getByRole('button', { name: '新增技能', exact: true }).click();
+    const drawer = manager.getByRole('dialog', { name: '新增技能', exact: true });
+    await drawer.getByLabel('技能名称', { exact: true }).fill('庭院推广技能');
+    await drawer.getByLabel('唯一标识', { exact: true }).fill('browser-garden');
+    await drawer.getByLabel('简短说明', { exact: true }).fill('围绕真实庭院卖点完成推广。');
+    await drawer.getByLabel('适用场景', { exact: true }).fill('庭院酒店推广。');
+    await drawer
+      .getByLabel('工作方法（Markdown）', { exact: true })
+      .fill('先核对事实，再交付简短文案。');
+    await drawer.getByLabel('交付要求（每行一项）', { exact: true }).fill('朋友圈正文');
+    await drawer.getByRole('button', { name: '校验与预览' }).click();
+    await expect(drawer.getByText(/共 \d+ 字符/)).toBeVisible();
+    await drawer.getByRole('button', { name: '发布技能', exact: true }).click();
+    await expect(drawer).not.toBeVisible();
+    await expect(manager.getByRole('row').filter({ hasText: 'browser-garden' })).toContainText(
+      '已启用',
+    );
+    await manager
+      .getByRole('row')
+      .filter({ hasText: 'browser-garden' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click();
+    const edit = manager.getByRole('dialog', { name: '编辑技能 · 庭院推广技能', exact: true });
+    await edit.getByLabel('工作方法（Markdown）', { exact: true }).fill('新版方法：保留真实卖点。');
+    await edit.getByRole('button', { name: '发布技能', exact: true }).click();
+    await expect(edit).not.toBeVisible();
+    await manager
+      .getByRole('row')
+      .filter({ hasText: 'browser-garden' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click();
+    await edit.getByRole('combobox').click();
+    await manager.getByTitle(/^V1 ·/).click();
+    await expect(edit.getByLabel('工作方法（Markdown）', { exact: true })).toHaveValue(
+      '先核对事实，再交付简短文案。',
+    );
+    await edit.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(edit).not.toBeVisible();
+    await manager.screenshot({ path: info.outputPath('skills-desktop.png'), fullPage: true });
+    await manager.setViewportSize({ width: 390, height: 844 });
+    await expect(manager.getByRole('button', { name: '新增技能', exact: true })).toBeVisible();
+    await manager.screenshot({ path: info.outputPath('skills-mobile.png'), fullPage: true });
+
+    const user = await pageFor();
+    await login(user, 'http://127.0.0.1:3000');
+    await user.goto('http://127.0.0.1:3000/dashboard/agent');
+    const token = randomUUID();
+    await new Promise<void>((done, reject) => {
+      const timer = setTimeout(() => reject(new Error('场景准备超时')), 10000);
+      const receive = (m: { token?: string }) => {
+        if (m.token === token) {
+          clearTimeout(timer);
+          server.off('message', receive);
+          done();
+        }
+      };
+      server.on('message', receive);
+      server.send({ type: 'capabilities', token });
+    });
+    await user.getByLabel('创作需求', { exact: true }).fill('写一条庭院推广朋友圈，只要文案');
+    await user.getByRole('button', { name: '开始创作', exact: true }).click();
+    await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
+    await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
+    await user.getByRole('button', { name: '保存为经验', exact: true }).click();
+    const save = user.getByRole('dialog', { name: '保存可复用经验', exact: true });
+    await save.getByLabel('经验名称', { exact: true }).fill('庭院推广经验');
+    await save.getByRole('button', { name: '保存经验', exact: true }).click();
+    await expect(save).not.toBeVisible();
+    await user.getByRole('button', { name: '已保存经验', exact: true }).click();
+    const experiences = user.getByRole('dialog', { name: '已保存经验', exact: true });
+    await expect(experiences).toContainText('庭院推广经验');
+    await experiences.getByRole('button', { name: '编辑', exact: true }).click();
+    await experiences
+      .getByLabel('内容', { exact: true })
+      .fill('庭院推广经验：保持简洁、自然和真实。');
+    await user.setViewportSize({ width: 390, height: 844 });
+    await user.screenshot({ path: info.outputPath('experience-edit-mobile.png'), fullPage: true });
+    await experiences.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(
+      experiences.getByRole('button', { name: '保存修改', exact: true }),
+    ).not.toBeVisible();
+    await expect(experiences).toContainText('庭院推广经验：保持简洁、自然和真实。');
+    await user.setViewportSize({ width: 390, height: 844 });
+    await user.screenshot({ path: info.outputPath('experiences-mobile.png'), fullPage: true });
+    await experiences.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(experiences).toContainText('共 0 条');
+    await user.keyboard.press('Escape');
+    await user.goto('http://127.0.0.1:3000/dashboard/materials');
+    await user.locator('input[type=file]').setInputFiles({
+      name: 'garden.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(fixturePng, 'base64'),
+    });
+    await expect(user.getByRole('button', { name: '描述与标签', exact: true })).toBeVisible();
+    await user.getByRole('button', { name: '描述与标签', exact: true }).click();
+    const tags = user.getByRole('dialog', { name: '素材描述与标签', exact: true });
+    await tags.getByLabel('内容描述', { exact: true }).fill('带落地窗的明亮客房');
+    await tags.getByLabel('标签（顿号或逗号分隔）', { exact: true }).fill('客房、落地窗');
+    await tags.getByRole('button', { name: '保存描述', exact: true }).click();
+    await expect(tags).not.toBeVisible();
+    await user.getByRole('button', { name: '描述与标签', exact: true }).click();
+    await expect(tags.getByLabel('内容描述', { exact: true })).toHaveValue('带落地窗的明亮客房');
+    await user.screenshot({ path: info.outputPath('material-tags-mobile.png'), fullPage: true });
+  } finally {
+    await Promise.allSettled(contexts.map((c) => c.close()));
+    server.send({ type: 'close' });
+    await new Promise<void>((done) => {
+      server.once('exit', () => done());
+      setTimeout(() => {
+        server.kill();
+        done();
+      }, 5000).unref();
+    });
+  }
+});

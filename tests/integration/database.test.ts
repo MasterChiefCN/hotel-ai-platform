@@ -49,7 +49,7 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(77);
+    expect(result.rows[0]?.count).toBe(84);
   });
   it('新环境没有组织或酒店表，数据库只允许两种用户角色', async () => {
     const retired = await query(

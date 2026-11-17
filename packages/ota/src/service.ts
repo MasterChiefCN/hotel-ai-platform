@@ -9,7 +9,7 @@ import {
   type OtaRuleVersion,
 } from '@prisma/client';
 import { z } from 'zod';
-import { GenerationEngine } from '../../generation/src/engine';
+import { GenerationEngine, type GenerationExtension } from '../../generation/src/engine';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount, requireActiveSubscription } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
@@ -286,7 +286,13 @@ export class Ota {
     )
       otaFail('AI参考图必须来自本次详情页');
   }
-  async submit(userId: string, sessionId: string, body: unknown, creationId?: string) {
+  async submit(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+    creationId?: string,
+    extension?: Pick<GenerationExtension, 'validate' | 'attach' | 'policy' | 'modelId'>,
+  ) {
     const q = readOta(submitSchema, body);
     const legacyForm = { ...q.form };
     delete q.form.modelId;
@@ -432,7 +438,7 @@ export class Ota {
       parent
         ? clipContent(
             JSON.stringify(parent.output ?? parent.rawText),
-            (await generationPolicy(this.db)).limits.contextSnippetChars,
+            (extension?.policy ?? (await generationPolicy(this.db))).limits.contextSnippetChars,
           )
         : '',
     );
@@ -453,10 +459,13 @@ export class Ota {
       {
         kind: 'text',
         fingerprint: 'ota:' + fingerprint,
+        policy: extension?.policy,
+        modelId: extension?.modelId,
         legacyFingerprint: 'ota:' + legacyFingerprint,
         validate: async (tx) => {
+          await extension?.validate(tx);
           await validate(tx);
-          const limits = (await generationPolicy(tx)).limits;
+          const limits = (extension?.policy ?? (await generationPolicy(tx))).limits;
           checkContent([q.form.context, q.instruction], limits.textInputChars);
           checkChars(config.prompt, limits.templatePromptChars, '模板提示词');
         },
@@ -464,6 +473,7 @@ export class Ota {
           if (await tx.otaRevision.count({ where: { userId, idempotencyKey: q.idempotencyKey } }))
             otaFail('请求标识已用于其他操作', 409);
           await attach(tx, requestId);
+          await extension?.attach(tx, requestId);
         },
       },
     );
@@ -605,7 +615,16 @@ export class Ota {
     });
     return { message: q ? '名称已保存' : '运营记录已删除' };
   }
-  async render(userId: string, sessionId: string, revisionId: string, body: unknown) {
+  async render(
+    userId: string,
+    sessionId: string,
+    revisionId: string,
+    body: unknown,
+    extension?: {
+      validate(tx: Prisma.TransactionClient): Promise<void>;
+      attach(tx: Prisma.TransactionClient, renderId: string): Promise<void>;
+    },
+  ) {
     const q = readOta(
         z.object({ idempotencyKey: z.uuid(), format: z.enum(['jpg', 'png']) }).strict(),
         body,
@@ -622,6 +641,7 @@ export class Ota {
     return this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
+      await extension?.validate(tx);
       const own = await tx.otaRevision.count({
         where: { id: revisionId, userId, creation: { deletedAt: null } },
       });
@@ -632,6 +652,7 @@ export class Ota {
       if (byKey) {
         if (byKey.revisionId !== revisionId || byKey.format !== q.format)
           otaFail('同一请求标识的参数不同', 409);
+        await extension?.attach(tx, byKey.id);
         return this.renderResult(byKey);
       }
       const existing = await tx.otaRender.findFirst({
@@ -645,7 +666,10 @@ export class Ota {
         },
         orderBy: { createdAt: 'desc' },
       });
-      if (existing) return this.renderResult(existing);
+      if (existing) {
+        await extension?.attach(tx, existing.id);
+        return this.renderResult(existing);
+      }
       await requireActiveSubscription(tx, userId);
       if (
         (await tx.otaRender.count({ where: { userId, status: { in: ['PENDING', 'RUNNING'] } } })) >=
@@ -664,6 +688,7 @@ export class Ota {
         await tx.otaRenderInput.createMany({
           data: ids.map((materialId) => ({ renderId: id, userId, materialId })),
         });
+      await extension?.attach(tx, id);
       return this.renderResult(task);
     });
   }

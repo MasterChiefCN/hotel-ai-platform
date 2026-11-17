@@ -438,6 +438,17 @@ describe('助手Logo与完整对话上下文', () => {
       h.rounds.reduce((sum, round) => sum + round.user.length + round.assistant.length, 0),
     ).toBeLessThanOrEqual(18000);
     expect(h.rounds.some((r) => r.assistant.includes('历史回复已截短'))).toBe(true);
-    expect(h.earlier.length).toBeGreaterThan(0);
+    expect(
+      h.earlier.length,
+      JSON.stringify({
+        run: r.id,
+        rounds: h.rounds.map((v) => ({
+          status: v.status,
+          user: v.user.length,
+          assistant: v.assistant.length,
+        })),
+        runs: task.runs.map((v) => ({ id: v.id, status: v.status, error: v.errorCode })),
+      }),
+    ).toBeGreaterThan(0);
   });
 });

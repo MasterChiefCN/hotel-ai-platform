@@ -19,6 +19,7 @@ import MaterialGallery from './gallery';
 import UploadProgress from '../../upload-progress';
 import DownloadImageButton from '../../download-image-button';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
+import MaterialUnderstanding from './understanding';
 
 export default function MaterialsPage() {
   const [data, setData] = useState<MaterialPage>();
@@ -339,6 +340,7 @@ export default function MaterialsPage() {
                   用作参考
                 </Link>
               )}
+              {m.state === 'READY' && <MaterialUnderstanding materialId={m.id} name={m.name} />}
               <button
                 className="text-link"
                 disabled={busy || m.state !== 'READY'}

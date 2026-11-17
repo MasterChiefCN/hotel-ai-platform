@@ -23,6 +23,8 @@ import { useDashboard } from '../shell';
 import MemoryEditor from './memory-editor';
 import RichText from './rich-text';
 import ActionProposal from './action-proposal';
+import { TaskProgress, SaveExperience, ExperienceManager } from './capabilities';
+import { capabilityLabels } from '../../../../../packages/contracts/src/agent-capabilities';
 import ArtifactPreview, {
   ArtifactCard,
   artifactGroups,
@@ -38,6 +40,7 @@ type TaskPage = {
 type Run = AgentTaskView['runs'][number];
 const active = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
 const labels: Record<string, string> = {
+  ...capabilityLabels,
   planner: '整理需求',
   propose_action: '提出创作建议',
   read_profile: '读取酒店资料',
@@ -52,6 +55,8 @@ const labels: Record<string, string> = {
   read_webpage: '阅读网页',
 };
 function statusMessage(value: string) {
+  if (value === 'TASK_NEEDS_INPUT') return '请补充回复中列出的必要资料后继续。';
+  if (value === 'TASK_INCOMPLETE') return '部分交付尚未完成，可以查看任务计划后继续。';
   if (value === 'AGENT_PROFILE_INCOMPLETE') return '请完善酒店资料与偏好后，发送新的要求继续。';
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
   return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
@@ -706,6 +711,7 @@ export default function AgentWorkspace() {
             <Icon name="history" size={15} />
             历史对话
           </button>
+          <ExperienceManager />
         </div>
         {taskId && (
           <div className="agent-heading">
@@ -829,6 +835,7 @@ export default function AgentWorkspace() {
               ) : (
                 task && (
                   <div className="agent-timeline">
+                    <TaskProgress task={task} />
                     {task.messages
                       .filter((m) => !m.runId || !knownRuns.has(m.runId))
                       .map((m) => (
@@ -866,6 +873,11 @@ export default function AgentWorkspace() {
                             <div className="agent-message assistant" key={m.id}>
                               <RichText text={m.content} sources={task.sources} />
                               <div className="agent-message-actions">
+                                <SaveExperience
+                                  taskId={task.id}
+                                  messageId={m.id}
+                                  content={m.content}
+                                />
                                 <button
                                   type="button"
                                   className="icon-button agent-copy-message"

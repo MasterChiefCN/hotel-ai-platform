@@ -916,6 +916,10 @@ model AgentTask {
 }
 
 model AgentRun {
+  skillCatalog     Json?
+  encryptedOutcome String?
+  deliveryCount    Int                   @default(0)
+  completedCount   Int                   @default(0)
   modelSnapshot    Json?
   generationPolicy Json?
   proposals        AgentActionProposal[] @relation("ProposalSource")
@@ -1071,6 +1075,7 @@ model AgentMessage {
   createdAt        DateTime  @default(now()) @db.Timestamptz(3)
 
   @@unique([taskId, key])
+  @@unique([id, userId])
   @@index([taskId, createdAt])
 }
 
@@ -1082,6 +1087,93 @@ model AgentArtifact {
   userId           String   @db.Uuid
   visualRevisionId String   @db.Uuid
   createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([taskId, userId])
+}
+
+model AgentSkill {
+  id               String   @id @default(uuid()) @db.Uuid
+  code             String   @unique @db.VarChar(60)
+  revision         Int      @default(1)
+  enabled          Boolean  @default(false)
+  currentVersionId String?  @unique @db.Uuid
+  draft            Json
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model AgentSkillVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  skillId   String   @db.Uuid
+  version   Int
+  config    Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([skillId, version])
+  @@unique([id, skillId])
+}
+
+model AgentRunSkill {
+  id             String   @id @default(uuid()) @db.Uuid
+  runId          String   @db.Uuid
+  userId         String   @db.Uuid
+  skillId        String   @db.Uuid
+  skillVersionId String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([runId, skillId])
+}
+
+model AgentTaskState {
+  taskId          String   @id @db.Uuid
+  userId          String   @db.Uuid
+  runId           String   @db.Uuid
+  revision        Int      @default(1)
+  memoryRevision  Int
+  profileRevision Int
+  encryptedState  String
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model AgentExperience {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  sourceTaskId     String    @db.Uuid
+  sourceMessageId  String    @db.Uuid
+  revision         Int       @default(1)
+  memoryRevision   Int
+  profileRevision  Int
+  encryptedContent String
+  tokenHashes      String[]
+  deletedAt        DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, sourceMessageId])
+  @@index([userId, deletedAt])
+}
+
+model MaterialUnderstanding {
+  materialId       String   @id @db.Uuid
+  userId           String   @db.Uuid
+  revision         Int      @default(1)
+  encryptedContent String
+  tokenHashes      String[]
+  source           String   @db.VarChar(10)
+  requestId        String?  @unique @db.Uuid
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model AgentOtaLink {
+  id         String   @id @db.Uuid
+  userId     String   @db.Uuid
+  taskId     String   @db.Uuid
+  runId      String   @db.Uuid
+  revisionId String   @db.Uuid
+  renderId   String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([taskId, userId])
 }

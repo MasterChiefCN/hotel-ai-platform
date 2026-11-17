@@ -23,6 +23,12 @@ import {
 import { storedProfileSchema, requireAgentMemory, AgentProfileIncompleteError } from './memory';
 import { AgentProposals } from './proposals';
 import { approvalReply } from './image-intent';
+import { AgentSkills } from './skills';
+import { AgentKnowledge } from './knowledge';
+import { AgentTaskState } from './task-state';
+import { Ota } from '../../ota/src/service';
+import { AgentBusinessTools } from './business-tools';
+import { creditsString } from '../../contracts/src/credits';
 
 type Tx = Prisma.TransactionClient;
 export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
@@ -35,6 +41,11 @@ export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return p.data;
 }
 export class AgentPlatform {
+  readonly skills: AgentSkills;
+  readonly knowledge: AgentKnowledge;
+  readonly taskState: AgentTaskState;
+  readonly ota: Ota;
+  readonly business: AgentBusinessTools;
   readonly visual: VisualFactory;
   readonly search: AgentSearch;
   readonly proposals: AgentProposals;
@@ -45,6 +56,11 @@ export class AgentPlatform {
     this.visual = new VisualFactory(engine);
     this.search = new AgentSearch(this, searchTransport);
     this.proposals = new AgentProposals(this);
+    this.skills = new AgentSkills(this);
+    this.knowledge = new AgentKnowledge(this);
+    this.taskState = new AgentTaskState(this);
+    this.ota = new Ota(engine);
+    this.business = new AgentBusinessTools(this);
   }
   get db() {
     return this.engine.db;
@@ -307,7 +323,7 @@ export class AgentPlatform {
       body,
     );
     const models = await this.engine.models();
-    q.config = applyModels(q.config, await globalModels(this.db));
+    q.config = configSchema.parse(applyModels(q.config, await globalModels(this.db)));
     for (const [id, kind] of [
       [q.config.plannerModelId, 'text'],
       [q.config.imageModelId, 'image-generation'],
@@ -525,6 +541,18 @@ export class AgentPlatform {
         const tid = taskId ?? randomUUID(),
           rid = randomUUID();
         let inheritedContext: string | undefined;
+        let inheritedSkillCatalog: Prisma.InputJsonValue | undefined;
+        const inheritedSkills = retryRunId
+          ? await tx.agentRunSkill.findMany({ where: { runId: retryRunId, userId } })
+          : [];
+        if (retryRunId) {
+          const source = await tx.agentRun.findFirstOrThrow({
+            where: { id: retryRunId, userId, taskId: tid },
+          });
+          await this.skills.guard(tx, source);
+          if (source.skillCatalog)
+            inheritedSkillCatalog = source.skillCatalog as Prisma.InputJsonValue;
+        }
         if (retryRunId && !retryStepId) {
           const source = await tx.agentRun.findFirstOrThrow({
             where: { id: retryRunId, userId, taskId: tid },
@@ -558,6 +586,9 @@ export class AgentPlatform {
             taskId: tid,
             sessionId,
             configVersionId: published.id,
+            skillCatalog:
+              inheritedSkillCatalog ??
+              ((await this.skills.catalog(tx, q.message)) as unknown as Prisma.InputJsonValue),
             generationPolicy: await generationPolicy(tx),
             modelSnapshot: {
               textModelId: published.config.plannerModelId,
@@ -574,6 +605,15 @@ export class AgentPlatform {
             encryptedContext: inheritedContext,
           },
         });
+        if (inheritedSkills.length)
+          await tx.agentRunSkill.createMany({
+            data: inheritedSkills.map((s) => ({
+              runId: rid,
+              userId,
+              skillId: s.skillId,
+              skillVersionId: s.skillVersionId,
+            })),
+          });
         await this.message(tx, tid, userId, rid + ':user', 'user', q.message);
         if (retryRunId)
           await tx.auditLog.create({
@@ -666,6 +706,8 @@ export class AgentPlatform {
       updatedAt: t.updatedAt.toISOString(),
       sources: await this.search.sources(userId, id),
       proposals: await this.proposals.views(userId, id),
+      plan: await this.taskState.read(userId, id),
+      otaResults: await this.business.views(userId, id),
       messages: t.messages.map((m) => ({
         id: m.id,
         runId: t.runs.find((run) => m.key.startsWith(run.id + ':'))?.id ?? null,
@@ -773,6 +815,7 @@ export class AgentPlatform {
     if ((m?.profileRevision ?? 0) !== r.profileRevision || (m?.revision ?? 0) !== r.memoryRevision)
       fail('资料已变化，请补充新要求后继续', 409);
     requireAgentMemory(await this.memory(run.userId, tx));
+    await this.skills.guard(tx, r);
     const original = r.modelSnapshot
       ? null
       : await tx.agentConfigVersion.findUniqueOrThrow({ where: { id: r.configVersionId } });
@@ -798,7 +841,7 @@ export class AgentPlatform {
     );
   }
   async adminRuns(page = 1) {
-    return this.db.agentRun.findMany({
+    const rows = await this.db.agentRun.findMany({
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * 20,
       take: 20,
@@ -812,7 +855,38 @@ export class AgentPlatform {
         imageCount: true,
         errorCode: true,
         createdAt: true,
+        deliveryCount: true,
+        completedCount: true,
       },
     });
+    return Promise.all(
+      rows.map(async (row) => {
+        const loaded = await this.db.agentRunSkill.findMany({ where: { runId: row.id } });
+        const versions = await this.db.agentSkillVersion.findMany({
+          where: { id: { in: loaded.map((s) => s.skillVersionId) } },
+        });
+        const steps = await this.db.agentStep.findMany({
+          where: { runId: row.id, requestId: { not: null } },
+          select: { requestId: true },
+        });
+        const requests = await this.db.aiRequest.findMany({
+          where: { id: { in: steps.flatMap((s) => (s.requestId ? [s.requestId] : [])) } },
+          include: { reservation: true },
+        });
+        return {
+          ...row,
+          skills: versions.map((v) => ({
+            name: (v.config as { name?: string }).name ?? '',
+            version: v.version,
+          })),
+          charged: creditsString(
+            requests.reduce(
+              (n, r) => n + (r.reservation?.settled ?? 0n) - r.failureRefundedCredits,
+              0n,
+            ),
+          ),
+        };
+      }),
+    );
   }
 }

@@ -13,6 +13,7 @@ async function main() {
   const upstream = await testUpstream();
   const fixture = await testApplication({
     webOrigin: 'http://127.0.0.1:3000',
+    adminOrigin: 'http://127.0.0.1:3001',
     transport: upstream.transport,
   });
   const client = request.agent(fixture.app.getHttpServer());
@@ -125,6 +126,39 @@ async function main() {
       });
   }, 100);
   process.on('message', (raw: { type: string; token?: string }) => {
+    if (raw.type === 'capabilities') {
+      upstream.state.agentResponses = [
+        {
+          tools: [
+            {
+              name: 'update_task_plan',
+              arguments: {
+                revision: 0,
+                goal: '交付庭院推广正文',
+                items: [
+                  {
+                    id: 'copy',
+                    title: '朋友圈正文',
+                    criterion: '简洁且真实',
+                    kind: 'text',
+                    status: 'TODO',
+                  },
+                ],
+              },
+            },
+            {
+              name: 'finish_run',
+              arguments: {
+                outcome: 'complete',
+                response: '庭院小憩，让这个周末慢下来。',
+                completedItemIds: ['copy'],
+              },
+            },
+          ],
+        },
+      ];
+      process.send?.({ type: 'capabilities', token: raw.token });
+    }
     if (raw.type === 'suggest') {
       upstream.state.agentResponses = [
         {

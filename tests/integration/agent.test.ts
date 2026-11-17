@@ -267,7 +267,10 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     const requests = await f.database.aiRequest.findMany({
       where: { id: { in: steps.map((s) => s.requestId!) } },
     });
-    expect(requests.filter((r) => r.platformModelId === modelId).length).toBeGreaterThan(0);
+    expect(
+      requests.filter((r) => r.platformModelId === modelId).length,
+      JSON.stringify(task.runs),
+    ).toBeGreaterThan(0);
     expect(requests.some((r) => r.platformModelId === nextModel.id)).toBe(false);
     await configureTestModels(f.database, { textModelId: modelId });
     await f.database.platformSettings.update({
