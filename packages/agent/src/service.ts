@@ -28,6 +28,7 @@ import { AgentKnowledge } from './knowledge';
 import { AgentTaskState } from './task-state';
 import { Ota } from '../../ota/src/service';
 import { AgentBusinessTools } from './business-tools';
+import { summarizeStep } from './step-summary';
 import { creditsString } from '../../contracts/src/credits';
 
 type Tx = Prisma.TransactionClient;
@@ -699,12 +700,14 @@ export class AgentPlatform {
         };
       }),
     );
+    const sources = await this.search.sources(userId, id);
+    const open = <T>(key: string, value: string) => this.open<T>(key, value);
     return {
       id: t.id,
       title: t.title,
       revision: t.revision,
       updatedAt: t.updatedAt.toISOString(),
-      sources: await this.search.sources(userId, id),
+      sources,
       proposals: await this.proposals.views(userId, id),
       plan: await this.taskState.read(userId, id),
       otaResults: await this.business.views(userId, id),
@@ -730,6 +733,7 @@ export class AgentPlatform {
           preview: s.encryptedPreview
             ? this.open<string>(s.id + ':preview', s.encryptedPreview)
             : '',
+          ...summarizeStep(s, open, sources),
         })),
       })),
       artifacts,

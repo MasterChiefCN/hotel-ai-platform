@@ -92,6 +92,8 @@ export interface AgentTaskView {
       requestId: string | null;
       errorCode: string | null;
       preview: string;
+      detail?: string;
+      durationMs?: number;
     }[];
   }[];
   artifacts: {

@@ -19,6 +19,8 @@ export interface AgentWorkspaceView {
   refs: SelectedReference[];
   target: string;
   selectedId: string;
+  selectedDocId?: string;
+  studioTab?: 'visual' | 'doc' | 'context';
   panel: boolean;
   requestKey: string;
   pendingBody: string;

@@ -159,6 +159,42 @@ async function main() {
       ];
       process.send?.({ type: 'capabilities', token: raw.token });
     }
+    if (raw.type === 'clarify') {
+      upstream.state.agentResponses = [
+        {
+          tools: [
+            { name: 'read_profile', arguments: {} },
+            {
+              name: 'update_task_plan',
+              arguments: {
+                revision: 0,
+                goal: '制定小红书亲子房推广方案',
+                missingInputs: ['是否含早餐', '节假日是否加价'],
+                items: [
+                  {
+                    id: 'copy',
+                    title: '小红书推广初稿',
+                    criterion: '给出标题与前提核对项',
+                    kind: 'text',
+                    status: 'TODO',
+                  },
+                ],
+              },
+            },
+            {
+              name: 'finish_run',
+              arguments: {
+                outcome: 'needs_input',
+                response:
+                  '### 一、先明确 2 个前提，再发布\n\n1. **含早餐**：是否包含 2 大 1 小自助早餐？\n2. **有效期与限制**：周末及节假日是否加价？',
+                completedItemIds: ['copy'],
+              },
+            },
+          ],
+        },
+      ];
+      process.send?.({ type: 'clarify', token: raw.token });
+    }
     if (raw.type === 'suggest') {
       upstream.state.agentResponses = [
         {

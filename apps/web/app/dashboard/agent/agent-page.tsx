@@ -29,7 +29,10 @@ import ArtifactPreview, {
   ArtifactCard,
   artifactGroups,
   artifactName,
+  extractDeliverableDocs,
   type Artifact,
+  type DeliverableDoc,
+  type StudioTab,
 } from './artifacts';
 
 type TaskPage = {
@@ -61,48 +64,112 @@ function statusMessage(value: string) {
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
   return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
 }
+function formatDuration(ms?: number) {
+  if (ms === undefined) return '';
+  if (ms < 100) return '<0.1s';
+  if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
+  return Math.floor(ms / 60000) + 'm ' + Math.round((ms % 60000) / 1000) + 's';
+}
+function extractClarificationItems(content: string, status: string): string[] {
+  const trigger =
+    status === 'WAITING_INPUT' ||
+    /(?:先明确|先确认|请确认|需要(?:你|您)?确认|请补充|补充以下|明确.{0,8}前提|回答以下|确认以下)/.test(
+      content.slice(0, 400),
+    );
+  if (!trigger) return [];
+  const items: string[] = [];
+  for (const line of content.split('\n')) {
+    const match = /^\s*\d+[.、)）]\s*(?:\*\*([^*：\n:]{2,30})\*\*|([^：\n:*]{2,24})[：:])/.exec(
+      line,
+    );
+    const label = (match?.[1] ?? match?.[2] ?? '').replace(/[*`]/g, '').trim();
+    if (label && !items.includes(label)) items.push(label);
+  }
+  return items.length >= 2 && items.length <= 8 ? items : [];
+}
 function Execution({ run }: { run: Run }) {
+  const isRunning = active.includes(run.status);
+  const needsAttention = ['FAILED', 'PARTIAL'].includes(run.status);
+  const [open, setOpen] = useState(isRunning || needsAttention);
+  const userToggled = useRef(false);
+  useEffect(() => {
+    if (userToggled.current) return;
+    if (isRunning || needsAttention) setOpen(true);
+    else if (run.status === 'SUCCEEDED') setOpen(false);
+  }, [isRunning, needsAttention, run.status]);
+
+  const toolSteps = run.steps.filter((s) => s.name !== 'planner');
+  const visibleSteps = toolSteps.length
+    ? run.steps.filter((s) => !(s.name === 'planner' && s.status === 'SUCCEEDED'))
+    : run.steps;
   const current = run.steps.find((s) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status));
+  const summaryNames = [...new Set(visibleSteps.map((s) => labels[s.name] ?? '处理任务'))];
   const summary =
-    run.stopRequested && active.includes(run.status)
+    run.stopRequested && isRunning
       ? '正在停止后续步骤'
-      : active.includes(run.status) && current
-        ? (labels[current.name] ?? '处理任务')
-        : (agentStates[run.status] ?? '等待处理');
+      : isRunning && current
+        ? (labels[current.name] ?? '处理任务') + (current.detail ? '：' + current.detail : '')
+        : run.status === 'SUCCEEDED' && toolSteps.length > 0
+          ? '已完成 · ' +
+            summaryNames.slice(0, 3).join('、') +
+            (summaryNames.length > 3 ? ' 等' : '')
+          : (agentStates[run.status] ?? '等待处理');
+  const stepBadge = visibleSteps.length ? visibleSteps.length + ' 项步骤' : '任务状态';
+
   return (
-    <details className="agent-execution" data-status={run.status}>
-      <summary>
+    <details className="agent-execution" data-status={run.status} open={open}>
+      <summary
+        onClick={(e) => {
+          e.preventDefault();
+          userToggled.current = true;
+          setOpen((v) => !v);
+        }}
+      >
         <span className={'agent-run-dot ' + run.status} />
-        <span className="agent-execution-label">{summary}</span>
-        <small>{run.steps.length ? run.steps.length + ' 个步骤' : '任务状态'}</small>
+        <span className={'agent-execution-label' + (isRunning ? ' is-shimmer' : '')}>
+          {summary}
+        </span>
+        <small>{stepBadge}</small>
         <Icon name="down" size={14} className="agent-execution-chevron" />
       </summary>
       <ol className="agent-steps">
-        {run.steps.map((s) => (
-          <li key={s.id} data-step-status={s.status}>
+        {visibleSteps.map((s, idx) => (
+          <li
+            key={s.id}
+            data-step-status={s.status}
+            style={{ animationDelay: Math.min(idx * 45, 240) + 'ms' }}
+          >
             <span className={'agent-step-mark ' + s.status}>
               {s.status === 'SUCCEEDED' ? (
                 <Icon name="check" size={13} />
               ) : s.status === 'FAILED' ? (
                 '!'
               ) : (
-                '·'
+                <span className="agent-step-pulse" aria-hidden="true" />
               )}
             </span>
-            <span className="agent-step-text">
-              {labels[s.name] ?? '处理任务'}
-              <small>
-                {s.status === 'SUCCEEDED'
-                  ? '已完成'
-                  : s.status === 'FAILED'
-                    ? statusMessage(s.errorCode ?? 'FAILED')
-                    : s.status === 'RECONCILIATION'
-                      ? '等待核对'
-                      : s.status === 'CANCELLED'
-                        ? '已停止'
-                        : '处理中'}
-              </small>
-            </span>
+            <div className="agent-step-text">
+              <div className="agent-step-head">
+                <span className="agent-step-name">{labels[s.name] ?? '处理任务'}</span>
+                {s.detail && <code className="agent-step-detail">{s.detail}</code>}
+                <span className="agent-step-right">
+                  {s.durationMs !== undefined && s.status !== 'PENDING' && (
+                    <span className="agent-step-duration">{formatDuration(s.durationMs)}</span>
+                  )}
+                  <small>
+                    {s.status === 'SUCCEEDED'
+                      ? '已完成'
+                      : s.status === 'FAILED'
+                        ? statusMessage(s.errorCode ?? 'FAILED')
+                        : s.status === 'RECONCILIATION'
+                          ? '等待核对'
+                          : s.status === 'CANCELLED'
+                            ? '已停止'
+                            : '处理中'}
+                  </small>
+                </span>
+              </div>
+            </div>
           </li>
         ))}
       </ol>
@@ -134,7 +201,10 @@ export default function AgentWorkspace() {
   const [editor, setEditor] = useState(false),
     [target, setTarget] = useState(savedView.current.target),
     [selectedId, setSelectedId] = useState(savedView.current.selectedId),
+    [selectedDocId, setSelectedDocId] = useState(savedView.current.selectedDocId ?? ''),
+    [studioTab, setStudioTab] = useState<StudioTab>(savedView.current.studioTab ?? 'visual'),
     [panel, setPanel] = useState(savedView.current.panel);
+  const [composerPulse, setComposerPulse] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const readOnlyHistory = useRef(false);
@@ -152,11 +222,14 @@ export default function AgentWorkspace() {
     scroller = useRef<HTMLDivElement>(null),
     content = useRef<HTMLDivElement>(null),
     follow = useRef(true),
-    root = useRef<HTMLElement>(null);
+    root = useRef<HTMLElement>(null),
+    pulseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const run = task?.runs.find((r) => active.includes(r.status)) ?? task?.runs[0],
     running = !!run && active.includes(run.status);
   const groups = artifactGroups(task?.artifacts ?? []),
     selectedTarget = task?.artifacts.find((a) => a.id === target);
+  const deliverableDocs = task ? extractDeliverableDocs(task.messages) : [];
+  const deliverableCount = groups.length + (task?.otaResults?.length ?? 0) + deliverableDocs.length;
   const imageSlots =
     catalog?.imageReferenceLimit == null
       ? 9
@@ -193,6 +266,8 @@ export default function AgentWorkspace() {
     setTaskError('');
     setTarget('');
     setSelectedId('');
+    setSelectedDocId('');
+    setStudioTab('visual');
     setPanel(false);
     setError('');
     setNotice('');
@@ -216,11 +291,13 @@ export default function AgentWorkspace() {
       refs,
       target,
       selectedId,
+      selectedDocId,
+      studioTab,
       panel,
       requestKey: requestKey.current,
       pendingBody: pendingBody.current,
     };
-  }, [taskId, message, webSearch, refs, target, selectedId, panel, busy]);
+  }, [taskId, message, webSearch, refs, target, selectedId, selectedDocId, studioTab, panel, busy]);
   useEffect(() => {
     alive.current = true;
     const restore = () => switchTask(new URLSearchParams(window.location.search).get('task') ?? '');
@@ -265,6 +342,7 @@ export default function AgentWorkspace() {
       window.visualViewport?.removeEventListener('resize', viewport);
       window.removeEventListener('resize', viewport);
       shell?.style.removeProperty('--agent-viewport');
+      if (pulseTimer.current) clearTimeout(pulseTimer.current);
     };
   }, []);
   useEffect(() => {
@@ -570,14 +648,59 @@ export default function AgentWorkspace() {
       setError('复制失败，可在创作页面复制或下载');
     }
   }
+  function triggerComposerPulse() {
+    if (pulseTimer.current) clearTimeout(pulseTimer.current);
+    setComposerPulse(true);
+    pulseTimer.current = setTimeout(() => setComposerPulse(false), 950);
+  }
+  function fillReplyTemplate(items: string[]) {
+    setMessage('补充以下信息：\n' + items.map((item, idx) => `${idx + 1}. ${item}：`).join('\n'));
+    triggerComposerPulse();
+    requestAnimationFrame(() => {
+      const field = input.current;
+      if (!field) return;
+      field.focus();
+      const afterHeader = field.value.indexOf('\n');
+      const firstLineEnd = afterHeader >= 0 ? field.value.indexOf('\n', afterHeader + 1) : -1;
+      const pos = firstLineEnd > 0 ? firstLineEnd : field.value.length;
+      field.setSelectionRange(pos, pos);
+    });
+  }
   function adjust(a: Artifact) {
     setTarget(a.id);
     if (compact) setPanel(false);
+    triggerComposerPulse();
+    requestAnimationFrame(() => input.current?.focus());
+  }
+  function refineDoc(doc: DeliverableDoc) {
+    setMessage(`基于「${doc.title}（V${doc.version}）」继续调整：`);
+    if (compact) setPanel(false);
+    triggerComposerPulse();
     requestAnimationFrame(() => input.current?.focus());
   }
   function openArtifact(id: string) {
     setHistoryOpen(false);
     setSelectedId(id);
+    setStudioTab('visual');
+    setPanel(true);
+  }
+  function openDoc(docId: string) {
+    setHistoryOpen(false);
+    setSelectedDocId(docId);
+    setStudioTab('doc');
+    setPanel(true);
+  }
+  function toggleStudioPanel() {
+    if (panel) {
+      setPanel(false);
+      return;
+    }
+    setHistoryOpen(false);
+    if (!selectedId && !groups.length && !(task?.otaResults?.length ?? 0)) {
+      setStudioTab(deliverableDocs.length ? 'doc' : 'context');
+    } else if (selectedId && groups.length > 0 && studioTab !== 'doc') {
+      setStudioTab('visual');
+    }
     setPanel(true);
   }
 
@@ -659,6 +782,16 @@ export default function AgentWorkspace() {
   const preview = (
     <ArtifactPreview
       artifacts={task?.artifacts ?? []}
+      docs={deliverableDocs}
+      otaResults={task?.otaResults ?? []}
+      plan={task?.plan ?? null}
+      sources={task?.sources ?? []}
+      activeTab={studioTab}
+      onTabChange={setStudioTab}
+      selectedDocId={selectedDocId}
+      onSelectDoc={setSelectedDocId}
+      onRefineDoc={refineDoc}
+      onCopyDoc={(text) => void copy(text)}
       selectedId={selectedId}
       onSelect={setSelectedId}
       onAdjust={adjust}
@@ -711,7 +844,7 @@ export default function AgentWorkspace() {
             <Icon name="history" size={15} />
             历史对话
           </button>
-          <ExperienceManager />
+          <ExperienceManager className="agent-toolbar-btn" showIcon />
         </div>
         {taskId && (
           <div className="agent-heading">
@@ -729,14 +862,12 @@ export default function AgentWorkspace() {
                 type="button"
                 className={'agent-results-trigger' + (panel ? ' active' : '')}
                 aria-label="成果"
+                title="打开成果与方案工作台"
                 aria-expanded={panel}
-                onClick={() => {
-                  setHistoryOpen(false);
-                  setPanel(!panel);
-                }}
+                onClick={toggleStudioPanel}
               >
                 <Icon name="panel" size={15} />
-                成果<span>{groups.length}</span>
+                成果<span>{deliverableCount}</span>
               </button>
               <details className="agent-task-menu">
                 <summary aria-label="对话设置">
@@ -835,7 +966,7 @@ export default function AgentWorkspace() {
               ) : (
                 task && (
                   <div className="agent-timeline">
-                    <TaskProgress task={task} />
+                    <TaskProgress task={task} onFillMissing={fillReplyTemplate} />
                     {task.messages
                       .filter((m) => !m.runId || !knownRuns.has(m.runId))
                       .map((m) => (
@@ -843,106 +974,180 @@ export default function AgentWorkspace() {
                           <RichText text={m.content} sources={task.sources} />
                         </div>
                       ))}
-                    {[...task.runs].reverse().map((r) => (
-                      <section
-                        className="agent-turn"
-                        key={r.id}
-                        data-run-id={r.id}
-                        aria-label={'创作批次：' + date(r.createdAt)}
-                      >
-                        {task.messages
-                          .filter((m) => m.runId === r.id && m.role === 'user')
-                          .map((m) => (
-                            <div className="agent-message user" key={m.id}>
-                              <p>{m.content}</p>
-                            </div>
-                          ))}
-                        <div className="agent-assistant-label">
-                          <span className="agent-assistant-avatar" aria-hidden="true">
-                            <BrandMark size={14} />
-                          </span>
-                          <span>智宿AI</span>
-                          <span className="agent-assistant-role" aria-hidden="true">
-                            酒店运营顾问
-                          </span>
-                        </div>
-                        <Execution run={r} />
-                        {task.messages
-                          .filter((m) => m.runId === r.id && m.role !== 'user')
-                          .map((m) => (
-                            <div className="agent-message assistant" key={m.id}>
-                              <RichText text={m.content} sources={task.sources} />
-                              <div className="agent-message-actions">
-                                <SaveExperience
-                                  taskId={task.id}
-                                  messageId={m.id}
-                                  content={m.content}
-                                />
-                                <button
-                                  type="button"
-                                  className="icon-button agent-copy-message"
-                                  aria-label="复制回复"
-                                  onClick={() => void copy(m.content)}
-                                >
-                                  <Icon name="copy" size={14} />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        {r.steps
-                          .filter(
-                            (s) => s.name === 'planner' && s.status === 'WAITING' && s.preview,
+                    {[...task.runs].reverse().map((r) => {
+                      const runMessages = task.messages.filter(
+                        (m) => m.runId === r.id && m.role !== 'user',
+                      );
+                      const isLatestRun = r.id === task.runs[0]?.id;
+                      const isRunActive = active.includes(r.status);
+                      const activeStep = isRunActive
+                        ? r.steps.find(
+                            (s) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status),
                           )
-                          .map((s) => (
-                            <div
-                              className="agent-message assistant"
-                              key={s.id}
-                              aria-label="正在撰写回复"
-                            >
-                              <RichText text={s.preview} sources={task.sources} />
-                            </div>
-                          ))}
-                        {r.errorCode && <p className="agent-info">{statusMessage(r.errorCode)}</p>}
-                        {task.proposals
-                          .filter((proposal) => proposal.runId === r.id)
-                          .map((proposal) => (
-                            <ActionProposal
-                              key={proposal.id}
-                              proposal={proposal}
-                              executionStatus={
-                                task.runs.find((run) => run.id === proposal.approvedRunId)?.status
-                              }
-                              disabled={busy || uploading || running}
-                              onAction={proposalAction}
-                              onReplan={() => {
-                                setMessage(
-                                  '请先建议一张适合当前需求的宣传图，整理具体方案后等我确认。画面方向：' +
-                                    proposal.direction,
-                                );
-                                setTarget('');
-                              }}
-                            />
-                          ))}
-                        {['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
-                          r.steps.some((s) => s.status === 'FAILED' && s.requestId) && (
-                            <button
-                              type="button"
-                              className="outline button agent-retry-btn"
-                              disabled={busy || uploading || running}
-                              onClick={() => void retryRun(r)}
-                            >
-                              重试失败步骤
-                            </button>
-                          )}
-                        <div className="agent-artifact-list">
-                          {task.artifacts
-                            .filter((a) => a.runId === r.id)
-                            .map((a) => (
-                              <ArtifactCard key={a.id} artifact={a} onOpen={openArtifact} />
+                        : undefined;
+                      const streamingPreview = r.steps.some(
+                        (s) => s.name === 'planner' && s.status === 'WAITING' && s.preview,
+                      );
+                      return (
+                        <section
+                          className="agent-turn"
+                          key={r.id}
+                          data-run-id={r.id}
+                          aria-label={'创作批次：' + date(r.createdAt)}
+                        >
+                          {task.messages
+                            .filter((m) => m.runId === r.id && m.role === 'user')
+                            .map((m) => (
+                              <div className="agent-message user" key={m.id}>
+                                <p>{m.content}</p>
+                              </div>
                             ))}
-                        </div>
-                      </section>
-                    ))}
+                          <div className="agent-assistant-label">
+                            <span className="agent-assistant-avatar" aria-hidden="true">
+                              <BrandMark size={14} />
+                            </span>
+                            <span>智宿AI</span>
+                            <span className="agent-assistant-role" aria-hidden="true">
+                              酒店运营顾问
+                            </span>
+                          </div>
+                          <Execution run={r} />
+                          {isRunActive && !runMessages.length && !streamingPreview && (
+                            <div className="agent-live-working" role="status">
+                              <span className="agent-live-dot" aria-hidden="true" />
+                              <span className="is-shimmer">
+                                {activeStep
+                                  ? (labels[activeStep.name] ?? '正在执行任务') +
+                                    (activeStep.detail ? '：' + activeStep.detail : '…')
+                                  : '正在整理思路并调取资料…'}
+                              </span>
+                            </div>
+                          )}
+                          {runMessages.map((m, mIdx) => {
+                            const isDeliverable = deliverableDocs.some((d) => d.id === m.id);
+                            const clarifyItems =
+                              isLatestRun && !running && mIdx === runMessages.length - 1
+                                ? extractClarificationItems(m.content, r.status)
+                                : [];
+                            return (
+                              <div key={m.id}>
+                                <div className="agent-message assistant">
+                                  <RichText text={m.content} sources={task.sources} />
+                                  <div className="agent-message-actions">
+                                    {isDeliverable && (
+                                      <button
+                                        type="button"
+                                        className="agent-open-studio-btn"
+                                        onClick={() => openDoc(m.id)}
+                                      >
+                                        <Icon name="panel" size={13} />
+                                        在工作台展开
+                                      </button>
+                                    )}
+                                    <SaveExperience
+                                      taskId={task.id}
+                                      messageId={m.id}
+                                      content={m.content}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="icon-button agent-copy-message"
+                                      aria-label="复制回复"
+                                      onClick={() => void copy(m.content)}
+                                    >
+                                      <Icon name="copy" size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+                                {clarifyItems.length > 0 && (
+                                  <div
+                                    className="agent-clarify-bar"
+                                    role="region"
+                                    aria-label="快捷补充前提"
+                                  >
+                                    <div className="agent-clarify-head">
+                                      <span>待确认前提（{clarifyItems.length} 项）</span>
+                                      <button
+                                        type="button"
+                                        className="agent-clarify-fill"
+                                        onClick={() => fillReplyTemplate(clarifyItems)}
+                                      >
+                                        <Icon name="edit" size={13} />
+                                        一键填入回复模板
+                                      </button>
+                                    </div>
+                                    <div className="agent-clarify-chips">
+                                      {clarifyItems.map((item, idx) => (
+                                        <span key={item} className="agent-clarify-chip">
+                                          {idx + 1}. {item}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {r.steps
+                            .filter(
+                              (s) => s.name === 'planner' && s.status === 'WAITING' && s.preview,
+                            )
+                            .map((s) => (
+                              <div
+                                className="agent-message assistant is-streaming"
+                                key={s.id}
+                                aria-label="正在撰写回复"
+                              >
+                                <RichText text={s.preview} sources={task.sources} />
+                                <span className="agent-streaming-bar" aria-hidden="true">
+                                  <span />
+                                </span>
+                              </div>
+                            ))}
+                          {r.errorCode && (
+                            <p className="agent-info">{statusMessage(r.errorCode)}</p>
+                          )}
+                          {task.proposals
+                            .filter((proposal) => proposal.runId === r.id)
+                            .map((proposal) => (
+                              <ActionProposal
+                                key={proposal.id}
+                                proposal={proposal}
+                                executionStatus={
+                                  task.runs.find((run) => run.id === proposal.approvedRunId)?.status
+                                }
+                                disabled={busy || uploading || running}
+                                onAction={proposalAction}
+                                onReplan={() => {
+                                  setMessage(
+                                    '请先建议一张适合当前需求的宣传图，整理具体方案后等我确认。画面方向：' +
+                                      proposal.direction,
+                                  );
+                                  setTarget('');
+                                }}
+                              />
+                            ))}
+                          {['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
+                            r.steps.some((s) => s.status === 'FAILED' && s.requestId) && (
+                              <button
+                                type="button"
+                                className="outline button agent-retry-btn"
+                                disabled={busy || uploading || running}
+                                onClick={() => void retryRun(r)}
+                              >
+                                重试失败步骤
+                              </button>
+                            )}
+                          <div className="agent-artifact-list">
+                            {task.artifacts
+                              .filter((a) => a.runId === r.id)
+                              .map((a) => (
+                                <ArtifactCard key={a.id} artifact={a} onOpen={openArtifact} />
+                              ))}
+                          </div>
+                        </section>
+                      );
+                    })}
                     {task.sources.length > 0 && (
                       <details className="agent-sources">
                         <summary>
@@ -1012,7 +1217,7 @@ export default function AgentWorkspace() {
                 </button>
               </div>
             )}
-            <div className="agent-composer-shell">
+            <div className={'agent-composer-shell' + (composerPulse ? ' is-highlighted' : '')}>
               <div className="agent-composer">
                 <label className="sr-only" htmlFor="agent-message">
                   创作需求
@@ -1020,7 +1225,7 @@ export default function AgentWorkspace() {
                 <textarea
                   ref={input}
                   id="agent-message"
-                  rows={2}
+                  rows={taskId ? 1 : 2}
                   maxLength={limits?.textInputChars ?? undefined}
                   placeholder={
                     task ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'

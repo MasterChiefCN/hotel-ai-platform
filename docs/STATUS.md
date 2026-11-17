@@ -2,6 +2,21 @@
 
 日期：2026-11-17。
 
+## 智能助手 Workbuddy / Codex 工作台体验升级
+
+已完成用户端智能助手（`/dashboard/agent`）Workbuddy / Codex 风格体验升级并合入文档与测试：
+
+- 执行过程透明化与智能折叠：新增 `packages/agent/src/step-summary.ts`（`summarizeStep()`）与契约扩展字段 `detail?: string`、`durationMs?: number`，在只读视图层安全提取联网搜索关键词/来源、网页阅读、素材检索与看图、任务计划进度、提案与成图/OTA 工具参数摘要及耗时；在 `AgentTaskView` 中仅向用户暴露安全摘要，智能折叠中间已成功的纯规划步骤，支持按步骤展开并限制内部滚动高度（`220px`）。
+- 成果工作台统一统计与 3 标签抽屉：顶栏「成果」按钮与工作台抽屉整合文案方案文档（`方案文档`）、图片/OTA 长图（`图片与OTA`）与计划/参考来源（`计划与来源`），消息卡片新增「在工作台展开」直达对应文档版本；默认保持收起且兼容原有 `成果版本` 与视图工厂跳转行为。
+- 多轮追问模板与任务计划优化：识别末尾结构化待确认前提清单并在输入区上方提供「一键填入回复模板」快捷条；升级 `TaskProgress` 进度条、状态徽标与缺项快速填入交互；修正消息底部「保存为经验」与经验弹窗内「编辑 / 删除」按钮对比度样式，同时新增轻微流畅动效与 `prefers-reduced-motion: reduce` 适配。
+- 最新本地验证结果（本机无 Docker，使用 PGlite 运行数据库集成测试）：
+  - `pnpm format:check`：通过
+  - `pnpm db:validate && pnpm lint && pnpm typecheck`：全部通过
+  - `pnpm test`（`unit` + `api`）：35 文件 193 条全部通过（含新增 `tests/unit/agent-step-summary.test.ts`）
+  - `pnpm test:integration`（PGlite）：29 文件 348 条通过、2 条跳过（缺失 `TEST_DATABASE_URL` / `REDIS_URL` 等外部条件用例）
+  - `pnpm build`（Next.js 16.4.2 首次安全提示中止后重试通过 + Admin Vite 构建）：通过
+  - `pnpm test:e2e`（Playwright，含 `agent-capabilities.spec.ts` 新增 Workbuddy/Codex 断言及 `clarify` 模板校验）：36 条全部通过
+
 ## 视图工厂合并前修复
 
 - 批量调度按创建时间和ID有界轮转，每次最多检查30个批次；受限旧批次不再阻塞后面的用户，每轮固定扫描终点，旧任务在限流解除后继续。仍由原生成链控制并发、幂等、计费和素材引用。

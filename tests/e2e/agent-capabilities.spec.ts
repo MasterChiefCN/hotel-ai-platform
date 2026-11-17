@@ -110,23 +110,40 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
     const user = await pageFor();
     await login(user, 'http://127.0.0.1:3000');
     await user.goto('http://127.0.0.1:3000/dashboard/agent');
-    const token = randomUUID();
-    await new Promise<void>((done, reject) => {
-      const timer = setTimeout(() => reject(new Error('场景准备超时')), 10000);
-      const receive = (m: { token?: string }) => {
-        if (m.token === token) {
-          clearTimeout(timer);
-          server.off('message', receive);
-          done();
-        }
-      };
-      server.on('message', receive);
-      server.send({ type: 'capabilities', token });
-    });
+    const sendRpc = async (type: string) => {
+      const token = randomUUID();
+      await new Promise<void>((done, reject) => {
+        const timer = setTimeout(() => reject(new Error('场景准备超时')), 10000);
+        const receive = (m: { token?: string }) => {
+          if (m.token === token) {
+            clearTimeout(timer);
+            server.off('message', receive);
+            done();
+          }
+        };
+        server.on('message', receive);
+        server.send({ type, token });
+      });
+    };
+    await sendRpc('capabilities');
     await user.getByLabel('创作需求', { exact: true }).fill('写一条庭院推广朋友圈，只要文案');
     await user.getByRole('button', { name: '开始创作', exact: true }).click();
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
+    await expect(user.locator('.agent-results-trigger')).toContainText('1');
+    await user.locator('.agent-execution summary').click();
+    await expect(user.locator('.agent-steps')).toContainText('进展 0/1');
+    await expect(user.locator('.agent-steps')).toContainText('全部交付已完成');
+    await expect(user.locator('.agent-steps')).not.toContainText('整理需求');
+    await user.getByRole('button', { name: '在工作台展开', exact: true }).click();
+    await expect(user.locator('.agent-preview')).toBeVisible();
+    await expect(user.getByRole('tab', { name: /方案文档/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(user.locator('.agent-doc-paper')).toContainText('庭院小憩，让这个周末慢下来。');
+    await user.getByRole('button', { name: '收起成果', exact: true }).click();
+    await expect(user.locator('.agent-preview')).toHaveCount(0);
     await user.getByRole('button', { name: '保存为经验', exact: true }).click();
     const save = user.getByRole('dialog', { name: '保存可复用经验', exact: true });
     await save.getByLabel('经验名称', { exact: true }).fill('庭院推广经验');
@@ -151,6 +168,15 @@ test('技能后台发布与版本恢复、任务计划、经验管理、素材�
     await experiences.getByRole('button', { name: '删除', exact: true }).click();
     await expect(experiences).toContainText('共 0 条');
     await user.keyboard.press('Escape');
+    await user.getByRole('button', { name: '新建对话', exact: true }).click();
+    await sendRpc('clarify');
+    await user.getByLabel('创作需求', { exact: true }).fill('帮我制定小红书亲子房推广方案');
+    await user.getByRole('button', { name: '开始创作', exact: true }).click();
+    const clarify = user.getByRole('region', { name: '快捷补充前提', exact: true });
+    await expect(clarify).toBeVisible();
+    await clarify.getByRole('button', { name: '一键填入回复模板', exact: true }).click();
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(/1\. 含早餐：/);
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(/2\. 有效期与限制：/);
     await user.goto('http://127.0.0.1:3000/dashboard/materials');
     await user.locator('input[type=file]').setInputFiles({
       name: 'garden.png',

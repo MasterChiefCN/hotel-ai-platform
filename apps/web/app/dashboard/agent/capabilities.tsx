@@ -5,32 +5,89 @@ import { api, messageOf } from '../../../../../packages/client/src';
 import type { AgentTaskView } from '../../../../../packages/contracts/src/agent';
 import type { ExperienceView } from '../../../../../packages/contracts/src/agent-capabilities';
 import Modal from '../../modal';
+import { Icon } from '../../ui';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 
-export function TaskProgress({ task }: { task: AgentTaskView }) {
+const planKindLabels: Record<string, string> = {
+  text: '文案方案',
+  image: '视觉图片',
+  ota: 'OTA 业务',
+};
+
+export function TaskProgress({
+  task,
+  onFillMissing,
+}: {
+  task: AgentTaskView;
+  onFillMissing?: (items: string[]) => void;
+}) {
   const [error, setError] = useState('');
+  const plan = task.plan;
+  const doneCount = plan ? plan.items.filter((i) => i.status === 'DONE').length : 0;
+  const totalCount = plan?.items.length ?? 0;
+  const percent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+  const allDone = totalCount > 0 && doneCount === totalCount && !plan?.missingInputs.length;
+
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {task.plan && (
-        <details className="agent-task-plan" open>
+      {plan && (
+        <details className="agent-task-plan" open={!allDone}>
           <summary>
-            任务计划 · {task.plan.items.filter((i) => i.status === 'DONE').length}/
-            {task.plan.items.length} 已完成
+            <span className="agent-plan-title">
+              <Icon name="check" size={14} />
+              <span>
+                任务计划 · {doneCount}/{totalCount} 已完成
+              </span>
+            </span>
+            <span className="agent-plan-summary-right">
+              <span className="agent-plan-percent">{percent}%</span>
+              <span className="agent-plan-meter" aria-hidden="true">
+                <span style={{ width: percent + '%' }} />
+              </span>
+              <Icon name="down" size={14} className="agent-plan-chevron" />
+            </span>
           </summary>
-          <p>{task.plan.goal}</p>
-          <ol>
-            {task.plan.items.map((item) => (
-              <li key={item.id}>
-                <span>
-                  {item.status === 'DONE' ? '✓' : item.status === 'DOING' ? '进行中' : '待完成'}
-                </span>{' '}
-                {item.title}
-                <small>{item.criterion}</small>
-              </li>
-            ))}
-          </ol>
-          {!!task.plan.missingInputs.length && <p>待补充：{task.plan.missingInputs.join('；')}</p>}
+          <div className="agent-plan-body">
+            <p className="agent-plan-goal">{plan.goal}</p>
+            <ol className="agent-plan-list">
+              {plan.items.map((item) => (
+                <li key={item.id} data-status={item.status}>
+                  <span className={'agent-plan-badge ' + item.status}>
+                    {item.status === 'DONE'
+                      ? '✓ 已完成'
+                      : item.status === 'DOING'
+                        ? '● 进行中'
+                        : '○ 待完成'}
+                  </span>
+                  <div className="agent-plan-item-main">
+                    <div className="agent-plan-item-head">
+                      <strong>{item.title}</strong>
+                      <span className="agent-plan-kind">
+                        {planKindLabels[item.kind] ?? item.kind}
+                      </span>
+                    </div>
+                    <small>{item.criterion}</small>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {!!plan.missingInputs.length && (
+              <div className="agent-plan-missing">
+                <p>待补充：{plan.missingInputs.join('；')}</p>
+                {onFillMissing && (
+                  <button
+                    type="button"
+                    className="agent-clarify-fill"
+                    onClick={() => onFillMissing(plan.missingInputs)}
+                  >
+                    <Icon name="edit" size={13} />
+                    填入回复模板
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </details>
       )}
       {!!task.otaResults?.length && (
@@ -46,6 +103,7 @@ export function TaskProgress({ task }: { task: AgentTaskView }) {
               </Link>
               {r.materialId && (
                 <button
+                  type="button"
                   className="text-link"
                   onClick={() => {
                     setError('');
@@ -69,10 +127,12 @@ export function SaveExperience({
   taskId,
   messageId,
   content,
+  className = 'text-link',
 }: {
   taskId: string;
   messageId: string;
   content: string;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false),
     [title, setTitle] = useState(''),
@@ -83,7 +143,7 @@ export function SaveExperience({
     <>
       <button
         type="button"
-        className="text-link"
+        className={className}
         disabled={saved}
         onClick={() => {
           setTitle(
@@ -137,7 +197,13 @@ export function SaveExperience({
   );
 }
 
-export function ExperienceManager() {
+export function ExperienceManager({
+  className = 'text-link',
+  showIcon = false,
+}: {
+  className?: string;
+  showIcon?: boolean;
+}) {
   const [open, setOpen] = useState(false),
     [data, setData] = useState<{ items: ExperienceView[]; total: number }>(),
     [page, setPage] = useState(1),
@@ -165,13 +231,14 @@ export function ExperienceManager() {
     <>
       <button
         type="button"
-        className="text-link"
+        className={className}
         onClick={() => {
           setOpen(true);
           setError('');
           void load().catch((e) => setError(messageOf(e)));
         }}
       >
+        {showIcon && <Icon name="bulb" size={15} />}
         已保存经验
       </button>
       {open && (
