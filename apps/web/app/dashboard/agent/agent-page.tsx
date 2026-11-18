@@ -61,18 +61,6 @@ const labels: Record<string, string> = {
   web_search: '联网搜索',
   read_webpage: '阅读网页',
 };
-const actionPolicyLabels: Record<string, string> = {
-  read_profile: '读取酒店资料',
-  find_materials: '查找素材',
-  read_creation: '读取创作版本',
-  web_search: '联网搜索',
-  read_webpage: '阅读网页',
-  generate_image: '生成图片',
-  revise_image: '修改图片',
-  update_profile: '更新酒店资料',
-  update_preferences: '更新创作偏好',
-  render_ota: '排版 OTA 长图',
-};
 function statusMessage(value: string) {
   if (value === 'TASK_NEEDS_INPUT') return '请补充回复中列出的必要资料后继续。';
   if (value === 'TASK_INCOMPLETE') return '部分交付尚未完成，可以查看任务计划后继续。';
@@ -1044,62 +1032,6 @@ export default function AgentWorkspace() {
                   <p className="agent-welcome-sub">
                     整合酒店档案、联网情报与视觉创作，从一句需求直接产出可执行方案与成图。
                   </p>
-                  <div className="agent-preflight" aria-label="开始前检查">
-                    <div className="agent-preflight-heading">
-                      <strong>开始前检查</strong>
-                      <span>
-                        {memory?.readiness === 'READY' && catalog?.ready ? '已就绪' : '需要完善'}
-                      </span>
-                    </div>
-                    <div className="agent-preflight-list">
-                      <button
-                        type="button"
-                        className={memory?.readiness === 'READY' ? 'ready' : 'needs-action'}
-                        onClick={() => setEditor(true)}
-                      >
-                        <span aria-hidden="true">{memory?.readiness === 'READY' ? '✓' : '!'}</span>
-                        酒店资料与创作偏好
-                        <small>{memory?.readiness === 'READY' ? '已启用' : '去完善'}</small>
-                      </button>
-                      <span className={catalog?.ready ? 'ready' : 'needs-action'}>
-                        <span aria-hidden="true">{catalog?.ready ? '✓' : '!'}</span>
-                        助手能力
-                        <small>{catalog?.ready ? '已配置' : '等待管理员配置'}</small>
-                      </span>
-                      <span className="ready">
-                        <span aria-hidden="true">✓</span>
-                        技能方式
-                        <small>
-                          {skillMode === 'auto'
-                            ? '自动选用'
-                            : `${selectedSkillIds.length} 项手动技能`}
-                        </small>
-                      </span>
-                    </div>
-                    {catalog?.actionPolicy && (
-                      <details className="agent-permission-summary">
-                        <summary>查看动作权限</summary>
-                        <p>
-                          自动处理：
-                          {catalog.actionPolicy.automatic
-                            .map((name) => actionPolicyLabels[name] ?? name)
-                            .join('、') || '暂无'}
-                        </p>
-                        <p>
-                          需要确认：
-                          {catalog.actionPolicy.requiresApproval
-                            .map((name) => actionPolicyLabels[name] ?? name)
-                            .join('、') || '暂无'}
-                        </p>
-                        <p>
-                          需要明确授权：
-                          {catalog.actionPolicy.requiresIntent
-                            .map((name) => actionPolicyLabels[name] ?? name)
-                            .join('、') || '暂无'}
-                        </p>
-                      </details>
-                    )}
-                  </div>
                 </div>
               ) : (
                 task && (

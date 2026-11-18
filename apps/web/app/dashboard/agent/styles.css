@@ -3489,100 +3489,12 @@
   }
 }
 
-.agent-preflight {
-  max-width: 760px;
-  margin: 22px auto 0;
-  padding: 14px 16px;
-  border: 1px solid #e1e1d9;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.88);
-  text-align: left;
-  box-shadow: 0 8px 24px rgba(23, 23, 23, 0.04);
-}
-.agent-preflight-heading,
 .agent-outcome-heading,
 .agent-feedback-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.agent-preflight-heading strong {
-  color: var(--ink);
-  font-size: 13px;
-}
-.agent-preflight-heading span {
-  color: var(--muted);
-  font-size: 11px;
-}
-.agent-preflight-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 10px;
-}
-.agent-preflight-list > span,
-.agent-preflight-list > button {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: center;
-  column-gap: 5px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid #e4e4dc;
-  border-radius: 11px;
-  background: #fafaf7;
-  color: var(--ink);
-  text-align: left;
-  font-size: 12px;
-}
-.agent-preflight-list > button {
-  cursor: pointer;
-}
-.agent-preflight-list > button:hover {
-  border-color: #c9c8bf;
-  background: #fff;
-}
-.agent-preflight-list > span > span,
-.agent-preflight-list > button > span {
-  grid-row: span 2;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #e8eee8;
-  color: #397055;
-  font-size: 11px;
-  font-weight: 700;
-}
-.agent-preflight-list .needs-action > span {
-  background: #f7ead8;
-  color: #a96c18;
-}
-.agent-preflight-list small {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agent-permission-summary {
-  margin-top: 10px;
-  border-top: 1px solid #efefe8;
-  padding-top: 9px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.agent-permission-summary summary {
-  cursor: pointer;
-  color: var(--ink);
-  font-weight: 600;
-}
-.agent-permission-summary p {
-  margin: 7px 0 0;
-  line-height: 1.6;
 }
 .agent-execution-detail {
   max-width: 260px;
@@ -3706,9 +3618,6 @@
   font-size: 12px;
 }
 @media (max-width: 640px) {
-  .agent-preflight-list {
-    grid-template-columns: 1fr;
-  }
   .agent-execution-detail {
     display: none;
   }
