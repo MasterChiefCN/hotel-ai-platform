@@ -447,7 +447,7 @@ export default function AgentWorkspace() {
       if (reconnect) clearTimeout(reconnect);
       events?.close();
     };
-  }, [taskId]);
+  }, [taskId, run?.status]);
   useEffect(() => {
     if (!task) return;
     void loadHistory(page);
