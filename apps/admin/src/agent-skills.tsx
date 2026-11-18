@@ -93,8 +93,7 @@ export default function AgentSkillsAdmin() {
     setError('');
     setPreview(undefined);
     try {
-      if (!/\.md$/i.test(file.name) || file.size > 64 * 1024)
-        throw new Error('请选择不超过 64 KiB 的 .md 文件');
+      if (!/\.md$/i.test(file.name)) throw new Error('请选择 .md 文件');
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
       const result = await api<Preview>('/admin/agent/skills/import-preview', 'POST', {
         fileName: file.name,
@@ -339,8 +338,9 @@ export default function AgentSkillsAdmin() {
             </Button>
             <Button
               type="primary"
+              aria-label="发布技能"
               loading={busy}
-              disabled={!markdown.trim()}
+              disabled={busy || !markdown.trim()}
               onClick={() => void save(true)}
             >
               发布技能

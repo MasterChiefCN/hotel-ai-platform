@@ -127,12 +127,16 @@ async function main() {
   }, 100);
   process.on('message', async (raw: { type: string; token?: string }) => {
     if (raw.type === 'capabilities') {
-      const skill = await fixture.database.agentSkill.findUnique({
-        where: { code: 'browser-garden' },
+      const skills = await fixture.database.agentSkill.findMany({
+        where: { code: { in: ['browser-garden', 'browser-polish'] } },
+        orderBy: { code: 'asc' },
       });
+      const versionIds = skills.flatMap((skill) =>
+        skill.currentVersionId ? [skill.currentVersionId] : [],
+      );
       upstream.state.agentResponses = [
-        ...(skill?.currentVersionId
-          ? [{ tools: [{ name: 'load_skill', arguments: { versionId: skill.currentVersionId } }] }]
+        ...(versionIds.length
+          ? [{ tools: [{ name: 'load_skill', arguments: { versionIds } }] }]
           : []),
         {
           tools: [

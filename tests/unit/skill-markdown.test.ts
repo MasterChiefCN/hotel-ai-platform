@@ -55,10 +55,11 @@ describe('Markdown 技能文件', () => {
   ])('拒绝歧义、标签、别名、额外字段或无效正文 %#', (markdown) => {
     expect(() => inspectSkillMarkdown({ fileName: '方法.md', markdown })).toThrow();
   });
-  it('限制 UTF-8 字节数，拒绝路径和其他文件扩展名', () => {
-    expect(() =>
-      inspectSkillMarkdown({ fileName: '方法.md', markdown: '酒'.repeat(22000) }),
-    ).toThrow('64 KiB');
+  it('完整保留超过 64 KiB 的 Markdown，拒绝路径和其他文件扩展名', () => {
+    const longSource = source + '\n\n' + '酒'.repeat(22000);
+    const doc = inspectSkillMarkdown({ fileName: '方法.md', markdown: longSource });
+    expect(doc.config?.sourceMarkdown).toBe(longSource);
+    expect(doc.config?.instructions.endsWith('酒'.repeat(22000))).toBe(true);
     for (const fileName of ['../skill.md', 'x\\skill.md', 'skill.exe', 'skill.md\0'])
       expect(skillImportSchema.safeParse({ fileName, markdown: source }).success).toBe(false);
   });
@@ -81,7 +82,9 @@ describe('Markdown 技能文件', () => {
     const config = configSchema.parse({
       ...defaultConfig,
       tools: ['read_profile', 'save_experience', 'delete_experience'],
+      maxSkillChars: 12000,
     });
+    expect(config).not.toHaveProperty('maxSkillChars');
     expect(config.tools).toEqual(['read_profile']);
     expect(enabledAgentTools(config)).not.toContain('save_experience');
     expect(configSchema.safeParse({ ...defaultConfig, tools: ['shell'] }).success).toBe(false);

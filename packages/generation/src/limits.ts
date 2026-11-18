@@ -49,6 +49,26 @@ export function prepareConversation(
 ): AgentConversation {
   const conversation = conversationSchema.parse(raw);
   const messages = [...conversation.messages];
+  // Skill tool output is server-loaded Markdown. Keep it whole while still counting it
+  // against the context window. Other tool results and messages keep their character limits.
+  const skillResults = new Set<(typeof messages)[number]>();
+  let skillCalls = new Set<string>();
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      if (message.tool_call_id && skillCalls.delete(message.tool_call_id))
+        skillResults.add(message);
+    } else {
+      skillCalls = new Set(
+        (message.role === 'assistant' ? (message.tool_calls ?? []) : [])
+          .filter((call) => call.function.name === 'load_skill')
+          .map((call) => call.id),
+      );
+    }
+  }
+  const messageChars = (message: (typeof messages)[number]) =>
+    (skillResults.has(message) ? 0 : message.content.length) +
+    (message.reasoning_content?.length ?? 0) +
+    (message.reasoning?.length ?? 0);
   const lastUser = messages.map((m) => m.role).lastIndexOf('user');
   // Remove only complete earlier turns, preserving the system prompt, current user and its tool cycle.
   const trim = () => {
@@ -63,19 +83,12 @@ export function prepareConversation(
     const current = { ...conversation, messages };
     return (
       exceeds(messages.length, limits.conversationMessages) ||
-      messages.some((m) =>
-        exceeds(
-          m.content.length + (m.reasoning_content?.length ?? 0) + (m.reasoning?.length ?? 0),
-          limits.conversationMessageChars,
-        ),
-      ) ||
+      messages.some((m) => exceeds(messageChars(m), limits.conversationMessageChars)) ||
       exceeds(
         messages.reduce(
           (sum, m) =>
             sum +
-            m.content.length +
-            (m.reasoning_content?.length ?? 0) +
-            (m.reasoning?.length ?? 0) +
+            messageChars(m) +
             (m.tool_calls ?? []).reduce(
               (n, call) => n + call.function.name.length + call.function.arguments.length,
               0,

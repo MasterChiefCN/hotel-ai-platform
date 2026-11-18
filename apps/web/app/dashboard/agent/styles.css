@@ -1414,6 +1414,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.agent-step-detail.is-skill {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .agent-step-right {
   margin-left: auto;
   display: inline-flex;

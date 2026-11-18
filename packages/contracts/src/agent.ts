@@ -36,7 +36,6 @@ export interface AgentConfig {
   maxImages: number;
   maxMinutes: number;
   maxSkills?: number;
-  maxSkillChars?: number | null;
 }
 export interface AgentMemoryView extends AgentMemoryDetails {
   facts: string;

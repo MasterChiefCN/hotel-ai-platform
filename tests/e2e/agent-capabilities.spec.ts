@@ -124,6 +124,24 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     const autoPermission = manager.getByRole('switch', { name: '允许自动选用「庭院推广技能」' });
     await autoPermission.click();
     await expect(autoPermission).toBeChecked();
+    await manager.getByLabel('导入技能文件', { exact: true }).setInputFiles({
+      name: '庭院文案润色.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(
+        skillMarkdown
+          .replace('browser-garden', 'browser-polish')
+          .replace('庭院推广技能', '庭院文案润色') +
+          '\n\n' +
+          '保持自然，保留原意。\n'.repeat(2400),
+        'utf8',
+      ),
+    });
+    await expect(drawer.getByLabel('文件名', { exact: true })).toHaveValue('庭院文案润色.md');
+    await drawer.getByRole('button', { name: '发布技能', exact: true }).click();
+    await expect(drawer).not.toBeVisible();
+    const polishPermission = manager.getByRole('switch', { name: '允许自动选用「庭院文案润色」' });
+    await polishPermission.click();
+    await expect(polishPermission).toBeChecked();
 
     const user = await pageFor();
     await login(user, 'http://127.0.0.1:3000');
@@ -152,6 +170,8 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(skillSelector.getByRole('checkbox', { name: '庭院推广技能' })).not.toBeChecked();
     await skillSelector.getByRole('checkbox', { name: '庭院推广技能' }).check();
     await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
+    await skillSelector.getByRole('checkbox', { name: '庭院文案润色' }).check();
+    await expect(user.getByRole('button', { name: /技能 · 已启用 2 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
     await user.reload();
     await expect(autoSkills).toBeVisible();
@@ -171,6 +191,8 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(feedback).toBeVisible();
     await expect(user.locator('.agent-results-trigger')).toContainText('1');
     await user.locator('.agent-execution summary').click();
+    const loaded = user.getByText('已加载「庭院推广技能」、「庭院文案润色」', { exact: true });
+    await expect(loaded).toBeVisible();
     await expect(user.locator('.agent-steps')).toContainText('进展 0/1');
     await expect(user.locator('.agent-steps')).toContainText('全部交付已完成');
     await expect(user.locator('.agent-steps')).not.toContainText('整理需求');
@@ -186,12 +208,16 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(user.getByRole('button', { name: '保存为经验', exact: true })).toHaveCount(0);
     await expect(user.getByRole('button', { name: '已保存经验', exact: true })).toHaveCount(0);
     await user.setViewportSize({ width: 390, height: 844 });
+    await expect(loaded).toBeVisible();
     await autoSkills.click();
     const skillsMobile = user.getByRole('dialog', { name: '技能选择', exact: true });
     await skillsMobile.getByLabel('使用方式').selectOption('manual');
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院推广技能' })).toBeChecked();
+    await expect(skillsMobile.getByRole('checkbox', { name: '庭院文案润色' })).toBeChecked();
     await user.screenshot({ path: info.outputPath('skills-user-mobile.png'), fullPage: true });
     await skillsMobile.getByRole('checkbox', { name: '庭院推广技能' }).uncheck();
+    await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
+    await skillsMobile.getByRole('checkbox', { name: '庭院文案润色' }).uncheck();
     await expect(user.getByRole('button', { name: /技能 · 已启用 0 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
     const skillRow = manager.getByRole('row').filter({ hasText: 'browser-garden' });

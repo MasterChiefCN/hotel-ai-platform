@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { testApplication, fixturePassword } from '../support/application';
@@ -928,5 +928,107 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     const m = (await user.get('/api/v1/agent/memory')).body;
     await write(user, '/agent/memory', readyMemory(m, { name: '更新后的酒店' }), 'patch', 200);
     await a.platform.engine.materials.remove(userId, materialId, sessionId);
+  });
+
+  it('手动与自动模式可加载多个长技能，发送完整正文并展示真实的加载记录', async () => {
+    const names = ['竹林推广文案', '竹林文案润色', '竹林渠道建议'];
+    const configs = names.map((name, index) =>
+      skillSchema.parse({
+        schemaVersion: 2,
+        code: 'bamboo-skill-' + index,
+        name,
+        description: '用于竹林套餐的推广',
+        keywords: ['竹林套餐'],
+        instructions: '根据事实编写，不补充未知细节。'.repeat(2300) + name,
+      }),
+    );
+    const rows: SkillView[] = [];
+    for (const config of configs) {
+      const { id, revision } = (await write(admin, '/admin/agent/skills', { revision: 0, config }))
+        .body;
+      const published = (
+        await write(admin, '/admin/agent/skills/' + id + '/publish', { revision, config })
+      ).body;
+      await write(
+        admin,
+        '/admin/agent/skills/' + id + '/status',
+        { revision: published.revision, autoSelectable: true },
+        'patch',
+        200,
+      );
+      rows.push((await admin.get('/api/v1/admin/agent/skills/' + id).expect(200)).body);
+    }
+    const message = '请生成并润色竹林套餐推广文案';
+    const selected = rows.slice(0, 2);
+
+    for (const mode of ['manual', 'auto'] as const) {
+      const task =
+        mode === 'manual'
+          ? await submit(
+              message,
+              [],
+              undefined,
+              selected.map((skill) => skill.id),
+            )
+          : ((
+              await write(user, '/agent/tasks', {
+                idempotencyKey: randomUUID(),
+                message,
+                skillMode: mode,
+              })
+            ).body as AgentTaskView);
+      const candidates = mode === 'manual' ? selected : rows;
+      expect(task.runs[0]?.skills).toHaveLength(candidates.length);
+      u.state.agentResponses = [
+        {
+          tools: [
+            {
+              name: 'load_skill',
+              arguments: { versionIds: candidates.map((skill) => skill.currentVersionId) },
+            },
+          ],
+        },
+        { content: '竹林套餐文案已完成。' },
+      ];
+      const callStart = u.state.calls.length;
+      const result = await settle(task.id);
+      const run = result.runs[0]!;
+      expect(run.status).toBe('SUCCEEDED');
+      expect(run.steps.find((step) => step.name === 'load_skill')?.detail).toBe(
+        '已加载「竹林推广文案」、「竹林文案润色」',
+      );
+      expect(
+        run.skills
+          ?.filter((skill) => skill.loaded)
+          .map((skill) => skill.name)
+          .sort(),
+      ).toEqual(names.slice(0, 2).sort());
+      const planner = u.state.calls
+        .slice(callStart)
+        .filter((call) => call.endpoint === 'chat/completions')
+        .at(-1);
+      const messages = planner?.body?.messages as { role: string; content: string }[];
+      const payload = JSON.parse(messages.find((item) => item.role === 'tool')!.content);
+      const digest = (config: SkillDefinition) =>
+        createHash('sha256').update(config.instructions).digest('hex');
+      expect(
+        payload.skills.map((item: { config: SkillDefinition }) => digest(item.config)),
+      ).toEqual(configs.slice(0, 2).map(digest));
+      expect(payload.unavailable).toHaveLength(mode === 'auto' ? 1 : 0);
+    }
+
+    const [first, second] = selected;
+    await write(
+      admin,
+      '/admin/agent/skills/' + first!.id,
+      { revision: first!.revision },
+      'delete',
+      200,
+    );
+    const runId = lastTask.runs[0]!.id;
+    expect(await f.database.agentStep.count({ where: { runId, name: 'load_skill' } })).toBe(0);
+    expect(await f.database.agentRunSkill.findFirst({ where: { runId } })).toMatchObject({
+      skillId: second!.id,
+    });
   });
 });

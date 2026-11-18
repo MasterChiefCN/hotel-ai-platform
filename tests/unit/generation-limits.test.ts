@@ -119,6 +119,30 @@ describe('管理员生成参数和上下文处理', () => {
       '超过',
     );
   });
+  it('完整发送已匹配的技能结果，并保留其他工具的字符和全量上下文窗口限制', () => {
+    const input: AgentConversation = {
+      messages: [
+        { role: 'user', content: '推广' },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            { id: 'skills', type: 'function', function: { name: 'load_skill', arguments: '{}' } },
+            { id: 'other', type: 'function', function: { name: 'read_profile', arguments: '{}' } },
+          ],
+        },
+        { role: 'tool', tool_call_id: 'skills', content: '完整方法'.repeat(100) },
+        { role: 'tool', tool_call_id: 'other', content: '资料' },
+      ],
+      tools: [],
+    };
+    const limits = { ...unlimited, textPromptChars: 100, conversationMessageChars: 20 };
+    expect(prepareConversation(input, limits)).toEqual(input);
+    expect(() => prepareConversation(input, { ...limits, textContextTokens: 100 })).toThrow('超过');
+    const other = input.messages.at(-1)!;
+    other.content = '资料'.repeat(20);
+    expect(() => prepareConversation(input, limits)).toThrow('超过');
+  });
   it('工具参数取消限制后接收超过旧16000字符的真实分块参数，设置小上限时拒绝', () => {
     const args = JSON.stringify({ content: '字'.repeat(17000) });
     const value = [{ index: 0, id: 'call1', function: { name: 'create', arguments: args } }];

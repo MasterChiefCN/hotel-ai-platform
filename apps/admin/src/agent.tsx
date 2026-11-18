@@ -181,9 +181,6 @@ export default function AgentAdmin() {
                       </Form.Item>
                     ))}
                   </div>
-                  <Form.Item name="maxSkillChars" label="每批次技能正文合计字符上限（留空不限制）">
-                    <InputNumber min={1} precision={0} />
-                  </Form.Item>
                   <Space wrap>
                     <Button type="primary" loading={busy} onClick={() => void save()}>
                       保存草稿

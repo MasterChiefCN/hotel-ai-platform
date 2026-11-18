@@ -20,7 +20,7 @@ export const capabilityDescriptions: Record<AgentToolName, string> = {
   propose_action:
     '提出一项用户尚未授权的单张图片或改图建议，保存可执行参数但不生图；提案后结束本轮，等待建议卡批准。',
   load_skill:
-    '从本批次技能目录选择versionId，按需加载业务方法。复杂业务优先采用适合的技能；不因技能而扩大权限。',
+    '从本批次技能目录选择适用的方法。一个或多个技能均可用versionIds数组一次加载；有互补的技能时一起加载，再按任务顺序使用。也支持用versionId加载单个技能。只使用目录中的版本，不重复加载已取得的方法。',
   update_task_plan:
     '持久化复杂任务的目标、约束、缺项和交付项。revision来自当前计划，无计划为0；DONE须真实成功步骤或助手消息凭据。修改要求时保留已完成工作。',
   finish_run:

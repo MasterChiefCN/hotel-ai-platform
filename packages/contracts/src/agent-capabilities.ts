@@ -85,7 +85,18 @@ export const capabilitySchemas = {
   read_task_message: z
     .object({ messageId: z.uuid(), offset: z.number().int().min(0).default(0) })
     .strict(),
-  load_skill: z.object({ versionId: z.uuid() }).strict(),
+  load_skill: z
+    .object({
+      versionIds: z
+        .array(z.uuid())
+        .min(1)
+        .max(10)
+        .refine((ids) => new Set(ids).size === ids.length)
+        .optional(),
+      versionId: z.uuid().optional(),
+    })
+    .strict()
+    .refine((request) => (request.versionId === undefined) !== (request.versionIds === undefined)),
   update_task_plan: taskPlanSchema,
   finish_run: outcomeSchema,
   analyze_ota: z

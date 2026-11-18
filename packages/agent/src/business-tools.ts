@@ -54,8 +54,6 @@ export class AgentBusinessTools {
         ),
       };
     }
-    if (name === 'load_skill')
-      return this.p.skills.load(run, lease, capabilitySchemas.load_skill.parse(args).versionId);
     if (name === 'update_task_plan') return this.p.taskState.update(run, lease, args);
     if (name === 'finish_run') return this.p.taskState.finish(run, lease, args);
     if (name === 'read_ota') {

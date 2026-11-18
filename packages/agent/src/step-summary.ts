@@ -132,9 +132,16 @@ function stepDetail(
         .join(' · ');
     }
     case 'load_skill': {
-      const cfg = asRecord(output?.config);
-      const name = typeof cfg?.name === 'string' ? clipSummary(cfg.name, 24) : '';
-      return name ? '已加载「' + name + '」' : '加载业务技能';
+      if (step.status !== 'SUCCEEDED') return undefined;
+      const skills = Array.isArray(output?.skills) ? output.skills : [output];
+      const names = skills.flatMap((skill) => {
+        const name = asRecord(asRecord(skill)?.config)?.name;
+        return typeof name === 'string' ? ['「' + name + '」'] : [];
+      });
+      if (names.length) return '已加载' + names.join('、');
+      if (output?.status === 'UNAVAILABLE' || Array.isArray(output?.unavailable))
+        return '技能不可用';
+      return undefined;
     }
     case 'update_task_plan': {
       const plan = output ?? input;

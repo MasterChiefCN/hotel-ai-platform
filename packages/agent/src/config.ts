@@ -38,9 +38,14 @@ export const configSchema = z
     maxImages: z.number().int().min(0),
     maxMinutes: z.number().int().min(1),
     maxSkills: z.number().int().min(1).max(10).default(2),
-    maxSkillChars: z.number().int().min(1).nullable().default(12000),
+    maxSkillChars: z.number().int().min(1).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .transform((config) => {
+    // Stored settings versions can still contain the retired skill body limit.
+    delete config.maxSkillChars;
+    return config;
+  });
 export const defaultConfig: AgentConfig = {
   enabled: false,
   plannerModelId: null,

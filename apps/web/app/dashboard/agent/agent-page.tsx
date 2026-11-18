@@ -166,7 +166,13 @@ function Execution({ run }: { run: Run }) {
             <div className="agent-step-text">
               <div className="agent-step-head">
                 <span className="agent-step-name">{labels[s.name] ?? '处理任务'}</span>
-                {s.detail && <code className="agent-step-detail">{s.detail}</code>}
+                {s.detail && (
+                  <code
+                    className={'agent-step-detail' + (s.name === 'load_skill' ? ' is-skill' : '')}
+                  >
+                    {s.detail}
+                  </code>
+                )}
                 <span className="agent-step-right">
                   {s.durationMs !== undefined && s.status !== 'PENDING' && (
                     <span className="agent-step-duration">{formatDuration(s.durationMs)}</span>

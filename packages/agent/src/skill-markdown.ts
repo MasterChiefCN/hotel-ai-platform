@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { withoutRemovedTools } from './config';
 import { skillSchema, type SkillDefinition } from '../../contracts/src/agent-capabilities';
 
-export const skillFileBytes = 64 * 1024;
 const metadataSchema = skillSchema
   .pick({
     code: true,
@@ -33,8 +32,6 @@ export const skillImportSchema = z
   .strict();
 
 export function inspectSkillMarkdown(input: z.infer<typeof skillImportSchema>) {
-  if (Buffer.byteLength(input.markdown, 'utf8') > skillFileBytes)
-    throw new Error('技能文件不能超过 64 KiB');
   const source = input.markdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (source.includes('\0') || source.includes('\uFFFD'))
     throw new Error('请使用有效的 UTF-8 文本');
