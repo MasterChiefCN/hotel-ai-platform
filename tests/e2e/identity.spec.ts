@@ -3975,6 +3975,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await user
       .getByLabel('创作需求', { exact: true })
       .fill('做一篇小红书文案和一张周末亲子宣传图，不写价格');
+    await expect(user.getByRole('button', { name: '开始创作', exact: true })).toBeEnabled();
     await user.getByLabel('创作需求', { exact: true }).press('Enter');
     await expect(user.locator('.agent-artifact')).toHaveCount(1, { timeout: 30000 });
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
