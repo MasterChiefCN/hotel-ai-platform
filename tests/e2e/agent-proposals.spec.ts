@@ -75,7 +75,11 @@ test('对话内创作建议：编辑、刷新、批准响应丢失恢复、聊�
     await page.getByLabel('用户名或邮箱').fill('proposal_browser');
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.goto('http://127.0.0.1:3000/dashboard/agent');
+    const agentLink = page
+      .getByRole('navigation', { name: '控制台导航' })
+      .getByRole('link', { name: '智能助手', exact: true });
+    await expect(agentLink).toBeVisible();
+    await agentLink.click();
     async function suggest() {
       await rpc('suggest');
       await page.getByLabel('创作需求', { exact: true }).fill('帮我改善周末宣传效果');
