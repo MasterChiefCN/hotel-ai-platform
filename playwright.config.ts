@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test';
+
+const useBuiltWeb = process.env.PLAYWRIGHT_USE_BUILT_WEB === '1';
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
@@ -15,9 +18,9 @@ export default defineConfig({
       timeout: 120000,
     },
     {
-      command: 'pnpm dev:web',
+      command: useBuiltWeb ? 'pnpm --filter @hotel/web start' : 'pnpm dev:web',
       url: 'http://127.0.0.1:3000',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !useBuiltWeb && !process.env.CI,
       timeout: 120000,
     },
     {

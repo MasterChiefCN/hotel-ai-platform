@@ -84,6 +84,8 @@ jobs:
       - name: Install Chromium and system dependencies
         run: pnpm exec playwright install --with-deps chromium
       - name: Browser UI navigation, channels, billing, storage, authentication and SMTP tests
+        env:
+          PLAYWRIGHT_USE_BUILT_WEB: '1'
         run: pnpm test:e2e
       - name: Upload browser failure artifacts
         if: failure()
