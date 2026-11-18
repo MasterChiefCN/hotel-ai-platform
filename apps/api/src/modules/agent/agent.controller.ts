@@ -108,6 +108,19 @@ export class AgentController {
       uuid(id),
     );
   }
+  @Post('tasks/:id/feedback') async feedback(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.feedback(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Post('tasks/:id/stop') async stop(@Req() req: AuthRequest, @Param('id') id: string) {
     await this.service.limit(req);
     return this.service.platform.change(
@@ -351,5 +364,8 @@ export class AdminAgentController {
   }
   @Get('runs') runs(@Query() q: unknown) {
     return this.service.platform.adminRuns(page(q));
+  }
+  @Get('feedback') feedback() {
+    return this.service.platform.feedbackStats();
   }
 }

@@ -69,6 +69,7 @@ export interface AgentTaskView {
   updatedAt: string;
   sources: SearchSource[];
   proposals: AgentActionProposalView[];
+  feedback: AgentTaskFeedbackView | null;
   messages: {
     id: string;
     runId: string | null;
@@ -79,7 +80,16 @@ export interface AgentTaskView {
   runs: {
     id: string;
     status: string;
-    skills?: { id: string; name: string; version: number; loaded: boolean }[];
+    execution: AgentExecutionView;
+    skills?: {
+      id: string;
+      name: string;
+      version: number;
+      loaded: boolean;
+      selectionMode?: 'manual' | 'auto';
+      reason?: string;
+      matchedTerms?: string[];
+    }[];
     canRetry?: boolean;
     stopRequested: boolean;
     errorCode: string | null;
@@ -143,4 +153,43 @@ export interface AgentCatalog {
   searchEnabled: boolean;
   plannerReferenceLimit: number;
   imageReferenceLimit: number | null;
+  actionPolicy: AgentActionPolicyView;
+}
+
+export interface AgentActionPolicyView {
+  automatic: string[];
+  requiresApproval: string[];
+  requiresIntent: string[];
+  unavailable: string[];
+}
+
+export interface AgentExecutionView {
+  phase:
+    | 'preparing'
+    | 'planning'
+    | 'working'
+    | 'waiting'
+    | 'approval'
+    | 'input'
+    | 'reconciliation'
+    | 'done'
+    | 'partial'
+    | 'failed'
+    | 'stopped';
+  title: string;
+  detail?: string;
+  completedSteps: number;
+  totalSteps: number;
+  elapsedMs: number;
+}
+
+export type AgentFeedbackRating = 'helpful' | 'not_helpful';
+export type AgentFeedbackReason =
+  'FACTUAL_ERROR' | 'STYLE_MISMATCH' | 'INCOMPLETE' | 'WRONG_SKILL' | 'OTHER';
+
+export interface AgentTaskFeedbackView {
+  rating: AgentFeedbackRating;
+  reason: AgentFeedbackReason | null;
+  comment: string | null;
+  createdAt: string;
 }

@@ -625,6 +625,28 @@ export class AgentSkills {
   manifest(run: AgentRun) {
     return run.skillCatalog ? manifestSchema.parse(run.skillCatalog) : [];
   }
+  explanation(run: AgentRun, skill: SkillManifest) {
+    const selectionMode =
+      run.skillSelectionVersion === automaticSkillSelectionVersion ? 'auto' : 'manual';
+    if (selectionMode === 'manual') return { selectionMode } as const;
+    let message: string;
+    try {
+      message = this.p.open<{ message: string }>(run.id, run.encryptedInput).message;
+    } catch {
+      return { selectionMode, reason: '根据本轮任务匹配' } as const;
+    }
+    const query = matchTerms(message);
+    const matchedTerms = [
+      ...matchTerms(skill.name + ' ' + skill.description + ' ' + skill.applicability),
+    ]
+      .filter((term) => query.has(term))
+      .slice(0, 4);
+    return {
+      selectionMode,
+      reason: matchedTerms.length ? '匹配：' + matchedTerms.join('、') : '根据本轮任务匹配',
+      ...(matchedTerms.length ? { matchedTerms } : {}),
+    } as const;
+  }
   instructions(config: SkillDefinition) {
     return skillInstructions(config);
   }

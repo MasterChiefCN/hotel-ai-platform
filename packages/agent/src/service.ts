@@ -8,7 +8,13 @@ import { VisualFactory } from '../../visual-factory/src/service';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
-import type { AgentMemoryView, AgentTaskView } from '../../contracts/src/agent';
+import type {
+  AgentActionPolicyView,
+  AgentExecutionView,
+  AgentMemoryView,
+  AgentTaskFeedbackView,
+  AgentTaskView,
+} from '../../contracts/src/agent';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
 import { AgentSearch } from './search';
 import { DeepSeekSearchTransport } from './search-transport';
@@ -33,6 +39,116 @@ import { creditsString } from '../../contracts/src/credits';
 
 type Tx = Prisma.TransactionClient;
 export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
+const executionLabels: Record<string, string> = {
+  planner: '整理任务',
+  load_skill: '加载业务技能',
+  update_task_plan: '更新任务计划',
+  finish_run: '整理交付结果',
+  read_profile: '读取酒店资料',
+  find_materials: '查找素材',
+  read_creation: '读取创作版本',
+  generate_image: '制作配图',
+  revise_image: '调整图片',
+  get_job_result: '查询生成结果',
+  update_profile: '更新酒店资料',
+  update_preferences: '更新创作偏好',
+  web_search: '联网搜索',
+  read_webpage: '阅读网页',
+  understand_material: '识别素材内容',
+  analyze_ota: '分析 OTA 业务',
+  read_ota: '读取 OTA 版本',
+  render_ota: '排版 OTA 长图',
+  propose_action: '整理创作建议',
+};
+
+function executionView(
+  run: Pick<AgentRun, 'status' | 'createdAt' | 'updatedAt'>,
+  steps: { name: string; status: string; detail?: string }[],
+): AgentExecutionView {
+  const visible = steps.filter((step) => !(step.name === 'planner' && step.status === 'SUCCEEDED'));
+  const current = visible.find(
+    (step) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(step.status),
+  );
+  const terminal = !activeStates.includes(run.status);
+  const phase: AgentExecutionView['phase'] =
+    run.status === 'QUEUED'
+      ? 'preparing'
+      : run.status === 'WAITING_APPROVAL'
+        ? 'approval'
+        : run.status === 'WAITING_INPUT'
+          ? 'input'
+          : run.status === 'RECONCILIATION'
+            ? 'reconciliation'
+            : run.status === 'SUCCEEDED'
+              ? 'done'
+              : run.status === 'PARTIAL'
+                ? 'partial'
+                : run.status === 'FAILED'
+                  ? 'failed'
+                  : run.status === 'STOPPED'
+                    ? 'stopped'
+                    : run.status === 'WAITING_TOOL'
+                      ? 'waiting'
+                      : current?.name === 'planner'
+                        ? 'planning'
+                        : 'working';
+  const title =
+    phase === 'preparing'
+      ? '准备执行'
+      : phase === 'planning'
+        ? '正在规划任务'
+        : phase === 'working'
+          ? (executionLabels[current?.name ?? ''] ?? '正在处理任务')
+          : phase === 'waiting'
+            ? '等待外部结果'
+            : phase === 'approval'
+              ? '等待你的确认'
+              : phase === 'input'
+                ? '等待补充信息'
+                : phase === 'reconciliation'
+                  ? '等待结果核对'
+                  : phase === 'done'
+                    ? '任务已完成'
+                    : phase === 'partial'
+                      ? '部分交付已完成'
+                      : phase === 'failed'
+                        ? '任务执行失败'
+                        : '任务已停止';
+  const elapsedMs = Math.max(
+    0,
+    (terminal ? run.updatedAt : new Date()).getTime() - run.createdAt.getTime(),
+  );
+  return {
+    phase,
+    title,
+    ...(current?.detail ? { detail: current.detail } : {}),
+    completedSteps: visible.filter((step) => step.status === 'SUCCEEDED').length,
+    totalSteps: visible.length,
+    elapsedMs,
+  };
+}
+
+const automaticTools = [
+  'read_profile',
+  'find_materials',
+  'read_creation',
+  'web_search',
+  'read_webpage',
+];
+const approvalTools = ['generate_image', 'revise_image'];
+const intentTools = ['update_profile', 'update_preferences', 'render_ota'];
+
+function actionPolicy(config: { tools: string[]; enabled: boolean }): AgentActionPolicyView {
+  const enabled = new Set(config.enabled ? config.tools : []);
+  return {
+    automatic: automaticTools.filter((name) => enabled.has(name)),
+    requiresApproval: approvalTools.filter((name) => enabled.has(name)),
+    requiresIntent: intentTools.filter((name) => enabled.has(name)),
+    unavailable: [...new Set([...automaticTools, ...approvalTools, ...intentTools])].filter(
+      (name) => !enabled.has(name),
+    ),
+  };
+}
 export function fail(message: string, status = 400): never {
   throw new BillingError(status, message);
 }
@@ -292,6 +408,7 @@ export class AgentPlatform {
     ]);
     return {
       enabled: !!v?.config.enabled,
+      actionPolicy: actionPolicy(v?.config ?? { enabled: false, tools: [] }),
       plannerReferenceLimit:
         models.find((m) => m.id === v?.config.plannerModelId)?.maxReferenceImages ?? 0,
       imageReferenceLimit:
@@ -680,6 +797,7 @@ export class AgentPlatform {
       where: { id, userId, deletedAt: null },
       include: {
         messages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 200 },
+        feedback: true,
         runs: {
           orderBy: { createdAt: 'desc' },
           take: 30,
@@ -727,6 +845,14 @@ export class AgentPlatform {
       updatedAt: t.updatedAt.toISOString(),
       sources,
       proposals: await this.proposals.views(userId, id),
+      feedback: t.feedback
+        ? {
+            rating: t.feedback.rating as AgentTaskFeedbackView['rating'],
+            reason: (t.feedback.reason as AgentTaskFeedbackView['reason']) ?? null,
+            comment: t.feedback.comment,
+            createdAt: t.feedback.createdAt.toISOString(),
+          }
+        : null,
       plan: await this.taskState.read(userId, id),
       otaResults: await this.business.views(userId, id),
       messages: t.messages.map((m) => ({
@@ -736,23 +862,8 @@ export class AgentPlatform {
         content: this.open<string>(m.id, m.encryptedContent),
         createdAt: m.createdAt.toISOString(),
       })),
-      runs: t.runs.map((r) => ({
-        id: r.id,
-        status: r.status,
-        canRetry:
-          !r.skillContextPurged &&
-          ['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
-          r.steps.some((s) => s.status === 'FAILED' && !!s.requestId),
-        skills: this.skills.manifest(r).map((s) => ({
-          id: s.id,
-          name: s.name,
-          version: s.version,
-          loaded: loadedSkills.some((v) => v.runId === r.id && v.skillId === s.id),
-        })),
-        stopRequested: r.stopRequested,
-        errorCode: r.errorCode,
-        createdAt: r.createdAt.toISOString(),
-        steps: r.steps.map((s) => ({
+      runs: t.runs.map((r) => {
+        const steps = r.steps.map((s) => ({
           id: s.id,
           name: s.name,
           status: s.status,
@@ -762,10 +873,71 @@ export class AgentPlatform {
             ? this.open<string>(s.id + ':preview', s.encryptedPreview)
             : '',
           ...summarizeStep(s, open, sources),
-        })),
-      })),
+        }));
+        return {
+          id: r.id,
+          status: r.status,
+          execution: executionView(r, steps),
+          canRetry:
+            !r.skillContextPurged &&
+            ['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
+            r.steps.some((s) => s.status === 'FAILED' && !!s.requestId),
+          skills: this.skills.manifest(r).map((s) => ({
+            id: s.id,
+            name: s.name,
+            version: s.version,
+            loaded: loadedSkills.some((v) => v.runId === r.id && v.skillId === s.id),
+            ...this.skills.explanation(r, s),
+          })),
+          stopRequested: r.stopRequested,
+          errorCode: r.errorCode,
+          createdAt: r.createdAt.toISOString(),
+          steps,
+        };
+      }),
       artifacts,
     };
+  }
+  async feedback(userId: string, sessionId: string, taskId: string, body: unknown) {
+    const q = parse(
+      z
+        .object({
+          rating: z.enum(['helpful', 'not_helpful']),
+          reason: z
+            .enum(['FACTUAL_ERROR', 'STYLE_MISMATCH', 'INCOMPLETE', 'WRONG_SKILL', 'OTHER'])
+            .nullable()
+            .optional(),
+          comment: z.string().trim().max(500).nullable().optional(),
+        })
+        .strict(),
+      body,
+    );
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      const task = await tx.agentTask.findFirst({
+        where: { id: taskId, userId, deletedAt: null },
+        include: { runs: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      });
+      if (!task) fail('任务不存在', 404);
+      if (!task.runs[0] || activeStates.includes(task.runs[0].status))
+        fail('任务完成后才能提交反馈', 409);
+      await tx.agentTaskFeedback.upsert({
+        where: { taskId },
+        create: {
+          taskId,
+          userId,
+          rating: q.rating,
+          reason: q.reason ?? null,
+          comment: q.comment ?? null,
+        },
+        update: {
+          rating: q.rating,
+          reason: q.reason ?? null,
+          comment: q.comment ?? null,
+        },
+      });
+    });
+    return this.detail(userId, taskId);
   }
   async change(
     userId: string,
@@ -920,5 +1092,41 @@ export class AgentPlatform {
         };
       }),
     );
+  }
+  async feedbackStats() {
+    const [groups, skills] = await Promise.all([
+      this.db.agentTaskFeedback.groupBy({
+        by: ['rating', 'reason'],
+        _count: { _all: true },
+      }),
+      this.db.$queryRaw<{ skillId: string; name: string; count: bigint }[]>`
+        SELECT rs."skillId" AS "skillId",
+               COALESCE(v.config->>'name', '') AS name,
+               COUNT(DISTINCT f.id)::bigint AS count
+        FROM "AgentTaskFeedback" f
+        JOIN "AgentRun" r ON r."taskId" = f."taskId" AND r."userId" = f."userId"
+        JOIN "AgentRunSkill" rs ON rs."runId" = r.id AND rs."userId" = f."userId"
+        JOIN "AgentSkillVersion" v ON v.id = rs."skillVersionId"
+        GROUP BY rs."skillId", v.config->>'name'
+        ORDER BY count DESC, name ASC
+        LIMIT 20
+      `,
+    ]);
+    return {
+      total: groups.reduce((total, row) => total + row._count._all, 0),
+      ratings: groups.reduce<Record<string, number>>((result, row) => {
+        result[row.rating] = (result[row.rating] ?? 0) + row._count._all;
+        return result;
+      }, {}),
+      reasons: groups.reduce<Record<string, number>>((result, row) => {
+        if (row.reason) result[row.reason] = (result[row.reason] ?? 0) + row._count._all;
+        return result;
+      }, {}),
+      skills: skills.map((row) => ({
+        skillId: row.skillId,
+        name: row.name,
+        count: Number(row.count),
+      })),
+    };
   }
 }

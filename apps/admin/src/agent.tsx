@@ -42,6 +42,12 @@ type Run = {
   errorCode: string | null;
   createdAt: string;
 };
+type FeedbackStats = {
+  total: number;
+  ratings: Record<string, number>;
+  reasons: Record<string, number>;
+  skills: { skillId: string; name: string; count: number }[];
+};
 const names: Record<string, string> = {
   ...capabilityLabels,
   read_profile: '读取酒店资料',
@@ -63,7 +69,8 @@ export default function AgentAdmin() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
-    [preview, setPreview] = useState(false);
+    [preview, setPreview] = useState(false),
+    [feedback, setFeedback] = useState<FeedbackStats>();
   const [form] = Form.useForm<AgentConfig>();
   useEffect(() => {
     let alive = true;
@@ -94,6 +101,11 @@ export default function AgentAdmin() {
       alive = false;
     };
   }, [page]);
+  useEffect(() => {
+    void api<FeedbackStats>('/admin/agent/feedback')
+      .then(setFeedback)
+      .catch((e) => setError(messageOf(e)));
+  }, []);
   async function save(publish = false) {
     if (!data || busy) return;
     setBusy(true);
@@ -260,6 +272,51 @@ export default function AgentAdmin() {
                   </Button>
                   <a href="#channels">前往渠道与模型进行超时核对 →</a>
                 </Space>
+              </Card>
+            ),
+          },
+          {
+            key: 'feedback',
+            label: '效果反馈',
+            children: (
+              <Card
+                title="助手效果反馈"
+                extra={
+                  <Button
+                    onClick={() => {
+                      void api<FeedbackStats>('/admin/agent/feedback')
+                        .then(setFeedback)
+                        .catch((e) => setError(messageOf(e)));
+                    }}
+                  >
+                    刷新
+                  </Button>
+                }
+              >
+                <p className="muted">
+                  用户在任务完成后提交的匿名体验反馈，帮助调整技能匹配和交付质量。
+                </p>
+                <Space wrap>
+                  <Tag color="blue">反馈总数 {feedback?.total ?? 0}</Tag>
+                  <Tag color="green">有帮助 {feedback?.ratings.helpful ?? 0}</Tag>
+                  <Tag color="orange">需要改进 {feedback?.ratings.not_helpful ?? 0}</Tag>
+                </Space>
+                <h3 style={{ marginTop: 24 }}>改进原因</h3>
+                {Object.entries(feedback?.reasons ?? {}).map(([reason, count]) => (
+                  <p key={reason}>
+                    {reason} · {count} 次
+                  </p>
+                ))}
+                {!Object.keys(feedback?.reasons ?? {}).length && (
+                  <p className="muted">暂无负向反馈。</p>
+                )}
+                <h3 style={{ marginTop: 24 }}>关联技能</h3>
+                {feedback?.skills.map((skill) => (
+                  <p key={skill.skillId}>
+                    {skill.name || '未命名技能'} · {skill.count} 次反馈任务
+                  </p>
+                ))}
+                {!feedback?.skills.length && <p className="muted">暂无技能关联数据。</p>}
               </Card>
             ),
           },

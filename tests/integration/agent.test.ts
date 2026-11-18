@@ -1380,4 +1380,43 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       409,
     );
   });
+  it('完成任务后可提交反馈并在任务详情中恢复，其他用户不能越权', async () => {
+    const completed = await f.database.agentTask.findFirstOrThrow({
+      where: { userId, deletedAt: null, runs: { some: { status: 'SUCCEEDED' } } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const first = await write(
+      user,
+      '/agent/tasks/' + completed.id + '/feedback',
+      { rating: 'not_helpful', reason: 'INCOMPLETE', comment: '希望补充执行摘要' },
+      'post',
+      201,
+    );
+    expect(first.body.feedback).toMatchObject({
+      rating: 'not_helpful',
+      reason: 'INCOMPLETE',
+      comment: '希望补充执行摘要',
+    });
+    const updated = await write(
+      user,
+      '/agent/tasks/' + completed.id + '/feedback',
+      { rating: 'helpful', reason: null, comment: null },
+      'post',
+      201,
+    );
+    expect(updated.body.feedback).toMatchObject({ rating: 'helpful', reason: null, comment: null });
+    expect((await user.get('/api/v1/agent/tasks/' + completed.id)).body.feedback.rating).toBe(
+      'helpful',
+    );
+    const stats = await admin.get('/api/v1/admin/agent/feedback').expect(200);
+    expect(stats.body.total).toBeGreaterThanOrEqual(1);
+    expect(stats.body.ratings.helpful).toBeGreaterThanOrEqual(1);
+    await write(
+      other,
+      '/agent/tasks/' + completed.id + '/feedback',
+      { rating: 'helpful' },
+      'post',
+      404,
+    );
+  });
 });

@@ -1,8 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { messageOf } from '../../../../../packages/client/src';
-import type { AgentTaskView } from '../../../../../packages/contracts/src/agent';
+import { api, messageOf } from '../../../../../packages/client/src';
+import type {
+  AgentFeedbackReason,
+  AgentFeedbackRating,
+  AgentTaskFeedbackView,
+  AgentTaskView,
+} from '../../../../../packages/contracts/src/agent';
 import { Icon } from '../../ui';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 
@@ -118,5 +123,166 @@ export function TaskProgress({
         </div>
       )}
     </>
+  );
+}
+
+const feedbackReasons: { value: AgentFeedbackReason; label: string }[] = [
+  { value: 'FACTUAL_ERROR', label: '事实有误' },
+  { value: 'STYLE_MISMATCH', label: '风格不符' },
+  { value: 'INCOMPLETE', label: '结果不完整' },
+  { value: 'WRONG_SKILL', label: '技能选择不合适' },
+  { value: 'OTHER', label: '其他原因' },
+];
+
+export function TaskOutcomeSummary({
+  task,
+  onContinue,
+  onOpenStudio,
+}: {
+  task: AgentTaskView;
+  onContinue?: (prompt: string) => void;
+  onOpenStudio?: () => void;
+}) {
+  const run = task.runs[0];
+  if (
+    !run ||
+    [
+      'QUEUED',
+      'RUNNING',
+      'WAITING_TOOL',
+      'WAITING_APPROVAL',
+      'WAITING_INPUT',
+      'RECONCILIATION',
+    ].includes(run.status)
+  )
+    return null;
+  const done = task.plan?.items.filter((item) => item.status === 'DONE').length ?? 0;
+  const total = task.plan?.items.length ?? 0;
+  const deliverables = task.artifacts.length + (task.otaResults?.length ?? 0);
+  const summary = run.status === 'SUCCEEDED' ? '本轮交付已完成' : '本轮已完成部分交付';
+  return (
+    <section className="agent-outcome-summary" aria-label="本轮交付摘要">
+      <div className="agent-outcome-heading">
+        <div>
+          <span className="agent-outcome-kicker">交付摘要</span>
+          <strong>{summary}</strong>
+        </div>
+        <span className={'agent-outcome-status ' + run.status}>
+          {total ? `${done}/${total} 项计划` : `${deliverables} 项成果`}
+        </span>
+      </div>
+      <div className="agent-outcome-stats">
+        <span>成果 {deliverables} 项</span>
+        <span>来源 {task.sources.length} 条</span>
+        <span>执行 {Math.round(run.execution.elapsedMs / 1000)} 秒</span>
+      </div>
+      <div className="agent-outcome-actions">
+        {deliverables > 0 && onOpenStudio && (
+          <button type="button" className="agent-outcome-primary" onClick={onOpenStudio}>
+            <Icon name="panel" size={14} />
+            打开成果工作台
+          </button>
+        )}
+        {onContinue && (
+          <button
+            type="button"
+            className="outline"
+            onClick={() => onContinue('请基于本轮结果继续优化，保留已完成内容。')}
+          >
+            继续优化
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function TaskFeedback({
+  taskId,
+  value,
+  onSubmitted,
+}: {
+  taskId: string;
+  value: AgentTaskFeedbackView | null;
+  onSubmitted?: (feedback: AgentTaskFeedbackView) => void;
+}) {
+  const [rating, setRating] = useState<AgentFeedbackRating | null>(value?.rating ?? null);
+  const [reason, setReason] = useState<AgentFeedbackReason | null>(value?.reason ?? null);
+  const [comment, setComment] = useState(value?.comment ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (value && rating) {
+    return <p className="agent-feedback-thanks">感谢反馈，这会帮助助手持续改进。</p>;
+  }
+  async function submit(nextRating: AgentFeedbackRating, nextReason = reason) {
+    setBusy(true);
+    setError('');
+    try {
+      const next = await api<AgentTaskView>('/agent/tasks/' + taskId + '/feedback', 'POST', {
+        rating: nextRating,
+        reason: nextReason,
+        comment: comment.trim() || null,
+      });
+      const saved = next.feedback;
+      if (saved) {
+        setRating(saved.rating);
+        setReason(saved.reason);
+        setComment(saved.comment ?? '');
+        onSubmitted?.(saved);
+      }
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="agent-feedback" aria-label="任务反馈">
+      <div className="agent-feedback-head">
+        <span>这次结果对你有帮助吗？</span>
+        <div className="agent-feedback-rating">
+          <button type="button" disabled={busy} onClick={() => void submit('helpful')}>
+            有帮助
+          </button>
+          <button type="button" disabled={busy} onClick={() => setRating('not_helpful')}>
+            需要改进
+          </button>
+        </div>
+      </div>
+      {rating === 'not_helpful' && (
+        <div className="agent-feedback-form">
+          <div className="agent-feedback-reasons">
+            {feedbackReasons.map((item) => (
+              <button
+                type="button"
+                className={reason === item.value ? 'selected' : ''}
+                key={item.value}
+                disabled={busy}
+                onClick={() => setReason(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <textarea
+            value={comment}
+            maxLength={500}
+            rows={2}
+            disabled={busy}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="可选：补充具体问题"
+          />
+          <button
+            type="button"
+            className="agent-feedback-submit"
+            disabled={busy || !reason}
+            onClick={() => void submit('not_helpful', reason)}
+          >
+            提交反馈
+          </button>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
   );
 }

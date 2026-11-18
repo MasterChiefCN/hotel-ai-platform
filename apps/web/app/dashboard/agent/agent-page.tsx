@@ -23,7 +23,7 @@ import { useDashboard } from '../shell';
 import MemoryEditor from './memory-editor';
 import RichText from './rich-text';
 import ActionProposal from './action-proposal';
-import { TaskProgress } from './capabilities';
+import { TaskFeedback, TaskOutcomeSummary, TaskProgress } from './capabilities';
 import { SkillSelector } from './skills';
 import {
   capabilityLabels,
@@ -60,6 +60,18 @@ const labels: Record<string, string> = {
   update_preferences: '更新创作偏好',
   web_search: '联网搜索',
   read_webpage: '阅读网页',
+};
+const actionPolicyLabels: Record<string, string> = {
+  read_profile: '读取酒店资料',
+  find_materials: '查找素材',
+  read_creation: '读取创作版本',
+  web_search: '联网搜索',
+  read_webpage: '阅读网页',
+  generate_image: '生成图片',
+  revise_image: '修改图片',
+  update_profile: '更新酒店资料',
+  update_preferences: '更新创作偏好',
+  render_ota: '排版 OTA 长图',
 };
 function statusMessage(value: string) {
   if (value === 'TASK_NEEDS_INPUT') return '请补充回复中列出的必要资料后继续。';
@@ -119,7 +131,9 @@ function Execution({ run }: { run: Run }) {
             summaryNames.slice(0, 3).join('、') +
             (summaryNames.length > 3 ? ' 等' : '')
           : (agentStates[run.status] ?? '等待处理');
-  const stepBadge = visibleSteps.length ? visibleSteps.length + ' 项步骤' : '任务状态';
+  const stepBadge = run.execution.totalSteps
+    ? `${run.execution.completedSteps}/${run.execution.totalSteps} 项步骤`
+    : '任务状态';
 
   return (
     <details className="agent-execution" data-status={run.status} open={open}>
@@ -138,6 +152,9 @@ function Execution({ run }: { run: Run }) {
         >
           {summary}
         </span>
+        {isRunning && run.execution.detail && (
+          <code className="agent-execution-detail">{run.execution.detail}</code>
+        )}
         <small>{stepBadge}</small>
         <Icon name="down" size={14} className="agent-execution-chevron" />
       </summary>
@@ -377,32 +394,58 @@ export default function AgentWorkspace() {
   useEffect(() => {
     if (!taskId) return;
     let current = true;
+    let events: EventSource | null = null;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let streaming = true;
+    const shouldStream = (value: AgentTaskView) => active.includes(value.runs[0]?.status ?? '');
     const accept = (next: AgentTaskView) => {
       if (current && next.id === currentTaskId.current) {
         setTask((old) => (!old || next.revision >= old.revision ? next : old));
         setTaskError('');
+        streaming = shouldStream(next);
       }
     };
-    void api<AgentTaskView>('/agent/tasks/' + taskId)
-      .then(accept)
-      .catch((e) => {
-        if (current) setTaskError(messageOf(e));
+    const sync = () =>
+      api<AgentTaskView>('/agent/tasks/' + taskId)
+        .then(accept)
+        .catch((e) => {
+          if (current) setTaskError(messageOf(e));
+        });
+    const scheduleReconnect = () => {
+      if (!current || !streaming || reconnect) return;
+      reconnect = setTimeout(() => {
+        reconnect = undefined;
+        connect();
+      }, 1200);
+    };
+    const connect = () => {
+      if (!current || !streaming) return;
+      events?.close();
+      events = new EventSource('/api/v1/agent/tasks/' + taskId + '/events');
+      events.addEventListener('state', (event) => {
+        try {
+          accept(JSON.parse((event as MessageEvent<string>).data) as AgentTaskView);
+        } catch {
+          if (current) setTaskError('任务状态读取失败，正在重新连接');
+        }
       });
-    const events = new EventSource('/api/v1/agent/tasks/' + taskId + '/events');
-    events.addEventListener('state', (event) => {
-      try {
-        accept(JSON.parse((event as MessageEvent<string>).data) as AgentTaskView);
-      } catch {
-        if (current) setTaskError('任务状态读取失败，请刷新');
-      }
-    });
-    events.addEventListener('expired', () => {
-      events.close();
-      if (current) setTaskError('会话或任务状态已变化，请刷新');
-    });
+      events.addEventListener('expired', () => {
+        void sync();
+        events?.close();
+        scheduleReconnect();
+      });
+      events.onerror = () => {
+        events?.close();
+        void sync();
+        scheduleReconnect();
+      };
+    };
+    void sync().then(connect);
     return () => {
       current = false;
-      events.close();
+      streaming = false;
+      if (reconnect) clearTimeout(reconnect);
+      events?.close();
     };
   }, [taskId]);
   useEffect(() => {
@@ -1001,6 +1044,62 @@ export default function AgentWorkspace() {
                   <p className="agent-welcome-sub">
                     整合酒店档案、联网情报与视觉创作，从一句需求直接产出可执行方案与成图。
                   </p>
+                  <div className="agent-preflight" aria-label="开始前检查">
+                    <div className="agent-preflight-heading">
+                      <strong>开始前检查</strong>
+                      <span>
+                        {memory?.readiness === 'READY' && catalog?.ready ? '已就绪' : '需要完善'}
+                      </span>
+                    </div>
+                    <div className="agent-preflight-list">
+                      <button
+                        type="button"
+                        className={memory?.readiness === 'READY' ? 'ready' : 'needs-action'}
+                        onClick={() => setEditor(true)}
+                      >
+                        <span aria-hidden="true">{memory?.readiness === 'READY' ? '✓' : '!'}</span>
+                        酒店资料与创作偏好
+                        <small>{memory?.readiness === 'READY' ? '已启用' : '去完善'}</small>
+                      </button>
+                      <span className={catalog?.ready ? 'ready' : 'needs-action'}>
+                        <span aria-hidden="true">{catalog?.ready ? '✓' : '!'}</span>
+                        助手能力
+                        <small>{catalog?.ready ? '已配置' : '等待管理员配置'}</small>
+                      </span>
+                      <span className="ready">
+                        <span aria-hidden="true">✓</span>
+                        技能方式
+                        <small>
+                          {skillMode === 'auto'
+                            ? '自动选用'
+                            : `${selectedSkillIds.length} 项手动技能`}
+                        </small>
+                      </span>
+                    </div>
+                    {catalog?.actionPolicy && (
+                      <details className="agent-permission-summary">
+                        <summary>查看动作权限</summary>
+                        <p>
+                          自动处理：
+                          {catalog.actionPolicy.automatic
+                            .map((name) => actionPolicyLabels[name] ?? name)
+                            .join('、') || '暂无'}
+                        </p>
+                        <p>
+                          需要确认：
+                          {catalog.actionPolicy.requiresApproval
+                            .map((name) => actionPolicyLabels[name] ?? name)
+                            .join('、') || '暂无'}
+                        </p>
+                        <p>
+                          需要明确授权：
+                          {catalog.actionPolicy.requiresIntent
+                            .map((name) => actionPolicyLabels[name] ?? name)
+                            .join('、') || '暂无'}
+                        </p>
+                      </details>
+                    )}
+                  </div>
                 </div>
               ) : (
                 task && (
@@ -1014,12 +1113,21 @@ export default function AgentWorkspace() {
                               s.name +
                               ' V' +
                               s.version +
-                              (s.loaded ? ' · 已使用' : ' · 待按需使用'),
+                              (s.loaded ? ' · 已使用' : ' · 待按需使用') +
+                              (s.reason ? ' · ' + s.reason : ''),
                           )
                           .join('；')}
                       </p>
                     )}
                     <TaskProgress task={task} onFillMissing={fillReplyTemplate} />
+                    <TaskOutcomeSummary
+                      task={task}
+                      onOpenStudio={deliverableCount ? toggleStudioPanel : undefined}
+                      onContinue={(prompt) => {
+                        setMessage(prompt);
+                        input.current?.focus();
+                      }}
+                    />
                     {task.messages
                       .filter((m) => !m.runId || !knownRuns.has(m.runId))
                       .map((m) => (
@@ -1177,6 +1285,13 @@ export default function AgentWorkspace() {
                         </section>
                       );
                     })}
+                    <TaskFeedback
+                      taskId={task.id}
+                      value={task.feedback}
+                      onSubmitted={(feedback) =>
+                        setTask((current) => (current ? { ...current, feedback } : current))
+                      }
+                    />
                     {task.sources.length > 0 && (
                       <details className="agent-sources">
                         <summary>

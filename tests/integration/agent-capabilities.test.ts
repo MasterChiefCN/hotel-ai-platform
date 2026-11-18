@@ -874,7 +874,17 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     await settle(ordinary.id);
 
     const task = await auto(message);
-    expect(task.runs[0]!.skills).toEqual([{ id, name: config.name, version: 1, loaded: false }]);
+    expect(task.runs[0]!.skills).toEqual([
+      {
+        id,
+        name: config.name,
+        version: 1,
+        loaded: false,
+        selectionMode: 'auto',
+        reason: '匹配：差评、申诉',
+        matchedTerms: ['差评', '申诉'],
+      },
+    ]);
     u.state.agentResponses = [
       { tools: [{ name: 'load_skill', arguments: { versionId } }] },
       { content: '请提供订单号和可核实的证据。' },
