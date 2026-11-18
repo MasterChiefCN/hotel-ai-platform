@@ -78,7 +78,7 @@ export default function DashboardShell({
     taskId: '',
     message: '',
     webSearch: true,
-    skillMode: 'manual',
+    skillMode: 'auto',
     refs: [],
     target: '',
     selectedId: '',

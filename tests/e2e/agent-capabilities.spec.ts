@@ -143,24 +143,32 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
         server.send({ type, token });
       });
     };
-    await user.getByRole('button', { name: /技能 · 已启用 0 项/ }).click();
+    const autoSkills = user.getByRole('button', { name: '技能 · 自动选用', exact: true });
+    await autoSkills.click();
     const skillSelector = user.getByRole('dialog', { name: '技能选择', exact: true });
+    const skillMode = skillSelector.getByLabel('使用方式');
+    await expect(skillMode).toHaveValue('auto');
+    await skillMode.selectOption('manual');
     await expect(skillSelector.getByRole('checkbox', { name: '庭院推广技能' })).not.toBeChecked();
     await skillSelector.getByRole('checkbox', { name: '庭院推广技能' }).check();
     await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
     await user.reload();
-    await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeVisible();
-    await user.getByRole('button', { name: /技能 · 已启用 1 项/ }).click();
-    await skillSelector.getByLabel('使用方式').selectOption('auto');
-    await user.keyboard.press('Escape');
-    await expect(user.getByRole('button', { name: '技能 · 自动选用' })).toBeVisible();
+    await expect(autoSkills).toBeVisible();
     await sendRpc('capabilities');
     await user.getByLabel('创作需求', { exact: true }).fill('写一条庭院推广朋友圈，只要文案');
+    const submission = user.waitForRequest(
+      (request) => request.url().endsWith('/api/v1/agent/tasks') && request.method() === 'POST',
+    );
     await user.getByRole('button', { name: '开始创作', exact: true }).click();
+    const body = (await submission).postDataJSON();
+    expect(body).toMatchObject({ skillMode: 'auto' });
+    expect(body).not.toHaveProperty('skillIds');
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
-    await expect(user.locator('.agent-skill-used')).toContainText('已使用');
+    await expect(user.getByText('本轮技能：', { exact: false })).toHaveCount(0);
+    const feedback = user.getByRole('region', { name: '任务反馈', exact: true });
+    await expect(feedback).toBeVisible();
     await expect(user.locator('.agent-results-trigger')).toContainText('1');
     await user.locator('.agent-execution summary').click();
     await expect(user.locator('.agent-steps')).toContainText('进展 0/1');
@@ -178,7 +186,7 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(user.getByRole('button', { name: '保存为经验', exact: true })).toHaveCount(0);
     await expect(user.getByRole('button', { name: '已保存经验', exact: true })).toHaveCount(0);
     await user.setViewportSize({ width: 390, height: 844 });
-    await user.getByRole('button', { name: '技能 · 自动选用' }).click();
+    await autoSkills.click();
     const skillsMobile = user.getByRole('dialog', { name: '技能选择', exact: true });
     await skillsMobile.getByLabel('使用方式').selectOption('manual');
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院推广技能' })).toBeChecked();
@@ -197,6 +205,11 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await user.getByRole('button', { name: '开始创作', exact: true }).click();
     const clarify = user.getByRole('region', { name: '快捷补充前提', exact: true });
     await expect(clarify).toBeVisible();
+    await expect(user.locator('.agent-task-status')).toHaveAttribute(
+      'data-status',
+      'WAITING_INPUT',
+    );
+    await expect(feedback).toHaveCount(0);
     await clarify.getByRole('button', { name: '一键填入回复模板', exact: true }).click();
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(/1\. 含早餐：/);
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(/2\. 有效期与限制：/);

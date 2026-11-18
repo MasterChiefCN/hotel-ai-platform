@@ -46,6 +46,7 @@ type TaskPage = {
 };
 type Run = AgentTaskView['runs'][number];
 const active = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
+const feedbackReadyStates = ['SUCCEEDED', 'PARTIAL', 'FAILED', 'STOPPED'];
 const labels: Record<string, string> = {
   ...capabilityLabels,
   planner: '整理需求',
@@ -244,6 +245,7 @@ export default function AgentWorkspace() {
     pulseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const run = task?.runs.find((r) => active.includes(r.status)) ?? task?.runs[0],
     running = !!run && active.includes(run.status);
+  const showFeedback = !busy && feedbackReadyStates.includes(run?.status ?? '');
   const groups = artifactGroups(task?.artifacts ?? []),
     selectedTarget = task?.artifacts.find((a) => a.id === target);
   const deliverableDocs = task ? extractDeliverableDocs(task.messages) : [];
@@ -1036,21 +1038,6 @@ export default function AgentWorkspace() {
               ) : (
                 task && (
                   <div className="agent-timeline">
-                    {!!task.runs[0]?.skills?.length && (
-                      <p className="agent-skill-used">
-                        本轮技能：
-                        {task.runs[0].skills
-                          .map(
-                            (s) =>
-                              s.name +
-                              ' V' +
-                              s.version +
-                              (s.loaded ? ' · 已使用' : ' · 待按需使用') +
-                              (s.reason ? ' · ' + s.reason : ''),
-                          )
-                          .join('；')}
-                      </p>
-                    )}
                     <TaskProgress task={task} onFillMissing={fillReplyTemplate} />
                     <TaskOutcomeSummary
                       task={task}
@@ -1217,13 +1204,17 @@ export default function AgentWorkspace() {
                         </section>
                       );
                     })}
-                    <TaskFeedback
-                      taskId={task.id}
-                      value={task.feedback}
-                      onSubmitted={(feedback) =>
-                        setTask((current) => (current ? { ...current, feedback } : current))
-                      }
-                    />
+                    {showFeedback && (
+                      <TaskFeedback
+                        taskId={task.id}
+                        value={task.feedback}
+                        onSubmitted={(feedback) =>
+                          setTask((current) =>
+                            current?.id === task.id ? { ...current, feedback } : current,
+                          )
+                        }
+                      />
+                    )}
                     {task.sources.length > 0 && (
                       <details className="agent-sources">
                         <summary>

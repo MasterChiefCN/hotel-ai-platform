@@ -4154,10 +4154,26 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
       data: [{ content: '重试后已恢复，可以继续创作。' }],
     });
-    await user.getByRole('button', { name: '重试失败步骤', exact: true }).click();
+    const feedback = user.getByRole('region', { name: '任务反馈', exact: true });
+    await expect(feedback).toBeVisible();
+    await user.request.post('http://127.0.0.1:43401/upstream/reasoning-stream');
+    try {
+      await user.getByRole('button', { name: '重试失败步骤', exact: true }).click();
+      await expect(user.getByRole('button', { name: '停止任务', exact: true })).toBeVisible();
+      await expect(feedback).toHaveCount(0);
+    } finally {
+      await user.request.delete('http://127.0.0.1:43401/upstream/reasoning-stream');
+    }
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
     await expect(user.locator('.agent-turn')).toHaveCount(2);
     await expect(user.locator('.agent-turn').last()).toContainText('重试后已恢复');
+    await expect(feedback.getByText('这次结果对你有帮助吗？', { exact: true })).toBeVisible();
+    await feedback.getByRole('button', { name: '有帮助', exact: true }).click();
+    const thanks = user.getByText('感谢反馈，这会帮助助手持续改进。', { exact: true });
+    await expect(thanks).toBeVisible();
+    await user.reload();
+    await expect(thanks).toBeVisible();
+    await expect(feedback).toHaveCount(0);
   } catch (error) {
     await user.screenshot({ path: testInfo.outputPath('agent-user-failure.png'), fullPage: true });
     await testInfo.attach('agent-user-state.txt', {

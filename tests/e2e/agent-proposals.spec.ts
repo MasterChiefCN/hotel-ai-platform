@@ -88,7 +88,9 @@ test('对话内创作建议：编辑、刷新、批准响应丢失恢复、聊�
     }
     await suggest();
     const card = page.getByRole('region', { name: '创作建议：制作周末庭院宣传图', exact: true });
+    const feedback = page.getByRole('region', { name: '任务反馈', exact: true });
     await expect(card).toContainText('5.00');
+    await expect(feedback).toHaveCount(0);
     expect((await rpc('counts')).imageCalls).toBe(0);
     await card.getByRole('button', { name: '调整方向', exact: true }).click();
     await page.getByLabel('调整画面方向', { exact: true }).fill('自然温暖，保留庭院实景，减少装饰');
@@ -122,6 +124,7 @@ test('对话内创作建议：编辑、刷新、批准响应丢失恢复、聊�
     await card.getByRole('button', { name: '批准生成', exact: true }).click();
     await expect(card.locator('.agent-proposal-status')).toHaveText('已完成');
     await expect(page.locator('.agent-artifact-card')).toHaveCount(1);
+    await expect(feedback).toBeVisible();
     await expect(
       page.locator('.agent-action-proposal button', { hasText: '批准生成' }),
     ).toHaveCount(0);
