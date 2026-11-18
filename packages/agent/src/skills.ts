@@ -16,6 +16,9 @@ import {
 import { lockAccount } from '../../billing/src/credits';
 import { agentFrameworkTools, type AgentConfig } from '../../contracts/src/agent';
 
+export const automaticSkillSelectionVersion = 3;
+const deletedSkillMessage = '本批次引用的技能已永久删除，请发送新消息继续';
+
 export interface SkillManifest {
   id: string;
   versionId: string;
@@ -37,6 +40,45 @@ const manifestSchema = z.array(
   }),
 );
 
+const commonTerms = new Set([
+  '酒店',
+  '运营',
+  '用户',
+  '内容',
+  '助手',
+  '根据',
+  '使用',
+  '需要',
+  '提供',
+]);
+
+function matchTerms(text: string) {
+  const normalized = text.normalize('NFKC').toLowerCase();
+  const terms = new Set(normalized.match(/[a-z0-9]{2,}/g));
+  for (const phrase of normalized.match(/\p{Script=Han}+/gu) ?? []) {
+    const chars = Array.from(phrase);
+    for (let index = 1; index < chars.length; index++) {
+      const term = chars[index - 1]! + chars[index]!;
+      if (!commonTerms.has(term)) terms.add(term);
+    }
+  }
+  return terms;
+}
+
+function matchScore(
+  skill: Pick<
+    SkillDefinition,
+    'name' | 'code' | 'description' | 'category' | 'applicability' | 'keywords'
+  >,
+  query: ReadonlySet<string>,
+) {
+  const overlap = (text: string) => [...matchTerms(text)].filter((term) => query.has(term)).length;
+  const score =
+    overlap([skill.name, skill.code, ...(skill.keywords ?? [])].join(' ')) * 4 +
+    overlap(skill.description + ' ' + skill.applicability) * 2;
+  return score >= 4 ? score + overlap(skill.category) : 0;
+}
+
 export class AgentSkills {
   constructor(readonly p: AgentPlatform) {}
   async list(page = 1) {
@@ -51,6 +93,7 @@ export class AgentSkills {
         code: s.code,
         revision: s.revision,
         enabled: s.enabled,
+        autoSelectable: s.autoSelectable,
         currentVersionId: s.currentVersionId,
         draft: readSkillDefinition(s.draft),
         versions: (
@@ -173,7 +216,14 @@ export class AgentSkills {
   }
   async toggle(actorId: string, sessionId: string, id: string, body: unknown) {
     const q = parse(
-      z.object({ revision: z.number().int().min(1), enabled: z.boolean() }).strict(),
+      z
+        .object({
+          revision: z.number().int().min(1),
+          enabled: z.boolean().optional(),
+          autoSelectable: z.boolean().optional(),
+        })
+        .strict()
+        .refine((v) => v.enabled !== undefined || v.autoSelectable !== undefined),
       body,
     );
     await this.p.db.$transaction(async (tx) => {
@@ -181,10 +231,14 @@ export class AgentSkills {
       await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE`;
       const row = await tx.agentSkill.findUnique({ where: { id } });
       if (!row || row.revision !== q.revision) fail('技能不存在或已更新', 409);
-      if (q.enabled && !row.currentVersionId) fail('请先发布技能', 409);
+      if ((q.enabled || q.autoSelectable) && !row.currentVersionId) fail('请先发布技能', 409);
       await tx.agentSkill.update({
         where: { id },
-        data: { enabled: q.enabled, revision: { increment: 1 } },
+        data: {
+          enabled: q.enabled,
+          autoSelectable: q.autoSelectable,
+          revision: { increment: 1 },
+        },
       });
       await tx.auditLog.create({
         data: {
@@ -192,10 +246,128 @@ export class AgentSkills {
           action: 'agent.skill.toggled',
           targetType: 'AgentSkill',
           targetId: id,
-          detail: { enabled: q.enabled },
+          detail: {
+            enabled: q.enabled ?? row.enabled,
+            autoSelectable: q.autoSelectable ?? row.autoSelectable,
+          },
         },
       });
     });
+  }
+  async remove(actorId: string, sessionId: string, id: string, body: unknown) {
+    const q = parse(z.object({ revision: z.number().int().positive() }).strict(), body);
+    try {
+      return await this.p.db.$transaction(
+        async (tx) => {
+          await this.p.engine.authorize(tx, actorId, sessionId, true);
+          await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE NOWAIT`;
+          const skill = await tx.agentSkill.findUnique({ where: { id } });
+          if (!skill) fail('技能不存在', 404);
+          if (skill.revision !== q.revision) fail('技能已更新，请重新读取', 409);
+
+          const affected = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "AgentRun"
+          WHERE "skillCatalog" @> jsonb_build_array(jsonb_build_object('id', ${id}::text))
+          ORDER BY id FOR UPDATE NOWAIT
+        `;
+          const ids = affected.map((r) => r.id);
+          const runs = await tx.agentRun.findMany({ where: { id: { in: ids } } });
+          const busy =
+            runs.some(
+              (r) =>
+                ['RUNNING', 'WAITING_TOOL', 'RECONCILIATION'].includes(r.status) ||
+                (r.leaseExpiresAt && r.leaseExpiresAt.getTime() > Date.now()),
+            ) ||
+            (ids.length > 0 &&
+              (await tx.agentStep.count({
+                where: {
+                  runId: { in: ids },
+                  status: { in: ['WAITING', 'RECONCILIATION'] },
+                  OR: [
+                    { requestId: { not: null } },
+                    { name: { in: ['render_ota', 'web_search'] } },
+                  ],
+                },
+              })) > 0);
+          if (busy) fail('仍有任务正在使用该技能，请等任务结束后再删除', 409);
+
+          const steps = await tx.agentStep.findMany({
+            where: { runId: { in: ids }, name: { in: ['planner', 'load_skill'] } },
+            select: { id: true, name: true, requestId: true, encryptedInput: true },
+          });
+          const deletedVersions = new Set(
+            runs.flatMap((r) =>
+              this.manifest(r)
+                .filter((entry) => entry.id === id)
+                .map((entry) => entry.versionId),
+            ),
+          );
+          const loads = steps.filter(
+            (s) =>
+              s.name === 'load_skill' &&
+              deletedVersions.has(
+                this.p.open<{ versionId: string }>(s.id, s.encryptedInput).versionId,
+              ),
+          );
+          const planners = steps.filter((s) => s.name === 'planner');
+
+          await tx.agentSkill.delete({ where: { id } });
+          await tx.agentActionProposal.updateMany({
+            where: { runId: { in: ids }, status: 'PENDING' },
+            data: { status: 'STALE' },
+          });
+          for (const run of runs) {
+            const stop = ['QUEUED', 'FOLLOWUP', 'WAITING_APPROVAL'].includes(run.status);
+            await tx.agentRun.update({
+              where: { id: run.id },
+              data: {
+                skillCatalog: this.manifest(run).filter(
+                  (entry) => entry.id !== id,
+                ) as unknown as Prisma.InputJsonValue,
+                skillContextPurged: true,
+                encryptedContext: null,
+                leaseToken: null,
+                leaseExpiresAt: null,
+                ...(stop
+                  ? { status: 'STOPPED', stopRequested: true, errorCode: 'SKILL_DELETED' }
+                  : {}),
+              },
+            });
+          }
+          await tx.agentStep.deleteMany({ where: { id: { in: loads.map((s) => s.id) } } });
+          await tx.agentStep.updateMany({
+            where: { id: { in: planners.map((s) => s.id) } },
+            data: { encryptedOutput: null, encryptedPreview: null },
+          });
+          await tx.aiRequest.updateMany({
+            where: { id: { in: planners.flatMap((s) => (s.requestId ? [s.requestId] : [])) } },
+            data: { encryptedInput: null, encryptedResult: null },
+          });
+          await tx.agentTask.updateMany({
+            where: { id: { in: [...new Set(runs.map((r) => r.taskId))] } },
+            data: { revision: { increment: 1 }, updatedAt: new Date() },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              action: 'agent.skill.deleted',
+              targetType: 'AgentSkill',
+              targetId: id,
+              detail: { affectedRuns: runs.length },
+            },
+          });
+          return { message: '技能已永久删除' };
+        },
+        { timeout: 15000 },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2034' || (error.code === 'P2010' && error.meta?.code === '55P03'))
+      )
+        fail('技能或相关任务正在更新，请稍后再试', 409);
+      throw error;
+    }
   }
   document(value: unknown) {
     const q = parse(skillImportSchema, value);
@@ -217,6 +389,7 @@ export class AgentSkills {
       code: row.code,
       revision: row.revision,
       enabled: row.enabled,
+      autoSelectable: row.autoSelectable,
       currentVersionId: row.currentVersionId,
       draft: readSkillDefinition(row.draft),
       versions: versions.map((v) => ({
@@ -348,7 +521,79 @@ export class AgentSkills {
       };
     });
   }
+  async automaticCatalog(
+    tx: Prisma.TransactionClient,
+    message: string,
+    config: AgentConfig,
+  ): Promise<SkillManifest[]> {
+    const query = matchTerms(message);
+    if (!query.size) return [];
+    const skills = await tx.$queryRaw<
+      {
+        id: string;
+        versionId: string;
+        code: string;
+        name: string;
+        description: string;
+        category: string;
+        applicability: string;
+        keywords: string[] | null;
+      }[]
+    >`
+      SELECT s.id, v.id AS "versionId", s.code, v.config->>'name' AS name,
+        COALESCE(v.config->>'description', '') AS description,
+        COALESCE(v.config->>'category', '') AS category,
+        COALESCE(v.config->>'applicability', '') AS applicability,
+        v.config->'keywords' AS keywords
+      FROM "AgentSkill" s JOIN "AgentSkillVersion" v ON v.id = s."currentVersionId"
+      WHERE s.enabled AND s."autoSelectable"
+    `;
+    const ranked = skills
+      .map((s) => ({ ...s, score: matchScore({ ...s, keywords: s.keywords ?? [] }, query) }))
+      .filter((s) => s.score > 0)
+      .sort((a, b) => b.score - a.score || a.code.localeCompare(b.code))
+      .slice(0, 6);
+    if (!ranked.length) return [];
+
+    const locked = await tx.$queryRaw<{ id: string; currentVersionId: string }[]>`
+      SELECT id, "currentVersionId" FROM "AgentSkill"
+      WHERE id IN (${Prisma.join(ranked.map((s) => Prisma.sql`${s.id}::uuid`))})
+        AND enabled AND "autoSelectable"
+      ORDER BY id FOR SHARE
+    `;
+    const available = ranked.filter((s) =>
+      locked.some((row) => row.id === s.id && row.currentVersionId === s.versionId),
+    );
+    const versions = await tx.agentSkillVersion.findMany({
+      where: { id: { in: available.map((s) => s.versionId) } },
+    });
+    const maximum = config.maxSkillChars === undefined ? 12000 : config.maxSkillChars;
+    return available.flatMap((s) => {
+      const version = versions.find((v) => v.id === s.versionId)!;
+      const definition = readSkillDefinition(version.config);
+      if (maximum !== null && this.instructions(definition).length > maximum) return [];
+      return [
+        {
+          id: s.id,
+          versionId: version.id,
+          version: version.version,
+          name: definition.name,
+          description: definition.description,
+          applicability: definition.applicability.slice(0, 180),
+          exclusions: definition.exclusions.slice(0, 180),
+        },
+      ];
+    });
+  }
+  async lockReplay(tx: Prisma.TransactionClient, run: AgentRun) {
+    for (const id of this.manifest(run)
+      .map((entry) => entry.id)
+      .sort())
+      await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR SHARE`;
+    await this.assertReusable(await tx.agentRun.findUniqueOrThrow({ where: { id: run.id } }), tx);
+  }
   async assertReusable(run: AgentRun, db: Prisma.TransactionClient | typeof this.p.db = this.p.db) {
+    if (run.skillContextPurged) fail(deletedSkillMessage, 409);
     if (run.skillSelectionVersion !== 1) return;
     if (run.encryptedContext) {
       const retired = [...removedAgentTools, 'load_skill'];
@@ -393,12 +638,15 @@ export class AgentSkills {
     };
   }
   async load(run: AgentRun, lease: string, versionId: string) {
-    if (run.skillSelectionVersion !== 2) fail('请重新选择技能并发送新消息', 409);
+    const automatic = run.skillSelectionVersion === automaticSkillSelectionVersion;
+    if (run.skillSelectionVersion !== 2 && !automatic) fail('请重新选择技能并发送新消息', 409);
     const candidate = this.manifest(run).find((v) => v.versionId === versionId);
     if (!candidate) fail('技能不在本批次候选目录中', 403);
     return this.p.write(run, lease, async (tx) => {
       await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${candidate.id}::uuid FOR SHARE`;
       const skill = await tx.agentSkill.findUnique({ where: { id: candidate.id } });
+      if (automatic && (!skill?.enabled || !skill.autoSelectable))
+        return { status: 'UNAVAILABLE', message: '该技能已不可自动选用，请继续处理任务' };
       if (!skill?.enabled) fail('技能已停用', 409);
       const version = await tx.agentSkillVersion.findUniqueOrThrow({ where: { id: versionId } });
       const config = readSkillDefinition(version.config);
@@ -409,8 +657,10 @@ export class AgentSkills {
           .config,
       );
       const previous = loaded.find((s) => s.skillId === candidate.id);
-      if (!previous && loaded.length >= (settings.maxSkills ?? 2))
+      if (!previous && loaded.length >= (settings.maxSkills ?? 2)) {
+        if (automatic) return { status: 'UNAVAILABLE', message: '已达到本批次技能数量上限' };
         fail('已达到本批次技能数量上限', 429);
+      }
       const versions = await tx.agentSkillVersion.findMany({
         where: { id: { in: loaded.map((s) => s.skillVersionId) } },
       });
@@ -422,11 +672,10 @@ export class AgentSkills {
         runPolicy(run).limits.toolResultChars,
         '技能正文',
       );
-      checkChars(
-        'x'.repeat(size),
-        settings.maxSkillChars === undefined ? 12000 : settings.maxSkillChars,
-        '已加载技能合计',
-      );
+      const maximum = settings.maxSkillChars === undefined ? 12000 : settings.maxSkillChars;
+      if (automatic && maximum !== null && size > maximum)
+        return { status: 'UNAVAILABLE', message: '已达到本批次技能正文上限' };
+      checkChars('x'.repeat(size), maximum, '已加载技能合计');
       if (!previous)
         await tx.agentRunSkill.create({
           data: {
@@ -441,6 +690,7 @@ export class AgentSkills {
     });
   }
   async guard(tx: Prisma.TransactionClient, run: AgentRun, tool?: string) {
+    if (run.skillContextPurged) fail(deletedSkillMessage, 409);
     const loaded = await tx.agentRunSkill.findMany({
       where: { runId: run.id },
       orderBy: { skillId: 'asc' },
@@ -449,7 +699,13 @@ export class AgentSkills {
     for (const skill of loaded)
       await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${skill.skillId}::uuid FOR SHARE`;
     const skills = await tx.agentSkill.findMany({
-      where: { id: { in: loaded.map((s) => s.skillId) }, enabled: true },
+      where: {
+        id: { in: loaded.map((s) => s.skillId) },
+        enabled: true,
+        ...(run.skillSelectionVersion === automaticSkillSelectionVersion
+          ? { autoSelectable: true }
+          : {}),
+      },
     });
     if (skills.length !== loaded.length) fail('本批次使用的技能已停用，请发送新的要求继续', 409);
     if (

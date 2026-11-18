@@ -23,7 +23,7 @@ import {
 import { storedProfileSchema, requireAgentMemory, AgentProfileIncompleteError } from './memory';
 import { AgentProposals } from './proposals';
 import { approvalReply } from './image-intent';
-import { AgentSkills } from './skills';
+import { AgentSkills, automaticSkillSelectionVersion } from './skills';
 import { AgentKnowledge } from './knowledge';
 import { AgentTaskState } from './task-state';
 import { Ota } from '../../ota/src/service';
@@ -423,6 +423,7 @@ export class AgentPlatform {
       },
     });
     if (!source || !source.steps.length) fail('没有可重试的失败调用', 409);
+    await this.skills.assertReusable(source);
     const step = source.steps[0]!;
     if ((await this.engine.view(step.requestId!, userId)).status !== 'FAILED')
       fail('原请求尚未失败', 409);
@@ -473,13 +474,14 @@ export class AgentPlatform {
           q.message,
         );
     }
-    const { webSearch, ...legacyPayload } = q,
+    const { webSearch, skillMode, ...legacyPayload } = q,
       hash = createHash('sha256')
         .update(
           JSON.stringify({
             taskId: taskId ?? null,
             ...legacyPayload,
             ...(webSearch ? { webSearch: true } : {}),
+            ...(skillMode === 'auto' ? { skillMode } : {}),
             ...(retryStepId ? { retryStepId } : {}),
             ...(retryRunId ? { retryRunId } : {}),
           }),
@@ -543,6 +545,7 @@ export class AgentPlatform {
           rid = randomUUID();
         let inheritedContext: string | undefined;
         let inheritedSkillCatalog: Prisma.InputJsonValue | undefined;
+        let skillSelectionVersion = skillMode === 'auto' ? automaticSkillSelectionVersion : 2;
         const inheritedSkills = retryRunId
           ? await tx.agentRunSkill.findMany({ where: { runId: retryRunId, userId } })
           : [];
@@ -550,8 +553,12 @@ export class AgentPlatform {
           const source = await tx.agentRun.findFirstOrThrow({
             where: { id: retryRunId, userId, taskId: tid },
           });
-          await this.skills.assertReusable(source, tx);
+          await this.skills.lockReplay(tx, source);
           await this.skills.guard(tx, source);
+          skillSelectionVersion =
+            source.skillSelectionVersion === automaticSkillSelectionVersion
+              ? automaticSkillSelectionVersion
+              : 2;
           if (source.skillCatalog)
             inheritedSkillCatalog = source.skillCatalog as Prisma.InputJsonValue;
         }
@@ -588,13 +595,16 @@ export class AgentPlatform {
             taskId: tid,
             sessionId,
             configVersionId: published.id,
+            skillSelectionVersion,
             skillCatalog:
               inheritedSkillCatalog ??
-              ((await this.skills.catalog(
-                tx,
-                q.skillIds ?? [],
-                published.config,
-              )) as unknown as Prisma.InputJsonValue),
+              ((await (skillSelectionVersion === automaticSkillSelectionVersion
+                ? this.skills.automaticCatalog(tx, q.message, published.config)
+                : this.skills.catalog(
+                    tx,
+                    q.skillIds ?? [],
+                    published.config,
+                  ))) as unknown as Prisma.InputJsonValue),
             generationPolicy: await generationPolicy(tx),
             modelSnapshot: {
               textModelId: published.config.plannerModelId,
@@ -729,6 +739,10 @@ export class AgentPlatform {
       runs: t.runs.map((r) => ({
         id: r.id,
         status: r.status,
+        canRetry:
+          !r.skillContextPurged &&
+          ['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
+          r.steps.some((s) => s.status === 'FAILED' && !!s.requestId),
         skills: this.skills.manifest(r).map((s) => ({
           id: s.id,
           name: s.name,

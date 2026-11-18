@@ -6,6 +6,7 @@ import type { SelectedReference } from '../../../../packages/client/src/referenc
 import { api, ApiError, messageOf } from '../../../../packages/client/src';
 import type { UserView } from '../../../../packages/contracts/src/identity';
 import type { BillingSummary } from '../../../../packages/contracts/src/billing';
+import type { SkillMode } from '../../../../packages/contracts/src/agent-capabilities';
 import { Brand, ComingBadge, ErrorNotice, Icon, Skeleton } from '../ui';
 import Modal from '../modal';
 import { takePlan } from '../subscription-intent';
@@ -16,6 +17,7 @@ export interface AgentWorkspaceView {
   taskId: string;
   message: string;
   webSearch: boolean;
+  skillMode: SkillMode;
   refs: SelectedReference[];
   target: string;
   selectedId: string;
@@ -76,6 +78,7 @@ export default function DashboardShell({
     taskId: '',
     message: '',
     webSearch: true,
+    skillMode: 'manual',
     refs: [],
     target: '',
     selectedId: '',

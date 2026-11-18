@@ -62,10 +62,12 @@ export const submitSchema = z
       .max(10)
       .refine((a) => new Set(a).size === a.length)
       .optional(),
+    skillMode: z.enum(['manual', 'auto']).optional(),
     targetArtifactId: z.uuid().optional(),
     webSearch: z.boolean().default(false),
   })
-  .strict();
+  .strict()
+  .refine((q) => q.skillMode !== 'auto' || !q.skillIds?.length);
 export const memorySchema = z
   .object({
     facts: text(1600),

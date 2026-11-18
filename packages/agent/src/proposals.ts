@@ -12,6 +12,7 @@ import { declinesImage } from './image-intent';
 import { omitsHotelLogo } from './image-references';
 import { requireAgentMemory } from './memory';
 import { fail, parse, type AgentPlatform } from './service';
+import { automaticSkillSelectionVersion } from './skills';
 
 type Tx = Prisma.TransactionClient;
 const storedSchema = proposalSchema.extend({
@@ -141,12 +142,19 @@ export class AgentProposals {
       this.p.published(db),
       this.p.engine.models(db),
     ]);
+    if (run.skillContextPurged) return '方案使用的技能已永久删除，请重新提出需求';
     const data = this.content(row);
     const loadedSkills = await db.agentRunSkill.findMany({ where: { runId: run.id } });
     if (
       loadedSkills.length &&
       (await db.agentSkill.count({
-        where: { id: { in: loadedSkills.map((s) => s.skillId) }, enabled: true },
+        where: {
+          id: { in: loadedSkills.map((s) => s.skillId) },
+          enabled: true,
+          ...(run.skillSelectionVersion === automaticSkillSelectionVersion
+            ? { autoSelectable: true }
+            : {}),
+        },
       })) !== loadedSkills.length
     )
       return '方案使用的技能已停用，请重新整理需求';
@@ -252,13 +260,13 @@ export class AgentProposals {
         const source = await tx.agentRun.findUniqueOrThrow({ where: { id: row.runId } });
         if (source.status !== 'WAITING_APPROVAL') fail('方案正在整理或已停止，请刷新后重试', 409);
         if (decision === 'approve') {
+          await this.p.skills.lockReplay(tx, source);
           const issue = await this.issue(row, tx);
           if (issue) {
             await this.supersede(tx, taskId, userId);
             await this.p.touch(tx, taskId);
             return { error: issue };
           }
-          await this.p.skills.assertReusable(source, tx);
           await this.p.skills.guard(tx, source);
           requireAgentMemory(await this.p.memory(userId, tx));
           if (
@@ -299,6 +307,10 @@ export class AgentProposals {
               taskId,
               sessionId,
               configVersionId: source.configVersionId,
+              skillSelectionVersion:
+                source.skillSelectionVersion === automaticSkillSelectionVersion
+                  ? automaticSkillSelectionVersion
+                  : 2,
               ...(source.skillCatalog
                 ? { skillCatalog: source.skillCatalog as Prisma.InputJsonValue }
                 : {}),

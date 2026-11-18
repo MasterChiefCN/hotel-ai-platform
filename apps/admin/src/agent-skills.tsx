@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Drawer, Form, Input, Select, Space, Table, Tag } from 'antd';
+import { Alert, Button, Card, Drawer, Form, Input, Select, Space, Switch, Table, Tag } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
 import type {
   SkillDefinition,
@@ -133,6 +133,7 @@ export default function AgentSkillsAdmin() {
           ...created,
           code: checked.config.code,
           enabled: false,
+          autoSelectable: false,
           currentVersionId: null,
           draft: checked.config,
           versions: [],
@@ -158,15 +159,33 @@ export default function AgentSkillsAdmin() {
       setBusy(false);
     }
   }
-  async function toggle(row: SkillView) {
+  async function updateStatus(
+    row: SkillView,
+    settings: { enabled?: boolean; autoSelectable?: boolean },
+  ) {
     setBusy(true);
     setError('');
     try {
       await api('/admin/agent/skills/' + row.id + '/status', 'PATCH', {
         revision: row.revision,
-        enabled: !row.enabled,
+        ...settings,
       });
       await reload();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(row: SkillView) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api('/admin/agent/skills/' + row.id, 'DELETE', { revision: row.revision });
+      setNotice('已永久删除「' + row.draft.name + '」');
+      const result = await reload();
+      if (!result.items.length && page > 1) setPage(page - 1);
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -217,7 +236,8 @@ export default function AgentSkillsAdmin() {
       }
     >
       <p className="muted">
-        上传 .md 文件维护技能。发布后由用户自主启用；发布版本不可改写，停用后会阻止后续执行。
+        上传 .md
+        文件维护技能。发布后用户可手动启用，或让助手从允许自动选用的技能中选择。永久删除会移除全部版本。
       </p>
       {error && <Alert type="error" message={error} showIcon />}
       {notice && <Alert type="success" message={notice} showIcon />}
@@ -225,7 +245,7 @@ export default function AgentSkillsAdmin() {
         rowKey="id"
         dataSource={data?.items}
         pagination={false}
-        scroll={{ x: 760 }}
+        scroll={{ x: 900 }}
         locale={{ emptyText: '暂无技能，请导入 Markdown 文件' }}
         columns={[
           {
@@ -252,6 +272,18 @@ export default function AgentSkillsAdmin() {
             ),
           },
           {
+            title: '自动选用',
+            render: (_, row: SkillView) => (
+              <Switch
+                size="small"
+                checked={row.autoSelectable}
+                disabled={busy || !row.currentVersionId}
+                aria-label={'允许自动选用「' + row.draft.name + '」'}
+                onChange={(autoSelectable) => void updateStatus(row, { autoSelectable })}
+              />
+            ),
+          },
+          {
             title: '操作',
             render: (_, row: SkillView) => (
               <Space wrap>
@@ -264,9 +296,12 @@ export default function AgentSkillsAdmin() {
                 <Button
                   size="small"
                   disabled={busy || !row.currentVersionId}
-                  onClick={() => void toggle(row)}
+                  onClick={() => void updateStatus(row, { enabled: !row.enabled })}
                 >
                   {row.enabled ? '停用' : '启用'}
+                </Button>
+                <Button size="small" danger disabled={busy} onClick={() => void remove(row)}>
+                  永久删除
                 </Button>
               </Space>
             ),
@@ -392,7 +427,7 @@ export default function AgentSkillsAdmin() {
             </>
           )}
           <p className="muted">
-            业务工具在文件头 tools 中声明，必须已由平台注册并开放。系统没有内置技能。
+            在文件头的 tools 声明业务工具。可填写 keywords，帮助助手匹配适用的任务。
           </p>
         </Form>
         <Button

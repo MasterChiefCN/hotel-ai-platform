@@ -28,6 +28,10 @@
   --agent-surface: #ffffff;
   --agent-dock-bg: #ededeb;
   --agent-dock-line: #e1e2da;
+  --agent-progress-ink: #302d29;
+  --agent-progress-highlight: #786d60;
+  --agent-progress-track: #efede8;
+  --agent-progress-border: #ded9d0;
   height: 100%;
   flex: 1;
   min-width: 0;
@@ -140,19 +144,15 @@
 .agent-task-status[data-status='QUEUED'],
 .agent-task-status[data-status='WAITING_TOOL'],
 .agent-task-status[data-status='WAITING_APPROVAL'] {
-  background: #eef4ff;
-  border-color: #d4e2ff;
-  color: #1d4ed8;
+  background: var(--agent-progress-track);
+  border-color: var(--agent-progress-border);
+  color: var(--agent-progress-ink);
 }
 .agent-task-status[data-status='RUNNING'] .agent-status-dot,
 .agent-task-status[data-status='QUEUED'] .agent-status-dot,
-.agent-task-status[data-status='WAITING_TOOL'] .agent-status-dot {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
-  animation: agentPulseRing 1.6s ease-in-out infinite;
-}
+.agent-task-status[data-status='WAITING_TOOL'] .agent-status-dot,
 .agent-task-status[data-status='WAITING_APPROVAL'] .agent-status-dot {
-  background: var(--accent);
+  background: var(--agent-progress-highlight);
 }
 .agent-task-status[data-status='SUCCEEDED'] {
   background: #eef9f3;
@@ -1184,43 +1184,22 @@
   border-color: transparent;
   color: var(--ink);
 }
-.agent-live-working {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 14px;
-  margin: 4px 0 10px;
-  border-radius: 10px;
-  background: #ffffff;
-  border: 1px solid #e4e6de;
-  font-size: 13px;
-  color: var(--ink);
-  animation: agentCardIn 0.22s ease-out both;
-}
-.agent-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex-shrink: 0;
-  animation: agentPulseRing 1.4s ease-in-out infinite;
-}
 .agent-message.assistant.is-streaming {
-  border-color: #d4e2ff;
+  border-color: var(--agent-progress-border);
 }
 .agent-streaming-bar {
   display: block;
   height: 2px;
   margin-top: 10px;
   border-radius: 999px;
-  background: #eef4ff;
+  background: var(--agent-progress-track);
   overflow: hidden;
 }
 .agent-streaming-bar > span {
   display: block;
   height: 100%;
   width: 45%;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background: linear-gradient(90deg, transparent, var(--agent-progress-highlight), transparent);
   animation: agentBarSweep 1.35s ease-in-out infinite;
 }
 .agent-clarify-bar {
@@ -1314,9 +1293,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.is-shimmer {
-  background: linear-gradient(90deg, #171717 0%, #2563eb 50%, #171717 100%);
-  background-size: 200% 100%;
+.agent-execution-label.is-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--agent-progress-ink) 33%,
+    var(--agent-progress-highlight) 50%,
+    var(--agent-progress-ink) 67%
+  );
+  background-size: 240% 100%;
+  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -1356,17 +1341,10 @@
 .agent-history-dot.WAITING_TOOL,
 .agent-run-dot.RUNNING,
 .agent-run-dot.QUEUED,
-.agent-run-dot.WAITING_TOOL {
-  background: var(--accent);
-}
-.agent-run-dot.RUNNING,
-.agent-run-dot.QUEUED,
-.agent-run-dot.WAITING_TOOL {
-  animation: agentPulseRing 1.5s ease-in-out infinite;
-}
+.agent-run-dot.WAITING_TOOL,
 .agent-run-dot.WAITING_APPROVAL,
 .agent-history-dot.WAITING_APPROVAL {
-  background: var(--accent);
+  background: var(--agent-progress-highlight);
 }
 .agent-history-dot.SUCCEEDED,
 .agent-run-dot.SUCCEEDED {
@@ -1460,18 +1438,17 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  background: #eef4ff;
+  background: var(--agent-progress-track);
   border: 2px solid #ffffff;
-  color: var(--accent);
+  color: var(--agent-progress-highlight);
   border-radius: 50%;
   flex-shrink: 0;
 }
-.agent-step-pulse {
+.agent-step-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent);
-  animation: agentPulseRing 1.4s ease-in-out infinite;
+  background: currentColor;
 }
 .agent-step-mark.SUCCEEDED {
   background: #e8f7ef;
@@ -3435,23 +3412,12 @@
 }
 
 /* Motion Keyframes & Reduced Motion */
-@keyframes agentPulseRing {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.28);
-    opacity: 0.6;
-  }
-}
 @keyframes agentShimmer {
-  0% {
-    background-position: -200% 0;
+  from {
+    background-position: 100% 0;
   }
-  100% {
-    background-position: 200% 0;
+  to {
+    background-position: 0% 0;
   }
 }
 @keyframes agentBarSweep {
@@ -3465,11 +3431,11 @@
 @keyframes agentStepIn {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateX(-5px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateX(0);
   }
 }
 @keyframes agentCardIn {
@@ -3503,14 +3469,13 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .agent-status-dot,
-  .agent-run-dot,
-  .agent-live-dot,
-  .agent-step-pulse,
-  .is-shimmer,
+  .agent-execution-label.is-shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
   .agent-streaming-bar > span,
   .agent-steps li,
-  .agent-live-working,
   .agent-clarify-bar,
   .agent-preview,
   .agent-preview-content > *,

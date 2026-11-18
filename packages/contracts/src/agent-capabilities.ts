@@ -12,6 +12,7 @@ export const skillSchema = z
     name: text.min(1).max(80),
     category: text.max(60).default('酒店运营'),
     description: text.min(1).max(400),
+    keywords: z.array(text.min(1).max(60)).max(20).optional(),
     applicability: text.max(1200).default(''),
     exclusions: text.max(1200).default(''),
     requiredInputs: z.array(text.min(1).max(200)).max(20).default([]),
@@ -28,6 +29,7 @@ export const skillSchema = z
   })
   .strict();
 export type SkillDefinition = z.infer<typeof skillSchema>;
+export type SkillMode = 'manual' | 'auto';
 export interface SkillVersionView {
   id: string;
   version: number;
@@ -39,6 +41,7 @@ export interface SkillView {
   code: string;
   revision: number;
   enabled: boolean;
+  autoSelectable: boolean;
   currentVersionId: string | null;
   draft: SkillDefinition;
   versions: SkillVersionView[];

@@ -291,6 +291,19 @@ export class AdminAgentController {
     );
     return { message: '技能状态已更新' };
   }
+  @Delete('skills/:id') async deleteSkill(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.service.limit(req);
+    return this.service.platform.skills.remove(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+      body,
+    );
+  }
   @Get('settings') settings() {
     return this.service.platform.admin();
   }

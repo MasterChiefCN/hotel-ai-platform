@@ -10,6 +10,7 @@ const metadataSchema = skillSchema
     code: true,
     name: true,
     description: true,
+    keywords: true,
     category: true,
     tools: true,
   })
@@ -99,6 +100,7 @@ export function exportSkillMarkdown(config: SkillDefinition) {
     code: config.code,
     name: config.name,
     description: config.description,
+    ...(config.keywords?.length ? { keywords: config.keywords } : {}),
     category: config.category,
     tools: config.tools,
   };

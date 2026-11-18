@@ -25,7 +25,10 @@ import RichText from './rich-text';
 import ActionProposal from './action-proposal';
 import { TaskProgress } from './capabilities';
 import { SkillSelector } from './skills';
-import { capabilityLabels } from '../../../../../packages/contracts/src/agent-capabilities';
+import {
+  capabilityLabels,
+  type SkillMode,
+} from '../../../../../packages/contracts/src/agent-capabilities';
 import ArtifactPreview, {
   ArtifactCard,
   artifactGroups,
@@ -63,6 +66,7 @@ function statusMessage(value: string) {
   if (value === 'TASK_INCOMPLETE') return '部分交付尚未完成，可以查看任务计划后继续。';
   if (value === 'AGENT_PROFILE_INCOMPLETE') return '请完善酒店资料与偏好后，发送新的要求继续。';
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
+  if (value === 'SKILL_DELETED') return '本轮引用的技能已永久删除，请发送新的要求继续。';
   return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
 }
 function formatDuration(ms?: number) {
@@ -126,8 +130,12 @@ function Execution({ run }: { run: Run }) {
           setOpen((v) => !v);
         }}
       >
-        <span className={'agent-run-dot ' + run.status} />
-        <span className={'agent-execution-label' + (isRunning ? ' is-shimmer' : '')}>
+        <span className={'agent-run-dot ' + run.status} aria-hidden="true" />
+        <span
+          className={'agent-execution-label' + (isRunning ? ' is-shimmer' : '')}
+          aria-live="polite"
+          aria-atomic="true"
+        >
           {summary}
         </span>
         <small>{stepBadge}</small>
@@ -146,7 +154,7 @@ function Execution({ run }: { run: Run }) {
               ) : s.status === 'FAILED' ? (
                 '!'
               ) : (
-                <span className="agent-step-pulse" aria-hidden="true" />
+                <span className="agent-step-dot" aria-hidden="true" />
               )}
             </span>
             <div className="agent-step-text">
@@ -187,7 +195,9 @@ export default function AgentWorkspace() {
   const [catalog, setCatalog] = useState<AgentCatalog>(),
     [memory, setMemory] = useState<AgentMemoryView>();
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [skillMode, setSkillMode] = useState<SkillMode>(savedView.current.skillMode);
   const [skillsReady, setSkillsReady] = useState(false);
+  const canUseSkills = skillMode === 'auto' || skillsReady;
   const [history, setHistory] = useState<TaskPage>(),
     [historyError, setHistoryError] = useState(''),
     [page, setPage] = useState(1);
@@ -291,6 +301,7 @@ export default function AgentWorkspace() {
       taskId,
       message,
       webSearch,
+      skillMode,
       refs,
       target,
       selectedId,
@@ -300,7 +311,19 @@ export default function AgentWorkspace() {
       requestKey: requestKey.current,
       pendingBody: pendingBody.current,
     };
-  }, [taskId, message, webSearch, refs, target, selectedId, selectedDocId, studioTab, panel, busy]);
+  }, [
+    taskId,
+    message,
+    webSearch,
+    skillMode,
+    refs,
+    target,
+    selectedId,
+    selectedDocId,
+    studioTab,
+    panel,
+    busy,
+  ]);
   useEffect(() => {
     alive.current = true;
     const restore = () => switchTask(new URLSearchParams(window.location.search).get('task') ?? '');
@@ -443,7 +466,7 @@ export default function AgentWorkspace() {
       uploading ||
       !message.trim() ||
       !catalog?.ready ||
-      !skillsReady ||
+      !canUseSkills ||
       (taskId && !task)
     )
       return;
@@ -456,7 +479,7 @@ export default function AgentWorkspace() {
     try {
       const body = {
           message: message.trim(),
-          skillIds: [...selectedSkillIds].sort(),
+          ...(skillMode === 'auto' ? { skillMode } : { skillIds: [...selectedSkillIds].sort() }),
           materialIds: refs.map((r) => r.id),
           webSearch: webSearch && !!catalog.searchEnabled,
           ...(target ? { targetArtifactId: target } : {}),
@@ -866,7 +889,12 @@ export default function AgentWorkspace() {
           </div>
         )}
         <div className="agent-topbar-right">
-          <SkillSelector onChange={setSelectedSkillIds} onReady={setSkillsReady} />
+          <SkillSelector
+            mode={skillMode}
+            onModeChange={setSkillMode}
+            onChange={setSelectedSkillIds}
+            onReady={setSkillsReady}
+          />
           {taskId && task && (
             <div className="agent-top-actions">
               <button
@@ -1004,15 +1032,6 @@ export default function AgentWorkspace() {
                         (m) => m.runId === r.id && m.role !== 'user',
                       );
                       const isLatestRun = r.id === task.runs[0]?.id;
-                      const isRunActive = active.includes(r.status);
-                      const activeStep = isRunActive
-                        ? r.steps.find(
-                            (s) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status),
-                          )
-                        : undefined;
-                      const streamingPreview = r.steps.some(
-                        (s) => s.name === 'planner' && s.status === 'WAITING' && s.preview,
-                      );
                       return (
                         <section
                           className="agent-turn"
@@ -1037,17 +1056,6 @@ export default function AgentWorkspace() {
                             </span>
                           </div>
                           <Execution run={r} />
-                          {isRunActive && !runMessages.length && !streamingPreview && (
-                            <div className="agent-live-working" role="status">
-                              <span className="agent-live-dot" aria-hidden="true" />
-                              <span className="is-shimmer">
-                                {activeStep
-                                  ? (labels[activeStep.name] ?? '正在执行任务') +
-                                    (activeStep.detail ? '：' + activeStep.detail : '…')
-                                  : '正在整理思路并调取资料…'}
-                              </span>
-                            </div>
-                          )}
                           {runMessages.map((m, mIdx) => {
                             const isDeliverable = deliverableDocs.some((d) => d.id === m.id);
                             const clarifyItems =
@@ -1147,17 +1155,18 @@ export default function AgentWorkspace() {
                                 }}
                               />
                             ))}
-                          {['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
-                            r.steps.some((s) => s.status === 'FAILED' && s.requestId) && (
-                              <button
-                                type="button"
-                                className="outline button agent-retry-btn"
-                                disabled={busy || uploading || running}
-                                onClick={() => void retryRun(r)}
-                              >
-                                重试失败步骤
-                              </button>
-                            )}
+                          {(r.canRetry ??
+                            (['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
+                              r.steps.some((s) => s.status === 'FAILED' && s.requestId))) && (
+                            <button
+                              type="button"
+                              className="outline button agent-retry-btn"
+                              disabled={busy || uploading || running}
+                              onClick={() => void retryRun(r)}
+                            >
+                              重试失败步骤
+                            </button>
+                          )}
                           <div className="agent-artifact-list">
                             {task.artifacts
                               .filter((a) => a.runId === r.id)
@@ -1309,7 +1318,7 @@ export default function AgentWorkspace() {
                           uploading ||
                           !message.trim() ||
                           !catalog?.ready ||
-                          !skillsReady ||
+                          !canUseSkills ||
                           memory?.readiness !== 'READY' ||
                           !!(taskId && !task)
                         }

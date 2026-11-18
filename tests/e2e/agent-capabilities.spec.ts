@@ -121,6 +121,9 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择、�
       .getByRole('button', { name: '保存草稿', exact: true })
       .click();
     await expect(manager.getByRole('dialog')).not.toBeVisible();
+    const autoPermission = manager.getByRole('switch', { name: '允许自动选用「庭院推广技能」' });
+    await autoPermission.click();
+    await expect(autoPermission).toBeChecked();
 
     const user = await pageFor();
     await login(user, 'http://127.0.0.1:3000');
@@ -148,6 +151,10 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择、�
     await user.keyboard.press('Escape');
     await user.reload();
     await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeVisible();
+    await user.getByRole('button', { name: /技能 · 已启用 1 项/ }).click();
+    await skillSelector.getByLabel('使用方式').selectOption('auto');
+    await user.keyboard.press('Escape');
+    await expect(user.getByRole('button', { name: '技能 · 自动选用' })).toBeVisible();
     await sendRpc('capabilities');
     await user.getByLabel('创作需求', { exact: true }).fill('写一条庭院推广朋友圈，只要文案');
     await user.getByRole('button', { name: '开始创作', exact: true }).click();
@@ -171,13 +178,19 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择、�
     await expect(user.getByRole('button', { name: '保存为经验', exact: true })).toHaveCount(0);
     await expect(user.getByRole('button', { name: '已保存经验', exact: true })).toHaveCount(0);
     await user.setViewportSize({ width: 390, height: 844 });
-    await user.getByRole('button', { name: /技能 · 已启用 1 项/ }).click();
+    await user.getByRole('button', { name: '技能 · 自动选用' }).click();
     const skillsMobile = user.getByRole('dialog', { name: '技能选择', exact: true });
+    await skillsMobile.getByLabel('使用方式').selectOption('manual');
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院推广技能' })).toBeChecked();
     await user.screenshot({ path: info.outputPath('skills-user-mobile.png'), fullPage: true });
     await skillsMobile.getByRole('checkbox', { name: '庭院推广技能' }).uncheck();
     await expect(user.getByRole('button', { name: /技能 · 已启用 0 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
+    const skillRow = manager.getByRole('row').filter({ hasText: 'browser-garden' });
+    await skillRow.getByRole('button', { name: '永久删除', exact: true }).click();
+    await expect(manager.getByText('已永久删除「庭院推广技能」')).toBeVisible();
+    await expect(skillRow).toHaveCount(0);
+    await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await sendRpc('clarify');
     await user.getByLabel('创作需求', { exact: true }).fill('帮我制定小红书亲子房推广方案');

@@ -8,6 +8,8 @@
 
 `202611170006_markdown_skills` 新增 UserAgentSkill、AgentRun.skillSelectionVersion，并移除 AgentExperience，当前总表数仍为87。技能原文和元数据复用草稿/发布版本 JSON，旧版本不可改写；升级会清除经验记录，先停旧 API/Worker 并备份。详见[Markdown技能](AGENT-SKILLS.md)。
 
+`202611170007_agent_skill_lifecycle` 新增技能自动选用权限、自动批次版本和上下文清理约束。永久删除事务清理技能快照与私有执行缓存，并级联删除技能版本、用户选择和加载关系。计费记录保留，总表数仍为 87。详见[技能管理](AGENT-SKILLS.md)。
+
 ## 实体
 
 | 领域       | 表                                                                                             |

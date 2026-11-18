@@ -80,6 +80,7 @@ export interface AgentTaskView {
     id: string;
     status: string;
     skills?: { id: string; name: string; version: number; loaded: boolean }[];
+    canRetry?: boolean;
     stopRequested: boolean;
     errorCode: string | null;
     createdAt: string;

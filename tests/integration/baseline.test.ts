@@ -20,6 +20,7 @@ describe('全新安装基线', () => {
       '202611170004_visual_free_price',
       '202611170005_visual_tableware_references',
       '202611170006_markdown_skills',
+      '202611170007_agent_skill_lifecycle',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;

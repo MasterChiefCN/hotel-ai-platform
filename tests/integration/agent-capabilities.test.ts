@@ -813,11 +813,132 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     expect((await settle(imageTask.id)).runs[0]!.status).toBe('PARTIAL');
   });
 
+  it('自动选用只加载获准的版本，永久删除同时清理已运行和排队批次的技能副本', async () => {
+    const config = skillSchema.parse({
+      code: 'review-appeal',
+      name: 'OTA差评处理',
+      description: '梳理差评证据并准备申诉',
+      keywords: ['申诉', '差评'],
+      instructions: '先核对平台规则，再按真实证据编写申诉。',
+    });
+    const create = async () =>
+      (await write(admin, '/admin/agent/skills', { revision: 0, config })).body;
+    const { id, revision } = await create();
+    const publish = (
+      await write(admin, '/admin/agent/skills/' + id + '/publish', { revision, config })
+    ).body;
+    const { currentVersionId: versionId } = (
+      await admin.get('/api/v1/admin/agent/skills/' + id).expect(200)
+    ).body as SkillView;
+    const auto = async (message: string, taskId?: string) =>
+      (
+        await write(user, taskId ? '/agent/tasks/' + taskId + '/messages' : '/agent/tasks', {
+          idempotencyKey: randomUUID(),
+          message,
+          skillMode: 'auto',
+        })
+      ).body as AgentTaskView;
+    const message = '客人给了差评，怎么申诉？';
+
+    const disallowed = await auto(message);
+    expect(disallowed.runs[0]!.skills).toEqual([]);
+    u.state.agentResponses = [{ content: '请先核对差评内容。' }];
+    await settle(disallowed.id);
+    await write(
+      admin,
+      '/admin/agent/skills/' + id + '/status',
+      {
+        revision: publish.revision,
+        autoSelectable: true,
+      },
+      'patch',
+      200,
+    );
+    const deletion = { revision: publish.revision + 1 };
+    await write(user, '/admin/agent/skills/' + id, deletion, 'delete', 403);
+    await write(admin, '/admin/agent/skills/' + id, { revision: publish.revision }, 'delete', 409);
+    await expect(
+      f.database.agentSkillVersion.delete({ where: { id: versionId! } }),
+    ).rejects.toThrow();
+    await write(
+      user,
+      '/agent/skills/' + id + '/preference',
+      { revision: 0, enabled: true },
+      'patch',
+      200,
+    );
+
+    const ordinary = await auto('你好');
+    expect(ordinary.runs[0]!.skills).toEqual([]);
+    u.state.agentResponses = [{ content: '你好。' }];
+    await settle(ordinary.id);
+
+    const task = await auto(message);
+    expect(task.runs[0]!.skills).toEqual([{ id, name: config.name, version: 1, loaded: false }]);
+    u.state.agentResponses = [
+      { tools: [{ name: 'load_skill', arguments: { versionId } }] },
+      { content: '请提供订单号和可核实的证据。' },
+    ];
+    const delivered = await settle(task.id);
+    const runId = delivered.runs[0]!.id;
+    expect(delivered.runs[0]!.skills?.[0]?.loaded).toBe(true);
+    expect(delivered.runs[0]!.status).toBe('SUCCEEDED');
+    const planner = await f.database.agentStep.findFirstOrThrow({
+      where: { runId, name: 'planner' },
+    });
+    const requestBefore = await f.database.aiRequest.findUniqueOrThrow({
+      where: { id: planner.requestId! },
+    });
+    expect(requestBefore.encryptedInput).not.toBeNull();
+    const queued = await auto(message, task.id);
+    const queuedId = queued.runs[0]!.id;
+
+    await expect(f.database.agentSkill.delete({ where: { id } })).rejects.toThrow();
+    await write(admin, '/admin/agent/skills/' + id, deletion, 'delete', 200);
+    const purged = await f.database.agentRun.findUniqueOrThrow({ where: { id: runId } });
+    const stopped = await f.database.agentRun.findUniqueOrThrow({ where: { id: queuedId } });
+    expect(purged).toMatchObject({
+      skillCatalog: [],
+      skillContextPurged: true,
+      encryptedContext: null,
+    });
+    expect(stopped).toMatchObject({
+      status: 'STOPPED',
+      skillCatalog: [],
+      errorCode: 'SKILL_DELETED',
+    });
+    await expect(a.platform.skills.assertReusable(purged)).rejects.toThrow('已永久删除');
+    expect(await f.database.agentRunSkill.count({ where: { skillId: id } })).toBe(0);
+    expect(await f.database.agentSkillVersion.count({ where: { skillId: id } })).toBe(0);
+    expect(await f.database.userAgentSkill.count({ where: { skillId: id } })).toBe(0);
+    expect(await f.database.agentStep.count({ where: { runId, name: 'load_skill' } })).toBe(0);
+    expect(
+      await f.database.aiRequest.findUniqueOrThrow({ where: { id: requestBefore.id } }),
+    ).toMatchObject({
+      status: requestBefore.status,
+      encryptedInput: null,
+      encryptedResult: null,
+    });
+    expect((await a.platform.detail(userId, task.id)).messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ content: '请提供订单号和可核实的证据。' }),
+      ]),
+    );
+    await admin.get('/api/v1/admin/agent/skills/' + id + '/export').expect(404);
+    expect((await create()).id).not.toBe(id);
+  });
+
   it('旧协议上下文不能恢复经验或旧技能，正常历史仍可读取', async () => {
     const row = await f.database.agentRun.findUniqueOrThrow({
       where: { id: lastTask.runs[0]!.id },
     });
-    const legacy = { ...row, skillSelectionVersion: 1, skillCatalog: [], encryptedContext: null };
+    const legacy = {
+      ...row,
+      skillSelectionVersion: 1,
+      skillCatalog: [],
+      skillContextPurged: false,
+      encryptedContext: null,
+    };
     await expect(a.platform.skills.assertReusable(legacy)).resolves.toBeUndefined();
     for (const toolName of [
       'search_experiences',

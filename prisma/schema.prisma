@@ -970,6 +970,7 @@ model AgentTask {
 model AgentRun {
   skillSelectionVersion Int                   @default(2)
   skillCatalog          Json?
+  skillContextPurged    Boolean               @default(false)
   encryptedOutcome      String?
   deliveryCount         Int                   @default(0)
   completedCount        Int                   @default(0)
@@ -1149,6 +1150,7 @@ model AgentSkill {
   code             String   @unique @db.VarChar(60)
   revision         Int      @default(1)
   enabled          Boolean  @default(false)
+  autoSelectable   Boolean  @default(false)
   currentVersionId String?  @unique @db.Uuid
   draft            Json
   createdAt        DateTime @default(now()) @db.Timestamptz(3)
