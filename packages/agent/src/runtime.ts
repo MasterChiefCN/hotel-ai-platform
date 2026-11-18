@@ -300,19 +300,6 @@ export class AgentRunner {
       await this.completed(run, lease, step, { content: out.content, toolCalls: out.toolCalls });
       return out;
     }
-    if (step.name === 'understand_material') {
-      try {
-        return await this.completed(
-          run,
-          lease,
-          step,
-          await this.p.business.finishMaterial(run, step, v.text ?? ''),
-        );
-      } catch (e) {
-        const message = e instanceof BillingError ? e.message : '素材识别结果未保存';
-        return this.completed(run, lease, step, { status: 'FAILED', message }, 'FAILED', message);
-      }
-    }
     if (step.name === 'analyze_ota') {
       const row = await this.p.db.agentOtaLink.findUniqueOrThrow({ where: { id: step.id } });
       const revision = await this.p.ota.revision(run.userId, row.revisionId);

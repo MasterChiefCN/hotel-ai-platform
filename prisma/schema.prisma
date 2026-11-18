@@ -1206,6 +1206,7 @@ model AgentTaskState {
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
 }
 
+// Retained for historical data compatibility. The product no longer reads or writes this table.
 model MaterialUnderstanding {
   materialId       String   @id @db.Uuid
   userId           String   @db.Uuid
@@ -1217,6 +1218,7 @@ model MaterialUnderstanding {
   updatedAt        DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
+  @@ignore
 }
 
 model AgentOtaLink {

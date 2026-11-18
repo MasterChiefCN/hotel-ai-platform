@@ -81,18 +81,6 @@ export const outcomeSchema = z
   })
   .strict();
 export type RunOutcome = z.infer<typeof outcomeSchema>;
-export const understandingSchema = z
-  .object({
-    description: text.min(1).max(2000),
-    tags: z.array(text.min(1).max(40)).min(1).max(30),
-  })
-  .strict();
-export interface UnderstandingView {
-  revision: number;
-  description: string;
-  tags: string[];
-  source: 'MANUAL' | 'AI';
-}
 export const capabilitySchemas = {
   read_task_message: z
     .object({ messageId: z.uuid(), offset: z.number().int().min(0).default(0) })
@@ -100,7 +88,6 @@ export const capabilitySchemas = {
   load_skill: z.object({ versionId: z.uuid() }).strict(),
   update_task_plan: taskPlanSchema,
   finish_run: outcomeSchema,
-  understand_material: z.object({ materialId: z.uuid() }).strict(),
   analyze_ota: z
     .object({
       revisionId: z.uuid().optional(),
@@ -134,7 +121,6 @@ export const capabilityLabels: Record<keyof typeof capabilitySchemas, string> = 
   load_skill: '加载业务技能',
   update_task_plan: '更新任务计划',
   finish_run: '提交交付结果',
-  understand_material: '识别素材内容',
   analyze_ota: '分析OTA业务',
   read_ota: '读取OTA版本',
   render_ota: '排版OTA长图',

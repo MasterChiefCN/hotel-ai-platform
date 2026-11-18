@@ -131,12 +131,6 @@ function stepDetail(
         .filter(Boolean)
         .join(' · ');
     }
-    case 'understand_material': {
-      const tags = Array.isArray(output?.tags)
-        ? output.tags.filter((tag): tag is string => typeof tag === 'string')
-        : [];
-      return tags.length ? '标签：' + tags.slice(0, 4).join('、') : '分析所选素材内容';
-    }
     case 'load_skill': {
       const cfg = asRecord(output?.config);
       const name = typeof cfg?.name === 'string' ? clipSummary(cfg.name, 24) : '';

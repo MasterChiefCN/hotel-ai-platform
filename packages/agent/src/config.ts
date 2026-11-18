@@ -11,7 +11,12 @@ import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import { webSearchSchema } from './search-query';
 import { hotelProfileSchema, creativePreferencesSchema } from '../../contracts/src/agent-memory';
 
-export const removedAgentTools = ['search_experiences', 'save_experience', 'delete_experience'];
+export const removedAgentTools = [
+  'search_experiences',
+  'save_experience',
+  'delete_experience',
+  'understand_material',
+];
 export function withoutRemovedTools(value: unknown) {
   return Array.isArray(value) ? value.filter((v) => !removedAgentTools.includes(String(v))) : value;
 }

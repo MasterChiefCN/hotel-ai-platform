@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defaultConfig, enabledAgentTools, toolSchemas } from '../../packages/agent/src/config';
 import { conversationSchema } from '../../packages/providers/src/agent-protocol';
-import { searchTerms } from '../../packages/agent/src/knowledge';
 import { boundedExcerpt } from '../../packages/agent/src/excerpts';
 
 describe('Agent能力协议回归', () => {
@@ -38,10 +37,5 @@ describe('Agent能力协议回归', () => {
     expect(
       conversationSchema.safeParse({ ...conversation, tools: [...tools, tools[0]] }).success,
     ).toBe(false);
-  });
-  it('中文相邻词可召回自然语言描述，英文大小写和全角字符规范化', () => {
-    expect(searchTerms('带落地窗的商务客房')).toContain('落地');
-    expect(searchTerms('落地窗客房')).toEqual(expect.arrayContaining(['落地', '地窗', '客房']));
-    expect(searchTerms('ＷＩＦＩ WiFi')).toEqual(['wifi']);
   });
 });

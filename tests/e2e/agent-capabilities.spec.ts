@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { fixturePassword } from '../support/constants';
 import { fixturePng } from '../support/upstream';
 
-test('技能后台发布与版本恢复、任务计划、用户技能选择、素材标签在桌面和窄屏可用', async ({
+test('技能后台发布与版本恢复、任务计划、用户技能选择和素材库在桌面和窄屏可用', async ({
   browser,
 }, info) => {
   test.setTimeout(120000);
@@ -206,16 +206,7 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择、�
       mimeType: 'image/png',
       buffer: Buffer.from(fixturePng, 'base64'),
     });
-    await expect(user.getByRole('button', { name: '描述与标签', exact: true })).toBeVisible();
-    await user.getByRole('button', { name: '描述与标签', exact: true }).click();
-    const tags = user.getByRole('dialog', { name: '素材描述与标签', exact: true });
-    await tags.getByLabel('内容描述', { exact: true }).fill('带落地窗的明亮客房');
-    await tags.getByLabel('标签（顿号或逗号分隔）', { exact: true }).fill('客房、落地窗');
-    await tags.getByRole('button', { name: '保存描述', exact: true }).click();
-    await expect(tags).not.toBeVisible();
-    await user.getByRole('button', { name: '描述与标签', exact: true }).click();
-    await expect(tags.getByLabel('内容描述', { exact: true })).toHaveValue('带落地窗的明亮客房');
-    await user.screenshot({ path: info.outputPath('material-tags-mobile.png'), fullPage: true });
+    await user.screenshot({ path: info.outputPath('materials-mobile.png'), fullPage: true });
   } finally {
     await Promise.allSettled(contexts.map((c) => c.close()));
     server.send({ type: 'close' });

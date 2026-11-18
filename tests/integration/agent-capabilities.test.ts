@@ -601,46 +601,6 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     expect(tables[0]!.name).toBeNull();
   });
 
-  it('手工标签与AI看图可检索，重复恢复不重复识图，删除素材清除索引', async () => {
-    await write(
-      user,
-      '/agent/materials/' + materialId + '/understanding',
-      { revision: 0, description: '带落地窗的商务客房', tags: ['落地窗', '客房'] },
-      'patch',
-      200,
-    );
-    expect((await a.platform.knowledge.materials(userId, '落地窗客房', 1)).items[0]?.id).toBe(
-      materialId,
-    );
-    await other.get('/api/v1/agent/materials/' + materialId + '/understanding').expect(404);
-    await write(
-      user,
-      '/agent/materials/' + materialId + '/understanding',
-      { revision: 0, description: '旧值', tags: ['旧值'] },
-      'patch',
-      409,
-    );
-    u.state.textResponse = JSON.stringify({
-      description: '明亮的早餐餐厅',
-      tags: ['早餐', '餐厅'],
-    });
-    u.state.agentResponses = [
-      { tools: [{ name: 'understand_material', arguments: { materialId } }] },
-      { content: '已保存素材描述。' },
-    ];
-    const task = await submit('请识别这张素材并保存可检索的描述，不生成图片', [materialId]);
-    const done = await settle(task.id);
-    expect(done.runs[0]!.status, JSON.stringify(done.runs)).toBe('SUCCEEDED');
-    const count = u.state.calls.length;
-    await a.runner.tick();
-    expect(u.state.calls.length).toBe(count);
-    expect((await a.platform.knowledge.materials(userId, '早餐餐厅', 1)).items[0]?.id).toBe(
-      materialId,
-    );
-    expect((await a.platform.knowledge.understanding(userId, materialId))?.source).toBe('AI');
-    u.state.textResponse = null;
-  });
-
   it('差评分析复用OTA版本和原请求；跨模块关联不能越权', async () => {
     u.state.agentResponses = [
       {
@@ -758,18 +718,10 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     u.state.otaResponse = null;
   });
 
-  it('数据库拒绝跨用户素材理解、跨任务状态、批次外技能及快照改写', async () => {
+  it('数据库拒绝跨任务状态、批次外技能及快照改写', async () => {
     const run = await f.database.agentRun.findUniqueOrThrow({
       where: { id: lastTask.runs[0]!.id },
     });
-    const otherId = (await f.database.user.findUniqueOrThrow({ where: { username: 'cap_other' } }))
-      .id;
-    await expect(
-      f.database.materialUnderstanding.update({
-        where: { materialId },
-        data: { userId: otherId, revision: { increment: 1 } },
-      }),
-    ).rejects.toThrow();
     const old = await f.database.agentRun.findFirstOrThrow({
       where: { userId, taskId: { not: run.taskId } },
     });
@@ -976,6 +928,5 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     const m = (await user.get('/api/v1/agent/memory')).body;
     await write(user, '/agent/memory', readyMemory(m, { name: '更新后的酒店' }), 'patch', 200);
     await a.platform.engine.materials.remove(userId, materialId, sessionId);
-    expect(await f.database.materialUnderstanding.findUnique({ where: { materialId } })).toBeNull();
   });
 });

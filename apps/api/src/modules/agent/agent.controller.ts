@@ -56,25 +56,6 @@ export class AgentController {
       body,
     );
   }
-  @Get('materials/:id/understanding') understanding(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-  ) {
-    return this.service.platform.knowledge.understanding(req.identity.user.id, uuid(id));
-  }
-  @Patch('materials/:id/understanding') async saveUnderstanding(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ) {
-    await this.service.limit(req);
-    return this.service.platform.knowledge.setUnderstanding(
-      req.identity.user.id,
-      req.identity.session.id,
-      uuid(id),
-      body,
-    );
-  }
   @Get('catalog') catalog() {
     return this.service.platform.catalog();
   }

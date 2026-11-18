@@ -13,7 +13,6 @@ export const agentTools = [
   'update_preferences',
   'web_search',
   'read_webpage',
-  'understand_material',
   'analyze_ota',
   'read_ota',
   'render_ota',
