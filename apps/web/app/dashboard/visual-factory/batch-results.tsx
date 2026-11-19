@@ -10,9 +10,10 @@ import { creditsString, parseCredits } from '../../../../../packages/contracts/s
 import { date, ErrorNotice } from '../../ui';
 import { useDashboard } from '../shell';
 
-export function RecentBatches({ onOpen }: { onOpen(id: string): void }) {
+export function RecentBatches({ compact, onOpen }: { compact: boolean; onOpen(id: string): void }) {
   const [rows, setRows] = useState<VisualBatchSummary[]>([]);
   const [error, setError] = useState('');
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     let live = true;
     void api<VisualBatchSummary[]>('/visual-factory/batches')
@@ -26,14 +27,29 @@ export function RecentBatches({ onOpen }: { onOpen(id: string): void }) {
       live = false;
     };
   }, []);
+  if (!rows.length && !error) return null;
+  const visibleRows = !compact && expanded ? rows : rows.slice(0, compact ? 3 : 6);
   return (
-    <section aria-label="批量修图记录">
+    <section className={compact ? 'vf-recent-batches-spaced' : undefined} aria-label="批量修图记录">
       {error && <ErrorNotice message={error} />}
       {!!rows.length && (
         <>
-          <h2>最近批量修图</h2>
-          <div className="vf-batch-list">
-            {rows.map((batch) => (
+          <div className="vf-section-heading">
+            <h2>最近批量修图</h2>
+            {!compact && rows.length > 6 && (
+              <button
+                type="button"
+                className="text-link"
+                aria-expanded={expanded}
+                aria-controls="vf-recent-batch-list"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? '收起批次' : `查看全部批次（${rows.length}）`}
+              </button>
+            )}
+          </div>
+          <div className="vf-batch-list" id="vf-recent-batch-list">
+            {visibleRows.map((batch) => (
               <button
                 type="button"
                 className="outline"

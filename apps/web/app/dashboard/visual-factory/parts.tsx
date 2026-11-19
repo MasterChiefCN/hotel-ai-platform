@@ -70,9 +70,12 @@ export function WallCard({
     <button type="button" className="vf-scene-card" onClick={onOpen}>
       <CardMedia card={card} />
       <span className="vf-scene-body">
-        <span className="vf-card-meta-row" aria-hidden="true">
+        <span className="vf-card-meta-row">
           <span className="vf-card-cat">{card.category}</span>
-          <span className="vf-card-req">{requirement}</span>
+          <span className="vf-card-badges">
+            <span className="vf-card-req">{requirement}</span>
+            <span className="vf-card-req">{card.allowBatch ? '支持批量' : '不支持批量'}</span>
+          </span>
         </span>
         <strong>{card.name}</strong>
         <span className="muted">{card.description}</span>

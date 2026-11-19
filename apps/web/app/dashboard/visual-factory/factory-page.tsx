@@ -102,11 +102,12 @@ export default function FactoryPage() {
     cardCredits =
       template?.creditsPerImage ??
       (scene === 'free' || board === 'free' ? freeCredits : imageCredits(catalog));
-  const batching = !!template?.allowBatch && !work && scene !== 'free';
+  const canBatch = !!template?.allowBatch && !work && scene !== 'free';
+  const submitAsBatch = canBatch && references.length >= 2;
   const tablewareMode = template?.key === 'food-plate' && template.referenceMode === 'tableware';
   const uploading = mainUploading || tablewareUploading;
   const limit =
-    batching && (model?.maxReferenceImages ?? 0) > 0
+    canBatch && (model?.maxReferenceImages ?? 0) > 0
       ? REFERENCE_MAX_FILES
       : Math.min(
           scene !== 'free' && template?.minReferenceImages !== 2 ? 1 : REFERENCE_MAX_FILES,
@@ -476,7 +477,7 @@ export default function FactoryPage() {
     const version = serial.current;
     submitKey.current ||= crypto.randomUUID();
     try {
-      if (batching && references.length > 0) {
+      if (submitAsBatch) {
         const batch = await api<VisualBatchView>('/visual-factory/batches', 'POST', {
           form: { ...form, materialIds: references.map((r) => r.id) },
           idempotencyKey: submitKey.current,
@@ -757,6 +758,7 @@ export default function FactoryPage() {
           {catalog && (
             <RecentBatches
               key={'batches-' + settled}
+              compact={tab === 'start'}
               onOpen={(id) => {
                 setBatchId(id);
                 url('batch=' + id);
@@ -919,8 +921,8 @@ export default function FactoryPage() {
                         <p className="vf-field-note">
                           {refining
                             ? '以当前成图为基准，按本轮要求继续调整。'
-                            : batching
-                              ? '批量修图：每张原图独立生成1张结果，按成功张数结算。'
+                            : canBatch
+                              ? '选两张及以上原图可批量修图，每张独立生成，按成功张数结算。'
                               : template.minReferenceImages === 2
                                 ? '至少上传两张图片，所有参考图共同参与合成。'
                                 : scene === 'food'
@@ -951,7 +953,7 @@ export default function FactoryPage() {
                       <p className="vf-field-note">
                         {model.maxReferenceImages < 2
                           ? '当前图片服务暂不支持餐具参考图。'
-                          : batching
+                          : submitAsBatch
                             ? '所有菜品共用这张餐具参考图；不上传则由 AI 搭配，参考图不另收费。'
                             : '只参考盘子或餐具，不使用图中的食物；不上传则由 AI 搭配。'}
                       </p>
@@ -1064,7 +1066,7 @@ export default function FactoryPage() {
                     <div className="vf-size-header">
                       <span>图片比例</span>
                       <small className="muted">
-                        1K · {batching ? '每张原图生成 1 张' : '每次生成 1 张'}
+                        1K · {submitAsBatch ? '每张原图生成 1 张' : '每次生成 1 张'}
                       </small>
                     </div>
                     <div className="vf-size-options">
@@ -1104,7 +1106,7 @@ export default function FactoryPage() {
                   {!readonly && cardCredits !== '' && (
                     <p className="muted">
                       图片生成 {cardCredits} 积分 / 张，完成后结算。
-                      {batching && references.length > 0 && (
+                      {submitAsBatch && (
                         <>
                           {' '}
                           共 {references.length} 张，预计{' '}
@@ -1128,7 +1130,7 @@ export default function FactoryPage() {
                         ? '正在提交…'
                         : refining
                           ? '生成新版本'
-                          : batching && references.length > 0
+                          : submitAsBatch
                             ? '批量修图（' + references.length + '张）'
                             : '生成图片'}{' '}
                       <span aria-hidden>→</span>
