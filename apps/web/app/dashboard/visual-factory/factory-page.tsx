@@ -330,17 +330,47 @@ export default function FactoryPage() {
       return;
     }
     if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
-    if (q.get('material')) {
+    const multiMaterials = q.get('materials');
+    const singleMaterial = q.get('material');
+    if (multiMaterials || singleMaterial) {
       start('free', c);
       const version = serial.current;
       try {
-        const m = await api<MaterialView>('/materials/' + encodeURIComponent(q.get('material')!));
-        if (m.state !== 'READY') throw new Error('素材不可用');
         const model = c.generation;
         if (!model) throw new Error('图片服务暂不支持参考图');
-        if (version === serial.current) {
-          setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
-          setForm((f) => ({ ...f, modelId: undefined, materialIds: [m.id] }));
+        const limit = model.maxReferenceImages || REFERENCE_MAX_FILES;
+        const ids = Array.from(
+          new Set(
+            (multiMaterials ? multiMaterials.split(',') : [singleMaterial!])
+              .map((s) => s.trim())
+              .filter(Boolean),
+          ),
+        ).slice(0, limit);
+        if (!ids.length) throw new Error('素材不可用');
+        if (!multiMaterials) {
+          const m = await api<MaterialView>('/materials/' + encodeURIComponent(ids[0]!));
+          if (m.state !== 'READY') throw new Error('素材不可用');
+          if (version === serial.current) {
+            setReferences([{ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
+            setForm((f) => ({ ...f, modelId: undefined, materialIds: [m.id] }));
+          }
+        } else {
+          const results = await Promise.allSettled(
+            ids.map((id) => api<MaterialView>('/materials/' + encodeURIComponent(id))),
+          );
+          const ready = results
+            .filter(
+              (r): r is PromiseFulfilledResult<MaterialView> =>
+                r.status === 'fulfilled' && r.value.state === 'READY',
+            )
+            .map((r) => r.value);
+          if (!ready.length) throw new Error('所选素材均不可用');
+          if (version === serial.current) {
+            setReferences(
+              ready.map((m) => ({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' })),
+            );
+            setForm((f) => ({ ...f, modelId: undefined, materialIds: ready.map((m) => m.id) }));
+          }
         }
       } catch (e) {
         if (version === serial.current) setError(messageOf(e));

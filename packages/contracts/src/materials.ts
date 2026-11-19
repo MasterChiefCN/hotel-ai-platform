@@ -2,6 +2,15 @@ export const MATERIAL_UPLOAD_PATH = '/api/v1/materials';
 export const MATERIAL_IMAGE_MAX_BYTES = 16 * 1024 * 1024;
 export const MATERIAL_THUMB_MAX_BYTES = 256 * 1024;
 export const MATERIAL_GENERATION_RESERVE = MATERIAL_IMAGE_MAX_BYTES + MATERIAL_THUMB_MAX_BYTES;
+export const MATERIAL_PAGE_SIZES = [20, 40, 60] as const;
+export type MaterialPageSize = (typeof MATERIAL_PAGE_SIZES)[number];
+export type MaterialSortField = 'createdAt' | 'size';
+export interface MaterialSourceCounts {
+  all: number;
+  UPLOAD: number;
+  AIGC: number;
+  OTA_RENDER: number;
+}
 export interface MaterialView {
   id: string;
   name: string;
@@ -27,11 +36,13 @@ export interface MaterialSummary {
   count: number;
   revision: number;
   quotaOverride: string | null;
+  countsBySource?: MaterialSourceCounts;
 }
 export interface MaterialPage {
   items: MaterialView[];
   page: number;
   total: number;
+  pageSize?: number;
 }
 export interface MaterialSettingsView {
   defaultQuotaBytes: string;

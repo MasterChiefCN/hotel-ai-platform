@@ -1,24 +1,33 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
   uploadMaterial,
   type MaterialUploadProgress,
 } from '../../../../../packages/client/src/materials';
 import {
+  MATERIAL_PAGE_SIZES,
   storageSize,
   type MaterialPage,
+  type MaterialPageSize,
+  type MaterialSortField,
   type MaterialSummary,
   type MaterialView,
 } from '../../../../../packages/contracts/src/materials';
-import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
-import { BrandMark, ErrorNotice, Icon, date } from '../../ui';
 import Modal from '../../modal';
-import MaterialGallery from './gallery';
+import { ErrorNotice, Icon } from '../../ui';
 import UploadProgress from '../../upload-progress';
-import DownloadImageButton from '../../download-image-button';
-import { downloadMaterial } from '../../../../../packages/client/src/download';
+import {
+  MaterialAssetGrid,
+  MaterialAssetList,
+  MaterialEmpty,
+  MaterialSkeleton,
+} from './asset-views';
+import { BatchDock, DeleteConfirmModal } from './batch-dock';
+import { CapacityCapsule, QuotaBanner } from './capacity-bar';
+import LightboxModal from './lightbox-modal';
+import MaterialToolbar, { type MaterialViewMode } from './toolbar';
 
 export default function MaterialsPage() {
   const [data, setData] = useState<MaterialPage>();
@@ -26,25 +35,35 @@ export default function MaterialsPage() {
   const [source, setSource] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [order, setOrder] = useState('desc');
+  const [sort, setSort] = useState<MaterialSortField>('createdAt');
+  const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<MaterialPageSize>(20);
+  const [viewMode, setViewMode] = useState<MaterialViewMode>('grid');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<MaterialUploadProgress>();
+  const [dragging, setDragging] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
-  const [preview, setPreview] = useState<{ m: MaterialView; url: string }>();
+  const [previewId, setPreviewId] = useState<string>();
   const [renaming, setRenaming] = useState<MaterialView>();
-  const [name, setName] = useState('');
+  const [renameValue, setRenameValue] = useState('');
+  const [sheetItem, setSheetItem] = useState<MaterialView>();
+  const [pendingDelete, setPendingDelete] = useState<MaterialView[]>();
   const sequence = useRef(0);
   const uploadLock = useRef(false);
-  async function reload() {
+  const dragDepth = useRef(0);
+
+  const reload = useCallback(async () => {
     const version = ++sequence.current;
     const params = new URLSearchParams({
       page: String(page),
+      pageSize: String(pageSize),
       search: query,
+      sort,
       order,
       ...(source ? { source } : {}),
     });
@@ -60,13 +79,30 @@ export default function MaterialsPage() {
     } catch (e) {
       if (version === sequence.current) setError(messageOf(e));
     }
-  }
+  }, [page, pageSize, query, sort, order, source]);
+
   useEffect(() => {
     void reload();
     return () => {
       sequence.current++;
     };
-  }, [page, query, order, source]);
+  }, [reload]);
+
+  useEffect(() => {
+    if (search === query) return;
+    const timer = setTimeout(() => {
+      setQuery(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, query]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 4500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   async function refreshMaterials() {
     if (busy || refreshing) return;
     setRefreshing(true);
@@ -77,6 +113,7 @@ export default function MaterialsPage() {
       setRefreshing(false);
     }
   }
+
   async function upload(files: FileList) {
     if (busy || uploadLock.current || !files.length) return;
     const queue = Array.from(files);
@@ -107,28 +144,32 @@ export default function MaterialsPage() {
       uploadLock.current = false;
     }
   }
-  async function open(m: MaterialView) {
-    try {
-      const result = await api<AssetDownloadView>(`/materials/${m.id}/download`);
-      setPreview({ m, url: result.url });
-    } catch (e) {
-      setError(messageOf(e));
-    }
-  }
-  async function remove(ids: string[]) {
+
+  async function confirmDelete() {
+    if (!pendingDelete?.length || busy) return;
+    const ids = pendingDelete.map((item) => item.id);
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const result = await api<{ items: { success: boolean; message: string }[] }>(
+      const result = await api<{ items: { id: string; success: boolean; message: string }[] }>(
         '/materials/batch-delete',
         'POST',
         { ids },
       );
+      const succeeded = new Set(result.items.filter((r) => r.success).map((r) => r.id));
       const failures = result.items.filter((r) => !r.success);
-      setNotice(`已提交删除 ${result.items.length - failures.length} 张，文件删除完成后释放容量`);
-      if (failures.length) setError(failures.map((r) => r.message).join('；'));
-      setSelected([]);
+      if (succeeded.size > 0) {
+        setNotice(`已提交删除 ${succeeded.size} 张，文件删除完成后释放容量`);
+      }
+      if (failures.length) {
+        setError(failures.map((r) => r.message).join('；'));
+      }
+      setSelected((prev) => prev.filter((id) => !succeeded.has(id)));
+      if (previewId && succeeded.has(previewId)) {
+        setPreviewId(undefined);
+      }
+      setPendingDelete(undefined);
       await reload();
     } catch (e) {
       setError(messageOf(e));
@@ -136,289 +177,325 @@ export default function MaterialsPage() {
       setBusy(false);
     }
   }
-  const ratio = summary
-    ? Math.min(100, (Number(summary.usedBytes) / Number(summary.quotaBytes)) * 100)
-    : 0;
+
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const readyItems = useMemo(() => items.filter((m) => m.state === 'READY'), [items]);
+  const selectableItems = useMemo(() => items.filter((m) => m.state !== 'DELETING'), [items]);
+  const selectedItems = useMemo(
+    () => items.filter((m) => selected.includes(m.id)),
+    [items, selected],
+  );
+  const previewItem = useMemo(
+    () => readyItems.find((m) => m.id === previewId),
+    [readyItems, previewId],
+  );
+  const allVisibleSelected =
+    selectableItems.length > 0 && selectableItems.every((m) => selected.includes(m.id));
+  const isFull = summary ? BigInt(summary.availableBytes) === 0n : false;
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize));
+  const totalDisplay = data?.total ?? summary?.countsBySource?.all ?? summary?.count;
+
+  function toggleSelect(m: MaterialView) {
+    if (m.state === 'DELETING') return;
+    setSelected((prev) => {
+      const next = prev.includes(m.id) ? prev.filter((id) => id !== m.id) : [...prev, m.id];
+      if (next.length > 0) setBatch(true);
+      return next;
+    });
+  }
+
   return (
-    <>
-      <header className="page-heading material-page-heading">
-        <h1>素材库</h1>
-        <label
-          className="primary material-upload"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
-          }}
-        >
-          <span aria-hidden="true">＋</span> 上传图片
-          <input
-            aria-label="上传素材图片"
-            type="file"
-            multiple
-            accept="image/jpeg,image/png,image/webp"
-            disabled={busy}
-            onChange={(e) => {
-              if (e.target.files?.length) void upload(e.target.files);
-              e.target.value = '';
-            }}
-          />
-        </label>
-        <p>统一管理上传图片与 AI 生成作品，随时复用。</p>
+    <div
+      className="mat-page"
+      onDragEnter={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        dragDepth.current++;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        if (!isFull && e.dataTransfer.files.length) void upload(e.dataTransfer.files);
+      }}
+    >
+      <header className="mat-header">
+        <div className="mat-header-title">
+          <div className="mat-title-row">
+            <h1>素材库</h1>
+            {totalDisplay !== undefined && (
+              <span className="mat-count-pill">{totalDisplay} 张</span>
+            )}
+          </div>
+          <p>统一管理上传图片与 AI 生成作品，长期保存随时复用。</p>
+        </div>
+
+        <div className="mat-header-controls">
+          {summary && <CapacityCapsule summary={summary} />}
+          <label className="primary mat-upload-btn">
+            <span aria-hidden="true">＋</span> 上传图片
+            <input
+              aria-label="上传素材图片"
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp"
+              disabled={busy || isFull}
+              onChange={(e) => {
+                if (e.target.files?.length) void upload(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
       </header>
-      {error && <ErrorNotice message={error} />}
-      {notice && <p role="status">{notice}</p>}
-      {uploadProgress && <UploadProgress progress={uploadProgress} />}
+
       {summary && (
-        <section className="panel material-capacity" aria-label="素材库容量">
-          <div className="material-capacity-heading">
-            <strong>存储空间</strong>
-            <small>{summary.count} 张素材</small>
-          </div>
-          <div className="material-capacity-overview">
-            <p className="material-capacity-total">
-              <b>{storageSize(summary.usedBytes)}</b>
-              <span>/ {storageSize(summary.quotaBytes)}</span>
-            </p>
-            <small>已使用 {ratio.toFixed(1)}%</small>
-          </div>
-          <progress
-            className="material-meter"
-            max={100}
-            value={ratio}
-            aria-label="素材容量使用比例"
-          />
-          <dl className="material-capacity-sources">
-            <div>
-              <dt>上传图片</dt>
-              <dd>{storageSize(summary.uploadBytes)}</dd>
-            </div>
-            <div>
-              <dt>AI 生成与排版</dt>
-              <dd>{storageSize(summary.generatedBytes)}</dd>
-            </div>
-          </dl>
-          {Number(summary.reservedBytes) > 0 && (
-            <p className="material-capacity-reserved">
-              处理中预留 {storageSize(summary.reservedBytes)}
-            </p>
-          )}
-          {Number(summary.availableBytes) === 0 && (
-            <p role="status">空间已满，请删除素材或联系管理员调整容量。</p>
-          )}
-        </section>
+        <QuotaBanner
+          summary={summary}
+          onQuickClean={() => {
+            setBatch(true);
+          }}
+        />
       )}
-      <div className="material-toolbar material-library-toolbar">
-        <div className="material-toolbar-heading">
-          <div className="tabs" role="tablist" aria-label="素材来源">
-            {[
-              ['', '全部'],
-              ['UPLOAD', '上传图片'],
-              ['AIGC', 'AI 生成'],
-              ['OTA_RENDER', '详情页排版'],
-            ].map(([v, label]) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={source === v}
-                onClick={() => {
-                  setSource(v!);
+
+      {error && <ErrorNotice message={error} />}
+
+      <MaterialToolbar
+        source={source}
+        onSourceChange={(next) => {
+          setSource(next);
+          setPage(1);
+          setSelected([]);
+        }}
+        summary={summary}
+        search={search}
+        query={query}
+        total={data?.total}
+        onSearchChange={setSearch}
+        onSearchSubmit={() => {
+          setQuery(search);
+          setPage(1);
+        }}
+        onClearSearch={() => {
+          setSearch('');
+          setQuery('');
+          setPage(1);
+        }}
+        sort={sort}
+        order={order}
+        onSortChange={(nextSort, nextOrder) => {
+          setSort(nextSort);
+          setOrder(nextOrder);
+          setPage(1);
+        }}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        batch={batch}
+        onToggleBatch={() => {
+          setBatch((v) => {
+            if (v) setSelected([]);
+            return !v;
+          });
+        }}
+        refreshing={refreshing}
+        busy={busy}
+        onRefresh={() => void refreshMaterials()}
+      />
+
+      {!data ? (
+        <MaterialSkeleton />
+      ) : !items.length ? (
+        <MaterialEmpty
+          query={query}
+          source={source}
+          busy={busy || isFull}
+          onClearFilters={() => {
+            setSource('');
+            setSearch('');
+            setQuery('');
+            setPage(1);
+          }}
+          onUploadFiles={(files) => void upload(files)}
+        />
+      ) : viewMode === 'list' ? (
+        <MaterialAssetList
+          items={items}
+          selected={selected}
+          busy={busy}
+          allVisibleSelected={allVisibleSelected}
+          onSelectAllVisible={() => setSelected(selectableItems.map((m) => m.id))}
+          onClearSelection={() => setSelected([])}
+          onPreview={(m) => setPreviewId(m.id)}
+          onToggleSelect={toggleSelect}
+          onRename={(m) => {
+            setRenaming(m);
+            setRenameValue(m.name);
+          }}
+          onDelete={(m) => setPendingDelete([m])}
+        />
+      ) : (
+        <MaterialAssetGrid
+          items={items}
+          compact={viewMode === 'compact'}
+          batch={batch}
+          selected={selected}
+          busy={busy}
+          onPreview={(m) => setPreviewId(m.id)}
+          onToggleSelect={toggleSelect}
+          onRename={(m) => {
+            setRenaming(m);
+            setRenameValue(m.name);
+          }}
+          onDelete={(m) => setPendingDelete([m])}
+          onOpenSheet={(m) => setSheetItem(m)}
+        />
+      )}
+
+      {data && (
+        <div className="mat-pagination">
+          <span className="mat-tabular">
+            共 {data.total} 张素材 · 第 {page} / {totalPages} 页
+          </span>
+          <div className="mat-pagination-controls">
+            <label className="mat-page-size-label">
+              每页
+              <select
+                className="mat-select"
+                aria-label="每页条数"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value) as MaterialPageSize);
                   setPage(1);
                   setSelected([]);
                 }}
               >
-                {label}
-              </button>
-            ))}
+                {MATERIAL_PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size} 条
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="mat-page-btn"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              上一页
+            </button>
+            <span className="mat-page-indicator">
+              {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              className="mat-page-btn"
+              disabled={page * pageSize >= data.total}
+              onClick={() => setPage(page + 1)}
+            >
+              下一页
+            </button>
           </div>
+        </div>
+      )}
+
+      {dragging && !isFull && (
+        <div className="mat-drop-overlay" aria-hidden="true">
+          <div className="mat-drop-icon">
+            <Icon name="up" size={26} />
+          </div>
+          <h2>释放鼠标，立即上传至素材库</h2>
+          <p>支持 JPEG / PNG / WebP · 单张最大 10 MiB · 支持多图自动队列上传</p>
+        </div>
+      )}
+
+      {uploadProgress && (
+        <div className="mat-upload-dock">
+          <UploadProgress progress={uploadProgress} />
+        </div>
+      )}
+
+      {notice && (
+        <div className="mat-toast" role="status">
+          <span className="mat-toast-dot" aria-hidden="true" />
+          <span>{notice}</span>
           <button
-            className="icon-button material-refresh"
             type="button"
-            aria-label="刷新素材"
-            title="刷新素材"
-            aria-busy={refreshing}
-            disabled={busy || refreshing}
-            onClick={() => void refreshMaterials()}
+            className="mat-toast-close"
+            aria-label="关闭提示"
+            onClick={() => setNotice('')}
           >
-            <Icon name="refresh" size={18} />
-          </button>
-          <span className="sr-only" role="status">
-            {refreshing ? '正在刷新素材' : ''}
-          </span>
-        </div>
-        <div className="material-toolbar-controls">
-          <form
-            className="material-search"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setQuery(search);
-              setPage(1);
-            }}
-          >
-            <Icon name="search" size={17} />
-            <input
-              type="search"
-              aria-label="搜索素材名称"
-              placeholder="搜索素材名称"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </form>
-          <select
-            aria-label="素材排序"
-            value={order}
-            onChange={(e) => {
-              setOrder(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="desc">最新优先</option>
-            <option value="asc">最早优先</option>
-          </select>
-          <button
-            className="outline"
-            onClick={() => {
-              setBatch(!batch);
-              setSelected([]);
-            }}
-          >
-            {batch ? '结束选择' : '批量选择'}
-          </button>
-        </div>
-      </div>
-      {batch && (
-        <div className="material-selection">
-          <span>已选 {selected.length} 张</span>
-          <button
-            disabled={busy || !selected.length}
-            className="outline"
-            onClick={() => void remove(selected)}
-          >
-            删除所选
-          </button>
-          <button className="text-link" onClick={() => setSelected([])}>
-            清空选择
+            ✕
           </button>
         </div>
       )}
-      {!data ? (
-        <p role="status">正在加载素材…</p>
-      ) : !data.items.length ? (
-        <div className="panel empty material-empty">
-          <BrandMark size={56} className="material-empty-mark" />
-          <h2>{query ? '没有匹配的素材' : '素材库还没有图片'}</h2>
-          <p>上传图片或完成一次图片生成后，会自动保存在这里。</p>
-        </div>
-      ) : (
-        <MaterialGallery
-          items={data.items}
-          selected={selected}
-          onPreview={(m) => void open(m)}
-          onSelect={
-            batch
-              ? (m) =>
-                  setSelected(
-                    selected.includes(m.id)
-                      ? selected.filter((id) => id !== m.id)
-                      : [...selected, m.id],
-                  )
-              : undefined
-          }
-          actions={(m) => (
-            <>
-              <button
-                className="text-link"
-                disabled={m.state !== 'READY'}
-                onClick={() => void open(m)}
-              >
-                预览与下载
-              </button>
-              {m.state === 'READY' && (
-                <Link className="text-link" href={`/dashboard/visual-factory?material=${m.id}`}>
-                  用作参考
-                </Link>
-              )}
-              <button
-                className="text-link"
-                disabled={busy || m.state !== 'READY'}
-                onClick={() => {
-                  setRenaming(m);
-                  setName(m.name);
-                }}
-              >
-                重命名
-              </button>
-              <button
-                className="text-link"
-                disabled={busy || m.state === 'DELETING'}
-                onClick={() => void remove([m.id])}
-              >
-                删除
-              </button>
-            </>
-          )}
+
+      {(batch || selectedItems.length > 0) && (
+        <BatchDock
+          selectedItems={selectedItems}
+          visibleSelectableCount={selectableItems.length}
+          allVisibleSelected={allVisibleSelected}
+          busy={busy}
+          onSelectAllVisible={() => setSelected(selectableItems.map((m) => m.id))}
+          onClear={() => setSelected([])}
+          onDeleteSelected={() => setPendingDelete(selectedItems)}
+          onClose={() => {
+            setBatch(false);
+            setSelected([]);
+          }}
         />
       )}
-      {data && (
-        <div className="material-pagination">
-          <span>共 {data.total} 张素材</span>
-          <button className="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            上一页
-          </button>
-          <span>
-            {page} / {Math.max(1, Math.ceil(data.total / 20))}
-          </span>
-          <button
-            className="outline"
-            disabled={page * 20 >= data.total}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </button>
-        </div>
+
+      {previewItem && (
+        <LightboxModal
+          material={previewItem}
+          readyItems={readyItems}
+          busy={busy}
+          onSelect={(next) => setPreviewId(next.id)}
+          onRenamed={(updated) => {
+            setNotice('已更新素材名称');
+            setData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
+                  }
+                : prev,
+            );
+            void reload();
+          }}
+          onDelete={(m) => setPendingDelete([m])}
+          onClose={() => setPreviewId(undefined)}
+        />
       )}
-      {preview && (
-        <Modal
-          title="素材预览"
-          className="material-preview-modal"
-          onClose={() => setPreview(undefined)}
-        >
-          <h2>{preview.m.name}</h2>
-          <img
-            className="material-preview-image"
-            src={preview.url}
-            alt={preview.m.name}
-            referrerPolicy="no-referrer"
-          />
-          <p>
-            {preview.m.width} × {preview.m.height} · {storageSize(preview.m.sizeBytes)} ·{' '}
-            {date(preview.m.createdAt)}
-          </p>
-          <div className="material-actions">
-            <DownloadImageButton
-              className="primary"
-              download={() => downloadMaterial(preview.m.id, preview.m.name)}
-            />
-            <Link className="outline" href={`/dashboard/visual-factory?material=${preview.m.id}`}>
-              用作参考图
-            </Link>
-          </div>
-        </Modal>
-      )}
+
       {renaming && (
         <Modal title="重命名素材" busy={busy} onClose={() => setRenaming(undefined)}>
           <h2>重命名素材</h2>
           <form
+            className="mat-rename-form"
             onSubmit={(e) => {
               e.preventDefault();
               setBusy(true);
-              void api(`/materials/${renaming.id}`, 'PATCH', { name: name.trim() })
+              setError('');
+              void api(`/materials/${renaming.id}`, 'PATCH', { name: renameValue.trim() })
                 .then(async () => {
                   setRenaming(undefined);
+                  setNotice('已更新素材名称');
                   await reload();
                 })
-                .catch((e) => setError(messageOf(e)))
+                .catch((err) => setError(messageOf(err)))
                 .finally(() => setBusy(false));
             }}
           >
@@ -428,16 +505,90 @@ export default function MaterialsPage() {
                 aria-label="素材名称"
                 required
                 maxLength={120}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                autoFocus
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
               />
             </label>
-            <button className="primary" disabled={busy || !name.trim()}>
+            <button type="submit" className="primary" disabled={busy || !renameValue.trim()}>
               保存名称
             </button>
           </form>
         </Modal>
       )}
-    </>
+
+      {sheetItem && (
+        <Modal title="素材操作" className="mat-sheet-modal" onClose={() => setSheetItem(undefined)}>
+          <h2>{sheetItem.name}</h2>
+          <p className="muted">
+            {sheetItem.width && sheetItem.height
+              ? `${sheetItem.width} × ${sheetItem.height} · `
+              : ''}
+            {storageSize(sheetItem.sizeBytes)}
+          </p>
+          <div className="mat-sheet-list">
+            {sheetItem.state === 'READY' && (
+              <>
+                <button
+                  type="button"
+                  className="mat-sheet-item"
+                  onClick={() => {
+                    const target = sheetItem;
+                    setSheetItem(undefined);
+                    setPreviewId(target.id);
+                  }}
+                >
+                  <span>预览与下载</span>
+                  <Icon name="external" size={16} />
+                </button>
+                <Link
+                  className="mat-sheet-item"
+                  href={`/dashboard/visual-factory?material=${sheetItem.id}`}
+                >
+                  <span>用作参考</span>
+                  <Icon name="arrow" size={16} />
+                </Link>
+                <button
+                  type="button"
+                  className="mat-sheet-item"
+                  disabled={busy}
+                  onClick={() => {
+                    const target = sheetItem;
+                    setSheetItem(undefined);
+                    setRenaming(target);
+                    setRenameValue(target.name);
+                  }}
+                >
+                  <span>重命名</span>
+                  <Icon name="edit" size={16} />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="mat-sheet-item is-danger"
+              disabled={busy || sheetItem.state === 'DELETING'}
+              onClick={() => {
+                const target = sheetItem;
+                setSheetItem(undefined);
+                setPendingDelete([target]);
+              }}
+            >
+              <span>删除</span>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {pendingDelete && (
+        <DeleteConfirmModal
+          targets={pendingDelete}
+          busy={busy}
+          onCancel={() => setPendingDelete(undefined)}
+          onConfirm={() => void confirmDelete()}
+        />
+      )}
+    </div>
   );
 }

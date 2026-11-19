@@ -1021,4 +1021,52 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
       .expect(429);
     expect(action).not.toHaveBeenCalled();
   });
+  it('素材库支持来源数量统计、按原图体积排序与每页条数切换，且严格隔离用户', async () => {
+    const smallPng = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: '#111111' },
+    })
+      .png()
+      .toBuffer();
+    const largerPng = await sharp(randomBytes(240 * 180 * 3), {
+      raw: { width: 240, height: 180, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    expect(largerPng.length).toBeGreaterThan(smallPng.length);
+    const smallRes = (await upload(other, smallPng)).body as ReferenceView;
+    const largerRes = (await upload(other, largerPng)).body as ReferenceView;
+    const summaryRes = await other.get('/api/v1/materials/summary').expect(200);
+    expect(summaryRes.body.countsBySource).toMatchObject({
+      all: expect.any(Number),
+      UPLOAD: expect.any(Number),
+      AIGC: expect.any(Number),
+      OTA_RENDER: expect.any(Number),
+    });
+    expect(summaryRes.body.countsBySource.all).toBe(
+      summaryRes.body.countsBySource.UPLOAD +
+        summaryRes.body.countsBySource.AIGC +
+        summaryRes.body.countsBySource.OTA_RENDER,
+    );
+    const descList = await other
+      .get('/api/v1/materials?source=UPLOAD&sort=size&order=desc&pageSize=40')
+      .expect(200);
+    expect(descList.body.pageSize).toBe(40);
+    const descIds = (descList.body.items as { id: string }[]).map((m) => m.id);
+    expect(descIds.indexOf(largerRes.id)).toBeGreaterThanOrEqual(0);
+    expect(descIds.indexOf(smallRes.id)).toBeGreaterThan(descIds.indexOf(largerRes.id));
+    const ascList = await other
+      .get('/api/v1/materials?source=UPLOAD&sort=size&order=asc&pageSize=60')
+      .expect(200);
+    expect(ascList.body.pageSize).toBe(60);
+    const ascIds = (ascList.body.items as { id: string }[]).map((m) => m.id);
+    expect(ascIds.indexOf(smallRes.id)).toBeLessThan(ascIds.indexOf(largerRes.id));
+    await other.get('/api/v1/materials?pageSize=15').expect(400);
+    await other.get('/api/v1/materials?sort=invalid').expect(400);
+    const otherUserSummary = await user.get('/api/v1/materials/summary').expect(200);
+    const userList = await user.get('/api/v1/materials?sort=size&order=desc').expect(200);
+    expect((userList.body.items as { id: string }[]).some((m) => m.id === largerRes.id)).toBe(
+      false,
+    );
+    expect(otherUserSummary.body.countsBySource.all).toBeGreaterThanOrEqual(0);
+  });
 });

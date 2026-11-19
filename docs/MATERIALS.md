@@ -4,10 +4,10 @@
 
 ## 界面与权限
 
-- 用户端 `/dashboard/materials`：容量与来源汇总、上传、来源筛选、名称搜索、时间排序、分页、大图与下载、重命名、用作参考、批量删除。
-- 上传按钮与标题同行，桌面高 36px、触屏至少 44px，原独立操作行移除。刷新使用来源筛选旁的图标，带名称提示与刷新/禁用状态；搜索按回车提交，排序和批量选择在下一行紧凑排列，窄屏可换行。原上传/拖拽、进度和后端查询规则保持。
-- 容量卡片采用上下分区：顶部为已用/总容量、素材数量及使用百分比，中间为全宽进度条，底部上传图片/AI 生成两列标签与数值。桌面和手机保持两列对齐，处理中预留仅在大于零时显示；已用、配额和预留仍使用真实字节统计。
-- 用户端素材库与参考图上传均显示实际传输进度条、百分比、文件名及当前张数；选择文件即显示，传输完成后保留“正在处理图片”直到保存结果返回。失败后清除进度并允许重新选择；删除、重命名不显示上传进度。
+- 用户端 `/dashboard/materials`：容量胶囊与明细、全画布拖拽上传、来源筛选（含数量统计）、名称搜索、时间/体积排序、网格/紧凑/列表视图切换、每页条数（20/40/60）与分页、分栏灯箱预览（支持 `←/→` 切图、长图 1:1 滚动、内联重命名与原图下载）、用作参考（支持批量携带多张至视图工厂）、悬浮批量操作栏与带缩略图/释放空间提示的不可逆删除确认弹窗。
+- 上传按钮与标题同行，桌面高 40px、触屏至少 44px；左侧为可展开「三段进度容量胶囊」（区分上传图片、AI 生成与排版、处理中预留），默认收拢不挤占首屏，点击展开「上传图片 / AI 生成与排版」两列 `dt/dd` 统计及可用空间，空间达 90% 或满额时展示清理提示条；处理中预留仅在大于零时显示，已用、配额和预留仍使用真实字节统计。
+- 工具栏采用单行吸顶设计：左侧为分段来源筛选（含各来源可见数量），右侧紧凑排列实时防抖/回车搜索框（带清除按钮）、时间与体积排序、三视图切换、批量选择与刷新图标；选图后在页面底部悬浮批量操作栏（支持全选本页、用作参考图、批量删除），不挤跳顶部内容。
+- 用户端素材库与参考图上传均显示实际传输进度条、百分比、文件名及当前张数；素材库采用右下角非阻塞悬浮进度卡片；选择文件即显示，传输完成后保留“正在处理图片”直到保存结果返回。失败后清除进度并允许重新选择；删除、重命名不显示上传进度。
 - 用户端素材预览和生成结果的下载按钮统一为“下载原图”，不向用户展示 CDN 或签名链接时效等存储细节。
 - 图片下载先读取原始字节，再通过本地 Blob URL 触发保存，不依赖跨域链接的 download 属性或 CDN 的 Content-Disposition。素材库、视图工厂、助手和 OTA 下载时重新取得授权链接；下载中禁用按钮，失败就地提示并可重试。文件名按真实图片 MIME 补充 PNG/JPG/WebP 扩展名，不压缩或重新编码图片。
 - 下载读取跳过浏览器预览缓存，重新获取跨域响应头，避免“预览正常但下载提示网络错误”；保持原始地址及源站签名参数，不要求用户清除缓存。
@@ -86,20 +86,20 @@ SQL 保证字段范围、唯一文件位置、请求 / 文件归属及身份 / �
 
 全部前缀 `/api/v1`，写入需要 Origin / CSRF；仅两个明确的图片上传路径接受有界 multipart，其他写入保持 JSON / 64 KiB 限制。
 
-| 路径                                  | 用途                                           |
-| ------------------------------------- | ---------------------------------------------- |
-| GET /materials/summary                | 本人容量、数量和来源统计                       |
-| GET /materials                        | page、source、search、order；每页二十条        |
-| POST /materials                       | 单图片 multipart 上传                          |
-| GET /materials/:id                    | 本人元数据及缩略图链接                         |
-| GET /materials/:id/download           | 原图；thumbnail=1 为缩略图                     |
-| PATCH /materials/:id                  | 重命名                                         |
-| DELETE /materials/:id                 | 停止使用并异步物理删除                         |
-| POST /materials/batch-delete          | 最多一百个唯一 ID，逐项报告在用 / 不存在等结果 |
-| GET /admin/materials/settings         | 默认配额及 revision                            |
-| POST /admin/materials/settings        | defaultQuotaBytes、revision                    |
-| GET /admin/materials/usage            | 用户搜索、all / full / override 筛选与统计     |
-| POST /admin/materials/users/:id/quota | quotaBytes（NULL 恢复默认）、revision          |
+| 路径                                  | 用途                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| GET /materials/summary                | 本人容量、数量、来源占用及 `countsBySource` 各来源可见计数                |
+| GET /materials                        | page、pageSize（20/40/60）、source、search、sort（createdAt/size）、order |
+| POST /materials                       | 单图片 multipart 上传                                                     |
+| GET /materials/:id                    | 本人元数据及缩略图链接                                                    |
+| GET /materials/:id/download           | 原图；thumbnail=1 为缩略图                                                |
+| PATCH /materials/:id                  | 重命名                                                                    |
+| DELETE /materials/:id                 | 停止使用并异步物理删除                                                    |
+| POST /materials/batch-delete          | 最多一百个唯一 ID，逐项报告在用 / 不存在等结果                            |
+| GET /admin/materials/settings         | 默认配额及 revision                                                       |
+| POST /admin/materials/settings        | defaultQuotaBytes、revision                                               |
+| GET /admin/materials/usage            | 用户搜索、all / full / override 筛选与统计                                |
+| POST /admin/materials/users/:id/quota | quotaBytes（NULL 恢复默认）、revision                                     |
 
 生成提交有序 materialIds，最多三十张；旧 referenceIds 及 `/generations/references` 为受限兼容入口，全部委托同一素材服务，禁止混传两种 ID。旧下载 / 生成历史继续可用，没有单独的期限实现。
 

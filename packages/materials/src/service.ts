@@ -6,6 +6,8 @@ import {
   MATERIAL_GENERATION_RESERVE,
   MATERIAL_IMAGE_MAX_BYTES,
   type MaterialPage,
+  type MaterialPageSize,
+  type MaterialSortField,
   type MaterialSummary,
   type MaterialView,
 } from '../../contracts/src/materials';
@@ -616,7 +618,9 @@ export class Materials {
     page = 1,
     source?: string,
     search = '',
-    order = 'desc',
+    order: 'asc' | 'desc' = 'desc',
+    sort: MaterialSortField = 'createdAt',
+    pageSize: MaterialPageSize = 20,
   ): Promise<MaterialPage> {
     const where: Prisma.MaterialWhereInput = {
       userId,
@@ -624,17 +628,48 @@ export class Materials {
       ...(source ? { source } : {}),
       ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
     };
+    if (sort === 'size') {
+      const escapedSearch = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : '';
+      const direction = order === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+      const sourceFilter = source ? Prisma.sql`AND m.source = ${source}` : Prisma.empty;
+      const searchFilter = search ? Prisma.sql`AND m.name ILIKE ${escapedSearch}` : Prisma.empty;
+      const offset = (page - 1) * pageSize;
+      const [idRows, total] = await Promise.all([
+        this.db.$queryRaw<{ id: string }[]>(Prisma.sql`
+          SELECT m.id
+          FROM "Material" m
+          LEFT JOIN "MaterialFile" f
+            ON f."materialId" = m.id AND f."userId" = m."userId" AND f.role = 'ORIGINAL'
+          WHERE m."userId" = ${userId}::uuid
+            AND m.state IN ('READY', 'DELETING', 'MISSING')
+            ${sourceFilter}
+            ${searchFilter}
+          ORDER BY COALESCE(f."sizeBytes", 0) ${direction}, m."createdAt" DESC, m.id DESC
+          LIMIT ${pageSize} OFFSET ${offset}
+        `),
+        this.db.material.count({ where }),
+      ]);
+      const ids = idRows.map((row) => row.id);
+      if (!ids.length) return { items: [], total, page, pageSize };
+      const rows = await this.db.material.findMany({
+        where: { userId, id: { in: ids } },
+        include: filesInclude,
+      });
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const ordered = ids.map((id) => byId.get(id)).filter((row): row is WithFiles => Boolean(row));
+      return { items: await Promise.all(ordered.map((m) => this.view(m))), total, page, pageSize };
+    }
     const [items, total] = await Promise.all([
       this.db.material.findMany({
         where,
         include: filesInclude,
         orderBy: [{ createdAt: order === 'asc' ? 'asc' : 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * 20,
-        take: 20,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       }),
       this.db.material.count({ where }),
     ]);
-    return { items: await Promise.all(items.map((m) => this.view(m))), total, page };
+    return { items: await Promise.all(items.map((m) => this.view(m))), total, page, pageSize };
   }
   async summary(userId: string): Promise<MaterialSummary> {
     // 统计只读已提交数据，不争用上传、清理或配额配置的写锁。
@@ -651,7 +686,7 @@ export class Materials {
     });
     const items = await this.db.material.findMany({
       where: { userId, state: { not: 'DELETED' } },
-      select: { id: true, source: true },
+      select: { id: true, source: true, state: true },
     });
     const uploaded = new Set(items.filter((m) => m.source === 'UPLOAD').map((m) => m.id));
     let uploadBytes = 0n,
@@ -659,6 +694,13 @@ export class Materials {
     for (const file of files)
       if (uploaded.has(file.materialId)) uploadBytes += file._sum.sizeBytes ?? 0n;
       else generatedBytes += file._sum.sizeBytes ?? 0n;
+    const visible = items.filter((m) => m.state !== 'UPLOADING');
+    const countsBySource = {
+      all: visible.length,
+      UPLOAD: visible.filter((m) => m.source === 'UPLOAD').length,
+      AIGC: visible.filter((m) => m.source === 'AIGC').length,
+      OTA_RENDER: visible.filter((m) => m.source === 'OTA_RENDER').length,
+    };
     const quota = account.quotaOverride ?? settings.defaultQuotaBytes;
     const available = quota - account.usedBytes - account.reservedBytes;
     return {
@@ -671,6 +713,7 @@ export class Materials {
       generatedBytes: generatedBytes.toString(),
       revision: account.revision,
       quotaOverride: account.quotaOverride?.toString() ?? null,
+      countsBySource,
     };
   }
   async rename(userId: string, sessionId: string, id: string, name: string) {

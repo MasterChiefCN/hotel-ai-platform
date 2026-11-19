@@ -39,9 +39,17 @@ export class MaterialsController {
       z
         .object({
           page: z.coerce.number().int().min(1).max(10000).default(1),
+          pageSize: z.coerce
+            .number()
+            .int()
+            .refine((v): v is 20 | 40 | 60 => v === 20 || v === 40 || v === 60, {
+              message: '每页条数仅支持 20、40 或 60',
+            })
+            .default(20),
           source: z.enum(['UPLOAD', 'AIGC', 'OTA_RENDER']).optional(),
           search: z.string().trim().max(120).default(''),
           order: z.enum(['asc', 'desc']).default('desc'),
+          sort: z.enum(['createdAt', 'size']).default('createdAt'),
         })
         .strict(),
       query,
@@ -52,6 +60,8 @@ export class MaterialsController {
       q.source,
       q.search,
       q.order,
+      q.sort,
+      q.pageSize,
     );
   }
   @Post()

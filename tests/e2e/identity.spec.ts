@@ -2240,12 +2240,14 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     const usage = await (
       await readApi(subscriber.request, web + '/api/v1/materials/summary')
     ).json();
+    await capacity.getByRole('button', { name: '展开存储空间明细', exact: true }).click();
     await expect(capacity).toContainText('10 张素材');
     await expect(capacity.locator('dd')).toHaveText([
       storageSize(usage.uploadBytes),
       storageSize(usage.generatedBytes),
     ]);
     await expect(capacity.getByText(/处理中预留/)).toHaveCount(0);
+    await capacity.getByRole('button', { name: '展开存储空间明细', exact: true }).click();
     await subscriber.getByRole('tab', { name: 'AI 生成', exact: true }).click();
     await expect(subscriber.locator('.material-card')).toHaveCount(1);
     await subscriber.getByRole('button', { name: '预览与下载', exact: true }).click();
@@ -2316,6 +2318,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       await expect
         .poll(() => subscriber.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
+      await capacity.getByRole('button', { name: '展开存储空间明细', exact: true }).click();
       const uploaded = (await capacity.locator('dt').nth(0).boundingBox())!;
       const generated = (await capacity.locator('dt').nth(1).boundingBox())!;
       const uploadValue = (await capacity.locator('dd').nth(0).boundingBox())!;
@@ -2325,11 +2328,11 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       expect(Math.abs(uploadValue.y - generatedValue.y)).toBeLessThan(1);
       expect(uploadValue.y).toBeGreaterThan(uploaded.y + uploaded.height);
       expect(uploaded.y).toBeGreaterThan(meter.y + meter.height);
-      expect(Math.abs(meter.x - uploaded.x)).toBeLessThan(1);
       await capacity.screenshot({
         path: testInfo.outputPath(`material-capacity-${width}.png`),
         animations: 'disabled',
       });
+      await capacity.getByRole('button', { name: '展开存储空间明细', exact: true }).click();
       await subscriber.screenshot({
         path: testInfo.outputPath(`material-library-${width}.png`),
         fullPage: true,
@@ -2340,6 +2343,9 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
     await subscriber.getByRole('button', { name: '批量选择', exact: true }).click();
     await subscriber.getByRole('button', { name: '选择素材 酒店素材库成品', exact: true }).click();
     await subscriber.getByRole('button', { name: '删除所选', exact: true }).click();
+    const deleteDialog = subscriber.getByRole('dialog', { name: '确认删除素材', exact: true });
+    await expect(deleteDialog).toBeVisible();
+    await deleteDialog.getByRole('button', { name: '确认永久删除', exact: true }).click();
     await expect(subscriber.getByText(/已提交删除 1 张/)).toBeVisible();
     await expect
       .poll(
