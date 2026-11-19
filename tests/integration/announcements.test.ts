@@ -477,6 +477,131 @@ describe('系统公告（真实数据库与身份保护）', () => {
     ).toBe(11);
   });
 
+  it('用户端支持安全关键词检索、置顶/配图筛选、页长校验及有效窗口内上下篇导航', async () => {
+    const assetId = (await upload()).body.id as string;
+    const pinnedWithImg = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        title: 'Pinned 图文升级指南',
+        pinned: true,
+        body: [
+          { type: 'text', text: '包含关键关键词 AlphaFeature。' },
+          { type: 'image', assetId, caption: '配图' },
+        ],
+      })
+    ).body;
+    const regularNew = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        title: '常规最新动态 AlphaFeature',
+        content: '普通公告正文',
+        pinned: false,
+      })
+    ).body;
+    const regularOlder = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        title: '更早历史通知',
+        content: '早期记录内容',
+        pinned: false,
+      })
+    ).body;
+    const draftSecret = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        title: '机密草稿 AlphaFeature',
+        content: '不应出现在用户端检索',
+        published: false,
+      })
+    ).body;
+    const expiredSecret = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        title: '已过期 AlphaFeature',
+        endsAt: '2000-01-01T00:00:00Z',
+      })
+    ).body;
+    const otaSecret = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        channel: 'OTA',
+        platform: 'ctrip',
+        title: 'OTA 专属 AlphaFeature',
+      })
+    ).body;
+
+    // 精确固定时间顺序以稳定验证相邻导航与排序
+    await fixture.database.announcement.update({
+      where: { id: pinnedWithImg.id },
+      data: { publishedAt: new Date('2026-11-10T10:00:00Z') },
+    });
+    await fixture.database.announcement.update({
+      where: { id: regularNew.id },
+      data: { publishedAt: new Date('2026-11-15T10:00:00Z') },
+    });
+    await fixture.database.announcement.update({
+      where: { id: regularOlder.id },
+      data: { publishedAt: new Date('2026-11-05T10:00:00Z') },
+    });
+
+    const full = (await user.get('/api/v1/announcements?pageSize=20').expect(200)).body;
+    expect(full.pageSize).toBe(20);
+    expect(full.total).toBe(3);
+    expect(full.totalAll).toBe(3);
+    expect(full.pinnedCount).toBe(1);
+    expect(full.withImagesCount).toBe(1);
+    expect(full.items.map((x: { id: string }) => x.id)).toEqual([
+      pinnedWithImg.id,
+      regularNew.id,
+      regularOlder.id,
+    ]);
+
+    const searched = (await user.get('/api/v1/announcements?search=alphafeature').expect(200)).body;
+    expect(searched.items.map((x: { id: string }) => x.id)).toEqual([
+      pinnedWithImg.id,
+      regularNew.id,
+    ]);
+    expect(searched.totalAll).toBe(2);
+    expect(searched.pinnedCount).toBe(1);
+    expect(searched.withImagesCount).toBe(1);
+
+    const pinnedOnly = (await user.get('/api/v1/announcements?filter=pinned').expect(200)).body;
+    expect(pinnedOnly.items.map((x: { id: string }) => x.id)).toEqual([pinnedWithImg.id]);
+    expect(pinnedOnly.totalAll).toBe(3);
+
+    const imagesOnly = (await user.get('/api/v1/announcements?filter=images').expect(200)).body;
+    expect(imagesOnly.items.map((x: { id: string }) => x.id)).toEqual([pinnedWithImg.id]);
+
+    await user.get('/api/v1/announcements?pageSize=15').expect(400);
+    await user.get('/api/v1/announcements?filter=unread').expect(400);
+
+    const firstDetail = (await user.get(`/api/v1/announcements/${pinnedWithImg.id}`).expect(200))
+      .body;
+    expect(firstDetail.adjacent.prev).toBeNull();
+    expect(firstDetail.adjacent.next?.id).toBe(regularNew.id);
+
+    const middleDetail = (await user.get(`/api/v1/announcements/${regularNew.id}`).expect(200))
+      .body;
+    expect(middleDetail.adjacent.prev?.id).toBe(pinnedWithImg.id);
+    expect(middleDetail.adjacent.next?.id).toBe(regularOlder.id);
+
+    const lastDetail = (await user.get(`/api/v1/announcements/${regularOlder.id}`).expect(200))
+      .body;
+    expect(lastDetail.adjacent.prev?.id).toBe(regularNew.id);
+    expect(lastDetail.adjacent.next).toBeNull();
+
+    for (const id of [
+      pinnedWithImg.id,
+      regularNew.id,
+      regularOlder.id,
+      draftSecret.id,
+      expiredSecret.id,
+      otaSecret.id,
+    ]) {
+      await write(admin, 'delete', `/admin/announcements/${id}`);
+    }
+  });
+
   it('API与数据库约束OTA平台和来源，更新不能将内容改到其他栏目', async () => {
     const ota = { ...body, channel: 'OTA', platform: 'feizhu' };
     for (const invalid of [

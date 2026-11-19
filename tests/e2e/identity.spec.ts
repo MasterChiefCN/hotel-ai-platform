@@ -452,6 +452,27 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
         animations: 'disabled',
       });
   }
+  await page.getByRole('link', { name: '返回系统公告', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '系统公告', exact: true })).toBeVisible();
+  await expect(page.locator('.ann-reader-col')).toContainText('平台通知已发布。');
+  await page.getByRole('button', { name: '大号', exact: true }).click();
+  await expect(page.getByRole('button', { name: '大号', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('tab', { name: '含配图', exact: true }).click();
+  await expect(page.locator('.ann-directory-list .ann-card')).toHaveCount(1);
+  await page.getByRole('tab', { name: '全部', exact: true }).click();
+  await page.getByLabel('搜索系统公告', { exact: true }).fill('不可能匹配到的公告词');
+  await expect(page.getByText('没有找到匹配的公告')).toBeVisible();
+  await page.getByRole('button', { name: '清空搜索与筛选', exact: true }).click();
+  await expect(page.locator('.ann-directory-list .ann-card')).toHaveCount(1);
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
   await page.goto(`${web}/dashboard`);
   const firstStat = await page.locator('.stat-card').first().boundingBox();
   const lastStat = await page.locator('.stat-card').last().boundingBox();

@@ -10,20 +10,23 @@ import { date, ErrorNotice, Icon, Skeleton } from '../ui';
 import { useDashboard } from './shell';
 
 export function AnnouncementItem({ item }: { item: AnnouncementView }) {
+  const normalized = item.content.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(normalized);
+  const snippet = chars.slice(0, 120).join('') + (chars.length > 120 ? '…' : '');
+  const href = '/dashboard/announcements/' + encodeURIComponent(item.id);
   return (
     <article className="announcement-item">
       <h3>
         {item.pinned && <span className="announcement-pin">置顶</span>}
-        <Link href={'/dashboard/announcements/' + encodeURIComponent(item.id)}>{item.title}</Link>
+        <Link href={href}>{item.title}</Link>
       </h3>
-      <p>
-        {Array.from(item.content).slice(0, 160).join('')}
-        {Array.from(item.content).length > 160 ? '…' : ''}
-      </p>
-      <Link className="text-link" href={'/dashboard/announcements/' + encodeURIComponent(item.id)}>
-        查看全文
-      </Link>
-      <small>{date(item.publishedAt ?? item.createdAt)} 发布</small>
+      <p>{snippet}</p>
+      <div className="announcement-item-foot">
+        <small>{date(item.publishedAt ?? item.createdAt)} 发布</small>
+        <Link className="text-link" href={href}>
+          查看全文
+        </Link>
+      </div>
     </article>
   );
 }

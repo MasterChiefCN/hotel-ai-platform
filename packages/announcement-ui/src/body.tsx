@@ -9,12 +9,16 @@ import {
 export function AnnouncementBodyView({
   body,
   content = '',
+  headingIdPrefix,
   renderImage,
 }: {
   body: AnnouncementBody | null;
   content?: string;
-  renderImage: (image: AnnouncementImageAttributes) => ReactNode;
+  headingIdPrefix?: string;
+  renderImage: (image: AnnouncementImageAttributes, index: number) => ReactNode;
 }) {
+  let imageIndex = 0;
+  let headingIndex = 0;
   function render(node: AnnouncementNode, key: number): ReactNode {
     if (node.type === 'text') {
       let result: ReactNode = node.text;
@@ -40,7 +44,8 @@ export function AnnouncementBodyView({
       return <Fragment key={key}>{result}</Fragment>;
     }
     if (node.type === 'hardBreak') return <br key={key} />;
-    if (node.type === 'image')
+    if (node.type === 'image') {
+      const currentImageIndex = imageIndex++;
       return (
         <figure
           key={key}
@@ -51,10 +56,11 @@ export function AnnouncementBodyView({
             marginRight: node.attrs.align === 'right' ? 0 : 'auto',
           }}
         >
-          {renderImage(node.attrs)}
+          {renderImage(node.attrs, currentImageIndex)}
           {node.attrs.caption && <figcaption>{node.attrs.caption}</figcaption>}
         </figure>
       );
+    }
     const children = node.content?.map(render);
     if (node.type === 'paragraph')
       return (
@@ -62,16 +68,18 @@ export function AnnouncementBodyView({
           {children ?? <br />}
         </p>
       );
-    if (node.type === 'heading')
+    if (node.type === 'heading') {
+      const headingId = headingIdPrefix ? `${headingIdPrefix}-${headingIndex++}` : undefined;
       return node.attrs.level === 2 ? (
-        <h2 key={key} style={{ textAlign: node.attrs.textAlign ?? undefined }}>
+        <h2 key={key} id={headingId} style={{ textAlign: node.attrs.textAlign ?? undefined }}>
           {children}
         </h2>
       ) : (
-        <h3 key={key} style={{ textAlign: node.attrs.textAlign ?? undefined }}>
+        <h3 key={key} id={headingId} style={{ textAlign: node.attrs.textAlign ?? undefined }}>
           {children}
         </h3>
       );
+    }
     if (node.type === 'bulletList') return <ul key={key}>{children}</ul>;
     if (node.type === 'orderedList')
       return (

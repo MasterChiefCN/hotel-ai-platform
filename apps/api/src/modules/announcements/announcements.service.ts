@@ -6,8 +6,10 @@ import { InfrastructureService } from '../../infrastructure.service';
 import { parse } from '../validation';
 import {
   announcementChannelSchema,
+  announcementFilterSchema,
   otaInformationPlatformSchema,
   type AnnouncementChannel,
+  type AnnouncementPageSize,
   announcementBodySchema,
   announcementText,
   announcementImages,
@@ -18,8 +20,14 @@ import { prepareUpload } from '../../../../../packages/materials/src/images';
 
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine((v): v is AnnouncementPageSize => v === 10 || v === 20, '每页条数仅支持 10 或 20')
+    .default(10),
   search: z.string().trim().max(100).default(''),
   status: z.enum(['all', 'draft', 'published']).default('all'),
+  filter: announcementFilterSchema.default('all'),
   channel: announcementChannelSchema.default('SYSTEM'),
 });
 const fieldsSchema = z
@@ -70,44 +78,155 @@ export class AnnouncementsService {
   ) {}
 
   async list(query: unknown, admin = false) {
-    const { page, search, status, channel } = parse(listSchema, query);
+    const { page, pageSize, search, status, filter, channel } = parse(listSchema, query);
     const now = new Date();
-    const where: Prisma.AnnouncementWhereInput = admin
+    if (admin) {
+      const where: Prisma.AnnouncementWhereInput = {
+        channel,
+        ...(status === 'all' ? {} : { published: status === 'published' }),
+        ...(search
+          ? {
+              OR: [
+                { title: { contains: search, mode: 'insensitive' } },
+                { content: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      };
+      const take = 20;
+      const [items, total] = await Promise.all([
+        this.infra.database.announcement.findMany({
+          where,
+          orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * take,
+          take,
+        }),
+        this.infra.database.announcement.count({ where }),
+      ]);
+      return { items, total, page };
+    }
+
+    const visible = visibleWhere(channel, now);
+    const baseWhere: Prisma.AnnouncementWhereInput = search
       ? {
-          channel,
-          ...(status === 'all' ? {} : { published: status === 'published' }),
-          ...(search
-            ? {
-                OR: [
-                  { title: { contains: search, mode: 'insensitive' } },
-                  { content: { contains: search, mode: 'insensitive' } },
-                ],
-              }
-            : {}),
+          AND: [
+            visible,
+            {
+              OR: [
+                { title: { contains: search, mode: 'insensitive' } },
+                { content: { contains: search, mode: 'insensitive' } },
+              ],
+            },
+          ],
         }
-      : visibleWhere(channel, now);
-    const take = admin ? 20 : 10;
-    const [items, total] = await Promise.all([
+      : visible;
+    const where: Prisma.AnnouncementWhereInput =
+      filter === 'pinned'
+        ? { AND: [baseWhere, { pinned: true }] }
+        : filter === 'images'
+          ? { AND: [baseWhere, { imageReferences: { some: {} } }] }
+          : baseWhere;
+    const [items, total, totalAll, pinnedCount, withImagesCount] = await Promise.all([
       this.infra.database.announcement.findMany({
         where,
-        orderBy: admin
-          ? [{ updatedAt: 'desc' }, { id: 'desc' }]
-          : [{ pinned: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * take,
-        take,
+        orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       }),
       this.infra.database.announcement.count({ where }),
+      filter === 'all'
+        ? Promise.resolve(0)
+        : this.infra.database.announcement.count({ where: baseWhere }),
+      this.infra.database.announcement.count({ where: { AND: [baseWhere, { pinned: true }] } }),
+      this.infra.database.announcement.count({
+        where: { AND: [baseWhere, { imageReferences: { some: {} } }] },
+      }),
     ]);
-    return { items, total, page };
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalAll: filter === 'all' ? total : totalAll,
+      pinnedCount,
+      withImagesCount,
+    };
   }
 
   async detail(id: string, query: unknown) {
     const { channel } = parse(listSchema.pick({ channel: true }).strict(), query);
+    const now = new Date();
+    const visible = visibleWhere(channel, now);
     const announcement = await this.infra.database.announcement.findFirst({
-      where: { id, ...visibleWhere(channel, new Date()) },
+      where: { id, ...visible },
     });
     if (!announcement) throw new NotFoundException('公告不存在或已撤下');
-    return announcement;
+
+    if (!announcement.publishedAt) {
+      return { ...announcement, adjacent: { prev: null, next: null } };
+    }
+
+    const publishedAt = announcement.publishedAt;
+    const prevWhere: Prisma.AnnouncementWhereInput = announcement.pinned
+      ? {
+          AND: [
+            visible,
+            { pinned: true },
+            { OR: [{ publishedAt: { gt: publishedAt } }, { publishedAt, id: { gt: id } }] },
+          ],
+        }
+      : {
+          AND: [
+            visible,
+            {
+              OR: [
+                { pinned: true },
+                { pinned: false, publishedAt: { gt: publishedAt } },
+                { pinned: false, publishedAt, id: { gt: id } },
+              ],
+            },
+          ],
+        };
+    const nextWhere: Prisma.AnnouncementWhereInput = announcement.pinned
+      ? {
+          AND: [
+            visible,
+            {
+              OR: [
+                { pinned: false },
+                { pinned: true, publishedAt: { lt: publishedAt } },
+                { pinned: true, publishedAt, id: { lt: id } },
+              ],
+            },
+          ],
+        }
+      : {
+          AND: [
+            visible,
+            { pinned: false },
+            { OR: [{ publishedAt: { lt: publishedAt } }, { publishedAt, id: { lt: id } }] },
+          ],
+        };
+    const adjacentSelect = {
+      id: true,
+      title: true,
+      pinned: true,
+      publishedAt: true,
+      createdAt: true,
+    } as const;
+    const [prev, next] = await Promise.all([
+      this.infra.database.announcement.findFirst({
+        where: prevWhere,
+        orderBy: [{ pinned: 'asc' }, { publishedAt: 'asc' }, { id: 'asc' }],
+        select: adjacentSelect,
+      }),
+      this.infra.database.announcement.findFirst({
+        where: nextWhere,
+        orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
+        select: adjacentSelect,
+      }),
+    ]);
+    return { ...announcement, adjacent: { prev, next } };
   }
 
   async save(actorId: string, sessionId: string, id: string | null, input: unknown) {
