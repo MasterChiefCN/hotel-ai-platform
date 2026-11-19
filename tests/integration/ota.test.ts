@@ -9,6 +9,7 @@ import { OtaService } from '../../apps/api/src/modules/ota/ota.service';
 import { OtaRenderer } from '../../packages/ota/src/renderer';
 import { encryptSecret } from '../../packages/security/src';
 import { defaultPrompts } from '../../packages/ota/src/prompts';
+import { listingOptimizationForm, type ListingForm } from '../../packages/contracts/src/ota';
 import type {
   OtaCatalog,
   OtaCreation,
@@ -190,6 +191,11 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     expect(catalog.templates.find((t) => t.scene === 'review')!.version).toBe(2);
     expect(review.versions[0]!.config.prompt).toBe(defaultPrompts.review);
     expect(review.versions[1]!.config.prompt).toContain('待核实');
+    const listing = templates.find((t) => t.scene === 'listing')!;
+    expect(listing.versions.find((version) => version.version === 1)!.config.prompt).toContain(
+      '未提供内容的模块不新增',
+    );
+    expect(listing.versions[0]!.config.prompt).toBe(defaultPrompts.listing);
     const rules = (await admin.get('/api/v1/admin/ota/rules').expect(200)).body as OtaRuleView[];
     expect(rules).toHaveLength(6);
     expect(rules.every((r) => r.enabled && r.currentVersionId)).toBe(true);
@@ -804,6 +810,164 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       { idempotencyKey: randomUUID(), form: form('incident', { platform: 'douyin' }) },
       400,
     );
+  });
+  it('单板块补写空标题，仅分析该板块的勾选照片，兼容历史整页输出', async () => {
+    const listing: ListingForm = {
+      style: 'business',
+      title: '真实酒店名称',
+      description: '真实酒店背景',
+      heroId: imageIds[0]!,
+      galleryIds: [],
+      sections: [
+        {
+          type: 'accommodation',
+          title: '',
+          description: '有大床房和亲子房。',
+          highlights: [],
+          materialIds: [imageIds[1]!],
+        },
+        {
+          type: 'dining',
+          title: '餐饮',
+          description: '其他板块的专属原文',
+          highlights: ['原餐饮卖点'],
+          materialIds: [imageIds[2]!],
+        },
+      ],
+    };
+    const input = form('listing', { listing, materialIds: imageIds.slice(0, 3) });
+    const scoped = listingOptimizationForm(input, 'accommodation').listing!;
+    upstream.state.otaResponse = JSON.stringify({
+      listing: {
+        ...scoped,
+        title: '不应采用的酒店名称',
+        description: '不应采用的酒店介绍',
+        sections: [
+          {
+            ...scoped.sections[0],
+            title: '停驻时光',
+            description: '新的住宿描述',
+            highlights: ['真实房型'],
+          },
+        ],
+      },
+    });
+    const submitted = (
+      await write(user, '/ota/creations', {
+        idempotencyKey: randomUUID(),
+        mode: 'field',
+        field: 'accommodation',
+        form: input,
+      })
+    ).body;
+    const before = upstream.state.calls.length;
+    await engine.execute(submitted.generation.id);
+    await engine.execute(submitted.generation.id);
+    expect(upstream.state.calls).toHaveLength(before + 1);
+    const call = upstream.state.calls.at(-1)!;
+    const serialized = JSON.stringify(call.body);
+    expect(serialized).toContain('本次仅优化酒店住宿');
+    expect(serialized).not.toContain('其他板块的专属原文');
+    expect(serialized).not.toContain(imageIds[0]!);
+    expect(serialized).not.toContain(imageIds[2]!);
+    const refs = await f.database.requestMaterial.findMany({
+      where: { requestId: submitted.generation.id },
+    });
+    expect(refs.map((ref) => ref.materialId)).toEqual([imageIds[1]]);
+    const result = (await user.get('/api/v1/ota/creations/' + submitted.creationId).expect(200))
+      .body as OtaCreation;
+    const revision = result.revisions[0]!;
+    expect(revision).toMatchObject({ field: 'accommodation', formatError: false });
+    expect(revision.form.listing?.sections[0]?.title).toBe('');
+    expect(revision.output?.listing).toMatchObject({
+      title: listing.title,
+      description: listing.description,
+      heroId: listing.heroId,
+    });
+    expect(revision.output?.listing?.sections[0]).toMatchObject({
+      title: '停驻时光',
+      description: '新的住宿描述',
+      highlights: ['真实房型'],
+    });
+    expect(revision.output?.listing?.sections[1]).toEqual(listing.sections[1]);
+    // Old stored field revisions used a full listing JSON; unrelated AI edits still never apply.
+    upstream.state.otaResponse = JSON.stringify({
+      listing: {
+        ...listing,
+        sections: listing.sections.map((s) => ({ ...s, description: '历史整页格式中的改写' })),
+      },
+    });
+    const legacy = (
+      await write(user, '/ota/creations/' + result.id + '/revisions', {
+        idempotencyKey: randomUUID(),
+        mode: 'field',
+        field: 'accommodation',
+        parentId: revision.id,
+        form: input,
+      })
+    ).body;
+    await engine.execute(legacy.generation.id);
+    const legacyResult = (await user.get('/api/v1/ota/creations/' + result.id).expect(200))
+      .body as OtaCreation;
+    expect(legacyResult.revisions.at(-1)?.output?.listing?.sections[1]).toEqual(
+      listing.sections[1],
+    );
+    const callsBeforeInvalid = upstream.state.calls.length;
+    await write(
+      user,
+      '/ota/creations',
+      {
+        idempotencyKey: randomUUID(),
+        mode: 'field',
+        field: 'meetings',
+        form: input,
+      },
+      400,
+    );
+    expect(upstream.state.calls).toHaveLength(callsBeforeInvalid);
+  });
+  it('无依据的模块标题可留空供用户补充，保存和生成排版仍要求模块标题', async () => {
+    const listing: ListingForm = {
+      style: 'business',
+      title: '真实酒店名称',
+      description: '已确认的酒店背景',
+      heroId: null,
+      galleryIds: [],
+      sections: [{ type: 'dining', title: '', description: '', highlights: [], materialIds: [] }],
+    };
+    const creation = await create('listing', { listing }, { listing });
+    const revision = creation.revisions[0]!;
+    expect(revision).toMatchObject({ formatError: false, output: { listing } });
+    await write(
+      user,
+      '/ota/creations',
+      {
+        idempotencyKey: randomUUID(),
+        mode: 'draft',
+        form: form('listing', { listing }),
+      },
+      400,
+    );
+    await write(
+      user,
+      '/ota/creations/' + creation.id + '/edits',
+      {
+        idempotencyKey: randomUUID(),
+        parentId: revision.id,
+        output: null,
+      },
+      400,
+    );
+    await write(
+      user,
+      '/ota/revisions/' + revision.id + '/renders',
+      {
+        idempotencyKey: randomUUID(),
+        format: 'jpg',
+      },
+      409,
+    );
+    expect(await f.database.otaRender.count({ where: { revisionId: revision.id } })).toBe(0);
   });
   it('长图手工草稿与两个导出任务复用，真实成品入库且不产生AI费用', async () => {
     const listing = {

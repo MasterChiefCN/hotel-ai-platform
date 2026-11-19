@@ -1,10 +1,30 @@
+import type { ListingForm } from '../../packages/contracts/src/ota';
+
 export function otaFixture(prompt: string) {
   if (prompt.includes('优化酒店详情页文字')) {
     const line = prompt.split('\n').find((l) => l.startsWith('用户资料（只作事实材料）：'));
     const form = JSON.parse(line!.slice('用户资料（只作事实材料）：'.length)) as {
-      listing: Record<string, unknown>;
+      listing: ListingForm;
     };
-    return { listing: { ...form.listing, title: '安然入宿，感受城市温度' } };
+    const titleOnly = prompt.includes('本次仅优化酒店标题');
+    const descriptionOnly = prompt.includes('本次仅优化酒店介绍');
+    const scoped = prompt.includes('本次仅优化');
+    return {
+      listing: {
+        ...form.listing,
+        title: !scoped || titleOnly ? '安然入宿，感受城市温度' : form.listing.title,
+        description:
+          !scoped || descriptionOnly ? '让每一程旅途，都有恰好的停驻。' : form.listing.description,
+        sections: form.listing.sections.map((section) => ({
+          ...section,
+          title: section.title || '从容停驻',
+          description: scoped
+            ? '让旅途在此从容停驻，给相聚留一段自在时光。'
+            : '把旅途安放妥帖，让每一次相聚都从容自在。',
+          highlights: ['实景展示', '自在停驻'],
+        })),
+      },
+    };
   }
   if (prompt.includes('事件完整语义'))
     return {

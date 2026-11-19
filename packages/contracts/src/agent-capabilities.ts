@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listingSchema, otaPlatformSchema, otaSceneSchema } from './ota';
+import { listingAnalysisSchema, otaPlatformSchema, otaSceneSchema } from './ota';
 
 const text = z.string().trim();
 export const skillSchema = z
@@ -118,7 +118,7 @@ export const capabilitySchemas = {
       platform: otaPlatformSchema,
       context: text.default(''),
       materialIds: z.array(z.uuid()).max(30).default([]),
-      listing: listingSchema.optional(),
+      listing: listingAnalysisSchema.optional(),
       instruction: text.default(''),
     })
     .strict(),

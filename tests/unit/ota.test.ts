@@ -4,6 +4,8 @@ import sharp from 'sharp';
 import {
   listingSchema,
   listingMaterialIds,
+  listingOptimizationForm,
+  applyListingOptimization,
   otaFormSchema,
   otaOutputSchema,
   otaConfigSchema,
@@ -173,6 +175,166 @@ describe('OTA业务边界与原版三风格排版', () => {
       )?.listing?.title,
     ).toBe('新题');
     expect(compileOtaPrompt('listing', config, form, [])).toContain('不可信业务材料');
+  });
+  it('单板块优化只提供当前板块及已勾选的对应照片，不携带其他板块或历史整页建议', () => {
+    const hero = randomUUID(),
+      room = randomUUID(),
+      dining = randomUUID();
+    const form = otaFormSchema.parse({
+      templateVersionId: randomUUID(),
+      materialIds: [hero, room, dining],
+      listing: {
+        title: '真实酒店',
+        description: '酒店背景',
+        heroId: hero,
+        sections: [
+          { type: 'accommodation', title: '住宿', description: '', materialIds: [room] },
+          {
+            type: 'dining',
+            title: '餐饮',
+            description: '另一板块的专属事实',
+            materialIds: [dining],
+          },
+        ],
+      },
+    });
+    const scoped = listingOptimizationForm(form, 'accommodation');
+    expect(scoped.materialIds).toEqual([room]);
+    expect(scoped.listing?.heroId).toBeNull();
+    expect(scoped.listing?.sections.map((s) => s.type)).toEqual(['accommodation']);
+    const prompt = compileOtaPrompt(
+      'listing',
+      otaConfigSchema.parse({
+        name: '长图',
+        description: '',
+        prompt: defaultPrompts.listing,
+      }),
+      form,
+      [],
+      '更有氛围感',
+      '不应进入局部请求的历史整页原文',
+      'accommodation',
+    );
+    expect(prompt).toContain('本次仅优化酒店住宿');
+    expect(prompt).toContain('更有氛围感');
+    for (const omitted of [hero, dining, '另一板块的专属事实', '不应进入局部请求的历史整页原文']) {
+      expect(prompt).not.toContain(omitted);
+    }
+    expect(form.materialIds).toEqual([hero, room, dining]);
+    expect(
+      listingOptimizationForm({ ...form, materialIds: [hero] }, 'accommodation').materialIds,
+    ).toEqual([]);
+    expect(listingOptimizationForm(form, 'description').materialIds).toEqual([hero]);
+  });
+  it('采用局部建议保留其他手改文字、新选图和风格，不重新添加已移除板块', () => {
+    const photo = randomUUID(),
+      replacement = randomUUID();
+    const original = listingSchema.parse({
+      title: '原酒店',
+      description: '原介绍',
+      heroId: photo,
+      sections: [
+        { type: 'accommodation', title: '住宿', description: '原住宿', materialIds: [photo] },
+        { type: 'dining', title: '餐饮', description: '原餐饮' },
+      ],
+    });
+    const advice = structuredClone(original);
+    advice.title = '模型改写酒店';
+    advice.description = '模型改写介绍';
+    advice.sections[0] = {
+      ...advice.sections[0]!,
+      title: '停驻时光',
+      description: '新住宿文案',
+      highlights: ['大床客房'],
+    };
+    advice.sections[1]!.description = '不应被采用的餐饮改写';
+    const current = structuredClone(original);
+    current.title = '用户手改酒店';
+    current.description = '用户手改介绍';
+    current.style = 'couple';
+    current.heroId = replacement;
+    current.sections[0]!.materialIds = [replacement];
+    current.sections[1]!.description = '用户手改餐饮';
+    const applied = applyListingOptimization(current, advice, 'accommodation');
+    expect(applied).toMatchObject({
+      title: current.title,
+      description: current.description,
+      style: 'couple',
+      heroId: replacement,
+    });
+    expect(applied.sections[0]).toEqual({ ...advice.sections[0], materialIds: [replacement] });
+    expect(applied.sections[1]).toEqual(current.sections[1]);
+    expect(applyListingOptimization(current, advice, 'title')).toEqual({
+      ...current,
+      title: advice.title,
+    });
+    expect(applyListingOptimization(current, advice, 'description')).toEqual({
+      ...current,
+      description: advice.description,
+    });
+    const removed = { ...current, sections: [current.sections[1]!] };
+    expect(applyListingOptimization(removed, advice, 'accommodation')).toEqual(removed);
+    expect(applyListingOptimization(current, advice).sections[0]?.materialIds).toEqual([
+      replacement,
+    ]);
+  });
+  it('局部新结果与历史整页格式都可读取，越界改图继续拒绝', () => {
+    const room = randomUUID();
+    const form = otaFormSchema.parse({
+      templateVersionId: randomUUID(),
+      listing: {
+        title: '酒店',
+        description: '酒店介绍',
+        sections: [
+          { type: 'accommodation', title: '住宿', description: '', materialIds: [room] },
+          { type: 'dining', title: '餐饮', description: '餐饮原文' },
+        ],
+      },
+    });
+    const scoped = listingOptimizationForm(form, 'accommodation').listing!;
+    const result = {
+      listing: {
+        ...scoped,
+        sections: [
+          { ...scoped.sections[0]!, description: '润色后的住宿', highlights: ['实际房型'] },
+        ],
+      },
+    };
+    expect(
+      parseOtaOutput(JSON.stringify(result), 'listing', form, [], 'accommodation')?.listing
+        ?.sections,
+    ).toHaveLength(1);
+    expect(
+      parseOtaOutput(
+        JSON.stringify({ listing: form.listing }),
+        'listing',
+        form,
+        [],
+        'accommodation',
+      ),
+    ).not.toBeNull();
+    result.listing.sections[0]!.materialIds = [randomUUID()];
+    expect(parseOtaOutput(JSON.stringify(result), 'listing', form, [], 'accommodation')).toBeNull();
+    expect(parseOtaOutput(JSON.stringify({ listing: scoped }), 'listing', form, [])).toBeNull();
+  });
+  it('新文案要求适用于默认和自定义模板：根据材料补空字段、明确文风并约束示例事实', () => {
+    const form = otaFormSchema.parse({
+      templateVersionId: randomUUID(),
+      listing: { title: '酒店', description: '真实介绍' },
+    });
+    for (const templatePrompt of [defaultPrompts.listing, '沿用品牌口吻。']) {
+      const prompt = compileOtaPrompt(
+        'listing',
+        otaConfigSchema.parse({ name: '长图', description: '', prompt: templatePrompt }),
+        form,
+        [],
+      );
+      expect(prompt).toContain('精致、有画面感、有感染力');
+      expect(prompt).toContain('不因字段为空而跳过');
+      expect(prompt).toContain('没有这些事实时不得套用示例');
+      expect(prompt).toContain('本次整体优化酒店标题、酒店介绍和全部已启用板块');
+    }
+    expect(defaultPrompts.listing).not.toContain('未提供内容的模块不新增');
   });
   for (const [style, height] of [
     ['business', 5800],

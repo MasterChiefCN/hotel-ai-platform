@@ -13,6 +13,9 @@ import {
   otaPlatforms,
   listingSections,
   listingMaterialIds,
+  listingOptimizationForm,
+  applyListingOptimization,
+  type ListingOptimizationField,
   otaOutputSchema,
   type OtaScene,
   type OtaCatalog,
@@ -32,6 +35,7 @@ import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
 import { OtaInformationPreview } from './information';
 import ReviewUploadExamples from './upload-examples';
+import ListingAdvice from './listing-advice';
 import DownloadImageButton from '../../download-image-button';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 
@@ -360,12 +364,13 @@ export default function OtaWorkspace() {
     await open(saved.creationId, saved.revisionId);
     return saved;
   }
-  function analyze(field?: string) {
+  function analyze(field?: ListingOptimizationField) {
     if (!form || !catalog) return;
     void action(async () => {
+      const analyzedForm = listingOptimizationForm(form, field);
       if (
-        form.materialIds.length > limit ||
-        form.materialIds.some((id) => references[id]?.available === false)
+        analyzedForm.materialIds.length > limit ||
+        analyzedForm.materialIds.some((id) => references[id]?.available === false)
       )
         throw new Error('请移除不可用或超出本次数量上限的AI参考图');
       const template = catalog.templates.find((t) => t.scene === tab);
@@ -799,7 +804,7 @@ export default function OtaWorkspace() {
                               <button
                                 className="text-button"
                                 disabled={!catalog?.generation}
-                                onClick={() => analyze(id)}
+                                onClick={() => analyze(id as keyof typeof listingSections)}
                               >
                                 AI优化此模块
                               </button>
@@ -1032,32 +1037,42 @@ export default function OtaWorkspace() {
                 </div>
               )}
               {tab === 'listing' && output?.listing && (
-                <div className="ota-optimized">
-                  <h3>AI文案建议</h3>
-                  <p>原标题：{revision?.form.listing?.title}</p>
-                  <p>建议标题：{output.listing.title}</p>
-                  <details>
-                    <summary>查看完整建议</summary>
-                    <p>{output.listing.description}</p>
-                    {output.listing.sections.map((s) => (
-                      <div key={s.type}>
-                        <h4>{s.title}</h4>
-                        <p>{s.description}</p>
-                      </div>
-                    ))}
-                  </details>
-                  <button
-                    className="secondary-button"
-                    disabled={busy}
-                    onClick={() => {
-                      setForm({ ...form, listing: output.listing! });
-                      setNotice('已将建议填入左侧，请核对后保存。');
-                      setMobile('input');
-                    }}
-                  >
-                    采用到编辑区
-                  </button>
-                </div>
+                <ListingAdvice
+                  listing={output.listing}
+                  original={revision?.form.listing}
+                  field={revision?.field}
+                  disabled={busy}
+                  onApply={() => {
+                    const field = revision?.field;
+                    if (
+                      field &&
+                      field !== 'title' &&
+                      field !== 'description' &&
+                      !form?.listing?.sections.some((section) => section.type === field)
+                    ) {
+                      setError('该板块已移除，请重新启用后再采用建议。');
+                      return;
+                    }
+                    setForm((current) =>
+                      current?.listing
+                        ? {
+                            ...current,
+                            listing: applyListingOptimization(
+                              current.listing,
+                              output.listing!,
+                              field,
+                            ),
+                          }
+                        : current,
+                    );
+                    setNotice(
+                      field
+                        ? '已采用指定内容的建议，其余文字与选图保留，请核对后保存。'
+                        : '已采用整页文案建议，选图与风格保留，请核对后保存。',
+                    );
+                    setMobile('input');
+                  }}
+                />
               )}
               {tab === 'listing' && revision && (
                 <div className="ota-long-result">

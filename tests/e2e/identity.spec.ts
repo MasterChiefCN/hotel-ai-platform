@@ -1712,16 +1712,73 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       photoPicker.getByRole('button', { name: '添加所选照片（0）', exact: true }),
     ).toBeVisible();
     await photoPicker.getByRole('button', { name: '取消', exact: true }).click();
+    await user.getByRole('checkbox', { name: '酒店住宿', exact: true }).check();
+    await user.getByRole('checkbox', { name: '酒店餐饮', exact: true }).check();
+    const accommodationEditor = user.locator('.ota-listing-block').filter({
+      has: user.getByRole('checkbox', { name: '酒店住宿', exact: true }),
+    });
+    const diningEditor = user.locator('.ota-listing-block').filter({
+      has: user.getByRole('checkbox', { name: '酒店餐饮', exact: true }),
+    });
+    await accommodationEditor
+      .getByLabel('描述', { exact: true })
+      .fill('有大床房和亲子房，房间有电视及独立卫浴。');
+    await diningEditor.getByLabel('描述', { exact: true }).fill('提供餐饮服务。');
     await user.getByRole('button', { name: '保存文字与选图', exact: true }).click();
     await expect(user.getByText('已免费保存详情页', { exact: true })).toBeVisible();
     await expect(user.getByLabel('分析模型', { exact: true })).toHaveCount(0);
     await user.getByRole('button', { name: 'AI整体优化', exact: true }).click();
     await expect(user.locator('.ota-optimized')).toContainText('安然入宿，感受城市温度');
+    await expect(user.getByRole('region', { name: '酒店住宿优化建议', exact: true })).toBeVisible();
+    await expect(user.getByRole('region', { name: '酒店餐饮优化建议', exact: true })).toBeVisible();
+    await expect(user.getByRole('list', { name: '酒店住宿卖点', exact: true })).toContainText(
+      '实景展示',
+    );
+    await expect(user.locator('.ota-optimized details')).toHaveCount(0);
+    await user
+      .locator('.ota-optimized')
+      .screenshot({ path: testInfo.outputPath('ota-all-advice.png'), animations: 'disabled' });
     await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue('安然入宿');
     await user.getByRole('button', { name: '采用到编辑区', exact: true }).click();
     await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue(
       '安然入宿，感受城市温度',
     );
+    await accommodationEditor.getByLabel('模块标题', { exact: true }).fill('');
+    await accommodationEditor.getByRole('button', { name: 'AI优化此模块', exact: true }).click();
+    await expect(user.locator('.ota-optimized')).toContainText('本次优化：酒店住宿');
+    await expect(user.getByRole('region', { name: '酒店住宿优化建议', exact: true })).toBeVisible();
+    await expect(user.getByRole('region', { name: '酒店餐饮优化建议', exact: true })).toHaveCount(
+      0,
+    );
+    await expect(user.getByRole('region', { name: '酒店介绍优化建议', exact: true })).toHaveCount(
+      0,
+    );
+    await expect(user.locator('.ota-optimized')).not.toContainText('建议标题：');
+    await expect(user.locator('.ota-optimized')).toContainText('给相聚留一段自在时光');
+    await user.reload();
+    await expect(user.locator('.ota-optimized')).toContainText('本次优化：酒店住宿');
+    await expect(user.getByRole('region', { name: '酒店餐饮优化建议', exact: true })).toHaveCount(
+      0,
+    );
+    await user.getByLabel('酒店介绍', { exact: true }).fill('用户在应用前手工修改的酒店介绍。');
+    await diningEditor.getByLabel('描述', { exact: true }).fill('用户在应用前手工修改的餐饮介绍。');
+    await user.getByRole('button', { name: '采用酒店住宿建议', exact: true }).click();
+    await expect(accommodationEditor.getByLabel('模块标题', { exact: true })).toHaveValue(
+      '从容停驻',
+    );
+    await expect(accommodationEditor.getByLabel('描述', { exact: true })).toHaveValue(
+      '让旅途在此从容停驻，给相聚留一段自在时光。',
+    );
+    await expect(diningEditor.getByLabel('描述', { exact: true })).toHaveValue(
+      '用户在应用前手工修改的餐饮介绍。',
+    );
+    await expect(user.getByLabel('酒店介绍', { exact: true })).toHaveValue(
+      '用户在应用前手工修改的酒店介绍。',
+    );
+    await user.locator('.ota-optimized').screenshot({
+      path: testInfo.outputPath('ota-scoped-advice.png'),
+      animations: 'disabled',
+    });
     await user.getByRole('button', { name: '生成排版', exact: true }).click();
     await expect(user.getByRole('img', { name: '酒店详情页长图成品', exact: true })).toBeVisible({
       timeout: 30000,

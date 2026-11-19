@@ -24,6 +24,10 @@ import {
   otaRuleConfigSchema,
   readOtaRuleConfig,
   listingMaterialIds,
+  listingSchema,
+  listingOptimizationFieldSchema,
+  listingOptimizationForm,
+  applyListingOptimization,
   type OtaCatalog,
   type OtaCreation,
   type OtaRevision,
@@ -66,7 +70,7 @@ const snapshotSchema = z.object({
   }, otaOutputSchema.nullable()),
   instruction: z.string(),
   fingerprint: z.string(),
-  field: z.string().nullable().default(null),
+  field: listingOptimizationFieldSchema.nullable().default(null),
 });
 const submitSchema = z
   .object({
@@ -75,18 +79,7 @@ const submitSchema = z
     parentId: z.uuid().optional(),
     instruction: z.string().trim().default(''),
     mode: z.enum(['analyze', 'draft', 'field']).default('analyze'),
-    field: z
-      .enum([
-        'title',
-        'description',
-        'accommodation',
-        'dining',
-        'leisure',
-        'meetings',
-        'family',
-        'features',
-      ])
-      .optional(),
+    field: listingOptimizationFieldSchema.optional(),
   })
   .strict();
 export const OTA_RENDER_RESERVE = 20000000n + 262144n;
@@ -201,22 +194,19 @@ export class Ota {
     let output =
       snap.output ??
       (generation?.status === 'SUCCEEDED'
-        ? parseOtaOutput(rawText, otaSceneSchema.parse(row.creation.scene), snap.form, rules)
+        ? parseOtaOutput(
+            rawText,
+            otaSceneSchema.parse(row.creation.scene),
+            snap.form,
+            rules,
+            snap.field,
+          )
         : null);
     if (output?.listing && snap.field && snap.form.listing) {
-      const final = structuredClone(snap.form.listing);
-      if (snap.field === 'title') final.title = output.listing.title;
-      else if (snap.field === 'description') final.description = output.listing.description;
-      else {
-        const updated = output.listing.sections.find((s) => s.type === snap.field);
-        const original = final.sections.find((s) => s.type === snap.field);
-        if (updated && original) {
-          original.description = updated.description;
-          original.title = updated.title;
-          original.highlights = updated.highlights;
-        }
-      }
-      output = { ...output, listing: final };
+      output = {
+        ...output,
+        listing: applyListingOptimization(snap.form.listing, output.listing, snap.field),
+      };
     }
     return {
       id: row.id,
@@ -228,6 +218,7 @@ export class Ota {
       rawText,
       formatError: generation?.status === 'SUCCEEDED' && !output,
       instruction: snap.instruction,
+      field: snap.field,
       template: templateView(row.templateVersion.template, row.templateVersion),
       generation,
       renders: row.renders.map((r) => ({
@@ -306,9 +297,17 @@ export class Ota {
     this.validateForm(scene, q.form);
     if (
       (q.mode === 'draft' && scene !== 'listing') ||
-      (q.mode === 'field' && (scene !== 'listing' || !q.field))
+      (q.mode === 'field' && (scene !== 'listing' || !q.field)) ||
+      (q.mode !== 'field' && q.field)
     )
       otaFail('操作用途不匹配');
+    if (
+      q.mode === 'field' &&
+      q.field !== 'title' &&
+      q.field !== 'description' &&
+      !q.form.listing?.sections.some((section) => section.type === q.field)
+    )
+      otaFail('请选择已启用的优化板块');
     if (q.form.listing && !config.styles.includes(q.form.listing.style))
       otaFail('此模板未开放所选风格');
     if (!!creationId !== !!q.parentId) otaFail('请选择同一记录的基准版本');
@@ -403,6 +402,7 @@ export class Ota {
         });
     };
     if (q.mode === 'draft') {
+      readOta(listingSchema, q.form.listing);
       const result = await this.db.$transaction(async (tx) => {
         await this.engine.authorize(tx, userId, sessionId);
         await lockAccount(tx, userId);
@@ -433,14 +433,14 @@ export class Ota {
       config,
       q.form,
       relevant,
-      (q.mode === 'field' ? '仅优化字段 ' + q.field + '，其余文字与图均保留。\n' : '') +
-        q.instruction,
+      q.instruction,
       parent
         ? clipContent(
             JSON.stringify(parent.output ?? parent.rawText),
             (extension?.policy ?? (await generationPolicy(this.db))).limits.contextSnippetChars,
           )
         : '',
+      q.mode === 'field' ? q.field : null,
     );
     const generation = await this.engine.create(
       userId,
@@ -449,7 +449,8 @@ export class Ota {
         kind: 'text',
         modelId: legacyForm.modelId,
         prompt,
-        materialIds: q.form.materialIds,
+        materialIds: listingOptimizationForm(q.form, q.mode === 'field' ? q.field : null)
+          .materialIds,
         size: 'auto',
         quality: 'auto',
         maxOutputTokens: 4096,
@@ -537,6 +538,7 @@ export class Ota {
       )
         otaFail('此工具只支持编辑结果');
       this.validateForm(p.creation.scene, form);
+      if (p.creation.scene === 'listing') readOta(listingSchema, form.listing);
       if (p.creation.scene === 'review' && !q.output?.appealStatus) otaFail('请选择申诉建议');
       if (
         p.creation.scene === 'listing' &&
@@ -638,6 +640,7 @@ export class Ota {
     )
       otaFail('此详情页尚未完成', 409);
     if (revision.formatError) otaFail('AI结果未能正确排版，请先人工保存有效的详情页文字', 409);
+    if (!listingSchema.safeParse(content).success) otaFail('请填齐详情页标题后再生成排版', 409);
     return this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);

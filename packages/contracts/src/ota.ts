@@ -32,13 +32,19 @@ export const listingSectionSchema = z.enum([
   'family',
   'features',
 ]);
+export const listingOptimizationFieldSchema = z.enum([
+  'title',
+  'description',
+  ...listingSectionSchema.options,
+]);
+export type ListingOptimizationField = z.infer<typeof listingOptimizationFieldSchema>;
 const text = (max: number) => z.string().trim().max(max);
 const ids = (max: number) =>
   z
     .array(z.uuid())
     .max(max)
     .refine((v) => new Set(v).size === v.length, '图片不能重复');
-export const listingSchema = z
+export const listingAnalysisSchema = z
   .object({
     style: z.enum(['business', 'couple', 'fashion']).default('business'),
     title: text(25).min(1),
@@ -50,7 +56,7 @@ export const listingSchema = z
         z
           .object({
             type: listingSectionSchema,
-            title: text(25).min(1),
+            title: text(25),
             description: text(110),
             highlights: z.array(text(16).min(1)).max(3).default([]),
             materialIds: ids(3).default([]),
@@ -62,7 +68,11 @@ export const listingSchema = z
       .default([]),
   })
   .strict();
-export type ListingForm = z.infer<typeof listingSchema>;
+export const listingSchema = listingAnalysisSchema.refine(
+  (listing) => listing.sections.every((section) => section.title.length > 0),
+  { path: ['sections'], message: '请填写已启用模块的标题' },
+);
+export type ListingForm = z.infer<typeof listingAnalysisSchema>;
 export function listingMaterialIds(form: ListingForm) {
   return [
     ...new Set([
@@ -79,10 +89,48 @@ export const otaFormSchema = z
     platform: otaPlatformSchema.default('ctrip'),
     context: z.string().trim().default(''),
     materialIds: ids(REFERENCE_MAX_FILES).default([]),
-    listing: listingSchema.optional(),
+    listing: listingAnalysisSchema.optional(),
   })
   .strict();
 export type OtaForm = z.infer<typeof otaFormSchema>;
+export function listingOptimizationForm(form: OtaForm, field?: ListingOptimizationField | null) {
+  if (!field || !form.listing) return form;
+  const listing =
+    field === 'title' || field === 'description'
+      ? { ...form.listing, sections: [] }
+      : {
+          ...form.listing,
+          heroId: null,
+          galleryIds: [],
+          sections: form.listing.sections.filter((section) => section.type === field),
+        };
+  const allowed = new Set(listingMaterialIds(listing));
+  return { ...form, listing, materialIds: form.materialIds.filter((id) => allowed.has(id)) };
+}
+// Apply text to the current editor, preserving its photos, style and other modules.
+export function applyListingOptimization(
+  current: ListingForm,
+  optimized: ListingForm,
+  field?: ListingOptimizationField | null,
+): ListingForm {
+  return {
+    ...current,
+    title: !field || field === 'title' ? optimized.title : current.title,
+    description: !field || field === 'description' ? optimized.description : current.description,
+    sections: current.sections.map((section) => {
+      if (field && field !== section.type) return section;
+      const advice = optimized.sections.find((item) => item.type === section.type);
+      return advice
+        ? {
+            ...section,
+            title: advice.title,
+            description: advice.description,
+            highlights: [...advice.highlights],
+          }
+        : section;
+    }),
+  };
+}
 export const otaOutputSchema = z
   .object({
     publicReply: z.string().trim().default(''),
@@ -94,7 +142,7 @@ export const otaOutputSchema = z
     reportScript: z.string().trim().default(''),
     summary: z.string().trim().default(''),
     risks: z.array(text(300)).max(15).default([]),
-    listing: listingSchema.optional(),
+    listing: listingAnalysisSchema.optional(),
   })
   .strict();
 export type OtaOutput = z.infer<typeof otaOutputSchema>;
@@ -209,6 +257,7 @@ export interface OtaRevision {
   rawText: string;
   formatError: boolean;
   instruction: string;
+  field: ListingOptimizationField | null;
   template: OtaTemplate;
   generation: GenerationView | null;
   renders: OtaRenderView[];
