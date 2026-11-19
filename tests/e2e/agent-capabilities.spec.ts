@@ -184,6 +184,9 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     const body = (await submission).postDataJSON();
     expect(body).toMatchObject({ skillMode: 'auto' });
     expect(body).not.toHaveProperty('skillIds');
+    const taskStatus = user.locator('.agent-task-status');
+    const taskStatusTimeout = { timeout: 20_000 };
+    await expect(taskStatus).toHaveAttribute('data-status', 'SUCCEEDED', taskStatusTimeout);
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
     await expect(user.getByText('本轮技能：', { exact: false })).toHaveCount(0);
@@ -246,12 +249,9 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     ]);
     expect(created.status(), await created.text()).toBe(201);
     expect(created.request().postDataJSON()).toMatchObject({ message: prompt, skillIds: [] });
+    await expect(taskStatus).toHaveAttribute('data-status', 'WAITING_INPUT', taskStatusTimeout);
     const clarify = user.getByRole('region', { name: '快捷补充前提', exact: true });
     await expect(clarify).toBeVisible();
-    await expect(user.locator('.agent-task-status')).toHaveAttribute(
-      'data-status',
-      'WAITING_INPUT',
-    );
     await expect(feedback).toHaveCount(0);
     await clarify.getByRole('button', { name: '一键填入回复模板', exact: true }).click();
     await expect(composer).toHaveValue(/1\. 含早餐：/);
