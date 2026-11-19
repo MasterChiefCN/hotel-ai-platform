@@ -1210,7 +1210,8 @@ textarea:focus {
   align-items: flex-start;
   min-width: 0;
 }
-.stat-card > span {
+.stat-card > span,
+.current-plan-details > span {
   font-size: 13px;
   color: #666661;
 }
@@ -1223,16 +1224,47 @@ textarea:focus {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.stat-card > .plan-stat {
+.stat-card.current-plan-card {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.current-plan-details {
+  min-width: 0;
+  flex: 1 1 112px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+.current-plan-details > strong {
   font-size: 27px;
   line-height: 1.5;
   letter-spacing: -0.6px;
+  font-weight: 550;
+  margin: 9px 0 4px;
+  overflow-wrap: anywhere;
   flex: 1;
   display: flex;
   align-items: center;
 }
-.stat-card > small {
+.stat-card > small,
+.current-plan-details > small {
   font-size: 11px;
+}
+.current-plan-action {
+  flex: none;
+  min-height: 44px;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.current-plan-action.button {
+  padding: 8px 11px;
+}
+.current-plan-action.text-link:hover {
+  text-decoration: underline;
 }
 .panel {
   padding: 25px;
@@ -2160,7 +2192,7 @@ td small {
   .stat-card {
     padding: 20px;
   }
-  .stat-card > .plan-stat {
+  .current-plan-details > strong {
     font-size: 23px;
   }
   .overview-detail-grid {
@@ -2570,7 +2602,8 @@ td small {
     align-items: center;
     gap: 2px 15px;
   }
-  .stat-card > span {
+  .stat-card > span,
+  .current-plan-details > span {
     font-size: 12px;
   }
   .stat-card > strong {
@@ -2585,9 +2618,11 @@ td small {
     font-size: 10px;
     grid-column: 1;
   }
-  .stat-card > .plan-stat {
-    font-size: 23px;
-    justify-content: flex-end;
+  .current-plan-details {
+    flex-basis: 100%;
+  }
+  .current-plan-details > strong {
+    margin: 4px 0;
   }
   .overview-detail-grid {
     grid-template-columns: 1fr;

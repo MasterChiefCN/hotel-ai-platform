@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, Typography } from 'antd';
 import { api, messageOf } from '../../../packages/client/src';
-import type { AuthOptions, RecoveryChallenge } from '../../../packages/contracts/src/identity';
+import {
+  isValidNewPassword,
+  newPasswordHint,
+  type AuthOptions,
+  type RecoveryChallenge,
+} from '../../../packages/contracts/src/identity';
 
 export default function Recovery({ options, onBack }: { options?: AuthOptions; onBack(): void }) {
   const [form] = Form.useForm();
@@ -93,9 +98,19 @@ export default function Recovery({ options, onBack }: { options?: AuthOptions; o
               <Form.Item
                 name="newPassword"
                 label="新密码"
-                rules={[{ required: true, min: 12, max: 128 }]}
+                extra={newPasswordHint}
+                rules={[
+                  { required: true },
+                  {
+                    validator(_, value?: string) {
+                      return !value || isValidNewPassword(value)
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('请输入符合要求的新密码'));
+                    },
+                  },
+                ]}
               >
-                <Input.Password autoComplete="new-password" maxLength={128} disabled={busy} />
+                <Input.Password autoComplete="new-password" disabled={busy} />
               </Form.Item>
               <Form.Item
                 name="confirmPassword"
@@ -112,7 +127,7 @@ export default function Recovery({ options, onBack }: { options?: AuthOptions; o
                   }),
                 ]}
               >
-                <Input.Password autoComplete="new-password" maxLength={128} disabled={busy} />
+                <Input.Password autoComplete="new-password" disabled={busy} />
               </Form.Item>
             </>
           )}

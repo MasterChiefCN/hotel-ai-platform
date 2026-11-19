@@ -2,7 +2,12 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
-import type { AuthOptions, RecoveryChallenge } from '../../../../packages/contracts/src/identity';
+import {
+  newPasswordHint,
+  newPasswordInputProps,
+  type AuthOptions,
+  type RecoveryChallenge,
+} from '../../../../packages/contracts/src/identity';
 import { ErrorNotice } from '../ui';
 
 export default function RecoveryForm() {
@@ -122,22 +127,20 @@ export default function RecoveryForm() {
                 <input
                   type="password"
                   autoComplete="new-password"
-                  minLength={12}
-                  maxLength={128}
+                  {...newPasswordInputProps}
+                  aria-describedby="recovery-password-hint"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={busy}
                 />
               </label>
-              <small>12–128 位，建议使用密码管理器生成。</small>
+              <small id="recovery-password-hint">{newPasswordHint}</small>
               <label>
                 确认新密码
                 <input
                   type="password"
                   autoComplete="new-password"
-                  minLength={12}
-                  maxLength={128}
                   required
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}

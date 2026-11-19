@@ -7,7 +7,7 @@ import { encryptSecret } from '../../packages/security/src';
 import { randomUUID } from 'node:crypto';
 
 type Agent = ReturnType<typeof request.agent>;
-const newPassword = 'Recovered-password-2026!';
+const newPassword = 'Recovered-2026!';
 describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
   let f: Awaited<ReturnType<typeof testApplication>>;
   const agent = () => request.agent(f.app.getHttpServer());
@@ -148,7 +148,7 @@ describe('邮箱找回密码（真实 API、数据库、异步 SMTP）', () => {
     await post(
       client,
       '/auth/password/reset',
-      { ...resetBody(challenge.verificationToken, code), confirmPassword: 'Different-password!' },
+      { ...resetBody(challenge.verificationToken, code), confirmPassword: 'Different-2026!' },
       400,
     );
     await post(

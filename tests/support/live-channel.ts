@@ -16,7 +16,7 @@ async function main() {
   const fixture = await testApplication();
   try {
     const agent = request.agent(fixture.app.getHttpServer());
-    const password = randomBytes(24).toString('base64url');
+    const password = `A1${randomBytes(10).toString('base64url')}`;
     async function mutate(
       path: string,
       body: object,

@@ -5,10 +5,13 @@ import { useRouter } from 'next/navigation';
 import { ErrorNotice, Icon } from './ui';
 import WechatIcon from './wechat-icon';
 import { api, messageOf } from '../../../packages/client/src';
-import type {
-  AuthOptions,
-  LoginResult,
-  VerificationChallenge,
+import {
+  newPasswordHint,
+  newPasswordInputProps,
+  usernameHint,
+  type AuthOptions,
+  type LoginResult,
+  type VerificationChallenge,
 } from '../../../packages/contracts/src/identity';
 
 export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup' }) {
@@ -117,11 +120,10 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                 required
                 pattern={mode === 'login' ? undefined : '[a-zA-Z][a-zA-Z0-9_]{2,31}'}
                 maxLength={mode === 'login' ? 254 : 32}
+                aria-describedby={mode === 'login' ? undefined : 'auth-username-hint'}
               />
             </label>
-            {mode !== 'login' && (
-              <small>3–32 位，英文字母开头，可含数字、下划线，不区分大小写。</small>
-            )}
+            {mode !== 'login' && <small id="auth-username-hint">{usernameHint}</small>}
             <label>
               密码
               <span className="password-input">
@@ -133,10 +135,10 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                     if (mode === 'login') setChallenge(undefined);
                   }}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  minLength={mode === 'login' ? 1 : 12}
-                  maxLength={128}
+                  {...(mode === 'login' ? { maxLength: 128 } : newPasswordInputProps)}
                   required
-                  placeholder={mode === 'login' ? '输入密码' : '至少 12 位'}
+                  placeholder={mode === 'login' ? '输入密码' : '设置密码'}
+                  aria-describedby={mode === 'login' ? undefined : 'auth-password-hint'}
                 />
                 <button
                   type="button"
@@ -149,7 +151,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
                 </button>
               </span>
             </label>
-            {mode !== 'login' && <small>至少 12 位，建议使用密码管理器生成。</small>}
+            {mode !== 'login' && <small id="auth-password-hint">{newPasswordHint}</small>}
             {mode === 'register' && options?.emailVerificationRequired && (
               <label>
                 邮箱

@@ -3,10 +3,14 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
 import { date, ErrorNotice, Icon, Skeleton } from '../ui';
 import WechatAccount from './wechat-account';
-import type {
-  SessionView,
-  UserView,
-  VerificationChallenge,
+import {
+  isValidNewPassword,
+  newPasswordHint,
+  newPasswordInputProps,
+  newPasswordMinLength,
+  type SessionView,
+  type UserView,
+  type VerificationChallenge,
 } from '../../../../packages/contracts/src/identity';
 
 function isMobileAgent(agent: string | null) {
@@ -111,6 +115,9 @@ export default function AccountSecurity({
   const bindCodeId = `${idPrefix}-bind-code`;
   const currentPasswordId = `${idPrefix}-current-password`;
   const newPasswordId = `${idPrefix}-new-password`;
+  const newPasswordHintId = `${newPasswordId}-hint`;
+  const newPasswordLength = [...newPassword].length;
+  const newPasswordValid = isValidNewPassword(newPassword);
 
   return (
     <div className="settings-stack">
@@ -307,11 +314,13 @@ export default function AccountSecurity({
             <div className="settings-field">
               <div className="settings-field-head">
                 <label htmlFor={newPasswordId}>新密码</label>
-                {newPassword.length > 0 && (
-                  <small className={newPassword.length >= 12 ? 'settings-length-ok' : 'muted'}>
-                    {newPassword.length >= 12
-                      ? `已输入 ${newPassword.length} 位 · 符合要求`
-                      : `已输入 ${newPassword.length} / 12 位`}
+                {newPasswordLength > 0 && (
+                  <small className={newPasswordValid ? 'settings-length-ok' : 'muted'}>
+                    {newPasswordValid
+                      ? `已输入 ${newPasswordLength} 位 · 符合要求`
+                      : newPasswordLength < newPasswordMinLength
+                        ? `已输入 ${newPasswordLength} / ${newPasswordMinLength} 位`
+                        : `已输入 ${newPasswordLength} 位`}
                   </small>
                 )}
               </div>
@@ -321,10 +330,10 @@ export default function AccountSecurity({
                   name="newPassword"
                   type={showNew ? 'text' : 'password'}
                   required
-                  minLength={12}
-                  maxLength={128}
+                  {...newPasswordInputProps}
                   autoComplete="new-password"
-                  placeholder="设置 12–128 位新密码"
+                  placeholder="设置新密码"
+                  aria-describedby={newPasswordHintId}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                 />
@@ -338,7 +347,7 @@ export default function AccountSecurity({
                   <Icon name={showNew ? 'eyeOff' : 'eye'} size={18} />
                 </button>
               </div>
-              <small>新密码至少 12 位。</small>
+              <small id={newPasswordHintId}>{newPasswordHint}</small>
             </div>
             <div className="settings-security-tip">
               <Icon name="shield" size={16} />

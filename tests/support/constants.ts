@@ -1,1 +1,1 @@
-export const fixturePassword = 'test-password-for-hotel-2026';
+export const fixturePassword = 'Hotel-Test-2026!';

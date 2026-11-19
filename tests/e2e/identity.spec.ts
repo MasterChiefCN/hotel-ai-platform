@@ -207,6 +207,25 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await login(page, 'REGULAR_USER');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('account.png'), fullPage: true });
+  const currentPlan = page.getByRole('article', { name: '当前套餐' });
+  const browsePlans = currentPlan.getByRole('link', { name: '查看套餐', exact: true });
+  await expect(currentPlan).toContainText('尚未订阅');
+  const originalViewport = page.viewportSize()!;
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [description, action] = await Promise.all([
+      currentPlan.getByText('开通后获得 30 天积分额度').boundingBox(),
+      browsePlans.boundingBox(),
+    ]);
+    if (width === 1440)
+      expect(action!.x).toBeGreaterThanOrEqual(description!.x + description!.width);
+    else expect(action!.y).toBeGreaterThanOrEqual(description!.y + description!.height);
+    await currentPlan.screenshot({ path: testInfo.outputPath(`current-plan-${width}.png`) });
+  }
+  await browsePlans.click();
+  await expect(page).toHaveURL(`${web}/pricing`);
+  await page.setViewportSize(originalViewport);
+  await page.goto(`${web}/dashboard`);
   await logout(page);
   await page.getByRole('link', { name: '忘记密码？' }).click();
   await expect(page.getByRole('status')).toContainText('平台尚未配置邮件找回');
@@ -716,9 +735,12 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
     await passwordPanel.getByRole('button', { name: '显示新密码', exact: true }).click();
     await expect(newInput).toHaveAttribute('type', 'text');
     await newInput.fill('short');
-    await expect(passwordPanel).toContainText('已输入 5 / 12 位');
-    await newInput.fill('Strong-Password-2026');
-    await expect(passwordPanel).toContainText('已输入 20 位 · 符合要求');
+    await expect(passwordPanel).toContainText('已输入 5 / 8 位');
+    await newInput.fill('OnlyLetters');
+    await expect(passwordPanel).toContainText('已输入 11 位');
+    await expect(passwordPanel).not.toContainText('符合要求');
+    await newInput.fill('Strong1!');
+    await expect(passwordPanel).toContainText('已输入 8 位 · 符合要求');
     await newInput.fill('');
     await passwordPanel.getByRole('button', { name: '隐藏新密码', exact: true }).click();
     await page.getByRole('button', { name: '退出其他设备', exact: true }).click();
@@ -814,6 +836,13 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     ).toBeVisible();
     await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
     await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
+    await subscriber.goto(`${web}/dashboard`);
+    const currentPlan = subscriber.getByRole('article', { name: '当前套餐' });
+    await expect(currentPlan).toContainText('浏览器入门套餐');
+    await expect(currentPlan).toContainText('¥15 / 30 天');
+    await expect(currentPlan.getByRole('link', { name: '查看套餐', exact: true })).toHaveCount(0);
+    await currentPlan.getByRole('link', { name: '管理订阅', exact: true }).click();
+    await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
     await subscriber.getByRole('tab', { name: '积分明细', exact: true }).click();
     await expect(subscriber.getByRole('cell', { name: '套餐发放', exact: true })).toBeVisible();
     await subscriber.getByRole('tab', { name: '订阅订单', exact: true }).click();
@@ -3412,9 +3441,23 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   }
   await page.getByRole('tab', { name: '注册并关联' }).click();
   expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(1000);
+  const registerForm = page.locator('.wechat-link-columns form');
+  const username = registerForm.getByLabel('用户名', { exact: true });
+  const password = registerForm.getByLabel('密码', { exact: true });
+  await expect(registerForm.locator('label + small')).toHaveText([
+    /3–32 位，英文字母开头/,
+    /8–16 位，且至少包含一个英文字母和一个数字/,
+  ]);
+  await expect(username).toHaveAccessibleDescription(/3–32 位，英文字母开头/);
+  await expect(password).toHaveAccessibleDescription(/8–16 位/);
   await page.screenshot({ path: testInfo.outputPath('wechat-register-1440.png'), fullPage: true });
-  await page.getByLabel('用户名', { exact: true }).fill('wechat_browser_new');
-  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await username.fill('wechat_browser_new');
+  await password.fill('OnlyLetters');
+  await expect
+    .poll(() => password.evaluate((input: HTMLInputElement) => input.validity.patternMismatch))
+    .toBe(true);
+  await password.fill('Abc1234!');
+  await expect(password).toHaveJSProperty('validationMessage', '');
   await page.getByRole('button', { name: '注册并关联', exact: true }).click();
   await expect(page.getByRole('heading', { name: '你好，wechat_browser_new' })).toBeVisible();
   await page.goto(`${web}/dashboard/settings`);
@@ -4219,11 +4262,11 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await page
       .getByLabel('邮件验证码')
       .fill(await recoveryCode(page, 'recovery-browser@example.test'));
-    await page.getByLabel('新密码', { exact: true }).fill('Browser-recovered-2026!');
-    await page.getByLabel('确认新密码').fill('Different-password-2026!');
+    await page.getByLabel('新密码', { exact: true }).fill('Browser-2026!');
+    await page.getByLabel('确认新密码').fill('Different-2026!');
     await page.getByRole('button', { name: '重置密码', exact: true }).click();
     await expect(page.getByText('两次输入的密码不一致', { exact: true })).toBeVisible();
-    await page.getByLabel('确认新密码').fill('Browser-recovered-2026!');
+    await page.getByLabel('确认新密码').fill('Browser-2026!');
     for (const width of [360, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       await expect
@@ -4248,7 +4291,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await expect(
       page.getByText('用户名、邮箱或密码错误，或账号已停用', { exact: true }),
     ).toBeVisible();
-    await page.getByLabel('密码', { exact: true }).fill('Browser-recovered-2026!');
+    await page.getByLabel('密码', { exact: true }).fill('Browser-2026!');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '你好，recovery_browser' })).toBeVisible();
@@ -4258,8 +4301,8 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await page.getByLabel('已验证邮箱').fill('admin@example.test');
     await page.getByRole('button', { name: '发送重置验证码' }).click();
     await page.getByLabel('邮件验证码').fill(await recoveryCode(page, 'admin@example.test'));
-    await page.getByLabel('新密码', { exact: true }).fill('Admin-recovered-2026!');
-    await page.getByLabel('确认新密码').fill('Admin-recovered-2026!');
+    await page.getByLabel('新密码', { exact: true }).fill('Admin-2026!');
+    await page.getByLabel('确认新密码').fill('Admin-2026!');
     for (const width of [360, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       await expect
@@ -4279,7 +4322,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await expect(page.getByRole('heading', { name: '密码已重置' })).toBeVisible();
     await page.getByRole('button', { name: '返回登录' }).click();
     await page.getByLabel('用户名或邮箱').fill('platform_admin');
-    await page.getByLabel('密码', { exact: true }).fill('Admin-recovered-2026!');
+    await page.getByLabel('密码', { exact: true }).fill('Admin-2026!');
     await page.getByRole('button', { name: '登录后台' }).click();
     await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
 // 仅在临时 CI/集成测试数据库中显式运行，不随部署脚本自动创建账号。
-const password = randomBytes(24).toString('hex');
+const password = `A1${randomBytes(10).toString('base64url')}`;
 const webBase = process.env.SMOKE_WEB_URL ?? 'http://web:3000';
 const adminBase = process.env.SMOKE_ADMIN_URL ?? 'http://admin:8080';
 function client(base, origin = process.env.WEB_ORIGIN) {
@@ -59,7 +59,7 @@ assert.equal((await first('/admin/channels')).status, 403);
 const channel = await administrator('/admin/channels', 'POST', {
   name: 'CI channel',
   baseUrl: 'https://api.example.com',
-  apiKey: password,
+  apiKey: randomBytes(24).toString('hex'),
   enabled: true,
 });
 assert.equal(channel.status, 201);

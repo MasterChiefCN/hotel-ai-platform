@@ -4,6 +4,8 @@ type TestAgent = ReturnType<typeof request.agent>;
 import { fixturePassword, testApplication } from '../support/application';
 import { mailTemplateOptions } from '../../packages/contracts/src/mail';
 
+const changedPassword = 'Changed-2026!';
+
 describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + SMTP）', () => {
   let fixture: Awaited<ReturnType<typeof testApplication>>;
   let owner: TestAgent;
@@ -99,7 +101,9 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       'post',
       409,
     );
-    await post(agent(), '/auth/register', { username: 'weak', password: 'short' }, 'post', 400);
+    for (const password of ['Abc1234', 'Abcdefghijk12345!', 'OnlyLetters', '12345678']) {
+      await post(agent(), '/auth/register', { username: 'weak', password }, 'post', 400);
+    }
     await post(
       agent(),
       '/auth/register',
@@ -409,7 +413,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await post(
       member,
       '/auth/password',
-      { currentPassword: fixturePassword, newPassword: 'changed-secure-password-2026' },
+      { currentPassword: fixturePassword, newPassword: changedPassword },
       'post',
       200,
     );
@@ -435,7 +439,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await post(
       member,
       '/auth/login',
-      { identifier: 'member_one', password: 'changed-secure-password-2026' },
+      { identifier: 'member_one', password: changedPassword },
       'post',
       401,
     );

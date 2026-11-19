@@ -1,3 +1,18 @@
+export const usernameHint = '3–32 位，英文字母开头，可含数字、下划线，不区分大小写。';
+
+export const newPasswordMinLength = 8;
+const newPasswordMaxLength = 16;
+export const newPasswordHint = `密码须为 ${newPasswordMinLength}–${newPasswordMaxLength} 位，且至少包含一个英文字母和一个数字。`;
+export const newPasswordInputProps = {
+  pattern: String.raw`(?=[^\r\n]*[A-Za-z])(?=[^\r\n]*[0-9])[^\r\n]{${newPasswordMinLength},${newPasswordMaxLength}}`,
+  title: newPasswordHint,
+};
+const newPasswordPattern = new RegExp(`^(?:${newPasswordInputProps.pattern})$`, 'u');
+
+export function isValidNewPassword(password: string): boolean {
+  return newPasswordPattern.test(password);
+}
+
 export interface UserView {
   id: string;
   username: string;

@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
+import { isValidNewPassword, newPasswordHint } from '../../../../packages/contracts/src/identity';
 
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const usernameSchema = z
@@ -7,7 +8,7 @@ export const usernameSchema = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z][a-z0-9_]{2,31}$/, '用户名须为 3–32 位，以英文字母开头，仅含字母、数字和下划线');
-export const passwordSchema = z.string().min(12, '密码至少 12 位').max(128, '密码最多 128 位');
+export const passwordSchema = z.string().refine(isValidNewPassword, newPasswordHint);
 export const uuidSchema = z.uuid();
 export const userSelect = {
   id: true,

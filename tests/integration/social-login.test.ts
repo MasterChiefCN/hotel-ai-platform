@@ -161,6 +161,17 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     await enable();
     const original = await register();
     await write(original.client, '/auth/logout', {}, 200);
+    const legacyPassword = 'original-long-password';
+    await f.database.user.update({
+      where: { id: original.user.id },
+      data: { passwordHash: await hashPassword(legacyPassword) },
+    });
+    await write(
+      agent(),
+      '/auth/login',
+      { identifier: original.user.username, password: legacyPassword },
+      200,
+    );
     const browser = agent(),
       before = await f.database.user.count();
     const { response, openid, qr } = await identify(browser);
@@ -178,7 +189,7 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     );
     const linked = await write(browser, '/auth/wechat/link', {
       identifier: original.user.username,
-      password: fixturePassword,
+      password: legacyPassword,
     });
     expect(linked.body.user.id).toBe(original.user.id);
     const relation = await f.database.externalIdentity.findUniqueOrThrow({
@@ -289,10 +300,16 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
       { username: 'wechat_new', password: fixturePassword, platformRole: 'ADMIN' },
       400,
     );
+    await write(
+      browser,
+      '/auth/wechat/register',
+      { username: 'wechat_new', password: 'OnlyLetters' },
+      400,
+    );
     const result = (
       await write(browser, '/auth/wechat/register', {
         username: 'WECHAT_NEW',
-        password: fixturePassword,
+        password: 'Abc1234!',
       })
     ).body.user;
     expect(result).toMatchObject({ username: 'wechat_new', platformRole: 'USER', email: null });

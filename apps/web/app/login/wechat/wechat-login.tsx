@@ -7,9 +7,12 @@ import type {
   WechatQr,
   WechatResult,
 } from '../../../../../packages/contracts/src/social-login';
-import type {
-  UserView,
-  VerificationChallenge,
+import {
+  newPasswordHint,
+  newPasswordInputProps,
+  usernameHint,
+  type UserView,
+  type VerificationChallenge,
 } from '../../../../../packages/contracts/src/identity';
 import { ErrorNotice, Skeleton } from '../../ui';
 import WechatIcon from '../../wechat-icon';
@@ -272,25 +275,25 @@ export default function WechatLogin() {
                   autoComplete="username"
                   maxLength={mode === 'register' ? 32 : 254}
                   pattern={mode === 'register' ? '[a-zA-Z][a-zA-Z0-9_]{2,31}' : undefined}
+                  aria-describedby={mode === 'register' ? 'wechat-username-hint' : undefined}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />
               </label>
+              {mode === 'register' && <small id="wechat-username-hint">{usernameHint}</small>}
               <label>
                 密码
                 <input
                   required
                   type="password"
                   autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  minLength={mode === 'register' ? 12 : undefined}
-                  maxLength={128}
+                  {...(mode === 'register' ? newPasswordInputProps : { maxLength: 128 })}
+                  aria-describedby={mode === 'register' ? 'wechat-password-hint' : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </label>
-              {mode === 'register' && (
-                <small>用户名 3–32 位，以英文字母开头；密码至少 12 位。</small>
-              )}
+              {mode === 'register' && <small id="wechat-password-hint">{newPasswordHint}</small>}
               {mode === 'register' && flow?.emailRequired && (
                 <>
                   <label>

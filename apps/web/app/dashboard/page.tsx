@@ -7,6 +7,10 @@ import Usage from './usage';
 import AnnouncementPreview from './announcement-preview';
 export default function Dashboard() {
   const { user, summary, summaryError, refresh } = useDashboard();
+  const subscription = summary?.subscription;
+  const subscriptionHref = subscription ? '/dashboard/billing' : '/pricing';
+  const subscriptionAction = subscription ? '管理订阅' : '查看套餐';
+
   return (
     <section className="overview-page">
       <PageHeading title={`你好，${user.username}`} description="在这里查看你的订阅与积分用量。">
@@ -34,14 +38,22 @@ export default function Dashboard() {
               <strong>{number(summary.periodUsed)}</strong>
               <small>本期已结算的实际消费</small>
             </article>
-            <article className="stat-card">
-              <span>当前套餐</span>
-              <strong className="plan-stat">{summary.subscription?.planName ?? '尚未订阅'}</strong>
-              <small>
-                {summary.subscription
-                  ? `¥${yuan(summary.subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
-                  : '选择适合你的订阅套餐'}
-              </small>
+            <article className="stat-card current-plan-card" aria-labelledby="current-plan-label">
+              <div className="current-plan-details">
+                <span id="current-plan-label">当前套餐</span>
+                <strong>{subscription?.planName ?? '尚未订阅'}</strong>
+                <small>
+                  {subscription
+                    ? `¥${yuan(subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
+                    : '开通后获得 30 天积分额度'}
+                </small>
+              </div>
+              <Link
+                href={subscriptionHref}
+                className={`current-plan-action ${subscription ? 'text-link' : 'button'}`}
+              >
+                {subscriptionAction} <Icon name="arrow" size={15} />
+              </Link>
             </article>
           </div>
           <div className="overview-detail-grid">
@@ -76,15 +88,12 @@ export default function Dashboard() {
       <div className="subscription-strip">
         <Icon name="card" />
         <span>
-          {summary?.subscription
-            ? `当前订阅有效至 ${date(summary.subscription.paidThrough)}`
+          {subscription
+            ? `当前订阅有效至 ${date(subscription.paidThrough)}`
             : '从一个适合你的套餐，开始探索更多可能。'}
         </span>
-        <Link
-          href={summary?.subscription ? '/dashboard/billing' : '/pricing'}
-          className="text-link"
-        >
-          {summary?.subscription ? '管理订阅' : '查看套餐'} <Icon name="arrow" size={16} />
+        <Link href={subscriptionHref} className="text-link">
+          {subscriptionAction} <Icon name="arrow" size={16} />
         </Link>
       </div>
     </section>
