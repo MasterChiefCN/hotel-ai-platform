@@ -2636,13 +2636,8 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       await readApi(subscriber.request, web + '/api/v1/billing/summary')
     ).json();
     expect(balance.available).toBe('40.00');
-    await write(
-      subscriber,
-      web,
-      '/materials/' + work.revisions[0].generation.assets[0].id,
-      {},
-      'DELETE',
-    );
+    const materialPath = '/materials/' + work.revisions[0].generation.assets[0].id;
+    await write(subscriber, web, materialPath, {}, 'DELETE');
     await subscriber.goto(web + '/dashboard/visual-factory?creation=' + creationId);
     await subscriber.getByRole('button', { name: /^初版/ }).click();
     await expect(result.getByRole('heading', { name: '素材已删除或不可用' })).toBeVisible();
@@ -2675,6 +2670,13 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
         animations: 'disabled',
       });
     }
+    // 先等上一张素材完成异步清理，再记录删除创作前的容量。
+    await expect
+      .poll(async () => {
+        const response = await readApi(subscriber.request, web + '/api/v1' + materialPath);
+        return (await response.json()).state;
+      })
+      .toBe('DELETED');
     const materialsBefore = await (
       await readApi(subscriber.request, web + '/api/v1/materials/summary')
     ).json();

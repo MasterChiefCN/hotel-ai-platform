@@ -220,15 +220,32 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await skillsMobile.getByRole('checkbox', { name: '庭院文案润色' }).uncheck();
     await expect(user.getByRole('button', { name: /技能 · 已启用 0 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
+    await expect(skillsMobile).toBeHidden();
     const skillRow = manager.getByRole('row').filter({ hasText: 'browser-garden' });
     await skillRow.getByRole('button', { name: '永久删除', exact: true }).click();
     await expect(manager.getByText('已永久删除「庭院推广技能」')).toBeVisible();
     await expect(skillRow).toHaveCount(0);
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
+    await expect(user).toHaveURL('http://127.0.0.1:3000/dashboard/agent');
+    const composer = user.getByLabel('创作需求', { exact: true });
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('');
     await sendRpc('clarify');
-    await user.getByLabel('创作需求', { exact: true }).fill('帮我制定小红书亲子房推广方案');
-    await user.getByRole('button', { name: '开始创作', exact: true }).click();
+    const prompt = '帮我制定小红书亲子房推广方案';
+    await composer.fill(prompt);
+    await expect(composer).toHaveValue(prompt);
+    const start = user.getByRole('button', { name: '开始创作', exact: true });
+    await expect(start).toBeEnabled();
+    const [created] = await Promise.all([
+      user.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/v1/agent/tasks') && response.request().method() === 'POST',
+      ),
+      start.click(),
+    ]);
+    expect(created.status(), await created.text()).toBe(201);
+    expect(created.request().postDataJSON()).toMatchObject({ message: prompt, skillIds: [] });
     const clarify = user.getByRole('region', { name: '快捷补充前提', exact: true });
     await expect(clarify).toBeVisible();
     await expect(user.locator('.agent-task-status')).toHaveAttribute(
@@ -237,8 +254,8 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     );
     await expect(feedback).toHaveCount(0);
     await clarify.getByRole('button', { name: '一键填入回复模板', exact: true }).click();
-    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(/1\. 含早餐：/);
-    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(/2\. 有效期与限制：/);
+    await expect(composer).toHaveValue(/1\. 含早餐：/);
+    await expect(composer).toHaveValue(/2\. 有效期与限制：/);
     await user.goto('http://127.0.0.1:3000/dashboard/materials');
     await user.locator('input[type=file]').setInputFiles({
       name: 'garden.png',

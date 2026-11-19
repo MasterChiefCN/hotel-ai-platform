@@ -88,7 +88,7 @@ jobs:
           PLAYWRIGHT_USE_BUILT_WEB: '1'
         run: pnpm test:e2e
       - name: Upload browser failure artifacts
-        if: failure()
+        if: ${{ failure() || (!cancelled() && hashFiles('test-results/**/trace.zip') != '') }}
         uses: actions/upload-artifact@v4
         with:
           name: browser-failure-artifacts

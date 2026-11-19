@@ -5,7 +5,7 @@ const useBuiltWeb = process.env.PLAYWRIGHT_USE_BUILT_WEB === '1';
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
-  workers: 1,
+  workers: process.env.CI ? 2 : 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
