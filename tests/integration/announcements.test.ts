@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
+import COS from 'cos-nodejs-sdk-v5';
 import request from 'supertest';
 import { fixturePassword, testApplication } from '../support/application';
 import { fixturePng } from '../support/upstream';
@@ -636,6 +638,115 @@ describe('系统公告（真实数据库与身份保护）', () => {
           data: { title: '约束验证', content: '正文', ...invalid },
         }),
       ).rejects.toThrow();
+    }
+  });
+
+  it('启用 COS 后可上传、按公告权限读取、生成公开 CDN 链接及清理正文图片', async () => {
+    const storageSettings = await fixture.database.storageSettings.findUniqueOrThrow({
+      where: { id: 'default' },
+    });
+    const objects = new Map<string, Buffer>();
+    const response = { statusCode: 200, headers: {}, ETag: 'test-etag' };
+    const acl = vi.spyOn(COS.prototype, 'getBucketAcl').mockResolvedValue({
+      ACL: 'private',
+      GrantRead: '',
+      GrantWrite: '',
+      GrantReadAcp: '',
+      GrantWriteAcp: '',
+      GrantFullControl: '',
+      Owner: { ID: 'test-owner' },
+      Grants: [],
+    });
+    const put = vi.spyOn(COS.prototype, 'putObject').mockImplementation(async ({ Key, Body }) => {
+      if (!Buffer.isBuffer(Body)) throw new Error('Expected image or probe bytes');
+      objects.set(Key, Buffer.from(Body));
+      return { ...response, Location: `cos.example.com/${Key}` };
+    });
+    const get = vi.spyOn(COS.prototype, 'getObject').mockImplementation(async ({ Key, Output }) => {
+      const bytes = objects.get(Key);
+      if (!bytes) throw new Error('COS object not found');
+      if (Output instanceof Writable) Output.end(bytes);
+      return { ...response, Body: bytes };
+    });
+    const remove = vi.spyOn(COS.prototype, 'deleteObject').mockImplementation(async ({ Key }) => {
+      objects.delete(Key);
+      return { statusCode: 204, headers: {} };
+    });
+    async function storageChange(path: string, change: object = {}) {
+      const { revision } = (await admin.get('/api/v1/admin/storage').expect(200)).body;
+      return write(admin, 'post', path, { revision, ...change });
+    }
+
+    try {
+      await storageChange('/admin/storage', {
+        enabled: false,
+        configuration: {
+          bucket: 'announcement-assets-1250000000',
+          region: 'ap-guangzhou',
+          endpoint: 'https://cos.example.com',
+          cdnDomain: 'https://cdn.example.com',
+          prefix: 'test-platform',
+          signedUrlTtlSeconds: 300,
+        },
+        credentials: { secretId: 'fake-id', secretKey: 'fake-secret' },
+      });
+      await storageChange('/admin/storage/test');
+      await storageChange('/admin/storage', { enabled: true });
+
+      const assetId = (await upload()).body.id as string;
+      const asset = await fixture.database.announcementAsset.findUniqueOrThrow({
+        where: { id: assetId },
+      });
+      expect(asset).toMatchObject({ storageDriver: 'cos', state: 'READY' });
+      expect(asset.objectKey).toMatch(/^test-platform\/announcements\/[0-9a-f-]+\.png$/);
+      expect(asset.objectKey).not.toContain(assetId);
+      expect(put).toHaveBeenCalledWith(
+        expect.objectContaining({ Key: asset.objectKey, Domain: 'cos.example.com' }),
+      );
+      await expect(
+        (await fixture.storage.forAsset(asset)).signedDownloadUrl(asset.objectKey),
+      ).resolves.toBe(`https://cdn.example.com/${asset.objectKey}`);
+      const preview = await admin.get(`/api/v1/admin/announcements/assets/${assetId}`).expect(200);
+      expect(preview.body).toEqual(objects.get(asset.objectKey));
+
+      const created = (
+        await write(admin, 'post', '/admin/announcements', {
+          ...body,
+          published: false,
+          body: [{ type: 'image', assetId, caption: '' }],
+        })
+      ).body;
+      const path = `/api/v1/announcements/${created.id}/images/${assetId}`;
+      await user.get(path).expect(404);
+      await write(admin, 'patch', `/admin/announcements/${created.id}`, { published: true });
+      const image = await user.get(path).expect(200).expect('Cache-Control', 'private, no-store');
+      expect(image.body).toEqual(preview.body);
+      expect(get).toHaveBeenCalledWith(
+        expect.objectContaining({ Key: asset.objectKey, Domain: 'cos.example.com' }),
+      );
+      await write(admin, 'delete', `/admin/announcements/${created.id}`);
+      await user.get(path).expect(404);
+      await fixture.database.announcementAsset.update({
+        where: { id: assetId },
+        data: { createdAt: new Date(Date.now() - 2 * 86400000) },
+      });
+      await upload();
+      expect(objects.has(asset.objectKey)).toBe(false);
+      expect(remove).toHaveBeenCalledWith(
+        expect.objectContaining({ Key: asset.objectKey, Domain: 'cos.example.com' }),
+      );
+      expect(await fixture.database.announcementAsset.findUnique({ where: { id: assetId } })).toBe(
+        null,
+      );
+    } finally {
+      acl.mockRestore();
+      put.mockRestore();
+      get.mockRestore();
+      remove.mockRestore();
+      await fixture.database.storageSettings.update({
+        where: { id: 'default' },
+        data: storageSettings,
+      });
     }
   });
 });

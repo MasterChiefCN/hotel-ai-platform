@@ -22,6 +22,10 @@
 
 图片复用后台当前启用的存储：默认本地持久化，启用腾讯云COS后写入COS。文件保存实际后端、桶、地域及位置，切换配置不移动旧图。图片为独立平台资产，不进入个人素材库或个人容量，不产生AI调用或积分费用。
 
+公告图片的 COS 对象键位于 `<对象前缀>/announcements/`，文件名使用独立于图片 ID 的随机值。若 CAM 权限按路径限制，凭据需要对该目录具有 `PutObject`、`GetObject` 和 `DeleteObject` 权限。后台连接测试使用 `<对象前缀>/users/` 下的临时文件。
+
+配置公开 CDN 后，公告图片可通过 CDN 域名及对象键公开访问。公告撤下后 API 会停止返回图片，已知的公开 CDN 链接仍按源文件状态和 CDN 缓存规则提供访问。
+
 - `POST /admin/announcements/assets`：ADMIN专用受限multipart，保留Origin/CSRF、解码前限流及存储前后的当前会话复核。
 - `GET /admin/announcements/assets/:assetId`：ADMIN编辑预览。
 - `GET /announcements/:id/images/:assetId`：登录用户读取；读文件前后检查SYSTEM或OTA文章发布状态、`[startsAt,endsAt)`窗口、图片就绪状态及文章引用。通过API返回文件，响应`private, no-store`，不暴露存储URL。

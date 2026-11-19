@@ -347,7 +347,9 @@ export class AnnouncementsService {
     const image = await prepareUpload(bytes);
     const location = await this.infra.storage.forWrite();
     const id = randomUUID();
-    const objectKey = location.prefix + '/announcements/' + id + '.' + image.extension;
+    // 公告 API 会返回图片 ID，COS 对象键使用独立随机值。
+    const objectId = location.driver === 'cos' ? randomUUID() : id;
+    const objectKey = `${location.prefix}/announcements/${objectId}.${image.extension}`;
     await this.infra.database.$transaction(async (tx) => {
       await this.generation.engine.authorize(tx, actorId, sessionId, true);
       await tx.announcementAsset.create({

@@ -89,7 +89,9 @@ export class CosObjectStore implements ObjectStore {
   }
   private location(key: string) {
     assertObjectKey(key);
-    if (!key.startsWith(`${this.config.prefix}/users/`))
+    const [prefix, directory, name] = key.split('/');
+    const allowed = directory === 'users' || directory === 'announcements';
+    if (prefix !== this.config.prefix || !name || !allowed)
       throw new Error('对象键不属于当前应用前缀');
     return {
       Bucket: this.config.bucket,
@@ -123,6 +125,7 @@ export class CosObjectStore implements ObjectStore {
     await this.client.deleteObject(this.location(key));
   }
   async get(key: string, maximum: number) {
+    const location = this.location(key);
     let size = 0;
     const chunks: Buffer[] = [];
     const output = new Writable({
@@ -139,10 +142,7 @@ export class CosObjectStore implements ObjectStore {
       output.once('finish', resolve);
       output.once('error', reject);
     });
-    await Promise.all([
-      this.client.getObject({ ...this.location(key), Output: output }),
-      completed,
-    ]);
+    await Promise.all([this.client.getObject({ ...location, Output: output }), completed]);
     return Buffer.concat(chunks);
   }
   async testConnection(userId: string) {
