@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { storageSize, type MaterialView } from '../../../../../packages/contracts/src/materials';
 import Modal from '../../modal';
-import { BrandMark } from '../../ui';
+import { BrandMark, Icon } from '../../ui';
 
 export function BatchDock({
   selectedItems,
@@ -34,7 +34,9 @@ export function BatchDock({
   return (
     <div className="mat-batch-dock" role="region" aria-label="批量操作栏">
       <div className="mat-dock-count">
-        <span className="mat-dock-badge">{selectedItems.length}</span>
+        <span className={'mat-dock-badge' + (selectedItems.length > 0 ? ' is-active' : '')}>
+          {selectedItems.length}
+        </span>
         <span>已选 {selectedItems.length} 张</span>
       </div>
       <span className="mat-dock-divider" aria-hidden="true" />
@@ -71,12 +73,12 @@ export function BatchDock({
       </button>
       <button
         type="button"
-        className="mat-dock-link"
+        className="mat-dock-close"
         aria-label="退出批量选择"
         disabled={busy}
         onClick={onClose}
       >
-        ✕
+        <Icon name="close" size={16} />
       </button>
     </div>
   );

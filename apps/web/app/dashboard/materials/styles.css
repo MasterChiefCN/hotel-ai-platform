@@ -1349,14 +1349,17 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px 14px;
+  gap: 8px 12px;
   max-width: calc(100vw - 24px);
-  padding: 10px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
-  background: var(--ink);
-  color: #fff;
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.24);
+  padding: 9px 14px;
+  border: 1px solid #d6d6d0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  box-shadow:
+    0 10px 30px rgba(23, 23, 23, 0.08),
+    0 2px 8px rgba(23, 23, 23, 0.04);
 }
 
 .mat-dock-count {
@@ -1364,6 +1367,8 @@
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
   white-space: nowrap;
 }
 
@@ -1374,43 +1379,68 @@
   min-width: 24px;
   height: 24px;
   padding: 0 7px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--soft);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
+.mat-dock-badge.is-active {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: var(--accent);
+}
+
 .mat-dock-divider {
   width: 1px;
   height: 16px;
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--line);
 }
 
 .mat-page button.mat-dock-link {
-  min-height: 32px;
-  padding: 4px 6px;
+  min-height: 34px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.85);
+  color: #52524e;
   font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 .mat-page button.mat-dock-link:not(:disabled):hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.mat-page button.mat-dock-close {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.mat-page button.mat-dock-close:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
 }
 
 .mat-page a.mat-dock-btn {
   display: inline-flex;
   align-items: center;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 0 13px;
+  border: 1px solid var(--ink);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--ink);
   color: #fff;
   font-size: 13px;
   font-weight: 500;
@@ -1418,23 +1448,33 @@
 }
 
 .mat-page a.mat-dock-btn:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: #343434;
+  border-color: #343434;
 }
 
 .mat-page button.mat-dock-danger {
   min-height: 34px;
-  padding: 0 14px;
-  border: 0;
+  padding: 0 13px;
+  border: 1px solid var(--mat-danger-line);
   border-radius: 8px;
-  background: #dc2626;
-  color: #fff;
+  background: var(--mat-danger-bg);
+  color: var(--mat-danger);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .mat-page button.mat-dock-danger:not(:disabled):hover {
-  background: #b91c1c;
+  background: #fee4e2;
+  border-color: #f97066;
+  color: #912018;
+}
+
+.mat-page button.mat-dock-danger:disabled {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 0.7;
 }
 
 /* Non-shifting Toast */
@@ -1653,23 +1693,51 @@
   gap: 16px;
 }
 
-.mat-lb-name-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.mat-lb-field-label {
+  display: block;
   font-size: 12px;
   color: var(--muted);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.mat-lb-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .mat-lb-title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.45;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+.mat-lightbox-modal button.mat-lb-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: #52524e;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.mat-lightbox-modal button.mat-lb-rename-btn:not(:disabled):hover {
+  background: var(--soft);
+  border-color: #c7c7c0;
+  color: var(--ink);
 }
 
 .mat-lb-rename-form {
@@ -1688,9 +1756,9 @@
   gap: 8px;
 }
 
-.mat-lb-rename-actions button {
+.mat-lightbox-modal .mat-lb-rename-actions button {
   min-height: 34px;
-  padding: 4px 12px;
+  padding: 5px 12px;
   font-size: 13px;
 }
 
@@ -2059,8 +2127,20 @@
   }
   .mat-batch-dock {
     width: calc(100vw - 16px);
-    padding: 10px 12px;
-    gap: 8px 10px;
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+  .mat-dock-divider {
+    display: none;
+  }
+  .mat-page button.mat-dock-link,
+  .mat-page a.mat-dock-btn,
+  .mat-page button.mat-dock-danger {
+    min-height: 40px;
+  }
+  .mat-page button.mat-dock-close {
+    width: 40px;
+    min-height: 40px;
   }
   .mat-pagination {
     margin-bottom: 84px;
@@ -2075,10 +2155,15 @@
   .mat-page button.mat-capacity-btn,
   .mat-page select.mat-select,
   .mat-page button.mat-batch-btn,
-  .mat-page button.mat-page-btn {
+  .mat-page button.mat-page-btn,
+  .mat-page button.mat-dock-link,
+  .mat-page a.mat-dock-btn,
+  .mat-page button.mat-dock-danger,
+  .mat-lightbox-modal button.mat-lb-rename-btn {
     min-height: 44px;
   }
-  .mat-page button.mat-refresh-btn {
+  .mat-page button.mat-refresh-btn,
+  .mat-page button.mat-dock-close {
     width: 44px;
     height: 44px;
     min-height: 44px;

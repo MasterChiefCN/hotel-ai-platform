@@ -229,24 +229,23 @@ export default function LightboxModal({
 
         <div className="mat-lb-insp-body">
           <div>
-            <div className="mat-lb-name-row">
-              <span>素材名称</span>
-              {!editing && (
+            <span className="mat-lb-field-label">素材名称</span>
+            {!editing ? (
+              <div className="mat-lb-title-row">
+                <h2 className="mat-lb-title">{material.name}</h2>
                 <button
                   type="button"
-                  className="text-link"
+                  className="mat-lb-rename-btn"
                   onClick={() => {
                     setDraftName(material.name);
                     setRenameError('');
                     setEditing(true);
                   }}
                 >
-                  重命名
+                  <Icon name="edit" size={13} />
+                  <span>重命名</span>
                 </button>
-              )}
-            </div>
-            {!editing ? (
-              <h2 className="mat-lb-title">{material.name}</h2>
+              </div>
             ) : (
               <form className="mat-lb-rename-form" onSubmit={(e) => void submitRename(e)}>
                 <input
