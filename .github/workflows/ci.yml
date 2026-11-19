@@ -120,13 +120,9 @@ jobs:
           retention-days: 7
 
   containers:
-    name: Compose verification and GHCR
-    needs: [verify, browser]
+    name: Compose verification
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -134,7 +130,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Set image names and immutable tag
+      - &set-image-tags
+        name: Set image names and immutable tag
         shell: bash
         run: |
           echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -221,32 +218,30 @@ jobs:
         env:
           DEPLOY_TEST_ROOT: ${{ runner.temp }}/hotel-ai-installer-test
         run: bash tests/deploy/lifecycle.sh
-      - name: Upload standalone deployment script
-        uses: actions/upload-artifact@v7
-        with:
-          name: hotel-ai-deploy-script
-          path: deploy.sh
-          retention-days: 30
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push verified images to GHCR
+      - name: Archive verified images
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
-          for target in server web admin; do
-            docker push "${IMAGE_PREFIX}-${target}:${IMAGE_TAG}"
-          done
-          for target in server web admin; do
-            docker tag "${IMAGE_PREFIX}-${target}:${IMAGE_TAG}" "${IMAGE_PREFIX}-${target}:latest"
-            docker push "${IMAGE_PREFIX}-${target}:latest"
-            echo "- \`${IMAGE_PREFIX}-${target}:${IMAGE_TAG}\` / \`latest\`" >> "$GITHUB_STEP_SUMMARY"
-          done
+          archive_dir="$RUNNER_TEMP/verified-images"
+          mkdir -p "$archive_dir"
+          images=(
+            "${IMAGE_PREFIX}-server:${IMAGE_TAG}"
+            "${IMAGE_PREFIX}-web:${IMAGE_TAG}"
+            "${IMAGE_PREFIX}-admin:${IMAGE_TAG}"
+          )
+          docker image inspect --format '{{.Id}}' "${images[@]}" > "$archive_dir/image-ids.txt"
+          docker image save "${images[@]}" | gzip -1 > "$archive_dir/images.tar.gz"
+      - name: Upload verified images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-images-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-images/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
       - name: Save Compose logs on failure
         if: failure()
         run: |
@@ -273,3 +268,67 @@ jobs:
           if [ -f "$RUNNER_TEMP/hotel-ai-installer-test/install/compose.yaml" ]; then
             docker compose --env-file "$RUNNER_TEMP/hotel-ai-installer-test/install/.env" -p hotel-ai-installer -f "$RUNNER_TEMP/hotel-ai-installer-test/install/compose.yaml" down --remove-orphans
           fi
+
+  publish:
+    name: Publish verified artifacts
+    needs: [verify, browser, containers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Upload standalone deployment script
+        uses: actions/upload-artifact@v7
+        with:
+          name: hotel-ai-deploy-script
+          path: deploy.sh
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+      - *set-image-tags
+      - name: Download verified images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/download-artifact@v8
+        with:
+          name: verified-images-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-images/
+      - name: Load and validate verified images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive_dir="$RUNNER_TEMP/verified-images"
+          docker image load --input "$archive_dir/images.tar.gz"
+          for target in server web admin; do
+            image="${IMAGE_PREFIX}-${target}:${IMAGE_TAG}"
+            revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
+            if [[ "$revision" != "$GITHUB_SHA" ]]; then
+              echo "::error::Image $image does not match commit $GITHUB_SHA" >&2
+              exit 1
+            fi
+            docker image inspect --format '{{.Id}}' "$image"
+          done > "$RUNNER_TEMP/loaded-image-ids.txt"
+          diff -u "$archive_dir/image-ids.txt" "$RUNNER_TEMP/loaded-image-ids.txt"
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push verified images to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in server web admin; do
+            docker push "${IMAGE_PREFIX}-${target}:${IMAGE_TAG}"
+          done
+          for target in server web admin; do
+            docker tag "${IMAGE_PREFIX}-${target}:${IMAGE_TAG}" "${IMAGE_PREFIX}-${target}:latest"
+            docker push "${IMAGE_PREFIX}-${target}:latest"
+            echo "- \`${IMAGE_PREFIX}-${target}:${IMAGE_TAG}\` / \`latest\`" >> "$GITHUB_STEP_SUMMARY"
+          done

@@ -1,11 +1,12 @@
 # CI 自动检查流程
 
-工作流源文件为 `.github/workflows/ci.yml`。push、pull_request 或手动触发后，`verify` 和 `browser` 在独立的 Ubuntu runner 上并行执行。两项都通过后才启动 `containers`。main 通过 Compose 与安装器验证后发布 GHCR 镜像，部署仍由运维执行。
+工作流源文件为 `.github/workflows/ci.yml`。push、pull_request 或手动触发后，`verify`、`browser` 和 `containers` 在独立的 Ubuntu runner 上并行执行。三个作业都通过后才启动 `publish`。main 由此发布 GHCR 镜像，部署在服务器上单独执行。
 
 ## 并行验证
 
 - `verify` 检查格式、Bash/ShellCheck、Prisma schema、ESLint 和 TypeScript，并运行单元、API 和 PostgreSQL / Redis 集成测试。
 - `browser` 使用自己的临时 PostgreSQL，编译全部应用，执行正式迁移和两次 seed，再运行 Playwright 浏览器测试。Chromium 和浏览器失败产物由此作业管理。
+- `containers` 构建三个镜像，执行完整 Compose 启动、冒烟和安装器生命周期验证。
 
 Playwright 在 CI 中使用 2 个 worker 按测试文件并行。`identity.spec.ts` 的用例依次创建账号、配置渠道并复用订阅等状态，因此在同一个 worker 中按顺序执行。普通本地运行默认使用 1 个 worker。
 
@@ -94,7 +95,7 @@ OTA信息发布按钮以固定可访问名称和`aria-busy`分别表达操作与
 
 ## containers 与 GHCR
 
-`verify` 和 `browser` 均成功后，`containers` 构建并加载 server、web、admin 三个 linux/amd64 镜像，标注完整提交 revision，使用 Buildx 缓存。
+`containers` 构建并加载 server、web、admin 三个 linux/amd64 镜像，标注完整提交 revision，使用 Buildx 缓存。
 
 - 启动前单独拉取 Compose 中的 PostgreSQL/Redis 镜像，仅拉取缺失镜像；失败最多尝试 4 次，间隔 5/10/15 秒，四次失败仍中止作业。之后以 `--pull never` 启动已构建/已拉取的本地镜像，不重复执行启动或迁移。参数见 [Compose pull](https://docs.docker.com/reference/cli/docker/compose/pull/) 与 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/)。
 - 启动全部 Compose 服务，等待 PostgreSQL/Redis、迁移成功和应用健康；编译后的 seed 执行两次。
@@ -102,7 +103,8 @@ OTA信息发布按钮以固定可访问名称和`aria-busy`分别表达操作与
 - `smoke-identity.mjs` 只在临时 Compose 数据库中创建测试管理员和两个普通用户，通过编译后的 API 与两个真实前端代理验证账号权限、渠道目录、月度套餐申请/人工收款幂等/余额流水、Native 已实现但未启用时拒绝支付及跨用户积分隔离。不调用外部模型或支付；部署脚本不会自动创建测试账号。
 - `tests/integration/compose-smoke.test.ts` 在独立测试 API/数据库上直接运行同一脚本，通过 `SMOKE_WEB_URL`、`SMOKE_ADMIN_URL` 覆盖目标地址；Compose 默认地址不变。此回归验证 HTTP/API 契约，真实容器、编译产物和两个前端代理仍由 containers 作业覆盖。
 - 停止源码栈，从只有 deploy.sh 的空目录运行真实部署生命周期：初始部署、重复部署、停止/重启、配置/凭据/数据持久化、版本一致性、备份和实际恢复、迁移失败/恢复、默认无 COS 启动、文件卷持久化/归档恢复、端口冲突，以及配置外部域名/IP 后通过真实前端代理校验来源与 Cookie。
-- 全通过才上传部署脚本 artifact，并以 GITHUB_TOKEN 发布 main 的 sha-完整提交 与 latest 标签。PR/其他分支只构建验证，不推送镜像。没有服务器自动更新。
+- main 的 Compose 冒烟与安装器验证通过后，将同一批镜像和各自的镜像 ID 写入本次运行的 `verified-images-<提交>` artifact，保留 7 天。
+- `publish` 等待 `verify`、`browser` 和 `containers` 都成功后上传部署脚本。main 下载并校验镜像 artifact，在 Docker 导入后核对镜像 ID 与提交 revision，再用 GITHUB_TOKEN 发布 `sha-<完整提交>` 与 `latest` 标签。GHCR 写权限由 `publish` 作业持有。
 
 失败上传容器日志与部署测试输出，保留 7 天；不上传配置/数据库备份。最后始终清理容器。完整运行方式见 docs/DOCKER.md 和 docs/DEPLOY.md。
 
