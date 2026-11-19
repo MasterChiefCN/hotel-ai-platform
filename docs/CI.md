@@ -1,8 +1,11 @@
 # CI 自动检查流程
 
-工作流源文件：`.github/workflows/ci.yml`。每次 push、pull_request 或手动触发。先运行 Ubuntu verify，成功后运行 containers；任一步失败即停止发布。main 成功后发布 GHCR 镜像，不自动部署服务器。
+工作流源文件为 `.github/workflows/ci.yml`。push、pull_request 或手动触发后，`verify` 和 `browser` 在独立的 Ubuntu runner 上并行执行。两项都通过后才启动 `containers`。main 通过 Compose 与安装器验证后发布 GHCR 镜像，部署仍由运维执行。
 
-## verify
+## 并行验证
+
+- `verify` 检查格式、Bash/ShellCheck、Prisma schema、ESLint 和 TypeScript，并运行单元、API 和 PostgreSQL / Redis 集成测试。
+- `browser` 使用自己的临时 PostgreSQL，编译全部应用，执行正式迁移和两次 seed，再运行 Playwright 浏览器测试。Chromium 和浏览器失败产物由此作业管理。
 
 Playwright 在 CI 中使用 2 个 worker 按测试文件并行。`identity.spec.ts` 的用例依次创建账号、配置渠道并复用订阅等状态，因此在同一个 worker 中按顺序执行。普通本地运行默认使用 1 个 worker。
 
@@ -36,21 +39,26 @@ Playwright 在 CI 中使用 2 个 worker 按测试文件并行。`identity.spec.
 
 后台界面与用户端统一为暖白/炭黑风格；浏览器在 360/390/768/1440px 检查全部后台模块不产生页面横向溢出，并验证渠道详情、弹窗、支付对账真实汇总与手机布局。截图仅来自独立测试数据。
 
+`verify` 作业的步骤如下。
+
 1. 启动临时 PostgreSQL 17 和 Redis 7 服务，等待健康检查。
 2. 检出、安装 Node.js 24 / pnpm 11.25.0，以 frozen lockfile 安装依赖。
 3. 初始化测试配置与随机密钥，生成 Prisma Client；检查格式、Bash 语法和 ShellCheck。
 4. 校验 Prisma 模型、ESLint 和全部应用 TypeScript。
-5. `pnpm test`：118 项配置、存储、密码/加密、健康 API、30 天周期边界、微信 RSA/AES/账单、整数金额、品牌邮件模板、并发客户端、图片上传进度、CI 镜像拉取及部署备份测试。
-6. `pnpm test:integration`：269 项（本机无 TEST_REDIS_URL 与真实 TEST_DATABASE_URL 时 2 项跳过），执行二十九份迁移，验证 68 张表、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种注册模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、旧工作空间/酒店接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。新增九张参考图、文本看图免预算配置、固定图片单价、十种 1K 尺寸和默认 auto、无前置估算的一键生成、完成后并发实际扣费/零费率/余额不足扣完后正常完成及次月不追扣、旧价格排队任务与追加迁移回填测试。另直接执行 Compose 身份冒烟脚本验证 API 契约，避免仅在镜像构建后才发现请求字段过时。
-7. `pnpm build`：编译 API/Worker、Next.js 和 Vite 后台。
-8. 通过 Prisma 正式迁移入口应用两份基线与追加计费、存储、公告、生成、微信、密码恢复、COS 域名、参考图 SQL 到临时 public schema；连续两次 seed，验证幂等。
-9. 安装 Chromium，`pnpm test:e2e` 执行 21 项浏览器纵向流程：网页初始化与后台隔离、管理员权限/状态直接执行、公告发布与控制台展示、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水、文本/图片生成及私有下载、用户端官网/公开价格/手机导航与确认窗口、后台导航/模块地址/响应式与弹窗、本地/COS 自定义 Endpoint 配置测试开关、微信配置/手机二维码/代理原文回调开通/查单/异步对账、后台 SMTP 配置及邮件注册登录、两端邮箱找回/密码确认/新密码登录/旧设备失效及手机布局，以及参考图模型配置/每张图片单价/九张大于 64 KiB 图片上传/看图问答/图片编辑/素材库来源与有序选图、预览重命名、生成图复用、配额及批量删除。微信关联额外覆盖桌面实际宽度、SMTP 开启时仅凭平台密码直接关联，注册仍验证邮箱、密码及扫码登录均无需额外验证码。
+5. `pnpm test` 覆盖配置、存储、密码/加密、健康 API、30 天周期边界、微信 RSA/AES/账单、整数金额、品牌邮件模板、并发客户端、图片上传进度、CI 镜像拉取及部署备份测试。
+6. `pnpm test:integration` 应用数据库迁移，验证表结构、账本与余额约束、真实 Prisma/HTTP 注册登录、SMTP 投递、两种注册模式、密码恢复的限流/统一响应/一次性消费/密码及策略竞态、邮件租约/重试/密文清理、会话吊销、后台守卫、普通用户/管理员授权及撤销、公告发布与展示窗口、旧工作空间/酒店接口不可用和跨用户账本关联拒绝，以及微信 Native 配置、原文回调、查单/关单、开通幂等和日账单差异。新增九张参考图、文本看图免预算配置、固定图片单价、十种 1K 尺寸和默认 auto、无前置估算的一键生成、完成后并发实际扣费/零费率/余额不足扣完后正常完成及次月不追扣、旧价格排队任务与追加迁移回填测试。另直接执行 Compose 身份冒烟脚本验证 API 契约，避免仅在镜像构建后才发现请求字段过时。
 
-CI 共 408 项测试；本机无 Redis 与真实 PostgreSQL 时 2 项跳过。集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱、微信传输替身和两个前端，不需要真实外部服务或 Redis；独立 Redis/BullMQ 项由 TEST_REDIS_URL 启用，5000 个长标识批量导入项由真实 TEST_DATABASE_URL 启用。首次安装测试有依赖顺序，不在同一数据库上自动重试。
+`browser` 作业安装相同的工具链和依赖，使用其 runner 上的 PostgreSQL 服务。
+
+1. 生成 Prisma Client，运行 `pnpm build` 编译 API/Worker、Next.js 和 Vite 后台。
+2. 通过 Prisma 正式迁移入口应用全部已提交迁移到临时 public schema，连续两次 seed 验证幂等。
+3. 安装 Chromium，运行 `pnpm test:e2e`。浏览器流程覆盖网页初始化与后台隔离、管理员权限/状态直接执行、公告发布与控制台展示、渠道同步/模型配置/连接测试/路由/价格、设备会话退出、套餐上架/申请/收款/余额流水、文本/图片生成及私有下载、用户端官网/公开价格/手机导航与确认窗口、后台导航/模块地址/响应式与弹窗、本地/COS 自定义 Endpoint 配置测试开关、微信配置/手机二维码/代理原文回调开通/查单/异步对账、后台 SMTP 配置及邮件注册登录、两端邮箱找回/密码确认/新密码登录/旧设备失效及手机布局，以及参考图模型配置/每张图片单价/九张大于 64 KiB 图片上传/看图问答/图片编辑/素材库来源与有序选图、预览重命名、生成图复用、配额及批量删除。微信关联额外覆盖桌面实际宽度、SMTP 开启时仅凭平台密码直接关联，注册仍验证邮箱、密码及扫码登录均无需额外验证码。
+
+集成测试和浏览器测试各自使用随机独立 schema；结束只删除本次 schema。未配置 TEST_DATABASE_URL 时，本地使用 PGlite（身份测试通过 PGlite Socket 连接真实 Prisma）。浏览器测试启动独立 API、本机 SMTP 收件箱、微信传输替身和两个前端，不需要真实外部服务或 Redis；独立 Redis/BullMQ 项由 TEST_REDIS_URL 启用，5000 个长标识批量导入项由真实 TEST_DATABASE_URL 启用。首次安装测试有依赖顺序，不在同一数据库上自动重试。
 
 后台生成工作台移除后，原浏览器生成流程改为验证渠道与模型的超时核对页签：隔离测试上游省略用量，真实用户生成进入 UNKNOWN，再由管理员登记实际积分和依据，确认请求完成、待办移除、用户扣费及管理员余额不变。覆盖核对窗口的 360/390/768/1440px 布局、无重复密码，以及已删除测试生成 API 返回 404；不调用外部模型。
 
-浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。verify 最长 20 分钟。
+浏览器失败时上传 test-results 的截图/trace，保留 7 天，仅含临时账号和本地测试邮件；不上传 `.env` 或真实配置。`verify` 和 `browser` 各有 20 分钟的作业时限。
 
 浏览器切换账号或前后台入口前，统一等待登出 POST 成功和登录表单可见。公告流程会主动挂起一次真实登出请求，验证等待期间仍停留在原账号且退出按钮禁用，再释放请求继续导航，防止慢响应时请求被跳转中断。
 
@@ -86,7 +94,7 @@ OTA信息发布按钮以固定可访问名称和`aria-busy`分别表达操作与
 
 ## containers 与 GHCR
 
-verify 成功后构建并加载 server、web、admin 三个 linux/amd64 镜像，标注完整提交 revision，使用 Buildx 缓存。
+`verify` 和 `browser` 均成功后，`containers` 构建并加载 server、web、admin 三个 linux/amd64 镜像，标注完整提交 revision，使用 Buildx 缓存。
 
 - 启动前单独拉取 Compose 中的 PostgreSQL/Redis 镜像，仅拉取缺失镜像；失败最多尝试 4 次，间隔 5/10/15 秒，四次失败仍中止作业。之后以 `--pull never` 启动已构建/已拉取的本地镜像，不重复执行启动或迁移。参数见 [Compose pull](https://docs.docker.com/reference/cli/docker/compose/pull/) 与 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/)。
 - 启动全部 Compose 服务，等待 PostgreSQL/Redis、迁移成功和应用健康；编译后的 seed 执行两次。

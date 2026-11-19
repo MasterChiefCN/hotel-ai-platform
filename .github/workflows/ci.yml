@@ -18,7 +18,7 @@ jobs:
           --health-interval 3s
           --health-timeout 3s
           --health-retries 20
-      postgres:
+      postgres: &test-postgres
         image: postgres:17.6-alpine
         env:
           POSTGRES_DB: hotel_ai_test
@@ -31,26 +31,31 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql://hotel:test_only@localhost:5432/hotel_ai_test
-      TEST_DATABASE_URL: postgresql://hotel:test_only@localhost:5432/hotel_ai_test
+      DATABASE_URL: &test-database-url postgresql://hotel:test_only@localhost:5432/hotel_ai_test
+      TEST_DATABASE_URL: *test-database-url
       TEST_REDIS_URL: redis://localhost:6379/15
-      NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - name: Check out repository
+      - &checkout
+        name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js 24
+      - &setup-node
+        name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Set up pnpm
+      - &setup-pnpm
+        name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 11.25.0
-      - name: Install locked dependencies
+      - &install-dependencies
+        name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Create local test configuration
+      - &setup-test-config
+        name: Create local test configuration
         run: pnpm run setup
-      - name: Generate Prisma Client
+      - &generate-prisma
+        name: Generate Prisma Client
         run: pnpm db:generate
       - name: Check formatting
         run: pnpm format:check
@@ -73,6 +78,24 @@ jobs:
         run: pnpm test
       - name: PostgreSQL identity, channels, billing, storage, SMTP, permission and integrity tests
         run: pnpm test:integration
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres: *test-postgres
+    env:
+      DATABASE_URL: *test-database-url
+      TEST_DATABASE_URL: *test-database-url
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-pnpm
+      - *install-dependencies
+      - *setup-test-config
+      - *generate-prisma
       - name: Build all applications
         run: pnpm build
       - name: Apply production-style migrations to test database
@@ -98,7 +121,7 @@ jobs:
 
   containers:
     name: Compose verification and GHCR
-    needs: verify
+    needs: [verify, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
