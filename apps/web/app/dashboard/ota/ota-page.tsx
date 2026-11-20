@@ -285,6 +285,7 @@ export default function OtaWorkspace() {
     return (
       <ReferencePicker
         compact
+        replaceSingle={max === 1}
         label={label}
         value={listRefs(ids)}
         maximum={max}

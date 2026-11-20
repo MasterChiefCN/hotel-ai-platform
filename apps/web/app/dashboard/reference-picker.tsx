@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api, messageOf } from '../../../../packages/client/src';
 import {
   uploadMaterial,
@@ -11,13 +10,13 @@ import type { SelectedReference } from '../../../../packages/client/src/referenc
 import {
   storageSize,
   type MaterialPage,
+  type MaterialSortField,
   type MaterialSummary,
   type MaterialView,
 } from '../../../../packages/contracts/src/materials';
-import Modal from '../modal';
-import MaterialGallery from './materials/gallery';
 import UploadProgress from '../upload-progress';
-import { Icon } from '../ui';
+import { BrandMark, Icon } from '../ui';
+import MaterialPickerModal from './material-picker-modal';
 
 export default function ReferencePicker({
   value,
@@ -47,16 +46,20 @@ export default function ReferencePicker({
   const [source, setSource] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<MaterialSortField>('createdAt');
   const [page, setPage] = useState(1);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<MaterialUploadProgress>();
   const [error, setError] = useState('');
+  const [dragging, setDragging] = useState(false);
+
   const lock = useRef(false);
   const alive = useRef(true);
   const serial = useRef(0);
-  const dragged = useRef(0);
+  const dragDepth = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
+
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -64,11 +67,23 @@ export default function ReferencePicker({
       serial.current++;
     };
   }, []);
+
+  useEffect(() => {
+    if (!open || search === query) return;
+    const timer = setTimeout(() => {
+      setQuery(search);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [open, search, query]);
+
   async function reload() {
     const version = ++serial.current;
     const params = new URLSearchParams({
       page: String(page),
       search: query,
+      sort,
+      order: 'desc',
       ...(source ? { source } : {}),
     });
     try {
@@ -84,9 +99,11 @@ export default function ReferencePicker({
       if (alive.current) setError(messageOf(e));
     }
   }
+
   useEffect(() => {
     if (open) void reload();
-  }, [open, page, source, query]);
+  }, [open, page, source, query, sort]);
+
   async function upload(files: FileList) {
     if (disabled || lock.current || !files.length) return;
     const queue = Array.from(files);
@@ -109,7 +126,7 @@ export default function ReferencePicker({
           percent: 0,
         });
         const m = await uploadMaterial(file, (percent) => {
-          if (alive.current) setUploadProgress((value) => value && { ...value, percent });
+          if (alive.current) setUploadProgress((current) => current && { ...current, percent });
         });
         if (!alive.current) return;
         next.push({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' });
@@ -128,6 +145,7 @@ export default function ReferencePicker({
       }
     }
   }
+
   function select(m: MaterialView) {
     if (draft.some((r) => r.id === m.id)) {
       setDraft(draft.filter((r) => r.id !== m.id));
@@ -145,6 +163,7 @@ export default function ReferencePicker({
     setError('');
     setDraft([...draft, { ...asReference(m), previewUrl: m.thumbnailUrl ?? '' }]);
   }
+
   function move(from: number, to: number) {
     if (to < 0 || to >= draft.length) return;
     const copy = [...draft];
@@ -152,6 +171,18 @@ export default function ReferencePicker({
     copy.splice(to, 0, item!);
     setDraft(copy);
   }
+
+  function openModal() {
+    menuRef.current?.removeAttribute('open');
+    setDraft([...value]);
+    setError('');
+    setOpen(true);
+  }
+
+  const altPrefix = label === '参考图片' ? '参考图' : label;
+  const isAtLimit = !replaceSingle && value.length >= maximum;
+  const isSingleMediaBar = !composer && maximum === 1 && value.length === 1;
+
   const fileInput = (
     <input
       ref={fileRef}
@@ -169,6 +200,7 @@ export default function ReferencePicker({
       }}
     />
   );
+
   const actions = (
     <>
       <button
@@ -186,37 +218,57 @@ export default function ReferencePicker({
         type="button"
         className="outline"
         disabled={disabled || uploading}
-        onClick={() => {
-          menuRef.current?.removeAttribute('open');
-          setDraft([...value]);
-          setError('');
-          setOpen(true);
-        }}
+        onClick={openModal}
       >
         从素材库选择
       </button>
     </>
   );
+
   return (
     <>
       <fieldset
         className={
           'reference-picker' +
           (compact ? ' reference-picker-compact' : '') +
-          (composer ? ' reference-picker-composer' : '')
+          (composer ? ' reference-picker-composer' : '') +
+          (value.length ? ' has-items' : '') +
+          (dragging ? ' is-dragging' : '') +
+          (isAtLimit ? ' is-at-limit' : '')
         }
         disabled={disabled || uploading}
-        onDragOver={(e) => e.preventDefault()}
+        onDragEnter={(e) => {
+          if (disabled || uploading || composer || !e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          dragDepth.current += 1;
+          setDragging(true);
+        }}
+        onDragOver={(e) => {
+          if (disabled || uploading) return;
+          e.preventDefault();
+        }}
+        onDragLeave={() => {
+          if (!dragging) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDragging(false);
+        }}
         onDrop={(e) => {
           e.preventDefault();
+          dragDepth.current = 0;
+          setDragging(false);
           if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
         }}
       >
         <legend className={composer ? 'sr-only' : undefined}>
           {compact ? (
             <>
-              <span>{label}</span>
-              <span className="reference-count">
+              <span className="rp-title">{label}</span>
+              <span
+                className={
+                  'reference-count' +
+                  (isAtLimit ? ' is-full' : value.length > 0 ? ' is-filled' : '')
+                }
+              >
                 {value.length} / {maximum}
               </span>
             </>
@@ -224,13 +276,17 @@ export default function ReferencePicker({
             '参考图（可选）'
           )}
         </legend>
-        <p className={composer ? 'sr-only' : undefined}>
-          {compact
-            ? '最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'
-            : 'JPEG、PNG、WebP，单张最多 10 MiB，最多 ' +
-              maximum +
-              ' 张。上传后保存到素材库，可重复使用。'}
+
+        <p className={composer ? 'sr-only' : 'rp-desc'}>
+          {dragging
+            ? '松开即可上传图片到此区域…'
+            : compact
+              ? '支持拖拽到此 · 最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'
+              : 'JPEG、PNG、WebP，单张最多 10 MiB，最多 ' +
+                maximum +
+                ' 张。上传后保存到素材库，可重复使用。'}
         </p>
+
         {composer ? (
           <>
             <details
@@ -262,234 +318,197 @@ export default function ReferencePicker({
               <>
                 <button
                   type="button"
-                  className="outline"
+                  className="outline rp-action-btn"
                   disabled={!replaceSingle && value.length >= maximum}
                   onClick={() => fileRef.current?.click()}
                 >
-                  {replaceSingle && value.length ? '更换图片' : '上传图片'}
+                  <Icon name="upload" size={15} />
+                  <span>{replaceSingle && value.length ? '更换图片' : '上传图片'}</span>
                 </button>
                 {!open && fileInput}
               </>
             ) : (
               <label className="reference-drop">上传参考图{!open && fileInput}</label>
             )}
-            <button
-              type="button"
-              className="outline"
-              onClick={() => {
-                setDraft([...value]);
-                setError('');
-                setOpen(true);
-              }}
-            >
-              从素材库选择
+            <button type="button" className="outline rp-action-btn" onClick={openModal}>
+              <Icon name="image" size={15} />
+              <span>从素材库选择</span>
             </button>
           </div>
         )}
+
         {!open && uploadProgress && <UploadProgress progress={uploadProgress} />}
-        {!open && error && <p role="alert">{error}</p>}
-        <div className="reference-thumbnails">
-          {value.map((r, i) => (
-            <figure key={r.id}>
-              {r.previewUrl && (
-                <img
-                  src={r.previewUrl}
-                  alt={`${label === '参考图片' ? '参考图' : label} ${i + 1}`}
-                  referrerPolicy="no-referrer"
-                />
-              )}
-              <figcaption>
-                {r.width} × {r.height}
-              </figcaption>
-              <button
-                type="button"
-                className="text-link"
-                aria-label={`移除${label === '参考图片' ? '参考图' : label} ${i + 1}`}
-                onClick={() => onChange(value.filter((m) => m.id !== r.id))}
-              >
-                移除
-              </button>
-            </figure>
-          ))}
-        </div>
-      </fieldset>
-      {open &&
-        createPortal(
-          <Modal
-            title="从素材库选择"
-            className="material-picker-modal"
-            busy={uploading}
-            onClose={() => setOpen(false)}
-          >
-            <h2>从素材库选择</h2>
-            <p className="muted">
-              {label === '参考图片'
-                ? '选择图片作为本次生成的参考图。'
-                : label === '酒店 Logo'
-                  ? '选择酒店 Logo，保留原图用于助手品牌创作。'
-                  : label === '头图'
-                    ? '选择用于详情页头图的照片。'
-                    : '选择用于当前模块的照片。'}
-              {summary && ` ${storageSize(summary.usedBytes)} / ${storageSize(summary.quotaBytes)}`}
-            </p>
-            <div className="material-toolbar">
-              <div className="tabs" role="tablist" aria-label="选图来源">
-                {[
-                  ['', '全部'],
-                  ['UPLOAD', '上传图片'],
-                  ['AIGC', 'AI 生成'],
-                  ['OTA_RENDER', '详情页排版'],
-                ].map(([v, label]) => (
-                  <button
-                    type="button"
-                    key={v}
-                    role="tab"
-                    aria-selected={source === v}
-                    onClick={() => {
-                      setSource(v!);
-                      setPage(1);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <form
-                className="material-search"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setQuery(search);
-                  setPage(1);
-                }}
-              >
-                <input
-                  aria-label="搜索参考素材"
-                  placeholder="搜索素材名称"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <button className="outline">搜索</button>
-              </form>
-              <label className="material-upload outline">＋ 上传图片{fileInput}</label>
-            </div>
-            {error && <p role="alert">{error}</p>}
-            {uploadProgress && <UploadProgress progress={uploadProgress} />}
-            {!library ? (
-              <p role="status">正在加载素材…</p>
-            ) : !library.items.length ? (
-              <p className="empty">暂无可选素材</p>
-            ) : (
-              <MaterialGallery
-                items={library.items}
-                selected={draft.map((r) => r.id)}
-                onSelect={uploading ? undefined : select}
-              />
-            )}
-            <div className="material-pagination">
-              <button
-                type="button"
-                className="outline"
-                disabled={page <= 1 || uploading}
-                onClick={() => setPage(page - 1)}
-              >
-                上一页
-              </button>
-              <span>{page}</span>
-              <button
-                type="button"
-                className="outline"
-                disabled={!library || page * 20 >= library.total || uploading}
-                onClick={() => setPage(page + 1)}
-              >
-                下一页
-              </button>
-            </div>
-            <div className="material-selected-strip">
-              <strong>
-                已选 {draft.length} / {maximum} 张
-              </strong>
-              {draft.map((r, i) => (
-                <div
-                  key={r.id}
-                  draggable={!uploading}
-                  onDragStart={() => {
-                    dragged.current = i;
-                  }}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    move(dragged.current, i);
-                  }}
-                >
-                  <span>{i + 1}</span>
+        {!open && error && (
+          <p role="alert" className="rp-alert">
+            {error}
+          </p>
+        )}
+
+        <div
+          className={
+            'reference-thumbnails' + (isSingleMediaBar ? ' reference-thumbnails-single' : '')
+          }
+        >
+          {composer
+            ? value.map((r, i) => (
+                <figure key={r.id}>
                   {r.previewUrl && (
                     <img
                       src={r.previewUrl}
-                      alt={`已选素材 ${i + 1}`}
+                      alt={`${altPrefix} ${i + 1}`}
                       referrerPolicy="no-referrer"
                     />
                   )}
+                  <figcaption>
+                    {r.width} × {r.height}
+                  </figcaption>
                   <button
                     type="button"
-                    aria-label={`参考图 ${i + 1} 前移`}
-                    disabled={i === 0 || uploading}
-                    onClick={() => move(i, i - 1)}
+                    className="text-link"
+                    aria-label={`移除${altPrefix} ${i + 1}`}
+                    onClick={() => onChange(value.filter((m) => m.id !== r.id))}
                   >
-                    ←
+                    移除
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`参考图 ${i + 1} 后移`}
-                    disabled={i === draft.length - 1 || uploading}
-                    onClick={() => move(i, i + 1)}
-                  >
-                    →
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`取消选择参考图 ${i + 1}`}
-                    disabled={uploading}
-                    onClick={() => setDraft(draft.filter((m) => m.id !== r.id))}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-            <footer className="material-picker-footer">
-              <small>选择已有素材不会重复占用空间，可拖动调整顺序。</small>
-              <button
-                type="button"
-                className="outline"
-                disabled={uploading}
-                onClick={() => setOpen(false)}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => {
-                  onChange(draft);
-                  setOpen(false);
-                }}
-              >
-                {label === '参考图片'
-                  ? `添加到参考图（${draft.length}）`
-                  : label === '酒店 Logo'
-                    ? draft.length
-                      ? '使用此 Logo'
-                      : '不使用 Logo'
-                    : label === '头图'
-                      ? draft.length
-                        ? '使用所选头图'
-                        : '不使用头图'
-                      : `添加所选照片（${draft.length}）`}
-              </button>
-            </footer>
-          </Modal>,
-          document.body,
-        )}
+                </figure>
+              ))
+            : isSingleMediaBar
+              ? value.map((r, i) => (
+                  <figure key={r.id} className="rp-single-card">
+                    <div
+                      className={
+                        'rp-single-thumb' + (r.contentType === 'image/png' ? ' mp-checker' : '')
+                      }
+                    >
+                      {r.previewUrl ? (
+                        <img
+                          src={r.previewUrl}
+                          alt={`${altPrefix} ${i + 1}`}
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <span className="rp-thumb-fallback" aria-hidden="true">
+                          <BrandMark size={26} />
+                        </span>
+                      )}
+                    </div>
+                    <figcaption className="rp-single-meta">
+                      <strong className="rp-single-dims">
+                        {r.width && r.height ? `${r.width} × ${r.height}` : '已选图片'}
+                      </strong>
+                      <span className="rp-single-sub">
+                        {Number(r.sizeBytes) > 0 ? storageSize(r.sizeBytes) : '可随时更换'}
+                        {r.contentType === 'image/png' && (
+                          <span className="rp-format-tag">PNG</span>
+                        )}
+                      </span>
+                    </figcaption>
+                    <button
+                      type="button"
+                      className="text-link rp-remove-btn"
+                      aria-label={`移除${altPrefix} ${i + 1}`}
+                      onClick={() => onChange(value.filter((m) => m.id !== r.id))}
+                    >
+                      移除
+                    </button>
+                  </figure>
+                ))
+              : value.map((r, i) => (
+                  <figure key={r.id} className="rp-thumb-card">
+                    <div
+                      className={
+                        'rp-thumb-cover' + (r.contentType === 'image/png' ? ' mp-checker' : '')
+                      }
+                    >
+                      {r.previewUrl ? (
+                        <img
+                          src={r.previewUrl}
+                          alt={`${altPrefix} ${i + 1}`}
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <span className="rp-thumb-fallback" aria-hidden="true">
+                          <BrandMark size={28} />
+                        </span>
+                      )}
+                      <span className="rp-thumb-index" aria-hidden="true">
+                        #{i + 1}
+                      </span>
+                    </div>
+                    <div className="rp-thumb-foot">
+                      <figcaption>
+                        {r.width && r.height ? `${r.width} × ${r.height}` : '已选'}
+                      </figcaption>
+                      <button
+                        type="button"
+                        className="text-link rp-remove-btn"
+                        aria-label={`移除${altPrefix} ${i + 1}`}
+                        onClick={() => onChange(value.filter((m) => m.id !== r.id))}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </figure>
+                ))}
+        </div>
+      </fieldset>
+
+      {open && (
+        <MaterialPickerModal
+          label={label}
+          maximum={maximum}
+          replaceSingle={replaceSingle}
+          disabled={disabled}
+          uploading={uploading}
+          uploadProgress={uploadProgress}
+          error={error}
+          summary={summary}
+          library={library}
+          draft={draft}
+          source={source}
+          search={search}
+          query={query}
+          sort={sort}
+          page={page}
+          fileInput={fileInput}
+          onSourceChange={(next) => {
+            setSource(next);
+            setPage(1);
+          }}
+          onSearchChange={setSearch}
+          onSearchSubmit={() => {
+            setQuery(search);
+            setPage(1);
+          }}
+          onClearSearch={() => {
+            setSearch('');
+            setQuery('');
+            setPage(1);
+          }}
+          onClearFilters={() => {
+            setSource('');
+            setSearch('');
+            setQuery('');
+            setPage(1);
+          }}
+          onSortChange={(next) => {
+            setSort(next);
+            setPage(1);
+          }}
+          onPageChange={setPage}
+          onSelect={select}
+          onMoveDraft={move}
+          onRemoveDraft={(id) => setDraft(draft.filter((m) => m.id !== id))}
+          onClearDraft={() => setDraft([])}
+          onUpload={(files) => void upload(files)}
+          onTriggerUpload={() => fileRef.current?.click()}
+          onClose={() => setOpen(false)}
+          onConfirm={() => {
+            onChange(draft);
+            setOpen(false);
+          }}
+        />
+      )}
     </>
   );
 }
