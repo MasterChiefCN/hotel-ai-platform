@@ -1703,6 +1703,8 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .locator('.ota-nav')
       .getByRole('button', { name: '异常行为报备', exact: true })
       .click();
+    await expect(user.locator('.ota-empty .brand')).toBeVisible();
+    await expect(user.locator('.ota-empty a.brand')).toHaveCount(0);
     await expect(user.getByLabel('分析模型', { exact: true })).toHaveCount(0);
     await user
       .getByLabel('事件经过', { exact: true })
@@ -1728,6 +1730,8 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     }
     await listingNavigation.click();
     await user.unroute('**/api/v1/ota/catalog');
+    await expect(user.locator('.ota-empty .brand')).toBeVisible();
+    await expect(user.locator('.ota-empty a.brand')).toHaveCount(0);
     await user.getByLabel('酒店标题', { exact: true }).fill('安然入宿');
     await user
       .getByLabel('酒店介绍', { exact: true })
@@ -1788,6 +1792,12 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue(
       '安然入宿，感受城市温度',
     );
+    await expect(user.locator('.ota-optimized')).toContainText('已采用并保存');
+    await expect(user.locator('.ota-long-result')).not.toContainText('预览待更新');
+    await user.reload();
+    await expect(user.getByLabel('酒店标题', { exact: true })).toHaveValue(
+      '安然入宿，感受城市温度',
+    );
     await accommodationEditor.getByLabel('模块标题', { exact: true }).fill('');
     await accommodationEditor.getByRole('button', { name: 'AI优化此模块', exact: true }).click();
     await expect(user.locator('.ota-optimized')).toContainText('本次优化：酒店住宿');
@@ -1820,6 +1830,8 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(user.getByLabel('酒店介绍', { exact: true })).toHaveValue(
       '用户在应用前手工修改的酒店介绍。',
     );
+    await expect(user.locator('.ota-optimized')).toContainText('已采用并保存');
+    await expect(user.locator('.ota-long-result')).not.toContainText('预览待更新');
     await user.locator('.ota-optimized').screenshot({
       path: testInfo.outputPath('ota-scoped-advice.png'),
       animations: 'disabled',
@@ -1831,6 +1843,28 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     const created = user.url();
     await user.reload();
     await expect(user.getByRole('img', { name: '酒店详情页长图成品', exact: true })).toBeVisible();
+    await expect(user.locator('.ota-canvas-dims')).toBeVisible();
+    await expect(
+      user.locator('.ota-image-result').getByRole('button', { name: '适应窗口', exact: true }),
+    ).toHaveCount(0);
+    await expect(user.locator('.ota-image-result')).toContainText('1:1 原尺寸');
+    const canvasMetrics = await user.locator('.ota-canvas-frame').evaluate((frame) => {
+      const img = frame.querySelector('img');
+      if (!img) throw new Error('missing canvas image');
+      const rect = img.getBoundingClientRect();
+      return {
+        clientWidth: frame.clientWidth,
+        naturalWidth: img.naturalWidth,
+        naturalHeight: img.naturalHeight,
+        renderedWidth: rect.width,
+        renderedHeight: rect.height,
+      };
+    });
+    expect(canvasMetrics.naturalWidth).toBe(1000);
+    expect(canvasMetrics.renderedWidth).toBeGreaterThan((canvasMetrics.clientWidth - 28) * 0.9);
+    const naturalRatio = canvasMetrics.naturalWidth / canvasMetrics.naturalHeight;
+    const renderedRatio = canvasMetrics.renderedWidth / canvasMetrics.renderedHeight;
+    expect(Math.abs(renderedRatio - naturalRatio) / naturalRatio).toBeLessThan(0.02);
     for (const width of [1440, 768, 390]) {
       await user.setViewportSize({ width, height: 1050 });
       if (width < 760) await user.getByRole('button', { name: '结果与版本', exact: true }).click();

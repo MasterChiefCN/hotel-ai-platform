@@ -85,7 +85,15 @@ export function BrandMark({ size = 38, className = '' }: { size?: number; classN
     </svg>
   );
 }
-export function Brand() {
+export function Brand({ linked = true }: { linked?: boolean } = {}) {
+  if (!linked) {
+    return (
+      <div className="brand brand-static" aria-hidden="true">
+        <BrandMark />
+        <span>智宿AI</span>
+      </div>
+    );
+  }
   return (
     <Link href="/" className="brand" aria-label="智宿AI 首页">
       <BrandMark />

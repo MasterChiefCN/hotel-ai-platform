@@ -29,11 +29,12 @@ import ListingAdvice from './listing-advice';
 function ResultImage({ materialId, format }: { materialId: string; format: 'jpg' | 'png' }) {
   const [url, setUrl] = useState('');
   const [missing, setMissing] = useState(false);
-  const [zoom, setZoom] = useState<'fit' | 'actual'>('fit');
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [lightbox, setLightbox] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setNaturalSize(null);
     void api<{ url: string }>('/materials/' + materialId + '/download')
       .then((v) => {
         if (active) {
@@ -53,23 +54,13 @@ function ResultImage({ materialId, format }: { materialId: string; format: 'jpg'
     <div className="ota-image-result">
       {!missing && url && (
         <div className="ota-canvas-toolbar">
-          <div className="ota-zoom-group" role="group" aria-label="预览缩放">
-            <button
-              type="button"
-              className="ota-mini-btn"
-              aria-pressed={zoom === 'fit'}
-              onClick={() => setZoom('fit')}
-            >
-              适应窗口
-            </button>
-            <button
-              type="button"
-              className="ota-mini-btn"
-              aria-pressed={zoom === 'actual'}
-              onClick={() => setZoom('actual')}
-            >
-              1:1 原尺寸
-            </button>
+          <div className="ota-canvas-meta">
+            <span className="ota-canvas-badge">1:1 原尺寸</span>
+            {naturalSize && (
+              <span className="ota-canvas-dims">
+                {naturalSize.width} × {naturalSize.height} px
+              </span>
+            )}
           </div>
           <button type="button" className="ota-mini-btn" onClick={() => setLightbox(true)}>
             全屏预览
@@ -80,8 +71,22 @@ function ResultImage({ materialId, format }: { materialId: string; format: 'jpg'
       {missing ? (
         <p>成品已删除或暂不可用，可重新排版。</p>
       ) : url ? (
-        <div className={`ota-canvas-frame ${zoom === 'actual' ? 'is-actual' : ''}`}>
-          <img src={url} alt="酒店详情页长图成品" onError={() => setMissing(true)} />
+        <div
+          className="ota-canvas-frame"
+          tabIndex={0}
+          aria-label="酒店详情页长图预览，可上下滚动查看"
+        >
+          <img
+            src={url}
+            alt="酒店详情页长图成品"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+              }
+            }}
+            onError={() => setMissing(true)}
+          />
         </div>
       ) : (
         <Skeleton label="正在读取长图" />
@@ -134,6 +139,7 @@ export default function ListingStudio({
   onRender,
   onResumePending,
   onApplyAdvice,
+  appliedAdvice,
   renderPicker,
 }: {
   catalog: OtaCatalog;
@@ -161,6 +167,12 @@ export default function ListingStudio({
   onRender(): void;
   onResumePending(generationId: string): void;
   onApplyAdvice(listing: ListingForm, field: ListingOptimizationField | null | undefined): void;
+  appliedAdvice?: {
+    revisionId: string;
+    listing: ListingForm;
+    original?: ListingForm;
+    field?: ListingOptimizationField | null;
+  } | null;
   renderPicker(
     ids: string[],
     max: number,
@@ -183,6 +195,21 @@ export default function ListingStudio({
   const photoSlots = listingPhotoSlots(listing);
   const output = revision?.output;
   const rendered = revision?.renders.find((r) => r.status === 'SUCCEEDED' && r.format === format);
+  const activeAdvice = output?.listing
+    ? {
+        listing: output.listing,
+        original: revision?.form.listing,
+        field: revision?.field,
+        applied: false,
+      }
+    : appliedAdvice && revision && appliedAdvice.revisionId === revision.id && !rendered?.materialId
+      ? {
+          listing: appliedAdvice.listing,
+          original: appliedAdvice.original,
+          field: appliedAdvice.field,
+          applied: true,
+        }
+      : null;
   const cleanedRevisionListing = revision?.form.listing
     ? sanitizeListingForm(revision.form).listing
     : undefined;
@@ -192,7 +219,7 @@ export default function ListingStudio({
   const enabledSections = listing.sections;
   const allCollapsed =
     enabledSections.length > 0 && enabledSections.every((s) => !!collapsed[s.type]);
-  const hasOutputReady = !!(output?.listing || rendered || revision?.formatError);
+  const hasOutputReady = !!(activeAdvice || rendered || revision?.formatError);
 
   return (
     <>
@@ -731,13 +758,14 @@ export default function ListingStudio({
             </div>
           )}
 
-          {output?.listing && (
+          {activeAdvice && (
             <ListingAdvice
-              listing={output.listing}
-              original={revision?.form.listing}
-              field={revision?.field}
-              disabled={busy}
-              onApply={() => onApplyAdvice(output.listing!, revision?.field)}
+              listing={activeAdvice.listing}
+              original={activeAdvice.original}
+              field={activeAdvice.field}
+              applied={activeAdvice.applied}
+              disabled={busy || running || uploading}
+              onApply={() => onApplyAdvice(activeAdvice.listing, activeAdvice.field)}
             />
           )}
 
@@ -757,12 +785,14 @@ export default function ListingStudio({
                 />
               ) : (
                 <div className="ota-empty">
-                  <Brand />
+                  <Brand linked={false} />
                   <p>
                     {revision.renders[0]?.status === 'FAILED'
                       ? (RENDER_ERRORS[revision.renders[0]?.errorCode ?? ''] ??
                         '排版未完成，可重新提交排版；不会重新调用AI。')
-                      : '保存资料后点击“生成排版”，查看真实成品。'}
+                      : revision.source === 'EDIT' || revision.source === 'DRAFT'
+                        ? '资料已保存，点击“生成排版”查看真实成品。'
+                        : '采用建议或核对左侧资料后，点击“生成排版”查看真实成品。'}
                   </p>
                 </div>
               )}
@@ -771,7 +801,7 @@ export default function ListingStudio({
 
           {!revision && (
             <div className="ota-empty">
-              <Brand />
+              <Brand linked={false} />
               <div className="ota-empty-checklist">
                 <strong>长图就绪清单</strong>
                 <p>填完左侧基础文案并绑定酒店实景图后，可免费保存排版或先进行 AI 润色。</p>

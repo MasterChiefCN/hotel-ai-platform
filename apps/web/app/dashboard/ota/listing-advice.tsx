@@ -3,17 +3,20 @@ import {
   type ListingForm,
   type ListingOptimizationField,
 } from '../../../../../packages/contracts/src/ota';
+import { Icon } from '../../ui';
 
 export default function ListingAdvice({
   listing,
   original,
   field,
+  applied = false,
   disabled,
   onApply,
 }: {
   listing: ListingForm;
   original?: ListingForm;
   field?: ListingOptimizationField | null;
+  applied?: boolean;
   disabled: boolean;
   onApply: () => void;
 }) {
@@ -74,10 +77,21 @@ export default function ListingAdvice({
       ))}
 
       <div className="ota-advice-footer">
-        <span className="ota-help">仅更新对应文案文字，保留当前选图、模块启用与长图风格</span>
-        <button type="button" className="secondary-button" disabled={disabled} onClick={onApply}>
-          {field ? '采用' + scope + '建议' : '采用到编辑区'}
-        </button>
+        <span className="ota-help">
+          {applied
+            ? '已采用并自动保存至编辑区，可直接点击“生成排版”'
+            : '一键采用并自动保存对应文案，保留当前选图、模块启用与长图风格'}
+        </span>
+        {applied ? (
+          <span className="ota-advice-applied" role="status">
+            <Icon name="check" size={14} />
+            已采用并保存
+          </span>
+        ) : (
+          <button type="button" className="secondary-button" disabled={disabled} onClick={onApply}>
+            {field ? '采用' + scope + '建议' : '采用到编辑区'}
+          </button>
+        )}
       </div>
     </div>
   );

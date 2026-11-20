@@ -484,7 +484,7 @@ export default function ReviewIncidentStudio({
 
           {!revision && (
             <div className="ota-empty">
-              <Brand />
+              <Brand linked={false} />
               <div className="ota-empty-checklist">
                 <strong>准备开始{tab === 'review' ? '差评管理' : '异常行为报备'}</strong>
                 <p>填写左侧资料后提交，结构化建议、免费人工编辑与历史版本将在此保存。</p>

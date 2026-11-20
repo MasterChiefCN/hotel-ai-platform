@@ -58,6 +58,12 @@ export default function OtaWorkspace() {
   const [mobile, setMobile] = useState<'input' | 'output'>('input');
   const [format, setFormat] = useState<'jpg' | 'png'>('jpg');
   const [copiedKey, setCopiedKey] = useState('');
+  const [appliedAdvice, setAppliedAdvice] = useState<{
+    revisionId: string;
+    listing: ListingForm;
+    original?: ListingForm;
+    field?: ListingOptimizationField | null;
+  } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
     title: string;
@@ -158,6 +164,7 @@ export default function OtaWorkspace() {
     selectVersion(id, r?.id ?? '');
     setTab(w.scene);
     setEditing(undefined);
+    setAppliedAdvice(null);
     setPartial('');
     if (replaceForm && r) {
       setForm(r.form);
@@ -171,6 +178,7 @@ export default function OtaWorkspace() {
     setWork(undefined);
     setSelected('');
     setEditing(undefined);
+    setAppliedAdvice(null);
     setPartial('');
     setInstruction('');
     setNotice('');
@@ -299,13 +307,14 @@ export default function OtaWorkspace() {
     );
   }
 
-  async function saveDraft(): Promise<{
+  async function saveDraft(targetForm = form): Promise<{
     creationId: string;
     revisionId: string;
+    savedForm: OtaForm;
     generation: null;
   }> {
-    if (!form) throw new Error('请填写详情页');
-    const cleanedForm = sanitizeListingForm(form);
+    if (!targetForm) throw new Error('请填写详情页');
+    const cleanedForm = sanitizeListingForm(targetForm);
     const current = revision;
     if (work && current) {
       const signature = JSON.stringify({
@@ -324,7 +333,7 @@ export default function OtaWorkspace() {
       setWork(edited);
       selectVersion(edited.id, r.id);
       pending.current = undefined;
-      return { creationId: edited.id, revisionId: r.id, generation: null };
+      return { creationId: edited.id, revisionId: r.id, savedForm: r.form, generation: null };
     }
     const signature = JSON.stringify({ mode: 'draft', form: cleanedForm });
     const saved = await api<{ creationId: string; revisionId: string; generation: null }>(
@@ -334,12 +343,13 @@ export default function OtaWorkspace() {
     );
     pending.current = undefined;
     await open(saved.creationId, saved.revisionId);
-    return saved;
+    return { ...saved, savedForm: cleanedForm };
   }
 
   function analyze(field?: ListingOptimizationField) {
     if (!form || !catalog) return;
     void action(async () => {
+      setAppliedAdvice(null);
       const cleanedForm = sanitizeListingForm(form);
       const analyzedForm = listingOptimizationForm(cleanedForm, field);
       if (
@@ -497,29 +507,45 @@ export default function OtaWorkspace() {
     advisedListing: ListingForm,
     field: ListingOptimizationField | null | undefined,
   ) {
+    if (!form?.listing) return;
     if (
       field &&
       field !== 'title' &&
       field !== 'description' &&
-      !form?.listing?.sections.some((section) => section.type === field)
+      !form.listing.sections.some((section) => section.type === field)
     ) {
       setError('该板块已移除，请重新启用后再采用建议。');
       return;
     }
-    setForm((current) =>
-      current?.listing
-        ? {
-            ...current,
-            listing: applyListingOptimization(current.listing, advisedListing, field),
-          }
-        : current,
-    );
-    setNotice(
-      field
-        ? '已采用指定内容的建议，其余文字与选图保留，请核对后保存。'
-        : '已采用整页文案建议，选图与风格保留，请核对后保存。',
-    );
-    setMobile('input');
+    const nextForm: OtaForm = {
+      ...form,
+      listing: applyListingOptimization(form.listing, advisedListing, field),
+    };
+    const sourceOriginal = revision?.form.listing;
+    const token = serial.current;
+    void action(async () => {
+      try {
+        const saved = await saveDraft(nextForm);
+        if (!alive.current || serial.current !== token) return;
+        setForm(saved.savedForm);
+        setAppliedAdvice({
+          revisionId: saved.revisionId,
+          listing: advisedListing,
+          original: sourceOriginal,
+          field,
+        });
+        setNotice(
+          field
+            ? '已采用指定内容建议并自动保存，可直接点击“生成排版”。'
+            : '已采用整页文案建议并自动保存，可直接点击“生成排版”。',
+        );
+        setMobile('input');
+        await loadHistory(page, filter, searchQuery);
+      } catch (e) {
+        if (alive.current && serial.current === token) setForm(nextForm);
+        throw e;
+      }
+    });
   }
 
   const totalCount =
@@ -642,6 +668,7 @@ export default function OtaWorkspace() {
               setFormat={setFormat}
               onSaveDraft={() =>
                 void action(async () => {
+                  setAppliedAdvice(null);
                   const saved = await saveDraft();
                   await open(saved.creationId, saved.revisionId);
                   setNotice('已免费保存详情页');
@@ -652,6 +679,7 @@ export default function OtaWorkspace() {
               onRender={renderListing}
               onResumePending={resumePending}
               onApplyAdvice={applyAdvice}
+              appliedAdvice={appliedAdvice}
               renderPicker={picker}
             />
           ) : (
