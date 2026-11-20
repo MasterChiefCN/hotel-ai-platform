@@ -233,6 +233,7 @@ export default function AgentWorkspace() {
   const [editorVersion, setEditorVersion] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const readOnlyHistory = useRef(false);
+  const openProfileOnLoad = useRef(false);
   const [compact, setCompact] = useState(false),
     [rename, setRename] = useState(false),
     [title, setTitle] = useState(''),
@@ -339,8 +340,15 @@ export default function AgentWorkspace() {
   ]);
   useEffect(() => {
     alive.current = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('profile') === '1') {
+      openProfileOnLoad.current = true;
+      params.delete('profile');
+      const next = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (next ? '?' + next : ''));
+    }
     const restore = () => switchTask(new URLSearchParams(window.location.search).get('task') ?? '');
-    const urlTask = new URLSearchParams(window.location.search).get('task');
+    const urlTask = params.get('task');
     if (urlTask !== null && urlTask !== savedView.current.taskId) switchTask(urlTask);
     else if (urlTask === null && savedView.current.taskId)
       window.history.replaceState({}, '', '?task=' + encodeURIComponent(savedView.current.taskId));
@@ -354,6 +362,10 @@ export default function AgentWorkspace() {
               ? m
               : old,
           );
+          if (openProfileOnLoad.current) {
+            openProfileOnLoad.current = false;
+            setEditor(true);
+          }
         }
       })
       .catch((e) => {

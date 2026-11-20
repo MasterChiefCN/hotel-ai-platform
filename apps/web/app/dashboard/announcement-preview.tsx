@@ -7,6 +7,7 @@ import type {
   AnnouncementView,
 } from '../../../../packages/contracts/src/announcements';
 import { date, ErrorNotice, Icon, Skeleton } from '../ui';
+import { isRecentAnnouncement } from './announcements/helpers';
 import { useDashboard } from './shell';
 
 export function AnnouncementItem({ item }: { item: AnnouncementView }) {
@@ -14,10 +15,12 @@ export function AnnouncementItem({ item }: { item: AnnouncementView }) {
   const chars = Array.from(normalized);
   const snippet = chars.slice(0, 120).join('') + (chars.length > 120 ? '…' : '');
   const href = '/dashboard/announcements/' + encodeURIComponent(item.id);
+  const recent = isRecentAnnouncement(item);
   return (
     <article className="announcement-item">
       <h3>
         {item.pinned && <span className="announcement-pin">置顶</span>}
+        {recent && <span className="announcement-recent">近 7 天新</span>}
         <Link href={href}>{item.title}</Link>
       </h3>
       <p>{snippet}</p>
@@ -31,7 +34,7 @@ export function AnnouncementItem({ item }: { item: AnnouncementView }) {
   );
 }
 
-export default function AnnouncementPreview() {
+export default function AnnouncementPreview({ showMoreLink = true }: { showMoreLink?: boolean }) {
   const { revision } = useDashboard();
   const [data, setData] = useState<AnnouncementPage>();
   const [error, setError] = useState('');
@@ -69,7 +72,7 @@ export default function AnnouncementPreview() {
           <AnnouncementItem key={item.id} item={item} />
         ))}
       </div>
-      {data.total > 3 && (
+      {showMoreLink && data.total > 3 && (
         <Link href="/dashboard/announcements" className="text-link announcement-more">
           查看全部公告 <Icon name="arrow" size={16} />
         </Link>

@@ -36,6 +36,11 @@ export default function Billing() {
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
 
   useEffect(() => {
+    const initialTab = new URLSearchParams(window.location.search).get('tab');
+    if (initialTab === 'orders') setTab('orders');
+  }, []);
+
+  useEffect(() => {
     let active = true;
     api<PaymentCapability>('/billing/payments')
       .then((value) => {

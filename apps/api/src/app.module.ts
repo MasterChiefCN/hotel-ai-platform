@@ -63,9 +63,12 @@ import {
   AdminGenerationController,
   GenerationController,
 } from './modules/generation/generation.controller';
+import { DashboardController } from './modules/dashboard/dashboard.controller';
+import { DashboardService } from './modules/dashboard/dashboard.service';
 
 @Module({
   controllers: [
+    DashboardController,
     OtaController,
     AdminOtaController,
     AgentController,
@@ -94,6 +97,7 @@ import {
     AdminAnnouncementsController,
   ],
   providers: [
+    DashboardService,
     OtaService,
     DeepSeekSearchTransport,
     AgentService,

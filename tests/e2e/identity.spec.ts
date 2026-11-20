@@ -474,12 +474,29 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
     );
   }
   await page.goto(`${web}/dashboard`);
-  const firstStat = await page.locator('.stat-card').first().boundingBox();
-  const lastStat = await page.locator('.stat-card').last().boundingBox();
-  const usage = await page.locator('.usage-panel').boundingBox();
+  const creditsCard = await page.locator('.ov-credits-card').boundingBox();
+  const assetsCard = await page.locator('.ov-assets-card').boundingBox();
+  const planCard = await page.locator('.ov-plan-card').boundingBox();
+  const toolsPanel = await page.locator('.ov-tools-panel').boundingBox();
   const announcement = await page.locator('.announcement').boundingBox();
-  expect(Math.abs(firstStat!.x - usage!.x)).toBeLessThan(2);
-  expect(Math.abs(lastStat!.x - announcement!.x)).toBeLessThan(2);
+  expect(creditsCard!.x).toBeLessThan(assetsCard!.x);
+  expect(assetsCard!.x).toBeLessThan(planCard!.x);
+  expect(Math.abs(creditsCard!.x - toolsPanel!.x)).toBeLessThan(2);
+  expect(Math.abs(planCard!.x - announcement!.x)).toBeLessThan(2);
+  for (const width of [320, 375, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const tools = page.locator('.ov-tools-panel');
+  for (const label of ['智能助手', '视图工厂', 'OTA 运营', '素材库']) {
+    await expect(tools.getByRole('link', { name: new RegExp(label) }).first()).toBeVisible();
+  }
+  await tools.getByRole('link', { name: '差评管理', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/ota\?tab=review$/);
+  await page.goto(`${web}/dashboard`);
   await logout(page);
   await login(page, 'regular_user');
   await expect(page.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
