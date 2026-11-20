@@ -10,6 +10,7 @@ import type {
 } from '../../../../../packages/contracts/src/agent';
 import { Icon } from '../../ui';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
+import { summarizeTaskDeliverables } from './deliverables';
 
 const planKindLabels: Record<string, string> = {
   text: '文案方案',
@@ -167,10 +168,12 @@ const feedbackReasons: { value: AgentFeedbackReason; label: string }[] = [
 
 export function TaskOutcomeSummary({
   task,
+  deliverableCount,
   onContinue,
   onOpenStudio,
 }: {
   task: AgentTaskView;
+  deliverableCount?: number;
   onContinue?: (prompt: string) => void;
   onOpenStudio?: () => void;
 }) {
@@ -189,7 +192,7 @@ export function TaskOutcomeSummary({
     return null;
   const done = task.plan?.items.filter((item) => item.status === 'DONE').length ?? 0;
   const total = task.plan?.items.length ?? 0;
-  const deliverables = task.artifacts.length + (task.otaResults?.length ?? 0);
+  const deliverables = deliverableCount ?? summarizeTaskDeliverables(task).total;
   const summary = run.status === 'SUCCEEDED' ? '本轮交付已完成' : '本轮已完成部分交付';
   return (
     <section className="agent-outcome-summary" aria-label="本轮交付摘要">
@@ -219,7 +222,7 @@ export function TaskOutcomeSummary({
         {onContinue && (
           <button
             type="button"
-            className="outline"
+            className="agent-outcome-secondary"
             onClick={() => onContinue('请基于本轮结果继续优化，保留已完成内容。')}
           >
             继续优化

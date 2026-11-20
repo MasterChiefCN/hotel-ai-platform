@@ -33,9 +33,8 @@ import {
 } from '../../../../../packages/contracts/src/agent-capabilities';
 import ArtifactPreview, {
   ArtifactCard,
-  artifactGroups,
   artifactName,
-  extractDeliverableDocs,
+  summarizeTaskDeliverables,
   type Artifact,
   type DeliverableDoc,
   type StudioTab,
@@ -360,10 +359,12 @@ export default function AgentWorkspace() {
   const run = task?.runs.find((r) => active.includes(r.status)) ?? task?.runs[0],
     running = !!run && active.includes(run.status);
   const showFeedback = !busy && feedbackReadyStates.includes(run?.status ?? '');
-  const groups = artifactGroups(task?.artifacts ?? []),
-    selectedTarget = task?.artifacts.find((a) => a.id === target);
-  const deliverableDocs = task ? extractDeliverableDocs(task.messages) : [];
-  const deliverableCount = groups.length + (task?.otaResults?.length ?? 0) + deliverableDocs.length;
+  const {
+    groups,
+    docs: deliverableDocs,
+    total: deliverableCount,
+  } = summarizeTaskDeliverables(task);
+  const selectedTarget = task?.artifacts.find((a) => a.id === target);
   const imageSlots =
     catalog?.imageReferenceLimit == null
       ? 9
@@ -902,11 +903,7 @@ export default function AgentWorkspace() {
     setStudioTab('doc');
     setPanel(true);
   }
-  function toggleStudioPanel() {
-    if (panel) {
-      setPanel(false);
-      return;
-    }
+  function openStudioPanel() {
     setHistoryOpen(false);
     if (!selectedId && !groups.length && !(task?.otaResults?.length ?? 0)) {
       setStudioTab(deliverableDocs.length ? 'doc' : 'context');
@@ -914,6 +911,13 @@ export default function AgentWorkspace() {
       setStudioTab('visual');
     }
     setPanel(true);
+  }
+  function toggleStudioPanel() {
+    if (panel) {
+      setPanel(false);
+      return;
+    }
+    openStudioPanel();
   }
 
   const groupedHistory = history ? groupHistoryItems(history.items) : [];
@@ -1421,7 +1425,8 @@ export default function AgentWorkspace() {
                     })}
                     <TaskOutcomeSummary
                       task={task}
-                      onOpenStudio={deliverableCount ? toggleStudioPanel : undefined}
+                      deliverableCount={deliverableCount}
+                      onOpenStudio={deliverableCount ? openStudioPanel : undefined}
                       onContinue={(prompt) => {
                         setMessage(prompt);
                         input.current?.focus();

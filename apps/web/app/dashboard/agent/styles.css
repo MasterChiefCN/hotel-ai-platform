@@ -4165,18 +4165,41 @@
   margin-top: 14px;
 }
 .agent-outcome-primary,
+.agent-outcome-secondary,
 .agent-feedback-submit {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: 34px;
   padding: 6px 12px;
-  border: 1px solid #171717;
   border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.agent-outcome-primary,
+.agent-feedback-submit {
+  border: 1px solid #171717;
   background: #171717;
   color: #fff;
-  font-size: 12px;
   font-weight: 600;
+}
+.agent-outcome-primary:not(:disabled):hover,
+.agent-feedback-submit:not(:disabled):hover {
+  border-color: #2f2f2f;
+  background: #2f2f2f;
+  color: #fff;
+}
+.agent-outcome-secondary {
+  border: 1px solid #d4d4cd;
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 500;
+}
+.agent-outcome-secondary:not(:disabled):hover {
+  border-color: #b7b6ae;
+  background: #f5f5f2;
+  color: var(--ink);
 }
 .agent-feedback {
   margin: 20px 0 12px;

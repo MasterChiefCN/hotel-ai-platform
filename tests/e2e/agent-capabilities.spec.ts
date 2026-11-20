@@ -215,7 +215,8 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(taskStatus).toHaveAttribute('data-status', 'SUCCEEDED', taskStatusTimeout);
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
-    await expect(user.locator('.agent-outcome-summary')).toBeVisible();
+    const outcomeSummary = user.locator('.agent-outcome-summary');
+    await expect(outcomeSummary).toBeVisible();
     const outcomeAfterTurns = await user.evaluate(() => {
       const turns = document.querySelectorAll('.agent-turn');
       const lastTurn = turns[turns.length - 1];
@@ -228,6 +229,38 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     const feedback = user.getByRole('region', { name: '任务反馈', exact: true });
     await expect(feedback).toBeVisible();
     await expect(user.locator('.agent-results-trigger')).toContainText('1');
+    await expect(outcomeSummary).toContainText('成果 1 项');
+    const openOutcomeStudioBtn = outcomeSummary.getByRole('button', {
+      name: '打开成果工作台',
+      exact: true,
+    });
+    const continueOutcomeBtn = outcomeSummary.getByRole('button', {
+      name: '继续优化',
+      exact: true,
+    });
+    await expect(openOutcomeStudioBtn).toBeVisible();
+    await expect(continueOutcomeBtn).toBeVisible();
+    const openOutcomeBox = await openOutcomeStudioBtn.boundingBox();
+    const continueOutcomeBox = await continueOutcomeBtn.boundingBox();
+    expect(openOutcomeBox).not.toBeNull();
+    expect(continueOutcomeBox).not.toBeNull();
+    expect(Math.abs(openOutcomeBox!.height - continueOutcomeBox!.height)).toBeLessThanOrEqual(1);
+    await outcomeSummary.scrollIntoViewIfNeeded();
+    await user.screenshot({
+      path: info.outputPath('outcome-summary-desktop.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
+    await openOutcomeStudioBtn.click();
+    await expect(user.locator('.agent-preview')).toBeVisible();
+    await expect(user.getByRole('tab', { name: /方案文档/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await openOutcomeStudioBtn.click();
+    await expect(user.locator('.agent-preview')).toBeVisible();
+    await user.getByRole('button', { name: '收起成果', exact: true }).click();
+    await expect(user.locator('.agent-preview')).toHaveCount(0);
     await user.locator('.agent-execution summary').click();
     const loaded = user.getByText('已加载「庭院推广技能」、「庭院文案润色」', { exact: true });
     await expect(loaded).toBeVisible();
