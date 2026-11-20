@@ -169,8 +169,33 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await skillMode.getByRole('radio', { name: '手动选择', exact: true }).click();
     await expect(skillMode.getByRole('radio', { name: '手动选择', exact: true })).toBeChecked();
     await expect(skillSelector.getByRole('checkbox', { name: '庭院推广技能' })).not.toBeChecked();
+    const firstSkillCard = skillSelector.locator('.agent-skill-card').first();
+    const nativeCheckBox = await firstSkillCard.locator('.agent-skill-native-check').boundingBox();
+    expect(nativeCheckBox?.height ?? 0).toBeLessThanOrEqual(24);
+    const cardBox = await firstSkillCard.boundingBox();
+    const titleBox = await firstSkillCard.locator('.agent-skill-card-title').boundingBox();
+    const descBox = await firstSkillCard.locator('.agent-skill-card-desc').boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(titleBox).not.toBeNull();
+    expect(descBox).not.toBeNull();
+    expect(descBox!.x - cardBox!.x).toBeGreaterThanOrEqual(36);
+    expect(cardBox!.x + cardBox!.width - (descBox!.x + descBox!.width)).toBeGreaterThanOrEqual(12);
+    expect(cardBox!.y + cardBox!.height - (descBox!.y + descBox!.height)).toBeGreaterThanOrEqual(
+      10,
+    );
+    expect(descBox!.y - (titleBox!.y + titleBox!.height)).toBeLessThanOrEqual(20);
+    const descStyle = await firstSkillCard.locator('.agent-skill-card-desc').evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { fontSize: style.fontSize, color: style.color };
+    });
+    expect(descStyle).toEqual({ fontSize: '13px', color: 'rgb(91, 92, 85)' });
     await skillSelector.getByRole('checkbox', { name: '庭院推广技能' }).check();
     await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
+    await user.screenshot({
+      path: info.outputPath('skills-user-desktop.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
     await skillSelector.getByRole('checkbox', { name: '庭院文案润色' }).check();
     await expect(user.getByRole('button', { name: /技能 · 已启用 2 项/ })).toBeAttached();
     await user.keyboard.press('Escape');
@@ -233,7 +258,11 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
       .click();
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院推广技能' })).toBeChecked();
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院文案润色' })).toBeChecked();
-    await user.screenshot({ path: info.outputPath('skills-user-mobile.png'), fullPage: true });
+    await user.screenshot({
+      path: info.outputPath('skills-user-mobile.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
     await skillsMobile.getByRole('checkbox', { name: '庭院推广技能' }).uncheck();
     await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
     await skillsMobile.getByRole('checkbox', { name: '庭院文案润色' }).uncheck();
