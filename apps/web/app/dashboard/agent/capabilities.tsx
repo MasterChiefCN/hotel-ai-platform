@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type {
   AgentFeedbackReason,
@@ -30,68 +30,99 @@ export function TaskProgress({
   const totalCount = plan?.items.length ?? 0;
   const percent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
   const allDone = totalCount > 0 && doneCount === totalCount && !plan?.missingInputs.length;
+  const [planOpen, setPlanOpen] = useState(!allDone);
+  const userToggled = useRef(false);
+
+  useEffect(() => {
+    if (!userToggled.current) {
+      const frame = requestAnimationFrame(() => setPlanOpen(!allDone));
+      return () => cancelAnimationFrame(frame);
+    }
+    return undefined;
+  }, [allDone, task.id]);
 
   return (
     <>
       {error && <p role="alert">{error}</p>}
       {plan && (
-        <details className="agent-task-plan" open={!allDone}>
-          <summary>
-            <span className="agent-plan-title">
-              <Icon name="check" size={14} />
-              <span>
-                任务计划 · {doneCount}/{totalCount} 已完成
+        <div className="agent-sticky-plan-wrap">
+          <details
+            className="agent-task-plan"
+            data-open={planOpen ? 'true' : 'false'}
+            data-done={allDone ? 'true' : 'false'}
+            open
+          >
+            <summary
+              aria-expanded={planOpen}
+              onClick={(e) => {
+                e.preventDefault();
+                userToggled.current = true;
+                setPlanOpen((v) => !v);
+              }}
+            >
+              <span className="agent-plan-title">
+                <Icon name="check" size={14} />
+                <span>
+                  任务计划 · {doneCount}/{totalCount} 已完成
+                </span>
               </span>
-            </span>
-            <span className="agent-plan-summary-right">
-              <span className="agent-plan-percent">{percent}%</span>
-              <span className="agent-plan-meter" aria-hidden="true">
-                <span style={{ width: percent + '%' }} />
+              <span className="agent-plan-summary-right">
+                <span className="agent-plan-percent">{percent}%</span>
+                <span
+                  className={'agent-plan-meter' + (!allDone && totalCount > 0 ? ' is-active' : '')}
+                  aria-hidden="true"
+                >
+                  <span style={{ width: percent + '%' }} />
+                </span>
+                <Icon name="down" size={14} className="agent-plan-chevron" />
               </span>
-              <Icon name="down" size={14} className="agent-plan-chevron" />
-            </span>
-          </summary>
-          <div className="agent-plan-body">
-            <p className="agent-plan-goal">{plan.goal}</p>
-            <ol className="agent-plan-list">
-              {plan.items.map((item) => (
-                <li key={item.id} data-status={item.status}>
-                  <span className={'agent-plan-badge ' + item.status}>
-                    {item.status === 'DONE'
-                      ? '✓ 已完成'
-                      : item.status === 'DOING'
-                        ? '● 进行中'
-                        : '○ 待完成'}
-                  </span>
-                  <div className="agent-plan-item-main">
-                    <div className="agent-plan-item-head">
-                      <strong>{item.title}</strong>
-                      <span className="agent-plan-kind">
-                        {planKindLabels[item.kind] ?? item.kind}
-                      </span>
+            </summary>
+            <div className="agent-collapse" aria-hidden={!planOpen}>
+              <div className="agent-collapse-inner">
+                <div className="agent-plan-body">
+                  <p className="agent-plan-goal">{plan.goal}</p>
+                  <ol className="agent-plan-list">
+                    {plan.items.map((item) => (
+                      <li key={item.id} data-status={item.status}>
+                        <span className={'agent-plan-badge ' + item.status}>
+                          {item.status === 'DONE'
+                            ? '✓ 已完成'
+                            : item.status === 'DOING'
+                              ? '● 进行中'
+                              : '○ 待完成'}
+                        </span>
+                        <div className="agent-plan-item-main">
+                          <div className="agent-plan-item-head">
+                            <strong>{item.title}</strong>
+                            <span className="agent-plan-kind">
+                              {planKindLabels[item.kind] ?? item.kind}
+                            </span>
+                          </div>
+                          <small>{item.criterion}</small>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                  {!!plan.missingInputs.length && (
+                    <div className="agent-plan-missing">
+                      <p>待补充：{plan.missingInputs.join('；')}</p>
+                      {onFillMissing && (
+                        <button
+                          type="button"
+                          className="agent-clarify-fill"
+                          onClick={() => onFillMissing(plan.missingInputs)}
+                        >
+                          <Icon name="edit" size={13} />
+                          填入回复模板
+                        </button>
+                      )}
                     </div>
-                    <small>{item.criterion}</small>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            {!!plan.missingInputs.length && (
-              <div className="agent-plan-missing">
-                <p>待补充：{plan.missingInputs.join('；')}</p>
-                {onFillMissing && (
-                  <button
-                    type="button"
-                    className="agent-clarify-fill"
-                    onClick={() => onFillMissing(plan.missingInputs)}
-                  >
-                    <Icon name="edit" size={13} />
-                    填入回复模板
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        </details>
+            </div>
+          </details>
+        </div>
       )}
       {!!task.otaResults?.length && (
         <div className="agent-ota-results" aria-label="OTA业务成果">
@@ -172,9 +203,11 @@ export function TaskOutcomeSummary({
         </span>
       </div>
       <div className="agent-outcome-stats">
-        <span>成果 {deliverables} 项</span>
-        <span>来源 {task.sources.length} 条</span>
-        <span>执行 {Math.round(run.execution.elapsedMs / 1000)} 秒</span>
+        <span className="agent-outcome-stat">成果 {deliverables} 项</span>
+        <span className="agent-outcome-stat">来源 {task.sources.length} 条</span>
+        <span className="agent-outcome-stat">
+          执行 {Math.round(run.execution.elapsedMs / 1000)} 秒
+        </span>
       </div>
       <div className="agent-outcome-actions">
         {deliverables > 0 && onOpenStudio && (
@@ -212,7 +245,25 @@ export function TaskFeedback({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (value && rating) {
-    return <p className="agent-feedback-thanks">感谢反馈，这会帮助助手持续改进。</p>;
+    return (
+      <p className="agent-feedback-thanks">
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="agent-step-check"
+        >
+          <path className="agent-check-path" d="m5 12 4 4L19 6" />
+        </svg>
+        感谢反馈，这会帮助助手持续改进。
+      </p>
+    );
   }
   async function submit(nextRating: AgentFeedbackRating, nextReason = reason) {
     setBusy(true);
@@ -236,6 +287,7 @@ export function TaskFeedback({
       setBusy(false);
     }
   }
+  const expanded = rating === 'not_helpful';
   return (
     <section className="agent-feedback" aria-label="任务反馈">
       <div className="agent-feedback-head">
@@ -244,44 +296,56 @@ export function TaskFeedback({
           <button type="button" disabled={busy} onClick={() => void submit('helpful')}>
             有帮助
           </button>
-          <button type="button" disabled={busy} onClick={() => setRating('not_helpful')}>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            className={expanded ? 'selected' : ''}
+            disabled={busy}
+            onClick={() => setRating(expanded ? null : 'not_helpful')}
+          >
             需要改进
           </button>
         </div>
       </div>
-      {rating === 'not_helpful' && (
-        <div className="agent-feedback-form">
-          <div className="agent-feedback-reasons">
-            {feedbackReasons.map((item) => (
-              <button
-                type="button"
-                className={reason === item.value ? 'selected' : ''}
-                key={item.value}
-                disabled={busy}
-                onClick={() => setReason(item.value)}
-              >
-                {item.label}
-              </button>
-            ))}
+      <div
+        className="agent-collapse"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded}
+      >
+        <div className="agent-collapse-inner">
+          <div className="agent-feedback-form">
+            <div className="agent-feedback-reasons">
+              {feedbackReasons.map((item) => (
+                <button
+                  type="button"
+                  className={reason === item.value ? 'selected' : ''}
+                  key={item.value}
+                  disabled={busy || !expanded}
+                  onClick={() => setReason(item.value)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={comment}
+              maxLength={500}
+              rows={2}
+              disabled={busy || !expanded}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="可选：补充具体问题"
+            />
+            <button
+              type="button"
+              className="agent-feedback-submit"
+              disabled={busy || !expanded || !reason}
+              onClick={() => void submit('not_helpful', reason)}
+            >
+              提交反馈
+            </button>
           </div>
-          <textarea
-            value={comment}
-            maxLength={500}
-            rows={2}
-            disabled={busy}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder="可选：补充具体问题"
-          />
-          <button
-            type="button"
-            className="agent-feedback-submit"
-            disabled={busy || !reason}
-            onClick={() => void submit('not_helpful', reason)}
-          >
-            提交反馈
-          </button>
         </div>
-      )}
+      </div>
       {error && <p role="alert">{error}</p>}
     </section>
   );

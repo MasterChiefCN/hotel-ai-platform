@@ -164,9 +164,10 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     const autoSkills = user.getByRole('button', { name: '技能 · 自动选用', exact: true });
     await autoSkills.click();
     const skillSelector = user.getByRole('dialog', { name: '技能选择', exact: true });
-    const skillMode = skillSelector.getByLabel('使用方式');
-    await expect(skillMode).toHaveValue('auto');
-    await skillMode.selectOption('manual');
+    const skillMode = skillSelector.getByRole('radiogroup', { name: '使用方式', exact: true });
+    await expect(skillMode.getByRole('radio', { name: '自动选用', exact: true })).toBeChecked();
+    await skillMode.getByRole('radio', { name: '手动选择', exact: true }).click();
+    await expect(skillMode.getByRole('radio', { name: '手动选择', exact: true })).toBeChecked();
     await expect(skillSelector.getByRole('checkbox', { name: '庭院推广技能' })).not.toBeChecked();
     await skillSelector.getByRole('checkbox', { name: '庭院推广技能' }).check();
     await expect(user.getByRole('button', { name: /技能 · 已启用 1 项/ })).toBeAttached();
@@ -189,6 +190,15 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(taskStatus).toHaveAttribute('data-status', 'SUCCEEDED', taskStatusTimeout);
     await expect(user.getByText('庭院小憩，让这个周末慢下来。', { exact: true })).toBeVisible();
     await expect(user.locator('.agent-task-plan')).toContainText('1/1 已完成');
+    await expect(user.locator('.agent-outcome-summary')).toBeVisible();
+    const outcomeAfterTurns = await user.evaluate(() => {
+      const turns = document.querySelectorAll('.agent-turn');
+      const lastTurn = turns[turns.length - 1];
+      const summary = document.querySelector('.agent-outcome-summary');
+      if (!lastTurn || !summary) return false;
+      return Boolean(lastTurn.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(outcomeAfterTurns).toBe(true);
     await expect(user.getByText('本轮技能：', { exact: false })).toHaveCount(0);
     const feedback = user.getByRole('region', { name: '任务反馈', exact: true });
     await expect(feedback).toBeVisible();
@@ -214,7 +224,13 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(loaded).toBeVisible();
     await autoSkills.click();
     const skillsMobile = user.getByRole('dialog', { name: '技能选择', exact: true });
-    await skillsMobile.getByLabel('使用方式').selectOption('manual');
+    await expect
+      .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await skillsMobile
+      .getByRole('radiogroup', { name: '使用方式', exact: true })
+      .getByRole('radio', { name: '手动选择', exact: true })
+      .click();
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院推广技能' })).toBeChecked();
     await expect(skillsMobile.getByRole('checkbox', { name: '庭院文案润色' })).toBeChecked();
     await user.screenshot({ path: info.outputPath('skills-user-mobile.png'), fullPage: true });

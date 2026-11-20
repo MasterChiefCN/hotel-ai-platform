@@ -764,8 +764,13 @@ export class AgentPlatform {
     );
     return this.detail(userId, id);
   }
-  async list(userId: string, page = 1) {
-    const where = { userId, deletedAt: null };
+  async list(userId: string, page = 1, search = '') {
+    const keyword = search.trim();
+    const where: Prisma.AgentTaskWhereInput = {
+      userId,
+      deletedAt: null,
+      ...(keyword ? { title: { contains: keyword, mode: 'insensitive' } } : {}),
+    };
     const [items, total] = await Promise.all([
       this.db.agentTask.findMany({
         where,
@@ -806,11 +811,38 @@ export class AgentPlatform {
       },
     });
     if (!t) fail('任务不存在', 404);
-    const rows = await this.db.agentArtifact.findMany({
-      where: { taskId: id, userId },
-      orderBy: { createdAt: 'desc' },
-      take: 30,
-    });
+    const runMaterialIds = new Map<string, string[]>();
+    const allMaterialIds: string[] = [];
+    for (const r of t.runs) {
+      try {
+        const parsed = this.open<{ materialIds?: unknown }>(r.id, r.encryptedInput);
+        const ids = Array.isArray(parsed.materialIds)
+          ? parsed.materialIds.filter((v): v is string => typeof v === 'string')
+          : [];
+        if (ids.length) {
+          runMaterialIds.set(r.id, ids);
+          allMaterialIds.push(...ids);
+        }
+      } catch {
+        /* Preserve detail readability if legacy input cannot be decoded. */
+      }
+    }
+    const [rows, previewMap, loadedSkills, sources, proposals, plan, otaResults] =
+      await Promise.all([
+        this.db.agentArtifact.findMany({
+          where: { taskId: id, userId },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+        }),
+        this.engine.materials.previews(userId, allMaterialIds),
+        this.db.agentRunSkill.findMany({
+          where: { userId, runId: { in: t.runs.map((r) => r.id) } },
+        }),
+        this.search.sources(userId, id),
+        this.proposals.views(userId, id),
+        this.taskState.read(userId, id),
+        this.business.views(userId, id),
+      ]);
     const artifacts = await Promise.all(
       rows.map(async (a) => {
         let visual = null,
@@ -833,10 +865,6 @@ export class AgentPlatform {
         };
       }),
     );
-    const loadedSkills = await this.db.agentRunSkill.findMany({
-      where: { userId, runId: { in: t.runs.map((r) => r.id) } },
-    });
-    const sources = await this.search.sources(userId, id);
     const open = <T>(key: string, value: string) => this.open<T>(key, value);
     return {
       id: t.id,
@@ -844,7 +872,7 @@ export class AgentPlatform {
       revision: t.revision,
       updatedAt: t.updatedAt.toISOString(),
       sources,
-      proposals: await this.proposals.views(userId, id),
+      proposals,
       feedback: t.feedback
         ? {
             rating: t.feedback.rating as AgentTaskFeedbackView['rating'],
@@ -853,8 +881,8 @@ export class AgentPlatform {
             createdAt: t.feedback.createdAt.toISOString(),
           }
         : null,
-      plan: await this.taskState.read(userId, id),
-      otaResults: await this.business.views(userId, id),
+      plan,
+      otaResults,
       messages: t.messages.map((m) => ({
         id: m.id,
         runId: t.runs.find((run) => m.key.startsWith(run.id + ':'))?.id ?? null,
@@ -874,10 +902,23 @@ export class AgentPlatform {
             : '',
           ...summarizeStep(s, open, sources),
         }));
+        const materialIds = runMaterialIds.get(r.id) ?? [];
+        const attachments = materialIds.map(
+          (mid) =>
+            previewMap.get(mid) ?? {
+              id: mid,
+              name: '原素材已删除',
+              width: 0,
+              height: 0,
+              available: false,
+              thumbnailUrl: null,
+            },
+        );
         return {
           id: r.id,
           status: r.status,
           execution: executionView(r, steps),
+          attachments,
           canRetry:
             !r.skillContextPurged &&
             ['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentTaskView, SearchSource } from '../../../../../packages/contracts/src/agent';
 import type {
   OtaResultLink,
@@ -13,6 +13,7 @@ import RichText from './rich-text';
 
 export type Artifact = AgentTaskView['artifacts'][number];
 export type StudioTab = 'doc' | 'visual' | 'context';
+const tabOrder: Record<StudioTab, number> = { doc: 0, visual: 1, context: 2 };
 
 export interface DeliverableDoc {
   id: string;
@@ -157,6 +158,17 @@ export default function ArtifactPreview({
   onClose(): void;
 }) {
   const [otaError, setOtaError] = useState('');
+  const [loadedSrc, setLoadedSrc] = useState('');
+  const [slideDir, setSlideDir] = useState<'from-right' | 'from-left' | ''>('');
+  const [indicator, setIndicator] = useState({ left: 0, width: 0, ready: false });
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<StudioTab, HTMLButtonElement | null>>({
+    doc: null,
+    visual: null,
+    context: null,
+  });
+  const imgRef = useRef<HTMLImageElement>(null);
+
   const groups = artifactGroups(artifacts);
   const selected = artifacts.find((a) => a.id === selectedId) ?? groups[0]?.[0];
   const versions = selected
@@ -165,6 +177,40 @@ export default function ArtifactPreview({
   const activeDoc = docs.find((d) => d.id === selectedDocId) ?? docs[0];
   const visualCount = groups.length + otaResults.length;
   const contextCount = (plan ? 1 : 0) + sources.length;
+  const currentThumb = selected?.visual?.thumbnailUrl ?? '';
+
+  useLayoutEffect(() => {
+    const syncIndicator = () => {
+      const btn = tabRefs.current[activeTab];
+      if (!btn) return;
+      setIndicator({
+        left: btn.offsetLeft,
+        width: btn.offsetWidth,
+        ready: btn.offsetWidth > 0,
+      });
+    };
+    syncIndicator();
+    const container = tabsRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(syncIndicator);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [activeTab, docs.length, visualCount, contextCount]);
+
+  useEffect(() => {
+    if (!currentThumb) return undefined;
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      const frame = requestAnimationFrame(() => setLoadedSrc(currentThumb));
+      return () => cancelAnimationFrame(frame);
+    }
+    return undefined;
+  }, [currentThumb]);
+
+  function handleTabClick(nextTab: StudioTab) {
+    if (nextTab === activeTab) return;
+    setSlideDir(tabOrder[nextTab] > tabOrder[activeTab] ? 'from-right' : 'from-left');
+    onTabChange?.(nextTab);
+  }
 
   return (
     <section className="agent-preview" aria-label="创作成果">
@@ -177,33 +223,51 @@ export default function ArtifactPreview({
           <Icon name="close" size={17} />
         </button>
       </header>
-      <div className="agent-preview-tabs" role="tablist" aria-label="工作台画布视图">
+      <div className="agent-preview-tabs" ref={tabsRef} role="tablist" aria-label="工作台画布视图">
+        <span
+          className="agent-preview-tab-indicator"
+          aria-hidden="true"
+          style={{
+            transform: `translateX(${indicator.left}px)`,
+            width: `${indicator.width}px`,
+            opacity: indicator.ready ? 1 : 0,
+          }}
+        />
         <button
+          ref={(el) => {
+            tabRefs.current.doc = el;
+          }}
           type="button"
           role="tab"
           aria-selected={activeTab === 'doc'}
           className={'agent-preview-tab' + (activeTab === 'doc' ? ' active' : '')}
-          onClick={() => onTabChange?.('doc')}
+          onClick={() => handleTabClick('doc')}
         >
           <span>方案文档</span>
           <small>{docs.length}</small>
         </button>
         <button
+          ref={(el) => {
+            tabRefs.current.visual = el;
+          }}
           type="button"
           role="tab"
           aria-selected={activeTab === 'visual'}
           className={'agent-preview-tab' + (activeTab === 'visual' ? ' active' : '')}
-          onClick={() => onTabChange?.('visual')}
+          onClick={() => handleTabClick('visual')}
         >
           <span>图片与OTA</span>
           <small>{visualCount}</small>
         </button>
         <button
+          ref={(el) => {
+            tabRefs.current.context = el;
+          }}
           type="button"
           role="tab"
           aria-selected={activeTab === 'context'}
           className={'agent-preview-tab' + (activeTab === 'context' ? ' active' : '')}
-          onClick={() => onTabChange?.('context')}
+          onClick={() => handleTabClick('context')}
         >
           <span>计划与来源</span>
           <small>{contextCount}</small>
@@ -213,7 +277,7 @@ export default function ArtifactPreview({
       {activeTab === 'doc' && (
         <>
           {!activeDoc ? (
-            <div className="agent-preview-empty">
+            <div className={'agent-preview-empty ' + slideDir}>
               <BrandMark size={40} />
               <p>生成的方案与文案将沉淀在这里，方便对照阅读与持续精修。</p>
             </div>
@@ -235,7 +299,7 @@ export default function ArtifactPreview({
                   </div>
                 </div>
               )}
-              <div className="agent-preview-content" key={'doc:' + activeDoc.id}>
+              <div className={'agent-preview-content ' + slideDir} key={'doc:' + activeDoc.id}>
                 <article className="agent-doc-paper">
                   <header className="agent-doc-header">
                     <div>
@@ -271,7 +335,7 @@ export default function ArtifactPreview({
       {activeTab === 'visual' && (
         <>
           {!selected && !otaResults.length ? (
-            <div className="agent-preview-empty">
+            <div className={'agent-preview-empty ' + slideDir}>
               <BrandMark size={40} />
               <p>图片与 OTA 长图成果将在生成后显示在这里。</p>
             </div>
@@ -322,18 +386,31 @@ export default function ArtifactPreview({
                   </div>
                 </div>
               )}
-              <div className="agent-preview-content" key={'visual:' + (selected?.id ?? 'ota')}>
+              <div
+                className={'agent-preview-content ' + slideDir}
+                key={'visual:' + (selected?.id ?? 'ota')}
+              >
                 {selected && (
                   <div className="agent-image-preview">
                     {selected.visual ? (
                       <>
                         <div className="agent-image-mat">
-                          {selected.visual.thumbnailUrl ? (
-                            <img
-                              src={selected.visual.thumbnailUrl}
-                              alt="生成图片预览"
-                              referrerPolicy="no-referrer"
-                            />
+                          {currentThumb ? (
+                            <div className="agent-image-stage">
+                              {loadedSrc !== currentThumb && (
+                                <div className="agent-image-skeleton" aria-hidden="true" />
+                              )}
+                              <img
+                                ref={imgRef}
+                                key={currentThumb}
+                                src={currentThumb}
+                                alt="生成图片预览"
+                                referrerPolicy="no-referrer"
+                                className={loadedSrc === currentThumb ? 'is-loaded' : 'is-loading'}
+                                onLoad={() => setLoadedSrc(currentThumb)}
+                                onError={() => setLoadedSrc(currentThumb)}
+                              />
+                            </div>
                           ) : (
                             <div className="material-placeholder">
                               <BrandMark size={56} />
@@ -425,7 +502,7 @@ export default function ArtifactPreview({
       )}
 
       {activeTab === 'context' && (
-        <div className="agent-preview-content" key="context">
+        <div className={'agent-preview-content ' + slideDir} key="context">
           {!plan && !sources.length ? (
             <div className="agent-preview-empty">
               <BrandMark size={40} />

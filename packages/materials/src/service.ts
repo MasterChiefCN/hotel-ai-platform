@@ -613,6 +613,63 @@ export class Materials {
     if (!m) error('素材不存在', 404);
     return this.view(m!);
   }
+  async previews(
+    userId: string,
+    ids: string[],
+  ): Promise<
+    Map<
+      string,
+      {
+        id: string;
+        name: string;
+        width: number;
+        height: number;
+        available: boolean;
+        thumbnailUrl: string | null;
+      }
+    >
+  > {
+    const unique = [...new Set(ids)];
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        width: number;
+        height: number;
+        available: boolean;
+        thumbnailUrl: string | null;
+      }
+    >();
+    if (!unique.length) return map;
+    const rows = await this.db.material.findMany({
+      where: { userId, id: { in: unique } },
+      include: filesInclude,
+    });
+    await Promise.all(
+      rows.map(async (m) => {
+        const available = m.state === 'READY';
+        const thumb = available
+          ? (m.files.find((f) => f.role === 'THUMBNAIL' && f.state === 'READY') ??
+            m.files.find((f) => f.role === 'ORIGINAL' && f.state === 'READY'))
+          : undefined;
+        let thumbnailUrl: string | null = null;
+        if (available && thumb) {
+          const store = await this.storage.forAsset(thumb);
+          thumbnailUrl = await store.signedDownloadUrl(thumb.objectKey, 300);
+        }
+        map.set(m.id, {
+          id: m.id,
+          name: m.name,
+          width: m.width ?? 0,
+          height: m.height ?? 0,
+          available: available && !!thumbnailUrl,
+          thumbnailUrl,
+        });
+      }),
+    );
+    return map;
+  }
   async list(
     userId: string,
     page = 1,

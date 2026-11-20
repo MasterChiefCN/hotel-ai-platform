@@ -67,7 +67,16 @@ export class AgentController {
     return this.service.platform.saveMemory(req.identity.user.id, req.identity.session.id, body);
   }
   @Get('tasks') list(@Req() req: AuthRequest, @Query() q: unknown) {
-    return this.service.platform.list(req.identity.user.id, page(q));
+    const query = parse(
+      z
+        .object({
+          page: z.coerce.number().int().min(1).max(10000).default(1),
+          search: z.string().trim().max(120).default(''),
+        })
+        .strict(),
+      q,
+    );
+    return this.service.platform.list(req.identity.user.id, query.page, query.search);
   }
   @Post('tasks') async submit(@Req() req: AuthRequest, @Body() body: unknown) {
     await this.service.limit(req);

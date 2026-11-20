@@ -23,7 +23,9 @@ export default function ActionProposal({
 }) {
   const editorId = useId();
   const [editing, setEditing] = useState(false),
-    [direction, setDirection] = useState(proposal.direction);
+    [direction, setDirection] = useState(proposal.direction),
+    [descOpen, setDescOpen] = useState(false),
+    [submitting, setSubmitting] = useState<'approve' | 'reject' | 'edit' | null>(null);
   const pending = proposal.status === 'PENDING';
   const failed = ['FAILED', 'PARTIAL', 'STOPPED'].includes(executionStatus ?? '');
   const status =
@@ -38,6 +40,14 @@ export default function ActionProposal({
               ? '执行已结束'
               : '已批准'
           : '待批准';
+  async function runAction(action: 'approve' | 'reject' | 'edit', nextDirection?: string) {
+    setSubmitting(action);
+    try {
+      return await onAction(proposal, action, nextDirection);
+    } finally {
+      setSubmitting(null);
+    }
+  }
   if (proposal.status === 'REJECTED')
     return (
       <div className="agent-proposal-skipped">
@@ -100,17 +110,17 @@ export default function ActionProposal({
                 <div className="agent-proposal-actions">
                   <button
                     type="button"
-                    disabled={disabled || !direction.trim()}
+                    disabled={disabled || !!submitting || !direction.trim()}
                     onClick={async () => {
-                      if (await onAction(proposal, 'edit', direction.trim())) setEditing(false);
+                      if (await runAction('edit', direction.trim())) setEditing(false);
                     }}
                   >
-                    更新方案
+                    {submitting === 'edit' ? '正在更新…' : '更新方案'}
                   </button>
                   <button
                     type="button"
                     className="outline"
-                    disabled={disabled}
+                    disabled={disabled || !!submitting}
                     onClick={() => setEditing(false)}
                   >
                     取消
@@ -118,9 +128,26 @@ export default function ActionProposal({
                 </div>
               </div>
             ) : (
-              <details className="agent-proposal-description">
-                <summary>查看画面描述</summary>
-                <p>{proposal.direction}</p>
+              <details
+                className="agent-proposal-description"
+                data-open={descOpen ? 'true' : 'false'}
+                open
+              >
+                <summary
+                  aria-expanded={descOpen}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setDescOpen((v) => !v);
+                  }}
+                >
+                  <span>查看画面描述</span>
+                  <Icon name="down" size={14} className="agent-proposal-desc-chevron" />
+                </summary>
+                <div className="agent-collapse" aria-hidden={!descOpen}>
+                  <div className="agent-collapse-inner">
+                    <p>{proposal.direction}</p>
+                  </div>
+                </div>
               </details>
             )}
             {!editing && (
@@ -129,16 +156,25 @@ export default function ActionProposal({
                   <button
                     type="button"
                     className="agent-proposal-approve"
-                    disabled={disabled}
-                    onClick={() => void onAction(proposal, 'approve')}
+                    disabled={disabled || !!submitting}
+                    onClick={() => void runAction('approve')}
                   >
-                    <Icon name="check" size={15} />
-                    批准生成
+                    {submitting === 'approve' ? (
+                      <>
+                        <span className="agent-proposal-pulse-dot" aria-hidden="true" />
+                        正在批准…
+                      </>
+                    ) : (
+                      <>
+                        <Icon name="check" size={15} />
+                        批准生成
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
                     className="outline"
-                    disabled={disabled}
+                    disabled={disabled || !!submitting}
                     onClick={() => {
                       setDirection(proposal.direction);
                       setEditing(true);
@@ -149,10 +185,10 @@ export default function ActionProposal({
                   <button
                     type="button"
                     className="agent-proposal-skip"
-                    disabled={disabled}
-                    onClick={() => void onAction(proposal, 'reject')}
+                    disabled={disabled || !!submitting}
+                    onClick={() => void runAction('reject')}
                   >
-                    暂不需要
+                    {submitting === 'reject' ? '正在略过…' : '暂不需要'}
                   </button>
                 </div>
                 <p className="agent-proposal-note">

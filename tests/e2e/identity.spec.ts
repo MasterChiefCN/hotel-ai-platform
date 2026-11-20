@@ -4174,11 +4174,24 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
       data: [{ content: '周末留给家人，在明亮客房里享受相伴时光。' }],
     });
+    await user.getByLabel('添加图片', { exact: true }).click();
+    await user.getByRole('button', { name: '从素材库选择', exact: true }).click();
+    const refPicker = user.getByRole('dialog', { name: '从素材库选择', exact: true });
+    await refPicker.locator('.material-card .material-cover').first().click();
+    await refPicker.locator('.mp-confirm-btn').click();
+    await expect(refPicker).toBeHidden();
     await user.getByLabel('创作需求', { exact: true }).fill('只调整文案更自然，图片保持原样');
     await user.getByRole('button', { name: '发送', exact: true }).click();
     await expect(user.locator('.agent-artifact')).toHaveCount(1, { timeout: 30000 });
     await expect(user.locator('.agent-task-status')).toContainText('已完成');
     await expect(user.locator('.agent-turn').last()).toContainText('周末留给家人');
+    await expect(user.locator('.agent-turn').last().locator('.agent-user-ref-card')).toHaveCount(1);
+    await user.locator('.agent-turn').last().locator('.agent-user-ref-card').click();
+    const lightbox = user.getByRole('dialog', { name: '参考图预览', exact: true });
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox.locator('.agent-lightbox-img')).toBeVisible();
+    await lightbox.press('Escape');
+    await expect(lightbox).toBeHidden();
     await user.locator('.agent-artifact').getByRole('button').click();
     await expect(user.getByRole('link', { name: '在视图工厂中打开' })).toHaveAttribute(
       'href',
@@ -4222,6 +4235,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await user.setViewportSize({ width: 1440, height: 1000 });
     await user.goto(taskUrl);
     await expect(user.locator('.agent-artifact')).toHaveCount(1);
+    await expect(user.locator('.agent-user-ref-card')).toHaveCount(1);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();
     await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await user.request.post('http://127.0.0.1:43401/upstream/agent', {
@@ -4303,6 +4317,11 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await user.getByRole('button', { name: '历史对话', exact: true }).click();
     await expect(historyPanel).toBeVisible();
     await expect(historyPanel.locator('.agent-history-item')).toHaveCount(2);
+    await historyPanel.getByLabel('搜索历史对话', { exact: true }).fill('小红书');
+    await expect(historyPanel.locator('.agent-history-item')).toHaveCount(1);
+    await expect(historyPanel.locator('.agent-history-item')).toContainText('做一篇小红书');
+    await historyPanel.getByLabel('清除搜索', { exact: true }).click();
+    await expect(historyPanel.locator('.agent-history-item')).toHaveCount(2);
     await user.screenshot({
       path: testInfo.outputPath('agent-history-mobile.png'),
       fullPage: true,
@@ -4311,6 +4330,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await expect(historyPanel).toBeHidden();
     await expect(user).toHaveURL(taskUrl);
     await expect(user.locator('.agent-artifact')).toHaveCount(1);
+    await expect(user.locator('.agent-user-ref-card')).toHaveCount(1);
     const ledger = await (await readApi(user.request, web + '/api/v1/billing/ledger')).json();
     expect(ledger.items.some((l: { reason: string }) => l.reason.includes('联网搜索'))).toBe(true);
     await user.getByRole('button', { name: '新建对话', exact: true }).click();

@@ -13,6 +13,7 @@ import {
   agentStates,
   type AgentCatalog,
   type AgentMemoryView,
+  type AgentRunAttachmentView,
   type AgentTaskView,
   type AgentActionProposalView,
 } from '../../../../../packages/contracts/src/agent';
@@ -20,6 +21,7 @@ import { ErrorNotice, Skeleton, date, Icon, BrandMark } from '../../ui';
 import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
+import { AttachmentLightbox, UserAttachments } from './attachments';
 import MemoryEditor from './memory-editor';
 import RichText from './rich-text';
 import ActionProposal from './action-proposal';
@@ -93,6 +95,55 @@ function extractClarificationItems(content: string, status: string): string[] {
   }
   return items.length >= 2 && items.length <= 8 ? items : [];
 }
+function shanghaiDateKey(d: Date) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+function formatHistoryTime(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  if (shanghaiDateKey(d) === shanghaiDateKey(now)) {
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  }
+  const thisYear = shanghaiDateKey(now).slice(0, 4);
+  if (shanghaiDateKey(d).slice(0, 4) === thisYear) {
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  }
+  return shanghaiDateKey(d).replace(/-/g, '/');
+}
+function groupHistoryItems(items: TaskPage['items']) {
+  const now = new Date();
+  const todayKey = shanghaiDateKey(now);
+  const sevenDayKey = shanghaiDateKey(new Date(now.getTime() - 7 * 86400 * 1000));
+  const groups: { label: '今天' | '近 7 天' | '更早记录'; items: TaskPage['items'] }[] = [
+    { label: '今天', items: [] },
+    { label: '近 7 天', items: [] },
+    { label: '更早记录', items: [] },
+  ];
+  for (const item of items) {
+    const key = shanghaiDateKey(new Date(item.updatedAt));
+    if (key === todayKey) groups[0]!.items.push(item);
+    else if (key >= sevenDayKey) groups[1]!.items.push(item);
+    else groups[2]!.items.push(item);
+  }
+  return groups.filter((g) => g.items.length > 0);
+}
 function Execution({ run }: { run: Run }) {
   const isRunning = active.includes(run.status);
   const needsAttention = ['FAILED', 'PARTIAL'].includes(run.status);
@@ -108,6 +159,10 @@ function Execution({ run }: { run: Run }) {
   const visibleSteps = toolSteps.length
     ? run.steps.filter((s) => !(s.name === 'planner' && s.status === 'SUCCEEDED'))
     : run.steps;
+  const completedStepCount = visibleSteps.filter((s) => s.status === 'SUCCEEDED').length;
+  const railPercent = visibleSteps.length
+    ? Math.round((completedStepCount / visibleSteps.length) * 100)
+    : 0;
   const current = run.steps.find((s) => !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status));
   const summaryNames = [...new Set(visibleSteps.map((s) => labels[s.name] ?? '处理任务'))];
   const summary =
@@ -125,15 +180,24 @@ function Execution({ run }: { run: Run }) {
     : '任务状态';
 
   return (
-    <details className="agent-execution" data-status={run.status} open={open}>
+    <details
+      className="agent-execution"
+      data-status={run.status}
+      data-open={open ? 'true' : 'false'}
+      open
+    >
       <summary
+        aria-expanded={open}
         onClick={(e) => {
           e.preventDefault();
           userToggled.current = true;
           setOpen((v) => !v);
         }}
       >
-        <span className={'agent-run-dot ' + run.status} aria-hidden="true" />
+        <span
+          className={'agent-run-dot ' + run.status + (isRunning ? ' is-pulsing' : '')}
+          aria-hidden="true"
+        />
         <span
           className={'agent-execution-label' + (isRunning ? ' is-shimmer' : '')}
           aria-live="polite"
@@ -147,53 +211,88 @@ function Execution({ run }: { run: Run }) {
         <small>{stepBadge}</small>
         <Icon name="down" size={14} className="agent-execution-chevron" />
       </summary>
-      <ol className="agent-steps">
-        {visibleSteps.map((s, idx) => (
-          <li
-            key={s.id}
-            data-step-status={s.status}
-            style={{ animationDelay: Math.min(idx * 45, 240) + 'ms' }}
-          >
-            <span className={'agent-step-mark ' + s.status}>
-              {s.status === 'SUCCEEDED' ? (
-                <Icon name="check" size={13} />
-              ) : s.status === 'FAILED' ? (
-                '!'
-              ) : (
-                <span className="agent-step-dot" aria-hidden="true" />
-              )}
+      <div className="agent-collapse" aria-hidden={!open}>
+        <div className="agent-collapse-inner">
+          <div className="agent-steps-wrap">
+            <span className="agent-steps-rail" aria-hidden="true">
+              <span style={{ height: railPercent + '%' }} />
             </span>
-            <div className="agent-step-text">
-              <div className="agent-step-head">
-                <span className="agent-step-name">{labels[s.name] ?? '处理任务'}</span>
-                {s.detail && (
-                  <code
-                    className={'agent-step-detail' + (s.name === 'load_skill' ? ' is-skill' : '')}
+            <ol className="agent-steps">
+              {visibleSteps.map((s, idx) => {
+                const stepActive = !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(s.status);
+                return (
+                  <li
+                    key={s.id}
+                    data-step-status={s.status}
+                    style={{ animationDelay: Math.min(idx * 45, 240) + 'ms' }}
                   >
-                    {s.detail}
-                  </code>
-                )}
-                <span className="agent-step-right">
-                  {s.durationMs !== undefined && s.status !== 'PENDING' && (
-                    <span className="agent-step-duration">{formatDuration(s.durationMs)}</span>
-                  )}
-                  <small>
-                    {s.status === 'SUCCEEDED'
-                      ? '已完成'
-                      : s.status === 'FAILED'
-                        ? statusMessage(s.errorCode ?? 'FAILED')
-                        : s.status === 'RECONCILIATION'
-                          ? '等待核对'
-                          : s.status === 'CANCELLED'
-                            ? '已停止'
-                            : '处理中'}
-                  </small>
-                </span>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ol>
+                    <span
+                      className={
+                        'agent-step-mark ' +
+                        s.status +
+                        (isRunning && stepActive ? ' is-pulsing' : '')
+                      }
+                    >
+                      {s.status === 'SUCCEEDED' ? (
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className="agent-step-check"
+                        >
+                          <path className="agent-check-path" d="m5 12 4 4L19 6" />
+                        </svg>
+                      ) : s.status === 'FAILED' ? (
+                        '!'
+                      ) : (
+                        <span className="agent-step-dot" aria-hidden="true" />
+                      )}
+                    </span>
+                    <div className="agent-step-text">
+                      <div className="agent-step-head">
+                        <span className="agent-step-name">{labels[s.name] ?? '处理任务'}</span>
+                        {s.detail && (
+                          <code
+                            className={
+                              'agent-step-detail' + (s.name === 'load_skill' ? ' is-skill' : '')
+                            }
+                          >
+                            {s.detail}
+                          </code>
+                        )}
+                        <span className="agent-step-right">
+                          {s.durationMs !== undefined && s.status !== 'PENDING' && (
+                            <span className="agent-step-duration">
+                              {formatDuration(s.durationMs)}
+                            </span>
+                          )}
+                          <small>
+                            {s.status === 'SUCCEEDED'
+                              ? '已完成'
+                              : s.status === 'FAILED'
+                                ? statusMessage(s.errorCode ?? 'FAILED')
+                                : s.status === 'RECONCILIATION'
+                                  ? '等待核对'
+                                  : s.status === 'CANCELLED'
+                                    ? '已停止'
+                                    : '处理中'}
+                          </small>
+                        </span>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </div>
+      </div>
     </details>
   );
 }
@@ -211,7 +310,10 @@ export default function AgentWorkspace() {
   const [skillsReady, setSkillsReady] = useState(false);
   const canUseSkills = skillMode === 'auto' || skillsReady;
   const [history, setHistory] = useState<TaskPage>(),
+    [recent, setRecent] = useState<TaskPage>(),
     [historyError, setHistoryError] = useState(''),
+    [historySearch, setHistorySearch] = useState(''),
+    [historyQuery, setHistoryQuery] = useState(''),
     [page, setPage] = useState(1);
   const [task, setTask] = useState<AgentTaskView>(),
     [taskId, setTaskId] = useState(savedView.current.taskId),
@@ -232,6 +334,11 @@ export default function AgentWorkspace() {
   const [composerPulse, setComposerPulse] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{
+    items: AgentRunAttachmentView[];
+    index: number;
+  } | null>(null);
   const readOnlyHistory = useRef(false);
   const openProfileOnLoad = useRef(false);
   const [compact, setCompact] = useState(false),
@@ -269,22 +376,32 @@ export default function AgentWorkspace() {
   // Copy tasks retain the planner's full image capability, independently of the image tool.
   const referenceLimit = Math.min(REFERENCE_MAX_FILES, catalog?.plannerReferenceLimit ?? 0);
 
-  const loadHistory = useCallback(async (p: number) => {
+  const loadHistory = useCallback(async (p: number, q = '') => {
     const serial = ++historySerial.current;
+    const trimmed = q.trim();
+    const url =
+      '/agent/tasks?page=' + p + (trimmed ? '&search=' + encodeURIComponent(trimmed) : '');
     try {
-      const next = await api<TaskPage>('/agent/tasks?page=' + p);
+      const next = await api<TaskPage>(url);
       if (alive.current && serial === historySerial.current) {
         if (p > 1 && !next.items.length) {
           setPage(p - 1);
           return;
         }
         setHistory(next);
+        if (!trimmed && p === 1) setRecent(next);
         setHistoryError('');
       }
     } catch (e) {
       if (alive.current && serial === historySerial.current) setHistoryError(messageOf(e));
     }
   }, []);
+  function closeHistory() {
+    setHistoryOpen(false);
+    setHistorySearch('');
+    setHistoryQuery('');
+    setPage(1);
+  }
   function switchTask(id = '') {
     currentTaskId.current = id;
     follow.current = true;
@@ -302,7 +419,9 @@ export default function AgentWorkspace() {
     setRefs([]);
     setWebSearch(true);
     setUnseen(false);
-    setHistoryOpen(false);
+    setSourcesOpen(false);
+    setLightbox(null);
+    closeHistory();
   }
   function navigate(id = '') {
     if (busy || uploading) return;
@@ -397,8 +516,16 @@ export default function AgentWorkspace() {
     };
   }, []);
   useEffect(() => {
-    void loadHistory(page);
-  }, [page, loadHistory]);
+    if (!historyOpen || historySearch === historyQuery) return undefined;
+    const timer = setTimeout(() => {
+      setHistoryQuery(historySearch);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [historyOpen, historySearch, historyQuery]);
+  useEffect(() => {
+    void loadHistory(page, historyQuery);
+  }, [page, historyQuery, loadHistory]);
   useEffect(() => {
     if (!taskId) return;
     let current = true;
@@ -458,7 +585,7 @@ export default function AgentWorkspace() {
   }, [taskId, run?.status]);
   useEffect(() => {
     if (!task) return;
-    void loadHistory(page);
+    void loadHistory(page, historyQuery);
     if (!running) {
       void refresh();
       void api<AgentMemoryView>('/agent/memory')
@@ -559,7 +686,7 @@ export default function AgentWorkspace() {
       requestKey.current = '';
       pendingBody.current = '';
       if (wasRunning) setNotice('补充要求已排队，将在当前步骤结束后处理');
-      void loadHistory(page);
+      void loadHistory(page, historyQuery);
     } catch (e) {
       if (alive.current && currentTaskId.current === submittingId) {
         setError(messageOf(e));
@@ -615,7 +742,7 @@ export default function AgentWorkspace() {
         requestKey.current = '';
         pendingBody.current = '';
         void refresh();
-        void loadHistory(page);
+        void loadHistory(page, historyQuery);
       }
       return true;
     } catch (e) {
@@ -636,7 +763,7 @@ export default function AgentWorkspace() {
               requestKey.current = '';
               pendingBody.current = '';
               void refresh();
-              void loadHistory(page);
+              void loadHistory(page, historyQuery);
               return true;
             }
           }
@@ -717,7 +844,7 @@ export default function AgentWorkspace() {
           setTask((old) => (!old || next.revision >= old.revision ? next : old));
         setRename(false);
       }
-      void loadHistory(page);
+      void loadHistory(page, historyQuery);
     } catch (e) {
       if (alive.current) setError(messageOf(e));
     } finally {
@@ -789,14 +916,15 @@ export default function AgentWorkspace() {
     setPanel(true);
   }
 
+  const groupedHistory = history ? groupHistoryItems(history.items) : [];
   const historyPanel = (
-    <Modal title="历史对话" className="agent-history-modal" onClose={() => setHistoryOpen(false)}>
+    <Modal title="历史对话" className="agent-history-modal" onClose={closeHistory}>
       <div className="agent-history-heading">
         <h2>历史对话</h2>
         <button
           type="button"
           className="icon-button"
-          onClick={() => void loadHistory(page)}
+          onClick={() => void loadHistory(page, historyQuery)}
           aria-label="刷新对话记录"
         >
           <Icon name="refresh" size={16} />
@@ -812,30 +940,88 @@ export default function AgentWorkspace() {
         新建对话
         <Icon name="plus" size={15} />
       </button>
+      <div className="agent-history-search">
+        <Icon name="search" size={14} className="agent-history-search-icon" />
+        <input
+          type="search"
+          aria-label="搜索历史对话"
+          placeholder="搜索历史对话标题…"
+          maxLength={120}
+          value={historySearch}
+          onChange={(e) => setHistorySearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              setHistoryQuery(historySearch);
+              setPage(1);
+            }
+          }}
+        />
+        {historySearch && (
+          <button
+            type="button"
+            className="agent-history-search-clear"
+            aria-label="清除搜索"
+            onClick={() => {
+              setHistorySearch('');
+              setHistoryQuery('');
+              setPage(1);
+            }}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        )}
+      </div>
       <div className="agent-task-list">
         {historyError ? (
           <p role="alert">{historyError}</p>
         ) : !history ? (
           <p>正在读取对话…</p>
         ) : !history.items.length ? (
-          <p>从一个想法开始创作</p>
+          historyQuery.trim() ? (
+            <div className="agent-history-empty">
+              <p>没有匹配的历史对话</p>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setHistorySearch('');
+                  setHistoryQuery('');
+                  setPage(1);
+                }}
+              >
+                清空搜索
+              </button>
+            </div>
+          ) : (
+            <p>从一个想法开始创作</p>
+          )
         ) : (
-          history.items.map((t) => (
-            <button
-              type="button"
-              key={t.id}
-              className={'agent-history-item' + (t.id === taskId ? ' selected' : '')}
-              disabled={busy || uploading}
-              onClick={() => navigate(t.id)}
-              aria-current={t.id === taskId ? 'true' : undefined}
-              title={t.title + ' · ' + (agentStates[t.status] ?? t.status)}
-            >
-              <span className="agent-history-title">{t.title}</span>
-              <span
-                className={'agent-history-dot ' + t.status}
-                aria-label={agentStates[t.status] ?? t.status}
-              />
-            </button>
+          groupedHistory.map((group) => (
+            <div key={group.label} className="agent-history-group">
+              <div className="agent-history-group-label">{group.label}</div>
+              {group.items.map((t, idx) => (
+                <button
+                  type="button"
+                  key={t.id}
+                  className={'agent-history-item' + (t.id === taskId ? ' selected' : '')}
+                  style={{ animationDelay: Math.min(idx * 35, 180) + 'ms' }}
+                  disabled={busy || uploading}
+                  onClick={() => navigate(t.id)}
+                  aria-current={t.id === taskId ? 'true' : undefined}
+                  title={t.title + ' · ' + (agentStates[t.status] ?? t.status)}
+                >
+                  <span
+                    className={'agent-history-dot ' + t.status}
+                    aria-label={agentStates[t.status] ?? t.status}
+                  />
+                  <span className="agent-history-title">{t.title}</span>
+                  <time className="agent-history-time" dateTime={t.updatedAt}>
+                    {formatHistoryTime(t.updatedAt)}
+                  </time>
+                </button>
+              ))}
+            </div>
           ))
         )}
       </div>
@@ -895,7 +1081,7 @@ export default function AgentWorkspace() {
   ]
     .filter(Boolean)
     .join(' · ');
-  const recentItems = (history?.items ?? []).slice(0, 3);
+  const recentItems = (recent?.items ?? history?.items ?? []).slice(0, 3);
   return (
     <section
       ref={root}
@@ -934,7 +1120,10 @@ export default function AgentWorkspace() {
           <div className="agent-heading">
             <h1 title={task?.title}>{task?.title ?? '智能助手'}</h1>
             <span className="agent-task-status" data-status={run?.status ?? ''}>
-              <span className="agent-status-dot" aria-hidden="true" />
+              <span
+                className={'agent-status-dot' + (running ? ' is-pulsing' : '')}
+                aria-hidden="true"
+              />
               {task ? (agentStates[run?.status ?? ''] ?? '等待处理') : '智宿AI'}
             </span>
           </div>
@@ -1037,7 +1226,7 @@ export default function AgentWorkspace() {
                 <Skeleton label="正在读取对话" />
               ) : !taskId ? (
                 <div className="agent-welcome">
-                  <div className="agent-welcome-pill">
+                  <div className="agent-welcome-pill agent-stagger-item agent-stagger-1">
                     <span className="agent-welcome-mark" aria-hidden="true">
                       <BrandMark size={18} />
                     </span>
@@ -1048,8 +1237,8 @@ export default function AgentWorkspace() {
                       </span>
                     )}
                   </div>
-                  <h2>今天，为酒店创造些什么？</h2>
-                  <p className="agent-welcome-sub">
+                  <h2 className="agent-stagger-item agent-stagger-2">今天，为酒店创造些什么？</h2>
+                  <p className="agent-welcome-sub agent-stagger-item agent-stagger-3">
                     整合酒店档案、联网情报与视觉创作，从一句需求直接产出可执行方案与成图。
                   </p>
                 </div>
@@ -1057,14 +1246,6 @@ export default function AgentWorkspace() {
                 task && (
                   <div className="agent-timeline">
                     <TaskProgress task={task} onFillMissing={fillReplyTemplate} />
-                    <TaskOutcomeSummary
-                      task={task}
-                      onOpenStudio={deliverableCount ? toggleStudioPanel : undefined}
-                      onContinue={(prompt) => {
-                        setMessage(prompt);
-                        input.current?.focus();
-                      }}
-                    />
                     {task.messages
                       .filter((m) => !m.runId || !knownRuns.has(m.runId))
                       .map((m) => (
@@ -1076,6 +1257,10 @@ export default function AgentWorkspace() {
                       const runMessages = task.messages.filter(
                         (m) => m.runId === r.id && m.role !== 'user',
                       );
+                      const userMessages = task.messages.filter(
+                        (m) => m.runId === r.id && m.role === 'user',
+                      );
+                      const runAttachments = r.attachments ?? [];
                       const isLatestRun = r.id === task.runs[0]?.id;
                       return (
                         <section
@@ -1084,13 +1269,21 @@ export default function AgentWorkspace() {
                           data-run-id={r.id}
                           aria-label={'创作批次：' + date(r.createdAt)}
                         >
-                          {task.messages
-                            .filter((m) => m.runId === r.id && m.role === 'user')
-                            .map((m) => (
-                              <div className="agent-message user" key={m.id}>
-                                <p>{m.content}</p>
-                              </div>
-                            ))}
+                          {(runAttachments.length > 0 || userMessages.length > 0) && (
+                            <div className="agent-user-turn">
+                              {runAttachments.length > 0 && (
+                                <UserAttachments
+                                  attachments={runAttachments}
+                                  onOpen={(items, index) => setLightbox({ items, index })}
+                                />
+                              )}
+                              {userMessages.map((m) => (
+                                <div className="agent-message user" key={m.id}>
+                                  <p>{m.content}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                           <div className="agent-assistant-label">
                             <span className="agent-assistant-avatar" aria-hidden="true">
                               <BrandMark size={14} />
@@ -1172,6 +1365,10 @@ export default function AgentWorkspace() {
                                 aria-label="正在撰写回复"
                               >
                                 <RichText text={s.preview} sources={task.sources} />
+                                <div className="agent-streaming-foot" aria-hidden="true">
+                                  <span className="agent-streaming-caret" />
+                                  <span>正在生成回复…</span>
+                                </div>
                                 <span className="agent-streaming-bar" aria-hidden="true">
                                   <span />
                                 </span>
@@ -1222,6 +1419,14 @@ export default function AgentWorkspace() {
                         </section>
                       );
                     })}
+                    <TaskOutcomeSummary
+                      task={task}
+                      onOpenStudio={deliverableCount ? toggleStudioPanel : undefined}
+                      onContinue={(prompt) => {
+                        setMessage(prompt);
+                        input.current?.focus();
+                      }}
+                    />
                     {showFeedback && (
                       <TaskFeedback
                         taskId={task.id}
@@ -1234,25 +1439,40 @@ export default function AgentWorkspace() {
                       />
                     )}
                     {task.sources.length > 0 && (
-                      <details className="agent-sources">
-                        <summary>
+                      <details
+                        className="agent-sources"
+                        data-open={sourcesOpen ? 'true' : 'false'}
+                        open
+                      >
+                        <summary
+                          aria-expanded={sourcesOpen}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setSourcesOpen((v) => !v);
+                          }}
+                        >
                           <Icon name="globe" size={15} />
-                          本对话参考来源 · {task.sources.length}
+                          <span>本对话参考来源 · {task.sources.length}</span>
+                          <Icon name="down" size={14} className="agent-sources-chevron" />
                         </summary>
-                        <ol>
-                          {task.sources.map((s) => (
-                            <li key={s.id}>
-                              <a href={s.url} target="_blank" rel="noopener noreferrer">
-                                [{s.number}] {s.title} ↗
-                              </a>
-                              <small>
-                                {new URL(s.url).hostname}
-                                {s.publishedAt ? ' · 发布于 ' + date(s.publishedAt) : ''} · 检索于{' '}
-                                {date(s.retrievedAt)}
-                              </small>
-                            </li>
-                          ))}
-                        </ol>
+                        <div className="agent-collapse" aria-hidden={!sourcesOpen}>
+                          <div className="agent-collapse-inner">
+                            <ol>
+                              {task.sources.map((s) => (
+                                <li key={s.id}>
+                                  <a href={s.url} target="_blank" rel="noopener noreferrer">
+                                    [{s.number}] {s.title} ↗
+                                  </a>
+                                  <small>
+                                    {new URL(s.url).hostname}
+                                    {s.publishedAt ? ' · 发布于 ' + date(s.publishedAt) : ''} ·
+                                    检索于 {date(s.retrievedAt)}
+                                  </small>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        </div>
                       </details>
                     )}
                   </div>
@@ -1302,7 +1522,13 @@ export default function AgentWorkspace() {
                 </button>
               </div>
             )}
-            <div className={'agent-composer-shell' + (composerPulse ? ' is-highlighted' : '')}>
+            <div
+              className={
+                'agent-composer-shell' +
+                (!taskId ? ' agent-stagger-item agent-stagger-4' : '') +
+                (composerPulse ? ' is-highlighted' : '')
+              }
+            >
               <div className="agent-composer">
                 <label className="sr-only" htmlFor="agent-message">
                   创作需求
@@ -1408,7 +1634,7 @@ export default function AgentWorkspace() {
             </div>
             {!taskId && (
               <>
-                <div className="agent-starters">
+                <div className="agent-starters agent-stagger-item agent-stagger-5">
                   {[
                     [
                       '活动策划',
@@ -1442,6 +1668,7 @@ export default function AgentWorkspace() {
                       key={name}
                       onClick={() => {
                         setMessage(prompt!);
+                        triggerComposerPulse();
                         input.current?.focus();
                       }}
                     >
@@ -1467,7 +1694,7 @@ export default function AgentWorkspace() {
                     </button>
                   ))}
                 </div>
-                <div className="agent-home-dock">
+                <div className="agent-home-dock agent-stagger-item agent-stagger-5">
                   <section className="agent-dock-card agent-recent-card" aria-label="近期对话">
                     <div className="agent-dock-head">
                       <h3>{recentItems.length ? '继续近期对话' : '三步完成酒店创作'}</h3>
@@ -1616,6 +1843,14 @@ export default function AgentWorkspace() {
                 : '资料已保存，请完成基础设置后使用助手',
             );
           }}
+        />
+      )}
+      {lightbox && (
+        <AttachmentLightbox
+          items={lightbox.items}
+          index={lightbox.index}
+          onIndexChange={(index) => setLightbox((cur) => (cur ? { ...cur, index } : null))}
+          onClose={() => setLightbox(null)}
         />
       )}
       {rename && (

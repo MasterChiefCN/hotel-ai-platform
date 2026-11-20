@@ -8,7 +8,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
 import { readyMemory } from '../support/agent-memory';
-import { testUpstream } from '../support/upstream';
+import { testUpstream, fixturePng } from '../support/upstream';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { encryptSecret } from '../../packages/security/src';
 import { defaultConfig } from '../../packages/agent/src/config';
@@ -1418,5 +1418,78 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       'post',
       404,
     );
+  });
+  it('历史对话支持服务端关键词搜索，任务详情回显参考图并在删除素材后降级占位', async () => {
+    await write(
+      user,
+      '/agent/memory',
+      readyMemory((await user.get('/api/v1/agent/memory')).body),
+      'patch',
+      200,
+    );
+    const sessionRow = await f.database.session.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    const mat = await a.platform.engine.materials.upload(
+      userId,
+      sessionRow.id,
+      Buffer.from(fixturePng, 'base64'),
+    );
+    u.state.agentResponses.length = 0;
+    u.state.agentResponses.push(
+      { content: '已查收参考图并完成温泉文案撰写。' },
+      { content: '已完成亲子房型建议。' },
+    );
+    const withImage = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '搜索过滤与参考图·温泉套餐',
+        materialIds: [mat.id],
+      })
+    ).body as AgentTaskView;
+    await settle(withImage.id);
+    const withoutImage = (
+      await write(user, '/agent/tasks', {
+        idempotencyKey: randomUUID(),
+        message: '搜索过滤·亲子庭院房型',
+        materialIds: [],
+      })
+    ).body as AgentTaskView;
+    await settle(withoutImage.id);
+
+    const matched = await user
+      .get('/api/v1/agent/tasks')
+      .query({ page: 1, search: '温泉套餐' })
+      .expect(200);
+    expect(matched.body.total).toBe(1);
+    expect(matched.body.items).toHaveLength(1);
+    expect(matched.body.items[0].id).toBe(withImage.id);
+
+    const isolated = await other
+      .get('/api/v1/agent/tasks')
+      .query({ page: 1, search: '温泉套餐' })
+      .expect(200);
+    expect(isolated.body.total).toBe(0);
+    expect(isolated.body.items).toHaveLength(0);
+
+    const detailBefore = (await user.get('/api/v1/agent/tasks/' + withImage.id).expect(200))
+      .body as AgentTaskView;
+    expect(detailBefore.runs[0]!.attachments).toHaveLength(1);
+    expect(detailBefore.runs[0]!.attachments![0]).toMatchObject({
+      id: mat.id,
+      available: true,
+    });
+    expect(detailBefore.runs[0]!.attachments![0]!.thumbnailUrl).toBeTruthy();
+
+    await write(user, '/materials/' + mat.id, {}, 'delete', 200);
+    const detailAfter = (await user.get('/api/v1/agent/tasks/' + withImage.id).expect(200))
+      .body as AgentTaskView;
+    expect(detailAfter.runs[0]!.attachments).toHaveLength(1);
+    expect(detailAfter.runs[0]!.attachments![0]).toMatchObject({
+      id: mat.id,
+      available: false,
+      thumbnailUrl: null,
+    });
   });
 });

@@ -58,6 +58,15 @@ export const agentStates: Record<string, string> = {
   SUCCEEDED: '已完成',
   FAILED: '执行失败',
 };
+export interface AgentRunAttachmentView {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  available: boolean;
+  thumbnailUrl: string | null;
+}
+
 export interface AgentTaskView {
   plan?: TaskPlan | null;
   otaResults?: OtaResultLink[];
@@ -79,6 +88,7 @@ export interface AgentTaskView {
     id: string;
     status: string;
     execution: AgentExecutionView;
+    attachments?: AgentRunAttachmentView[];
     skills?: {
       id: string;
       name: string;
