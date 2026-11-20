@@ -3601,11 +3601,22 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${web}/register`);
   await expect(page.getByRole('link', { name: '微信扫码注册 / 登录', exact: true })).toBeVisible();
+  const [regBrandBox, regCardBox] = await Promise.all([
+    page.locator('.auth-brand-panel').boundingBox(),
+    page.locator('.auth-card').boundingBox(),
+  ]);
+  expect(Math.abs(regBrandBox!.y - regCardBox!.y)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath('auth-register-1440.png'), fullPage: true });
   await page.goto(`${web}/login`);
   subject = 'wechat_register_browser';
   await page.getByRole('link', { name: '微信登录', exact: true }).click();
   await expect(page.locator('.wechat-qr-countdown')).toBeVisible();
+  const [qrBrandBox, qrCardBox] = await Promise.all([
+    page.locator('.auth-brand-panel').boundingBox(),
+    page.locator('.auth-card').boundingBox(),
+  ]);
+  expect(Math.abs(qrBrandBox!.y - qrCardBox!.y)).toBeLessThanOrEqual(1);
+  await expect(page.locator('.wechat-qr-box')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.screenshot({ path: testInfo.outputPath('wechat-qr-1440.png'), fullPage: true });
   await page
     .frameLocator('iframe[title="微信扫码登录"]')
@@ -3841,6 +3852,11 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   await page.getByLabel('用户名', { exact: true }).fill('verified_hotel');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByLabel('邮箱', { exact: true }).fill('verified@example.test');
+  const [smtpBrandBox, smtpCardBox] = await Promise.all([
+    page.locator('.auth-brand-panel').boundingBox(),
+    page.locator('.auth-card').boundingBox(),
+  ]);
+  expect(Math.abs(smtpBrandBox!.y - smtpCardBox!.y)).toBeLessThanOrEqual(1);
   await page.screenshot({
     path: testInfo.outputPath('auth-register-smtp-1440.png'),
     fullPage: true,
