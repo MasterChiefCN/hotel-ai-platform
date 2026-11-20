@@ -10,21 +10,23 @@ const examples = {
   douyin: { width: 2448, height: 310 },
   feizhu: { width: 1342, height: 310 },
 };
+
 export default function ReviewUploadExamples({ platform }: { platform: OtaForm['platform'] }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(platform);
   const [zoom, setZoom] = useState(false);
   const [failed, setFailed] = useState(false);
+
   return (
     <>
       <div className="ota-upload-examples">
-        <div>
-          <strong>图片上传示例</strong>
-          <p>上传包含评分、评价文字和时间的截图，便于AI分析。</p>
+        <div className="ota-upload-examples-copy">
+          <strong>图片上传示例 · {otaPlatforms[platform]}规范</strong>
+          <p>上传包含评分、评价文字和时间的截图，便于AI分析（个人信息可先打码）。</p>
         </div>
         <button
           type="button"
-          className="text-button"
+          className="ota-mini-btn ota-example-trigger"
           onClick={() => {
             setSelected(platform);
             setZoom(false);

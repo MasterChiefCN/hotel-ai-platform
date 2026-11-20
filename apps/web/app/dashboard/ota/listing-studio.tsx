@@ -1,0 +1,794 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from '../../../../../packages/client/src';
+import {
+  listingMaterialIds,
+  listingSections,
+  type ListingForm,
+  type ListingOptimizationField,
+  type OtaCatalog,
+  type OtaCreation,
+  type OtaForm,
+  type OtaRevision,
+} from '../../../../../packages/contracts/src/ota';
+import {
+  generationPhaseLabel,
+  generationStatus,
+  type GenerationPhase,
+} from '../../../../../packages/contracts/src/generation';
+import { downloadMaterial } from '../../../../../packages/client/src/download';
+import type { SelectedReference } from '../../../../../packages/client/src/references';
+import DownloadImageButton from '../../download-image-button';
+import Modal from '../../modal';
+import { Brand, Icon, Skeleton } from '../../ui';
+import { ContentTextarea } from '../content-limits';
+import { LISTING_STYLES, RENDER_ERRORS, listingPhotoSlots, sanitizeListingForm } from './helpers';
+import ListingAdvice from './listing-advice';
+
+function ResultImage({ materialId, format }: { materialId: string; format: 'jpg' | 'png' }) {
+  const [url, setUrl] = useState('');
+  const [missing, setMissing] = useState(false);
+  const [zoom, setZoom] = useState<'fit' | 'actual'>('fit');
+  const [lightbox, setLightbox] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void api<{ url: string }>('/materials/' + materialId + '/download')
+      .then((v) => {
+        if (active) {
+          setUrl(v.url);
+          setMissing(false);
+        }
+      })
+      .catch(() => {
+        if (active) setMissing(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [materialId]);
+
+  return (
+    <div className="ota-image-result">
+      {!missing && url && (
+        <div className="ota-canvas-toolbar">
+          <div className="ota-zoom-group" role="group" aria-label="预览缩放">
+            <button
+              type="button"
+              className="ota-mini-btn"
+              aria-pressed={zoom === 'fit'}
+              onClick={() => setZoom('fit')}
+            >
+              适应窗口
+            </button>
+            <button
+              type="button"
+              className="ota-mini-btn"
+              aria-pressed={zoom === 'actual'}
+              onClick={() => setZoom('actual')}
+            >
+              1:1 原尺寸
+            </button>
+          </div>
+          <button type="button" className="ota-mini-btn" onClick={() => setLightbox(true)}>
+            全屏预览
+          </button>
+        </div>
+      )}
+
+      {missing ? (
+        <p>成品已删除或暂不可用，可重新排版。</p>
+      ) : url ? (
+        <div className={`ota-canvas-frame ${zoom === 'actual' ? 'is-actual' : ''}`}>
+          <img src={url} alt="酒店详情页长图成品" onError={() => setMissing(true)} />
+        </div>
+      ) : (
+        <Skeleton label="正在读取长图" />
+      )}
+
+      <DownloadImageButton
+        className="secondary-button"
+        download={() => downloadMaterial(materialId, '酒店详情页.' + format)}
+      />
+
+      {lightbox && url && (
+        <Modal
+          title="酒店详情页长图预览"
+          className="ota-preview-modal"
+          onClose={() => setLightbox(false)}
+        >
+          <h2>酒店详情页长图预览</h2>
+          <div className="ota-preview-modal-body" tabIndex={0}>
+            <img src={url} alt="酒店详情页长图放大预览" />
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export default function ListingStudio({
+  catalog,
+  form,
+  setForm,
+  work,
+  revision,
+  references,
+  mobile,
+  setMobile,
+  busy,
+  uploading,
+  running,
+  activeRender,
+  partial,
+  progress,
+  limit,
+  textLimit,
+  instruction,
+  setInstruction,
+  format,
+  setFormat,
+  onSaveDraft,
+  onAnalyze,
+  onRender,
+  onResumePending,
+  onApplyAdvice,
+  renderPicker,
+}: {
+  catalog: OtaCatalog;
+  form: OtaForm;
+  setForm(next: OtaForm): void;
+  work?: OtaCreation;
+  revision?: OtaRevision;
+  references: Record<string, SelectedReference>;
+  mobile: 'input' | 'output';
+  setMobile(next: 'input' | 'output'): void;
+  busy: boolean;
+  uploading: boolean;
+  running: boolean;
+  activeRender: boolean;
+  partial: string;
+  progress?: { id: string; phase: GenerationPhase };
+  limit: number;
+  textLimit?: number;
+  instruction: string;
+  setInstruction(v: string): void;
+  format: 'jpg' | 'png';
+  setFormat(next: 'jpg' | 'png'): void;
+  onSaveDraft(): void;
+  onAnalyze(field?: ListingOptimizationField): void;
+  onRender(): void;
+  onResumePending(generationId: string): void;
+  onApplyAdvice(listing: ListingForm, field: ListingOptimizationField | null | undefined): void;
+  renderPicker(
+    ids: string[],
+    max: number,
+    label: string,
+    change: (ids: string[]) => void,
+  ): ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const listing = form.listing!;
+  const availableStyles =
+    catalog.templates.find((t) => t.scene === 'listing')?.config.styles ??
+    (['business', 'couple', 'fashion'] as ListingForm['style'][]);
+
+  function setListing(next: ListingForm) {
+    const all = listingMaterialIds(next);
+    const preserved = form.materialIds.filter((id) => all.includes(id));
+    setForm({ ...form, listing: next, materialIds: all.length <= limit ? all : preserved });
+  }
+
+  const photoSlots = listingPhotoSlots(listing);
+  const output = revision?.output;
+  const rendered = revision?.renders.find((r) => r.status === 'SUCCEEDED' && r.format === format);
+  const cleanedRevisionListing = revision?.form.listing
+    ? sanitizeListingForm(revision.form).listing
+    : undefined;
+  const cleanedCurrentListing = sanitizeListingForm(form).listing;
+  const listingDirty =
+    !!revision && JSON.stringify(cleanedRevisionListing) !== JSON.stringify(cleanedCurrentListing);
+  const enabledSections = listing.sections;
+  const allCollapsed =
+    enabledSections.length > 0 && enabledSections.every((s) => !!collapsed[s.type]);
+  const hasOutputReady = !!(output?.listing || rendered || revision?.formatError);
+
+  return (
+    <>
+      <div className="ota-mobile-tabs">
+        <button type="button" aria-pressed={mobile === 'input'} onClick={() => setMobile('input')}>
+          输入与设置
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobile === 'output'}
+          onClick={() => setMobile('output')}
+        >
+          结果与版本
+          {hasOutputReady && <span className="ota-mobile-dot" aria-hidden="true" />}
+        </button>
+      </div>
+
+      <div className="ota-workspace ota-listing-workspace" data-mobile={mobile}>
+        <div className="panel ota-input-panel">
+          <fieldset disabled={busy || running} className="ota-fields">
+            <legend className="sr-only">详情页长图设置</legend>
+
+            <div className="ota-listing-section">
+              <div className="ota-field-head">
+                <h2 className="ota-sub-heading">1. 版式风格与酒店概览</h2>
+                <span className="ota-field-hint">{LISTING_STYLES[listing.style].desc}</span>
+              </div>
+
+              <div className="ota-styles" aria-label="长图风格">
+                {(Object.entries(LISTING_STYLES) as [ListingForm['style'], { name: string }][])
+                  .filter(([id]) => availableStyles.includes(id))
+                  .map(([id, cfg]) => (
+                    <button
+                      type="button"
+                      className={'ota-style ' + id}
+                      key={id}
+                      aria-pressed={listing.style === id}
+                      onClick={() => setListing({ ...listing, style: id })}
+                    >
+                      <span className="ota-style-preview" aria-hidden="true">
+                        <i />
+                        <b />
+                      </span>
+                      {cfg.name}
+                    </button>
+                  ))}
+              </div>
+
+              <div className="ota-field-block">
+                <div className="ota-field-head">
+                  <label htmlFor="ota-listing-title" className="ota-field-label">
+                    酒店标题
+                  </label>
+                  <span className={`ota-char-count ${listing.title.length >= 22 ? 'is-near' : ''}`}>
+                    {listing.title.length} / 25
+                  </span>
+                </div>
+                <div className="ota-field-line">
+                  <input
+                    id="ota-listing-title"
+                    aria-label="酒店标题"
+                    value={listing.title}
+                    maxLength={25}
+                    placeholder="填写酒店名称或核心定位（25字以内）"
+                    onChange={(e) => setListing({ ...listing, title: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={!catalog.generation}
+                    onClick={() => onAnalyze('title')}
+                  >
+                    AI优化
+                  </button>
+                </div>
+              </div>
+
+              <div className="ota-field-block">
+                <div className="ota-field-head">
+                  <label htmlFor="ota-listing-desc" className="ota-field-label">
+                    酒店介绍
+                  </label>
+                  <span
+                    className={`ota-char-count ${listing.description.length >= 98 ? 'is-near' : ''}`}
+                  >
+                    {listing.description.length} / 110
+                  </span>
+                </div>
+                <div className="ota-field-line">
+                  <ContentTextarea
+                    id="ota-listing-desc"
+                    aria-label="酒店介绍"
+                    value={listing.description}
+                    maxLength={110}
+                    rows={3}
+                    placeholder="简要描述商圈位置、建筑风格或核心房型特色"
+                    onChange={(e) => setListing({ ...listing, description: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={!catalog.generation}
+                    onClick={() => onAnalyze('description')}
+                  >
+                    AI优化
+                  </button>
+                </div>
+              </div>
+
+              {renderPicker(listing.heroId ? [listing.heroId] : [], 1, '头图', (ids) =>
+                setListing({ ...listing, heroId: ids[0] ?? null }),
+              )}
+
+              {listing.heroId && (
+                <Link
+                  className="text-button ota-vf-link"
+                  href={
+                    '/dashboard/visual-factory?scene=room&material=' +
+                    encodeURIComponent(listing.heroId)
+                  }
+                >
+                  <Icon name="grid" size={14} />
+                  去视图工厂美化头图
+                </Link>
+              )}
+
+              {renderPicker(listing.galleryIds, 3, '概览照片', (galleryIds) =>
+                setListing({ ...listing, galleryIds }),
+              )}
+            </div>
+
+            <div className="ota-listing-section">
+              <div className="ota-field-head">
+                <h2 className="ota-sub-heading">
+                  2. 正文模块（已启用 {enabledSections.length} / 6）
+                </h2>
+                {enabledSections.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      const next: Record<string, boolean> = {};
+                      if (!allCollapsed) {
+                        enabledSections.forEach((s) => {
+                          next[s.type] = true;
+                        });
+                      }
+                      setCollapsed(next);
+                    }}
+                  >
+                    {allCollapsed ? '全部展开' : '全部收起'}
+                  </button>
+                )}
+              </div>
+
+              <div className="ota-blocks-stack">
+                {(Object.entries(listingSections) as [keyof typeof listingSections, string][]).map(
+                  ([id, name]) => {
+                    const block = listing.sections.find((s) => s.type === id);
+                    const isCollapsed = !!collapsed[id];
+                    const update = (patch: Partial<NonNullable<typeof block>>) =>
+                      setListing({
+                        ...listing,
+                        sections: listing.sections.map((s) =>
+                          s.type === id ? { ...s, ...patch } : s,
+                        ),
+                      });
+                    const validHighlights =
+                      block?.highlights.filter((h) => h.trim().length > 0).length ?? 0;
+
+                    return (
+                      <div className={`ota-listing-block ${block ? 'is-enabled' : ''}`} key={id}>
+                        <div className="ota-block-header">
+                          <label className="ota-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={!!block}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setCollapsed((prev) => ({ ...prev, [id]: false }));
+                                  setListing({
+                                    ...listing,
+                                    sections: [
+                                      ...listing.sections,
+                                      {
+                                        type: id,
+                                        title: name,
+                                        description: '',
+                                        highlights: [],
+                                        materialIds: [],
+                                      },
+                                    ],
+                                  });
+                                } else {
+                                  setListing({
+                                    ...listing,
+                                    sections: listing.sections.filter((s) => s.type !== id),
+                                  });
+                                }
+                              }}
+                            />
+                            <span>{name}</span>
+                          </label>
+                          {block && (
+                            <div className="ota-block-controls">
+                              <span className="ota-block-summary">
+                                {block.description ? '文案已填' : '待填文案'} ·{' '}
+                                {block.materialIds.length}/3 图 · {validHighlights}/3 卖点
+                              </span>
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={!catalog.generation}
+                                onClick={() => onAnalyze(id)}
+                              >
+                                AI优化此模块
+                              </button>
+                              <button
+                                type="button"
+                                className="ota-collapse-btn"
+                                aria-expanded={!isCollapsed}
+                                onClick={() =>
+                                  setCollapsed((prev) => ({ ...prev, [id]: !isCollapsed }))
+                                }
+                              >
+                                {isCollapsed ? '展开' : '收起'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {block && !isCollapsed && (
+                          <div className="ota-block-body">
+                            <div className="ota-field-block">
+                              <div className="ota-field-head">
+                                <label htmlFor={`ota-sec-title-${id}`}>模块标题</label>
+                                <span className="ota-char-count">{block.title.length} / 25</span>
+                              </div>
+                              <input
+                                id={`ota-sec-title-${id}`}
+                                aria-label="模块标题"
+                                value={block.title}
+                                maxLength={25}
+                                onChange={(e) => update({ title: e.target.value })}
+                              />
+                            </div>
+
+                            <div className="ota-field-block">
+                              <div className="ota-field-head">
+                                <label htmlFor={`ota-sec-desc-${id}`}>描述</label>
+                                <span className="ota-char-count">
+                                  {block.description.length} / 110
+                                </span>
+                              </div>
+                              <ContentTextarea
+                                id={`ota-sec-desc-${id}`}
+                                aria-label="描述"
+                                value={block.description}
+                                maxLength={110}
+                                rows={3}
+                                onChange={(e) => update({ description: e.target.value })}
+                              />
+                            </div>
+
+                            <div className="ota-field-block">
+                              <div className="ota-field-head">
+                                <span id={`ota-sec-hl-${id}`} className="ota-field-label">
+                                  核心卖点（最多 3 项，每项 16 字以内）
+                                </span>
+                              </div>
+                              <div
+                                className="ota-highlights-slots"
+                                role="group"
+                                aria-labelledby={`ota-sec-hl-${id}`}
+                              >
+                                {[0, 1, 2].map((slotIdx) => (
+                                  <input
+                                    key={slotIdx}
+                                    aria-label={`${name}卖点 ${slotIdx + 1}`}
+                                    placeholder={`卖点 ${slotIdx + 1}（16字内）`}
+                                    maxLength={16}
+                                    value={block.highlights[slotIdx] ?? ''}
+                                    onChange={(e) => {
+                                      const nextSlots = [0, 1, 2].map((idx) =>
+                                        idx === slotIdx
+                                          ? e.target.value
+                                          : (block.highlights[idx] ?? ''),
+                                      );
+                                      while (
+                                        nextSlots.length > 0 &&
+                                        !nextSlots[nextSlots.length - 1]
+                                      ) {
+                                        nextSlots.pop();
+                                      }
+                                      update({ highlights: nextSlots });
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+
+                            {renderPicker(block.materialIds, 3, name + '照片', (materialIds) =>
+                              update({ materialIds }),
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+            </div>
+
+            <div className="ota-listing-section">
+              <div className="ota-field-head">
+                <h2 className="ota-sub-heading">3. 补充要求与 AI 看图范围</h2>
+              </div>
+
+              <label className="ota-label-stack">
+                <span>文案补充要求</span>
+                <ContentTextarea
+                  aria-label="文案补充要求"
+                  value={form.context}
+                  maxLength={textLimit}
+                  rows={3}
+                  placeholder="仅填写已确认的信息。"
+                  onChange={(e) => setForm({ ...form, context: e.target.value })}
+                />
+              </label>
+
+              {photoSlots.length > 0 && (
+                <details
+                  className="ota-ai-images"
+                  open={form.materialIds.length > limit || photoSlots.length > limit}
+                >
+                  <summary>
+                    <span>
+                      AI看图范围：已选{form.materialIds.length}/{limit}张
+                    </span>
+                    <span className="ota-field-hint">点击展开/调整识图照片</span>
+                  </summary>
+                  <div className="ota-ai-scope-bar">
+                    <p className="muted">
+                      已勾选照片参与本次AI分析；其余照片只参与排版。本次可分析的照片数量以上限提示为准。
+                    </p>
+                    <div className="ota-ai-scope-actions">
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            materialIds: photoSlots.slice(0, limit).map((s) => s.id),
+                          })
+                        }
+                      >
+                        按上限全选
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button ota-muted-link"
+                        onClick={() => setForm({ ...form, materialIds: [] })}
+                      >
+                        清空
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ota-image-checks">
+                    {photoSlots.map((slot, index) => {
+                      const ref = references[slot.id];
+                      const checked = form.materialIds.includes(slot.id);
+                      const unavailable = ref?.available === false;
+                      return (
+                        <label
+                          key={slot.id}
+                          className={`ota-ai-photo-tile ${checked ? 'is-checked' : ''} ${
+                            unavailable ? 'is-unavailable' : ''
+                          }`}
+                        >
+                          <div className="ota-ai-photo-thumb">
+                            {ref?.previewUrl ? (
+                              <img
+                                src={ref.previewUrl}
+                                alt={slot.slotLabel}
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <span className="ota-ai-photo-empty">
+                                <Icon name="image" size={16} />
+                              </span>
+                            )}
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  materialIds: e.target.checked
+                                    ? [...form.materialIds, slot.id]
+                                    : form.materialIds.filter((v) => v !== slot.id),
+                                })
+                              }
+                            />
+                          </div>
+                          <span className="ota-ai-photo-label">
+                            {unavailable
+                              ? `${slot.slotLabel} (已删除)`
+                              : `${slot.slotLabel} · 照片${index + 1}`}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </details>
+              )}
+
+              {form.materialIds.length > limit && (
+                <p role="alert" className="ota-warning">
+                  已选图片超过本次数量上限，请调整AI看图范围。
+                </p>
+              )}
+
+              {work && (
+                <label className="ota-label-stack">
+                  <span>继续调整要求</span>
+                  <ContentTextarea
+                    aria-label="继续调整要求"
+                    value={instruction}
+                    maxLength={textLimit}
+                    rows={2}
+                    onChange={(e) => setInstruction(e.target.value)}
+                    placeholder="描述这次希望调整的内容"
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="ota-sticky-dock ota-listing-dock">
+              <div className="ota-dock-ai">
+                <button
+                  type="button"
+                  className="ota-ai-btn"
+                  disabled={
+                    busy ||
+                    uploading ||
+                    !catalog.generation ||
+                    running ||
+                    form.materialIds.length > limit
+                  }
+                  onClick={() => onAnalyze()}
+                >
+                  <Icon name="bulb" size={17} />
+                  AI整体优化
+                </button>
+              </div>
+              <div className="ota-dock-render">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy || uploading || running}
+                  onClick={onSaveDraft}
+                >
+                  保存文字与选图
+                </button>
+                <label className="ota-format">
+                  导出格式
+                  <select
+                    aria-label="导出格式"
+                    value={format}
+                    onChange={(e) => setFormat(e.target.value as 'jpg' | 'png')}
+                  >
+                    <option value="jpg">JPG</option>
+                    <option value="png">PNG</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="ota-primary-btn"
+                  disabled={busy || uploading || running}
+                  onClick={onRender}
+                >
+                  生成排版
+                </button>
+              </div>
+              <p className="ota-dock-note ota-dock-full">
+                模板排版不收AI积分，成品占用素材空间；AI优化按实际用量计费。
+              </p>
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="panel ota-result-panel" aria-live="polite">
+          <div className="ota-line ota-result-head">
+            <h2>长图与文案版本</h2>
+          </div>
+
+          {revision?.generation && (
+            <p className="ota-help">
+              {generationStatus[revision.generation.status]} · 实扣{revision.generation.charged}积分
+              {revision.generation.status === 'FAILED' ? ' · 失败调用不收费，可主动重新分析。' : ''}
+            </p>
+          )}
+
+          {revision?.generation?.status === 'PENDING' && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => onResumePending(revision.generation!.id)}
+            >
+              继续读取原请求结果
+            </button>
+          )}
+
+          {running && (
+            <div className="ota-wait">
+              <Icon name="refresh" />
+              <div>
+                <p>
+                  {progress && progress.id === revision?.generation?.id
+                    ? generationPhaseLabel[progress.phase]
+                    : '正在读取分析结果，思考可能需要较长时间。刷新后可以继续查看原请求。'}
+                </p>
+                {partial && <p>已收到部分内容，正在整理结果…</p>}
+              </div>
+            </div>
+          )}
+
+          {revision?.formatError && (
+            <div className="ota-warning">
+              <p>结构化结果不可用，原文已保留。可手工整理，或主动重新分析；不会自动重新分析。</p>
+              <details>
+                <summary>查看原文</summary>
+                <pre className="ota-text">{revision.rawText}</pre>
+              </details>
+            </div>
+          )}
+
+          {output?.listing && (
+            <ListingAdvice
+              listing={output.listing}
+              original={revision?.form.listing}
+              field={revision?.field}
+              disabled={busy}
+              onApply={() => onApplyAdvice(output.listing!, revision?.field)}
+            />
+          )}
+
+          {revision && (
+            <div className="ota-long-result">
+              {listingDirty && (
+                <p role="status" className="ota-warning">
+                  预览待更新：文字、选图或风格已修改，点击“生成排版”保存并更新成品。
+                </p>
+              )}
+              {activeRender && <p role="status">正在排版，刷新后可继续查看。</p>}
+              {rendered?.materialId ? (
+                <ResultImage
+                  key={rendered.materialId}
+                  materialId={rendered.materialId}
+                  format={rendered.format}
+                />
+              ) : (
+                <div className="ota-empty">
+                  <Brand />
+                  <p>
+                    {revision.renders[0]?.status === 'FAILED'
+                      ? (RENDER_ERRORS[revision.renders[0]?.errorCode ?? ''] ??
+                        '排版未完成，可重新提交排版；不会重新调用AI。')
+                      : '保存资料后点击“生成排版”，查看真实成品。'}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!revision && (
+            <div className="ota-empty">
+              <Brand />
+              <div className="ota-empty-checklist">
+                <strong>长图就绪清单</strong>
+                <p>填完左侧基础文案并绑定酒店实景图后，可免费保存排版或先进行 AI 润色。</p>
+                <ul>
+                  <li>版式风格：{LISTING_STYLES[listing.style].name}</li>
+                  <li>
+                    酒店标题与介绍：
+                    {listing.title.trim() && listing.description.trim() ? '已填写' : '待补充'}
+                  </li>
+                  <li>已选酒店实景图：{photoSlots.length} 张</li>
+                  <li>已启用正文模块：{enabledSections.length} / 6 个</li>
+                </ul>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

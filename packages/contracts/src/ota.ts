@@ -274,6 +274,8 @@ export interface OtaPage {
   page: number;
   total: number;
   items: { id: string; title: string; scene: OtaScene; updatedAt: string; versionCount: number }[];
+  sceneCounts?: Record<OtaScene, number>;
+  totalAll?: number;
 }
 export interface OtaCatalog {
   templates: OtaTemplate[];

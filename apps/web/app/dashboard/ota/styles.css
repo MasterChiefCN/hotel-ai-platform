@@ -1,71 +1,1056 @@
 .ota-page {
+  --ota-line-strong: #d4d4cd;
+  --ota-green: #067647;
+  --ota-green-soft: #ecfdf3;
+  --ota-green-border: #a6f4c5;
+  --ota-amber: #b45309;
+  --ota-amber-soft: #fffbeb;
+  --ota-amber-border: #fde68a;
+  --ota-red: #b91c1c;
+  --ota-red-soft: #fef2f2;
+  --ota-red-border: #fecaca;
+  --ota-accent-soft: #eff6ff;
+  --ota-accent-border: #bfdbfe;
   max-width: 1320px;
   margin: auto;
+  min-width: 0;
 }
-.ota-upload-examples {
-  border: 1px solid var(--line);
+
+/* Text/search/textarea inputs indicate focus via gray border only (no blue glow per USER-UI.md) */
+.ota-page input:not([type='checkbox']):not([type='file']):focus,
+.ota-page textarea:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: #787872;
+}
+
+.ota-page button,
+.ota-page a,
+.ota-page select {
+  font: inherit;
+}
+
+/* Segmented Primary Sub-navigation */
+.ota-nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  margin: 20px 0 18px;
+}
+
+.ota-page .ota-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.ota-page .ota-nav button:not(:disabled):hover {
   background: var(--soft);
+  color: var(--ink);
+  border-color: transparent;
+}
+
+.ota-page .ota-nav button.active,
+.ota-page .ota-nav button.active:not(:disabled):hover {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+  border-color: var(--ota-line-strong);
+  box-shadow: 0 1px 2px rgba(23, 23, 23, 0.04);
+}
+
+.ota-nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ota-page .ota-nav button.active .ota-nav-count {
+  background: var(--ota-accent-soft);
+  color: var(--accent);
+}
+
+/* Shared Badges & Mini Buttons */
+.ota-scene-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
   border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ota-scene-badge.is-blue {
+  background: var(--ota-accent-soft);
+  color: #1d4ed8;
+}
+
+.ota-scene-badge.is-amber {
+  background: var(--ota-amber-soft);
+  color: var(--ota-amber);
+}
+
+.ota-scene-badge.is-green {
+  background: var(--ota-green-soft);
+  color: var(--ota-green);
+}
+
+.ota-page button.ota-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--ota-line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ota-page button.ota-mini-btn:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: #bdbdb5;
+}
+
+.ota-page button.ota-mini-btn[aria-pressed='true'],
+.ota-page button.ota-mini-btn.is-primary {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.ota-page button.ota-mini-btn[aria-pressed='true']:not(:disabled):hover,
+.ota-page button.ota-mini-btn.is-primary:not(:disabled):hover {
+  background: #333330;
+  color: #fff;
+  border-color: #333330;
+}
+
+.ota-page button.ota-compact-btn {
+  min-height: 36px;
+  padding: 6px 13px;
+  font-size: 13px;
+}
+
+.ota-page button.ota-danger-text {
+  color: var(--ota-red);
+}
+
+.ota-page button.ota-danger-text:not(:disabled):hover {
+  background: var(--ota-red-soft);
+  color: var(--ota-red);
+}
+
+.ota-page button.ota-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ota-page button.ota-primary-btn:not(:disabled):hover {
+  background: #343434;
+  border-color: #343434;
+}
+
+.ota-page button.ota-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--ota-accent-border);
+  background: var(--ota-accent-soft);
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ota-page button.ota-ai-btn:not(:disabled):hover {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+.ota-page button.ota-danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--ota-red);
+  background: var(--ota-red);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ota-page button.ota-danger-btn:not(:disabled):hover {
+  background: #991b1b;
+  border-color: #991b1b;
+}
+
+.ota-page button.ota-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ota-page button.ota-filter-pill:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: var(--ota-line-strong);
+}
+
+.ota-page button.ota-filter-pill[aria-pressed='true'],
+.ota-page button.ota-filter-pill[aria-pressed='true']:not(:disabled):hover {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.ota-filter-count {
+  font-size: 12px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Workbench Home (Plan A) */
+.ota-home-grid {
+  display: grid;
+  gap: 24px;
+}
+
+.ota-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 0 12px;
+}
+
+.ota-section-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.ota-section-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ota-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ota-page button.ota-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 20px;
+  color: var(--ink);
+  min-width: 0;
+  font-weight: 400;
+}
+
+.ota-page button.ota-tool:not(:disabled):hover {
+  background: var(--bg);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.ota-tool-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.ota-tool-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ota-tool-tag {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ota-tool h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 2px 0 0;
+}
+
+.ota-tool p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.ota-tool > span:last-child {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: auto;
+}
+
+.ota-home-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+/* OTA Platform Information (Preview, List, Detail) */
+.ota-information {
+  padding: 20px 22px 10px;
+}
+
+.ota-information-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.ota-information-heading h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.ota-information-heading .text-link {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ota-info-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ota-information-list {
+  display: grid;
+}
+
+.ota-information-row {
+  display: grid;
+  grid-template-columns: 88px 52px minmax(0, 1fr) 15px;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ota-information-row:hover .ota-information-title {
+  color: var(--accent);
+}
+
+.ota-information-row time {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ota-information-platform {
+  display: inline-block;
+  width: fit-content;
+  white-space: nowrap;
+  background: var(--soft);
+  color: var(--ink);
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ota-information-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.ota-info-new {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--ota-green-soft);
+  color: var(--ota-green);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ota-information-row > svg {
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.ota-information-empty {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 18px 0;
+  margin: 0;
+}
+
+.ota-information-back {
+  display: inline-flex;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.ota-info-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+}
+
+.ota-info-toolbar .ota-info-pills {
+  margin-bottom: 0;
+}
+
+.ota-info-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 280px;
+  justify-content: flex-end;
+}
+
+.ota-pagesize-select {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ota-pagesize-select select {
+  width: auto !important;
+  min-width: 82px;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+}
+
+.ota-info-empty-box {
+  padding: 24px 0;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.ota-information-article {
+  padding: 28px;
+}
+
+.ota-info-detail-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ota-info-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ota-font-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  gap: 3px;
+}
+
+.ota-page .ota-font-switch button {
+  min-height: 30px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ota-page .ota-font-switch button[aria-pressed='true'],
+.ota-page .ota-font-switch button[aria-pressed='true']:not(:disabled):hover {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ota-information-article h1 {
+  font-size: 26px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  margin: 14px 0 12px;
+}
+
+.ota-information-article.is-large-text .announcement-rich-body,
+.ota-information-article.is-large-text p {
+  font-size: 16px;
+  line-height: 1.95;
+}
+
+.ota-information-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 12px;
+  color: var(--muted);
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.ota-information-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.ota-info-adjacent {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.ota-adjacent-link {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.ota-adjacent-link:hover {
+  border-color: var(--ink);
+}
+
+.ota-adjacent-link.is-next {
+  text-align: right;
+}
+
+.ota-adjacent-dir {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ota-adjacent-title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Recent Records Card on Home */
+.ota-recent-card {
+  padding: 20px 22px 10px;
+}
+
+.ota-recent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.ota-recent-header h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.ota-recent-list {
+  display: grid;
+}
+
+.ota-page button.ota-recent {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 16px;
-  margin-bottom: 24px;
+  gap: 14px;
+  text-align: left;
+  width: 100%;
+  padding: 13px 6px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
   font-size: 13px;
 }
-.ota-upload-examples p {
-  margin: 6px 0 0;
+
+.ota-page button.ota-recent:not(:disabled):hover {
+  background: var(--bg);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.ota-recent-main {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ota-recent-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ota-recent-meta {
+  font-size: 12px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ota-recent-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ota-recent-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Task Context Bar above Studio */
+.ota-context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.ota-context-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ota-context-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ota-context-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ota-context-rename input {
+  width: 240px !important;
+  max-width: 100%;
+  padding: 5px 10px !important;
+  font-size: 13px !important;
+}
+
+.ota-context-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ota-version-select {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ota-version-select select {
+  width: auto !important;
+  padding: 5px 10px !important;
+  font-size: 12px !important;
+}
+
+.ota-cost-pill {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Studio Dual-Column Workspace */
+.ota-workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.96fr) minmax(0, 1.04fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.ota-input-panel,
+.ota-result-panel {
+  min-width: 0;
+  padding: 20px;
+}
+
+.ota-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.ota-field-block {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ota-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ota-field-label,
+.ota-page label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.ota-page label.ota-label-stack {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ota-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ota-field-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.ota-char-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ota-char-count.is-near {
+  color: var(--ota-amber);
+  font-weight: 600;
+}
+
+.ota-fact-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ota-fact-pills span {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.ota-page input:not([type='checkbox']):not([type='file']),
+.ota-page select,
+.ota-page textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ota-line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.ota-page textarea {
+  resize: vertical;
+  min-height: 80px;
   line-height: 1.7;
 }
-.ota-upload-examples button {
-  flex-shrink: 0;
-  display: flex;
+
+.ota-page .ota-checkbox {
+  display: inline-flex;
+  gap: 8px;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
+  cursor: pointer;
 }
-.modal.ota-example-modal {
+
+.ota-checkbox input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+
+/* Platform Pills Selector */
+.ota-platform-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ota-platform-group.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ota-page button.ota-platform-pill {
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ota-line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ota-page button.ota-platform-pill:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.ota-page button.ota-platform-pill[aria-pressed='true'],
+.ota-page button.ota-platform-pill[aria-pressed='true']:not(:disabled):hover {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+/* Upload Examples Compact Strip & Dark Modal */
+.ota-upload-examples {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  font-size: 13px;
+}
+
+.ota-upload-examples-copy {
+  min-width: 0;
+}
+
+.ota-upload-examples-copy strong {
+  display: block;
+  font-size: 13px;
+}
+
+.ota-upload-examples p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ota-example-trigger {
+  min-height: 40px !important;
+  flex-shrink: 0;
+}
+
+.modal.ota-example-modal,
+.modal.ota-preview-modal {
   width: min(1000px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
 }
-.ota-example-modal h2 {
-  margin: 0 40px 12px 0;
-  font-size: 21px;
+
+.modal.ota-delete-modal {
+  width: min(460px, calc(100vw - 32px));
 }
+
+.ota-delete-desc {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+  margin: 12px 0 20px;
+}
+
+.ota-modal-actions {
+  justify-content: flex-end;
+}
+
+.ota-example-modal h2,
+.ota-preview-modal h2,
+.ota-delete-modal h2 {
+  margin: 0 40px 10px 0;
+  font-size: 19px;
+}
+
 .ota-example-modal p {
   font-size: 13px;
-  line-height: 1.8;
+  line-height: 1.7;
 }
+
 .ota-example-platforms {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 22px 0 12px;
+  margin: 16px 0 12px;
 }
-.ota-example-platforms button {
+
+.ota-page .ota-example-platforms button {
   min-height: 44px;
   padding: 8px 18px;
   background: var(--panel);
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: 1px solid var(--ota-line-strong);
+  font-size: 13px;
 }
-.ota-example-platforms button[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--panel);
-  border-color: var(--ink);
-}
-.ota-example-platforms button:not(:disabled):hover {
+
+.ota-page .ota-example-platforms button:not(:disabled):hover {
   background: var(--soft);
   color: var(--ink);
   border-color: var(--ink);
 }
-.ota-example-platforms button[aria-pressed='true']:not(:disabled):hover {
+
+.ota-page .ota-example-platforms button[aria-pressed='true'],
+.ota-page .ota-example-platforms button[aria-pressed='true']:not(:disabled):hover {
   background: var(--ink);
   color: var(--panel);
+  border-color: var(--ink);
 }
+
 .ota-example-toolbar {
   display: flex;
   justify-content: space-between;
@@ -74,684 +1059,1145 @@
   font-size: 13px;
   margin-bottom: 8px;
 }
+
 .ota-example-toolbar button {
   min-height: 44px;
 }
+
 .ota-example-image {
   width: 100%;
   max-height: 55vh;
   overflow: auto;
   border: 1px solid var(--line);
-  background: #fff;
+  border-radius: 8px;
+  background: #171717;
+  padding: 12px;
 }
+
 .ota-example-image img {
   display: block;
   width: 100%;
   height: auto;
+  background: #fff;
+  border-radius: 4px;
 }
+
 .ota-example-image.zoom img {
   width: auto;
   max-width: none;
 }
+
 .ota-example-caption {
   margin-bottom: 0;
 }
-@media (max-width: 480px) {
-  .ota-upload-examples {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .ota-example-platforms button {
-    padding: 8px;
-  }
-  .ota-example-platforms {
-    gap: 6px;
-  }
-}
-.ota-nav {
+
+/* Sticky Action Dock inside Left Studio */
+.ota-sticky-dock {
+  position: sticky;
+  bottom: 0;
+  margin: 6px -20px -20px;
+  padding: 13px 20px;
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid var(--line);
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+  backdrop-filter: blur(6px);
   display: flex;
-  gap: 22px;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-  margin: 24px 0;
-}
-.ota-nav button {
-  border: 0;
-  border-radius: 0;
-  background: none;
-  padding: 0 0 13px;
-  color: var(--muted);
-  font-size: 13px;
-  border-bottom: 2px solid transparent;
-}
-.ota-nav button.active {
-  color: var(--ink);
-  border-bottom-color: var(--ink);
-}
-.ota-nav button:not(:disabled):hover {
-  background: transparent;
-  color: var(--ink);
-  border-color: transparent;
-}
-.ota-nav button.active:not(:disabled):hover {
-  border-bottom-color: var(--ink);
-}
-.ota-tools {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-}
-.ota-tool {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  gap: 13px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  padding: 24px;
-  color: var(--ink);
-  min-width: 0;
-}
-.ota-tool:not(:disabled):hover {
-  background: var(--bg);
-  color: var(--ink);
-  border-color: var(--ink);
-}
-.ota-tool > svg {
-  background: var(--soft);
-  box-sizing: content-box;
-  padding: 10px;
-  border-radius: 7px;
-}
-.ota-tool h2 {
-  font-size: 18px;
-  margin: 0;
-}
-.ota-tool p {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 0;
-}
-.ota-tool > span {
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: auto;
-}
-.ota-information {
-  padding: 22px 24px 8px;
-}
-.ota-information-heading {
-  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 12px;
+  gap: 10px 14px;
+  z-index: 4;
 }
-.ota-information-heading h2 {
-  font-size: 17px;
-  margin: 0;
-}
-.ota-information-heading .text-link {
-  font-size: 12px;
-  white-space: nowrap;
-}
-.ota-information-list {
-  display: grid;
-}
-.ota-information-row {
-  display: grid;
-  grid-template-columns: 86px 46px minmax(0, 1fr) 15px;
-  align-items: start;
-  gap: 14px;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  text-decoration: none;
-}
-.ota-information-row:hover .ota-information-title {
-  color: var(--accent);
-}
-.ota-information-row time {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.ota-information-platform {
-  display: inline-block;
-  width: fit-content;
-  white-space: nowrap;
-  background: var(--soft);
-  color: var(--ink);
-  border-radius: 4px;
-  padding: 1px 7px;
-  font-size: 11px;
-}
-.ota-information-title {
-  font-size: 14px;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.ota-information-row > svg {
-  margin-top: 3px;
-  color: var(--muted);
-}
-.ota-information-empty {
-  font-size: 13px;
-  color: var(--muted);
-  padding: 18px 0;
-  margin: 0;
-}
-.ota-information-back {
-  display: inline-flex;
-  margin-bottom: 20px;
-  font-size: 13px;
-}
-.ota-information-article {
-  padding: 30px;
-}
-.ota-information-article h1 {
-  font-size: 28px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  margin: 15px 0 12px;
-}
-.ota-information-meta {
+
+.ota-listing-dock .ota-dock-ai,
+.ota-listing-dock .ota-dock-render {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  align-items: center;
+  gap: 8px;
+}
+
+.ota-dock-note {
+  margin: 0;
   font-size: 12px;
   color: var(--muted);
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
+  line-height: 1.5;
 }
-.ota-information-content {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.9;
-  font-size: 14px;
-  margin: 24px 0;
+
+.ota-dock-full {
+  flex-basis: 100%;
 }
-.ota-information-source {
-  display: inline-flex;
+
+.ota-format {
+  display: inline-flex !important;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12px !important;
+  color: var(--muted) !important;
 }
-.ota-section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  margin: 27px 0 12px;
-}
-.ota-section-heading h2 {
-  margin: 0;
-  font-size: 17px;
-}
-.ota-recent {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  text-align: left;
-  width: 100%;
-  padding: 16px 0;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-}
-.ota-recent span:last-child {
-  font-size: 12px;
-  color: var(--muted);
-}
-.ota-recent:not(:disabled):hover {
-  background: var(--bg);
-  color: var(--ink);
-  border-color: var(--line);
-}
-.ota-workspace {
-  display: grid;
-  grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.1fr);
-  gap: 22px;
-  align-items: start;
-}
-.ota-input-panel,
-.ota-result-panel {
-  min-width: 0;
-  padding: 24px;
-}
-.ota-fields {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 19px;
-  min-width: 0;
-}
-.ota-page label {
-  display: grid;
-  gap: 7px;
-  font-size: 13px;
-  min-width: 0;
-}
-.ota-page label input,
-.ota-page select,
-.ota-page textarea {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
-  border-radius: 7px;
-  padding: 10px;
-  font: inherit;
-}
-.ota-page textarea {
-  resize: vertical;
-  min-height: 86px;
-  line-height: 1.8;
-}
-.ota-page .ota-checkbox {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-}
-.ota-checkbox input {
+
+.ota-format select {
   width: auto !important;
-  accent-color: var(--ink);
+  min-width: 72px;
+  padding: 7px 10px !important;
 }
-.ota-page .ota-line {
+
+/* Result Cards & Decision Heroes */
+.ota-line {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-}
-.ota-line h2 {
-  font-size: 18px;
-  margin: 0;
-}
-.ota-line h3 {
-  margin: 0;
-  font-size: 15px;
-}
-.ota-line > label {
-  display: flex;
-  align-items: center;
   gap: 10px;
 }
-.ota-line select {
-  width: auto;
-  max-width: 230px;
+
+.ota-line h2 {
+  font-size: 17px;
+  margin: 0;
 }
+
+.ota-line h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.ota-result-head {
+  margin-bottom: 8px;
+}
+
+.ota-result-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .ota-help {
   font-size: 12px;
   color: var(--muted);
-  line-height: 1.8;
+  line-height: 1.7;
 }
+
+.ota-notice,
+.ota-warning {
+  padding: 12px 15px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  margin: 0 0 16px;
+}
+
+.ota-notice {
+  background: var(--ota-accent-soft);
+  border-color: var(--ota-accent-border);
+  color: #1d4ed8;
+}
+
+.ota-warning {
+  color: #8b4d1f;
+  background: var(--ota-amber-soft);
+  border-color: var(--ota-amber-border);
+}
+
+.ota-wait {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 9px;
+  background: var(--ota-accent-soft);
+  border: 1px solid var(--ota-accent-border);
+  color: #1e3a8a;
+  font-size: 13px;
+  margin: 12px 0;
+}
+
+.ota-output {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.ota-verdict-hero {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+
+.ota-verdict-hero.is-appeal {
+  background: var(--ota-green-soft);
+  border-color: var(--ota-green-border);
+}
+
+.ota-verdict-hero.is-hold {
+  background: var(--ota-amber-soft);
+  border-color: var(--ota-amber-border);
+}
+
+.ota-verdict-hero.is-incident {
+  background: var(--ota-accent-soft);
+  border-color: var(--ota-accent-border);
+}
+
+.ota-verdict-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ota-verdict-hero.is-appeal .badge {
+  background: var(--ota-green);
+  color: #fff;
+}
+
+.ota-verdict-hero.is-hold .badge {
+  background: var(--ota-amber);
+  color: #fff;
+}
+
+.ota-verdict-cat {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.ota-verdict-label {
+  font-size: 12px;
+  color: #1d4ed8;
+}
+
+.ota-verdict-category {
+  font-size: 15px;
+  color: #1e3a8a;
+}
+
+.ota-verdict-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink);
+  opacity: 0.85;
+  line-height: 1.6;
+}
+
+.ota-output-card {
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.ota-output-card.is-risks {
+  background: var(--ota-amber-soft);
+  border-color: var(--ota-amber-border);
+  border-left-width: 3px;
+}
+
+.ota-output-card h3 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.ota-output-card ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.ota-output-card li {
+  margin-bottom: 6px;
+}
+
+.ota-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.85;
+  margin: 10px 0 0;
+}
+
+.ota-placeholder {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ota-amber-soft);
+  color: var(--ota-amber);
+  border: 1px solid var(--ota-amber-border);
+  font-weight: 600;
+}
+
+.ota-evidence-progress {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.ota-evidence-list {
+  list-style: none !important;
+  padding-left: 0 !important;
+  display: grid;
+  gap: 6px;
+}
+
+.ota-evidence-item {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ota-evidence-item input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.ota-evidence-item span.is-checked {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
 .ota-actions {
   display: flex;
   gap: 10px;
   align-items: center;
   flex-wrap: wrap;
 }
-.ota-actions > button {
-  padding: 10px 15px;
-  font-size: 13px;
-}
-.ota-notice,
-.ota-warning {
-  padding: 12px 15px;
-  background: var(--soft);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font-size: 13px;
-  margin: 0 0 18px;
-}
-.ota-notice {
-  color: var(--accent);
-}
-.ota-warning {
-  color: #8b4d1f;
-  background: #fcf6ee;
-}
-.ota-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  font: inherit;
-  line-height: 1.9;
-  margin: 10px 0;
-}
-.ota-output {
+
+.ota-edit-output {
   display: grid;
-  gap: 20px;
-  margin: 22px 0;
+  gap: 14px;
+  margin-top: 16px;
 }
-.ota-output article {
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
+
+.ota-edit-output label {
+  display: grid;
+  gap: 6px;
 }
-.ota-output article h3 {
-  font-size: 15px;
-}
-.ota-output li {
-  margin-bottom: 7px;
-}
-.ota-record-settings {
-  margin: 24px 0 0;
-  font-size: 13px;
-}
-.ota-record-settings label {
-  margin: 12px 0;
-}
-.ota-record-settings .ota-actions {
-  margin-top: 12px;
-}
+
 .ota-empty {
   display: grid;
   place-items: center;
   text-align: center;
-  padding: 70px 16px;
+  padding: 48px 16px;
   gap: 16px;
   color: var(--muted);
   font-size: 13px;
 }
+
 .ota-empty .brand {
   opacity: 0.4;
 }
+
 .ota-empty p {
-  max-width: 300px;
+  max-width: 340px;
 }
-.ota-wait {
-  padding: 25px 0;
-  color: var(--muted);
-  font-size: 13px;
+
+.ota-empty-checklist {
+  width: min(360px, 100%);
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
 }
+
+.ota-empty-checklist strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.ota-empty-checklist p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ota-empty-checklist ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--ink);
+  display: grid;
+  gap: 4px;
+}
+
+/* Listing Studio Specifics */
+.ota-listing-section {
+  display: grid;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.ota-listing-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ota-sub-heading {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.ota-vf-link {
+  justify-self: start;
+  padding-left: 4px !important;
+  font-size: 12px !important;
+}
+
 .ota-styles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
+  gap: 10px;
 }
-.ota-style {
+
+.ota-page button.ota-style {
   padding: 9px;
-  border: 1px solid var(--line);
+  border: 1.5px solid var(--ota-line-strong);
+  border-radius: 9px;
   background: var(--panel);
   display: grid;
   gap: 8px;
   text-align: center;
   color: var(--ink);
   font-size: 12px;
+  font-weight: 500;
 }
-.ota-style[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--soft);
-}
-.ota-style:not(:disabled):hover {
+
+.ota-page button.ota-style:not(:disabled):hover {
   background: var(--soft);
   color: var(--ink);
   border-color: var(--ink);
 }
-.ota-style > span {
-  height: 55px;
-  width: 100%;
-  border-radius: 4px;
-  background: linear-gradient(155deg, #1d3546 50%, #eee5d3 51%);
-}
-.ota-style.couple > span {
-  background: linear-gradient(155deg, #b28d7b 45%, #f8e8dc 46%);
-  border-radius: 4px 4px 40% 10%;
-}
-.ota-style.fashion > span {
-  background: linear-gradient(125deg, #353930 50%, #d9dfd1 51%);
-}
-.ota-listing-block {
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-  display: grid;
-  gap: 13px;
-}
-.ota-listing-block fieldset {
-  border-color: var(--line);
-}
-.ota-listing-block .ota-checkbox {
+
+.ota-page button.ota-style[aria-pressed='true'],
+.ota-page button.ota-style[aria-pressed='true']:not(:disabled):hover {
+  border-color: var(--ink);
+  background: var(--soft);
+  color: var(--ink);
   font-weight: 600;
 }
+
+.ota-style-preview {
+  height: 54px;
+  width: 100%;
+  border-radius: 5px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(150deg, #1d3546 54%, #eee5d3 55%);
+}
+
+.ota-style.couple .ota-style-preview {
+  background: linear-gradient(150deg, #b28d7b 48%, #f8e8dc 49%);
+  border-radius: 5px 5px 28% 8%;
+}
+
+.ota-style.fashion .ota-style-preview {
+  background: linear-gradient(135deg, #353930 52%, #d9dfd1 53%);
+}
+
+.ota-style-preview i {
+  display: block;
+  width: 45%;
+  height: 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.ota-style-preview b {
+  display: block;
+  width: 65%;
+  height: 10px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.72);
+  align-self: flex-end;
+}
+
 .ota-field-line {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
+
 .ota-field-line > input,
 .ota-field-line > textarea {
   flex: 1;
 }
+
 .ota-field-line > button {
   white-space: nowrap;
   font-size: 12px;
 }
-.ota-ai-images {
+
+.ota-blocks-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.ota-listing-block {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.ota-listing-block.is-enabled {
+  background: var(--panel);
+  border-color: var(--ota-line-strong);
+}
+
+.ota-block-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+}
+
+.ota-block-header .ota-checkbox {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.ota-block-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ota-block-summary {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ota-page button.ota-collapse-btn {
+  min-height: 28px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
   font-size: 12px;
 }
+
+.ota-page button.ota-collapse-btn:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: var(--ota-line-strong);
+}
+
+.ota-block-body {
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 14px;
+}
+
+.ota-highlights-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Visual AI Image Scope */
+.ota-ai-images {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 12px 14px;
+  font-size: 12px;
+}
+
+.ota-ai-images summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ota-ai-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ota-ai-scope-bar p {
+  margin: 0;
+  flex: 1 1 220px;
+}
+
+.ota-ai-scope-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ota-page button.ota-muted-link {
+  color: var(--muted);
+}
+
 .ota-image-checks {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
+  margin-top: 10px;
 }
-.ota-image-checks label {
+
+.ota-ai-photo-tile {
+  display: grid !important;
+  gap: 6px !important;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.ota-ai-photo-tile.is-checked {
+  border-color: var(--accent);
+  background: var(--ota-accent-soft);
+}
+
+.ota-ai-photo-tile.is-unavailable {
+  border-color: var(--ota-red-border);
+  background: var(--ota-red-soft);
+}
+
+.ota-ai-photo-thumb {
+  position: relative;
+  height: 58px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--soft);
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
 }
-.ota-image-checks input {
-  width: auto !important;
+
+.ota-ai-photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.ota-records {
+
+.ota-ai-photo-thumb input {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 16px !important;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.ota-ai-photo-empty {
+  color: var(--muted);
+}
+
+.ota-ai-photo-label {
+  font-size: 12px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Listing AI Advice Panel */
+.ota-optimized {
+  padding: 16px;
+  background: var(--soft);
+  border: 1px solid var(--ota-line-strong);
+  border-radius: 10px;
+  margin: 14px 0 18px;
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.ota-optimized-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ota-optimized-head h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.ota-advice-scope {
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--ota-accent-soft);
+  color: #1d4ed8;
+  font-weight: 500;
+}
+
+.ota-advice-card {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+
+.ota-advice-card h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.ota-advice-card p {
+  margin: 0;
+  line-height: 1.65;
+}
+
+.ota-advice-old {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.ota-advice-new {
+  color: var(--ota-green);
+  font-weight: 600;
+}
+
+.ota-advice-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.ota-advice-highlights li {
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--ota-green-soft);
+  color: var(--ota-green);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ota-advice-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Long Result Canvas & Modal Preview */
+.ota-image-result {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 10px;
+}
+
+.ota-canvas-toolbar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ota-zoom-group {
+  display: flex;
+  gap: 6px;
+}
+
+.ota-canvas-frame {
+  width: 100%;
+  max-height: 580px;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.ota-canvas-frame img {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  border-radius: 6px;
+}
+
+.ota-canvas-frame.is-actual {
+  justify-content: flex-start;
+}
+
+.ota-canvas-frame.is-actual img {
+  width: auto;
+  max-width: none;
+}
+
+.ota-preview-modal-body {
+  max-height: 75vh;
+  overflow: auto;
+  border-radius: 8px;
+  background: #171717;
+  padding: 14px;
+  text-align: center;
+}
+
+.ota-preview-modal-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+/* Operation Records Panel */
+.ota-history-wrap {
   display: grid;
   gap: 16px;
 }
+
+.ota-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.ota-history-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ota-history-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 280px;
+  justify-content: flex-end;
+}
+
+.ota-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+.ota-search-box > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.ota-page .ota-search-box input {
+  padding-left: 32px !important;
+  padding-right: 32px !important;
+}
+
+.ota-page button.ota-search-clear {
+  position: absolute;
+  right: 4px;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.ota-page button.ota-search-clear:not(:disabled):hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
 .ota-records {
-  margin-top: 18px;
+  display: grid;
+  gap: 12px;
 }
-.ota-records article {
-  padding: 20px;
+
+.ota-record-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 16px 20px;
 }
-.ota-records article > p {
+
+.ota-record-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ota-record-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ota-page button.ota-record-title-btn {
+  padding: 0;
+  min-height: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.ota-page button.ota-record-title-btn:not(:disabled):hover {
+  background: transparent;
+  color: var(--accent);
+}
+
+.ota-record-card > .ota-record-main > p {
   font-size: 12px;
+  margin: 0;
 }
+
+.ota-record-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ota-history-empty {
+  padding: 36px 20px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
 .ota-pagination {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   flex-wrap: wrap;
-  margin: 22px 0;
+  margin: 18px 0;
   font-size: 12px;
 }
+
 .ota-mobile-tabs {
   display: none;
 }
-.ota-image-result {
-  display: grid;
-  justify-items: center;
-  gap: 18px;
-  margin-top: 24px;
-  background: var(--soft);
-  padding: 16px;
-  border-radius: 7px;
+
+.ota-mobile-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
 }
-.ota-image-result > img {
-  max-width: 100%;
-  width: 100%;
-  height: auto;
-}
-.ota-optimized {
-  padding: 17px;
-  background: var(--soft);
-  border-radius: 7px;
-  margin: 20px 0;
-  font-size: 13px;
-}
-.ota-optimized h3 {
-  font-size: 15px;
-  margin-top: 0;
-}
-.ota-optimized .secondary-button {
-  margin-top: 13px;
-}
-.ota-edit-output {
-  display: grid;
-  gap: 15px;
-  margin-top: 20px;
-}
-.ota-format {
-  max-width: 105px;
-}
-@media (max-width: 1000px) {
+
+/* Responsive Breakpoints */
+@media (max-width: 1100px) {
   .ota-tools {
     grid-template-columns: 1fr;
   }
-  .ota-workspace {
-    grid-template-columns: minmax(270px, 1fr) minmax(0, 1fr);
-    gap: 15px;
+
+  .ota-home-lower {
+    grid-template-columns: 1fr;
   }
+
+  .ota-workspace {
+    grid-template-columns: minmax(280px, 1fr) minmax(0, 1fr);
+    gap: 14px;
+  }
+
   .ota-input-panel,
   .ota-result-panel {
-    padding: 18px;
+    padding: 16px;
   }
-  .ota-nav {
-    gap: 17px;
+
+  .ota-sticky-dock {
+    margin: 6px -16px -16px;
+    padding: 12px 16px;
   }
 }
+
 @media (max-width: 760px) {
   .ota-workspace {
     grid-template-columns: 1fr;
   }
+
   .ota-mobile-tabs {
     display: flex;
     gap: 10px;
-    margin-bottom: 18px;
+    margin-bottom: 14px;
   }
-  .ota-mobile-tabs > button {
+
+  .ota-page .ota-mobile-tabs > button {
+    flex: 1;
+    min-height: 44px;
     background: var(--panel);
     color: var(--ink);
     font-size: 13px;
-    border-color: var(--line);
+    border-color: var(--ota-line-strong);
   }
-  .ota-mobile-tabs > button[aria-pressed='true'] {
+
+  .ota-page .ota-mobile-tabs > button[aria-pressed='true'],
+  .ota-page .ota-mobile-tabs > button[aria-pressed='true']:not(:disabled):hover {
     background: var(--ink);
     color: var(--panel);
+    border-color: var(--ink);
   }
-  .ota-mobile-tabs > button:not(:disabled):hover {
+
+  .ota-page .ota-mobile-tabs > button:not(:disabled):hover {
     background: var(--soft);
     color: var(--ink);
     border-color: var(--line);
   }
-  .ota-mobile-tabs > button[aria-pressed='true']:not(:disabled):hover {
-    background: var(--ink);
-    color: var(--panel);
-  }
+
   .ota-workspace[data-mobile='input'] > .ota-result-panel {
     display: none;
   }
+
   .ota-workspace[data-mobile='output'] > .ota-input-panel {
     display: none;
   }
-  .ota-nav {
-    gap: 14px 19px;
+
+  .ota-platform-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ota-tools {
-    gap: 12px;
+
+  .ota-highlights-slots {
+    grid-template-columns: 1fr;
   }
-  .ota-tool {
-    padding: 19px;
+
+  .ota-info-adjacent {
+    grid-template-columns: 1fr;
   }
-  .ota-tool h2 {
-    font-size: 16px;
+
+  .ota-adjacent-link.is-next {
+    text-align: left;
   }
-  .ota-recent {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .ota-image-result > img {
-    max-width: 430px;
-  }
+
   .ota-field-line {
     flex-wrap: wrap;
   }
+
   .ota-field-line > input,
   .ota-field-line > textarea {
     flex-basis: 100%;
   }
-}
-@media (max-width: 450px) {
-  .ota-tools {
-    grid-template-columns: 1fr;
+
+  .ota-search-box {
+    max-width: none;
+    flex-basis: 100%;
   }
+}
+
+@media (max-width: 480px) {
   .ota-information,
   .ota-information-article {
-    padding: 18px 16px;
+    padding: 16px;
   }
+
   .ota-information-row {
-    grid-template-columns: 42px minmax(0, 1fr) 15px;
-    gap: 6px 9px;
+    grid-template-columns: 50px minmax(0, 1fr) 15px;
+    gap: 6px 8px;
   }
+
   .ota-information-row time {
     grid-column: 2;
     grid-row: 2;
-    font-size: 11px;
+    font-size: 12px;
   }
+
   .ota-information-row .ota-information-platform {
     grid-column: 1;
     grid-row: 1;
   }
+
   .ota-information-title {
     grid-column: 2;
     grid-row: 1;
     font-size: 13px;
   }
+
   .ota-information-row > svg {
     grid-column: 3;
     grid-row: 1;
   }
+
   .ota-information-article h1 {
-    font-size: 22px;
+    font-size: 21px;
   }
-  .ota-input-panel,
-  .ota-result-panel {
-    padding: 16px;
+
+  .ota-upload-examples {
+    flex-wrap: wrap;
+    gap: 10px;
   }
+
+  .ota-page .ota-example-platforms button {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
   .ota-image-checks {
     grid-template-columns: 1fr 1fr;
   }
-  .ota-nav button {
-    font-size: 12px;
-  }
-  .ota-page input,
+
+  .ota-page input:not([type='checkbox']):not([type='file']),
   .ota-page textarea,
   .ota-page select {
     font-size: 16px;
   }
-  .ota-pagination {
-    gap: 10px;
-  }
-  .ota-line > label {
-    width: 100%;
-  }
-  .ota-line select {
-    flex: 1;
-  }
-  .ota-actions > button {
+
+  .ota-page .ota-nav button,
+  .ota-page .ota-actions > button,
+  .ota-page button.ota-primary-btn,
+  .ota-page button.ota-ai-btn,
+  .ota-page button.ota-platform-pill,
+  .ota-page button.ota-filter-pill {
     min-height: 44px;
   }
-  .ota-nav button {
-    min-height: 38px;
+
+  .ota-pagination {
+    gap: 10px;
   }
 }

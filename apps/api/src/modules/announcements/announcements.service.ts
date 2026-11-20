@@ -29,6 +29,7 @@ const listSchema = z.object({
   status: z.enum(['all', 'draft', 'published']).default('all'),
   filter: announcementFilterSchema.default('all'),
   channel: announcementChannelSchema.default('SYSTEM'),
+  platform: otaInformationPlatformSchema.optional(),
 });
 const fieldsSchema = z
   .object({
@@ -78,7 +79,7 @@ export class AnnouncementsService {
   ) {}
 
   async list(query: unknown, admin = false) {
-    const { page, pageSize, search, status, filter, channel } = parse(listSchema, query);
+    const { page, pageSize, search, status, filter, channel, platform } = parse(listSchema, query);
     const now = new Date();
     if (admin) {
       const where: Prisma.AnnouncementWhereInput = {
@@ -107,18 +108,20 @@ export class AnnouncementsService {
     }
 
     const visible = visibleWhere(channel, now);
-    const baseWhere: Prisma.AnnouncementWhereInput = search
-      ? {
-          AND: [
-            visible,
-            {
-              OR: [
-                { title: { contains: search, mode: 'insensitive' } },
-                { content: { contains: search, mode: 'insensitive' } },
-              ],
-            },
-          ],
-        }
+    const extraFilters: Prisma.AnnouncementWhereInput[] = [];
+    if (channel === 'OTA' && platform) {
+      extraFilters.push({ platform });
+    }
+    if (search) {
+      extraFilters.push({
+        OR: [
+          { title: { contains: search, mode: 'insensitive' } },
+          { content: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+    const baseWhere: Prisma.AnnouncementWhereInput = extraFilters.length
+      ? { AND: [visible, ...extraFilters] }
       : visible;
     const where: Prisma.AnnouncementWhereInput =
       filter === 'pinned'

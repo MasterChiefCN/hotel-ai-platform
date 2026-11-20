@@ -28,28 +28,41 @@ export default function ListingAdvice({
   const sections = field
     ? listing.sections.filter((section) => section.type === field)
     : listing.sections;
+
   return (
     <div className="ota-optimized">
-      <h3>AI文案建议</h3>
-      <p className="ota-help">本次优化：{scope}</p>
+      <div className="ota-optimized-head">
+        <h3>AI文案建议</h3>
+        <span className="ota-help ota-advice-scope">本次优化：{scope}</span>
+      </div>
+
       {(!field || field === 'title') && (
-        <>
-          <p>原标题：{original?.title}</p>
-          <p>建议标题：{listing.title}</p>
-        </>
+        <div className="ota-advice-card">
+          <p className="ota-advice-old">原标题：{original?.title}</p>
+          <p className="ota-advice-new">建议标题：{listing.title}</p>
+        </div>
       )}
+
       {(!field || field === 'description') && (
-        <section aria-label="酒店介绍优化建议">
+        <section className="ota-advice-card" aria-label="酒店介绍优化建议">
           <h4>酒店介绍</h4>
           <p>{listing.description}</p>
         </section>
       )}
+
       {sections.map((section) => (
-        <section key={section.type} aria-label={listingSections[section.type] + '优化建议'}>
+        <section
+          className="ota-advice-card"
+          key={section.type}
+          aria-label={listingSections[section.type] + '优化建议'}
+        >
           <h4>{section.title || listingSections[section.type]}</h4>
           <p>{section.description || '暂无描述建议'}</p>
           {section.highlights.length ? (
-            <ul aria-label={listingSections[section.type] + '卖点'}>
+            <ul
+              className="ota-advice-highlights"
+              aria-label={listingSections[section.type] + '卖点'}
+            >
               {section.highlights.map((highlight, index) => (
                 <li key={index}>{highlight}</li>
               ))}
@@ -59,9 +72,13 @@ export default function ListingAdvice({
           )}
         </section>
       ))}
-      <button className="secondary-button" disabled={disabled} onClick={onApply}>
-        {field ? '采用' + scope + '建议' : '采用到编辑区'}
-      </button>
+
+      <div className="ota-advice-footer">
+        <span className="ota-help">仅更新对应文案文字，保留当前选图、模块启用与长图风格</span>
+        <button type="button" className="secondary-button" disabled={disabled} onClick={onApply}>
+          {field ? '采用' + scope + '建议' : '采用到编辑区'}
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,149 +1,98 @@
 'use client';
-import { useGenerationLimits, ContentTextarea } from '../content-limits';
-import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import { streamGeneration } from '../../../../../packages/client/src/generation';
 import { asReference } from '../../../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
+import type { GenerationPhase } from '../../../../../packages/contracts/src/generation';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
-import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 import {
-  otaScenes,
-  otaPlatforms,
-  listingSections,
+  applyListingOptimization,
   listingMaterialIds,
   listingOptimizationForm,
-  applyListingOptimization,
+  otaScenes,
+  type ListingForm,
   type ListingOptimizationField,
-  otaOutputSchema,
-  type OtaScene,
   type OtaCatalog,
   type OtaCreation,
   type OtaForm,
   type OtaOutput,
-  type ListingForm,
   type OtaPage as HistoryPage,
+  type OtaScene,
 } from '../../../../../packages/contracts/src/ota';
-import {
-  generationStatus,
-  generationPhaseLabel,
-  type GenerationPhase,
-} from '../../../../../packages/contracts/src/generation';
-import { Brand, ErrorNotice, Icon, PageHeading, Skeleton, date } from '../../ui';
+import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
+import Modal from '../../modal';
+import { ErrorNotice, PageHeading, Skeleton } from '../../ui';
+import { useGenerationLimits } from '../content-limits';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
-import { OtaInformationPreview } from './information';
-import ReviewUploadExamples from './upload-examples';
-import ListingAdvice from './listing-advice';
-import DownloadImageButton from '../../download-image-button';
-import { downloadMaterial } from '../../../../../packages/client/src/download';
+import { blankForm, sanitizeListingForm, type OtaTab } from './helpers';
+import OtaHistoryPanel from './history-panel';
+import ListingStudio from './listing-studio';
+import ReviewIncidentStudio from './review-incident-studio';
+import TaskContextBar from './task-context-bar';
+import OtaWorkbenchHome from './workbench-home';
 
-type Tab = 'home' | 'history' | OtaScene;
-const styles = { business: '商务风', couple: '情侣风', fashion: '时尚风' };
-const renderErrors: Record<string, string> = {
-  RENDER_ACCESS_EXPIRED: '订阅已过期或账号不可用，请恢复订阅后重新排版。',
-  RENDER_TEXT_OVERFLOW: '文案超出版式范围，请精简文字后保存并重新排版。',
-  RENDER_OUTPUT_TOO_LARGE: 'PNG成品超过20MB，请改用JPG或减少照片。',
-  RENDER_MATERIAL_UNAVAILABLE: '源图已不可用或损坏，请重新选择照片。',
-  RENDER_INVALID_INPUT: '排版资料不完整，请检查内容后重新保存。',
-};
-const emptyListing = (): ListingForm => ({
-  style: 'business',
-  title: '',
-  description: '',
-  heroId: null,
-  galleryIds: [],
-  sections: [],
-});
-const blankForm = (catalog: OtaCatalog, scene: OtaScene): OtaForm => {
-  const template = catalog.templates.find((t) => t.scene === scene);
-  if (!template) throw new Error('此工具已停用');
-  return {
-    templateVersionId: template.versionId,
-    platform: 'ctrip',
-    context: '',
-    materialIds: [],
-    ...(scene === 'listing' ? { listing: emptyListing() } : {}),
-  };
-};
-
-function ResultImage({ materialId, format }: { materialId: string; format: 'jpg' | 'png' }) {
-  const [url, setUrl] = useState(''),
-    [missing, setMissing] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void api<{ url: string }>('/materials/' + materialId + '/download')
-      .then((v) => {
-        if (active) {
-          setUrl(v.url);
-          setMissing(false);
-        }
-      })
-      .catch(() => {
-        if (active) setMissing(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [materialId]);
-  return (
-    <div className="ota-image-result">
-      {missing ? (
-        <p>成品已删除或暂不可用，可重新排版。</p>
-      ) : url ? (
-        <img src={url} alt="酒店详情页长图成品" onError={() => setMissing(true)} />
-      ) : (
-        <Skeleton label="正在读取长图" />
-      )}
-      <DownloadImageButton
-        className="secondary-button"
-        download={() => downloadMaterial(materialId, '酒店详情页.' + format)}
-      />
-    </div>
-  );
-}
 export default function OtaWorkspace() {
   const limits = useGenerationLimits();
   const { refresh } = useDashboard();
-  const [catalog, setCatalog] = useState<OtaCatalog>(),
-    [tab, setTab] = useState<Tab>('home'),
-    [form, setForm] = useState<OtaForm>(),
-    [work, setWork] = useState<OtaCreation>(),
-    [selected, setSelected] = useState(''),
-    [references, setReferences] = useState<Record<string, SelectedReference>>({}),
-    [records, setRecords] = useState<HistoryPage>(),
-    [page, setPage] = useState(1),
-    [filter, setFilter] = useState(''),
-    [busy, setBusy] = useState(false),
-    [uploading, setUploading] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
-    [partial, setPartial] = useState(''),
-    [progress, setProgress] = useState<{ id: string; phase: GenerationPhase }>(),
-    [instruction, setInstruction] = useState(''),
-    [editing, setEditing] = useState<OtaOutput>(),
-    [mobile, setMobile] = useState<'input' | 'output'>('input'),
-    [format, setFormat] = useState<'jpg' | 'png'>('jpg'),
-    [title, setTitle] = useState('');
-  const alive = useRef(true),
-    serial = useRef(0),
-    historySerial = useRef(0),
-    lock = useRef(false),
-    pending = useRef<{ signature: string; key: string } | undefined>(undefined);
-  const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1),
-    scene = otaScenes.find((s) => s.id === tab),
-    model = catalog?.generation,
-    limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0);
-  const running =
-      revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status),
-    activeRender = revision?.renders.some((r) => ['PENDING', 'RUNNING'].includes(r.status));
-  async function loadHistory() {
-    const token = ++historySerial.current;
-    const q = new URLSearchParams({ page: String(page), ...(filter ? { scene: filter } : {}) });
-    const r = await api<HistoryPage>('/ota/creations?' + q);
-    if (alive.current && token === historySerial.current) setRecords(r);
-  }
+  const [catalog, setCatalog] = useState<OtaCatalog>();
+  const [tab, setTab] = useState<OtaTab>('home');
+  const [form, setForm] = useState<OtaForm>();
+  const [work, setWork] = useState<OtaCreation>();
+  const [selected, setSelected] = useState('');
+  const [references, setReferences] = useState<Record<string, SelectedReference>>({});
+  const [records, setRecords] = useState<HistoryPage>();
+  const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [partial, setPartial] = useState('');
+  const [progress, setProgress] = useState<{ id: string; phase: GenerationPhase }>();
+  const [instruction, setInstruction] = useState('');
+  const [editing, setEditing] = useState<OtaOutput>();
+  const [mobile, setMobile] = useState<'input' | 'output'>('input');
+  const [format, setFormat] = useState<'jpg' | 'png'>('jpg');
+  const [copiedKey, setCopiedKey] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+    scene: OtaScene;
+  } | null>(null);
+
+  const alive = useRef(true);
+  const serial = useRef(0);
+  const historySerial = useRef(0);
+  const lock = useRef(false);
+  const pending = useRef<{ signature: string; key: string } | undefined>(undefined);
+
+  const revision = work?.revisions.find((r) => r.id === selected) ?? work?.revisions.at(-1);
+  const scene = otaScenes.find((s) => s.id === tab);
+  const model = catalog?.generation;
+  const limit = Math.min(REFERENCE_MAX_FILES, model?.maxReferenceImages ?? 0);
+  const running = !!(
+    revision?.generation && ['PENDING', 'RUNNING'].includes(revision.generation.status)
+  );
+  const activeRender = !!revision?.renders.some((r) => ['PENDING', 'RUNNING'].includes(r.status));
+
+  const loadHistory = useCallback(
+    async (targetPage = page, targetFilter = filter, targetSearch = searchQuery) => {
+      const token = ++historySerial.current;
+      const q = new URLSearchParams({
+        page: String(targetPage),
+        ...(targetFilter ? { scene: targetFilter } : {}),
+        ...(targetSearch ? { search: targetSearch } : {}),
+      });
+      const r = await api<HistoryPage>('/ota/creations?' + q);
+      if (alive.current && token === historySerial.current) setRecords(r);
+    },
+    [page, filter, searchQuery],
+  );
+
   async function action(fn: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -159,10 +108,12 @@ export default function OtaWorkspace() {
       if (alive.current) setBusy(false);
     }
   }
+
   async function hydrate(f: OtaForm) {
     const ids = [
       ...new Set([...f.materialIds, ...(f.listing ? listingMaterialIds(f.listing) : [])]),
     ];
+    if (!ids.length) return;
     const rows = await Promise.all(
       ids.map(async (id) => {
         try {
@@ -188,6 +139,7 @@ export default function OtaWorkspace() {
     );
     if (alive.current) setReferences((old) => ({ ...old, ...Object.fromEntries(rows) }));
   }
+
   function selectVersion(creationId: string, revisionId: string) {
     setSelected(revisionId);
     window.history.replaceState(
@@ -196,13 +148,13 @@ export default function OtaWorkspace() {
       '?creation=' + encodeURIComponent(creationId) + (revisionId ? '&version=' + revisionId : ''),
     );
   }
+
   async function open(id: string, versionId?: string, replaceForm = true) {
     const token = ++serial.current;
     const w = await api<OtaCreation>('/ota/creations/' + id);
     if (!alive.current || token !== serial.current) return;
-    const r = w.revisions.find((r) => r.id === versionId) ?? w.revisions.at(-1);
+    const r = w.revisions.find((item) => item.id === versionId) ?? w.revisions.at(-1);
     setWork(w);
-    setTitle(w.title);
     selectVersion(id, r?.id ?? '');
     setTab(w.scene);
     setEditing(undefined);
@@ -212,7 +164,8 @@ export default function OtaWorkspace() {
       await hydrate(r.form);
     }
   }
-  function navigate(next: Tab) {
+
+  function navigate(next: OtaTab) {
     serial.current++;
     setTab(next);
     setWork(undefined);
@@ -233,6 +186,7 @@ export default function OtaWorkspace() {
     window.history.replaceState(null, '', next === 'home' ? '?' : '?tab=' + next);
     setMobile('input');
   }
+
   useEffect(() => {
     alive.current = true;
     const token = serial.current;
@@ -244,7 +198,7 @@ export default function OtaWorkspace() {
         const q = new URLSearchParams(window.location.search);
         if (q.get('creation')) await open(q.get('creation')!, q.get('version') ?? undefined);
         else if (q.get('tab')) {
-          const next = q.get('tab') as Tab;
+          const next = q.get('tab') as OtaTab;
           if (['home', 'history', ...otaScenes.map((s) => s.id)].includes(next)) {
             setTab(next);
             if (otaScenes.some((s) => s.id === next)) setForm(blankForm(c, next as OtaScene));
@@ -260,11 +214,23 @@ export default function OtaWorkspace() {
       historySerial.current++;
     };
   }, []);
+
   useEffect(() => {
-    void loadHistory().catch((e) => {
+    const next = searchInput.trim();
+    if (next === searchQuery) return;
+    const timer = setTimeout(() => {
+      setSearchQuery(next);
+      setPage(1);
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [searchInput, searchQuery]);
+
+  useEffect(() => {
+    void loadHistory(page, filter, searchQuery).catch((e) => {
       if (alive.current) setError(messageOf(e));
     });
-  }, [page, filter, tab]);
+  }, [page, filter, searchQuery, tab, loadHistory]);
+
   useEffect(() => {
     if (!work || (!running && !activeRender)) return;
     const token = serial.current;
@@ -286,12 +252,14 @@ export default function OtaWorkspace() {
         });
     }, 2200);
     return () => clearInterval(timer);
-  }, [work?.id, running, activeRender]);
+  }, [work?.id, running, activeRender, refresh]);
+
   const keyFor = (signature: string) => {
     if (pending.current?.signature !== signature)
       pending.current = { signature, key: crypto.randomUUID() };
     return pending.current.key;
   };
+
   function listRefs(ids: string[]) {
     return ids.map(
       (id) =>
@@ -308,15 +276,11 @@ export default function OtaWorkspace() {
         },
     );
   }
+
   function remember(items: SelectedReference[]) {
     setReferences((old) => ({ ...old, ...Object.fromEntries(items.map((r) => [r.id, r])) }));
   }
-  function setListing(next: ListingForm) {
-    if (!form) return;
-    const all = listingMaterialIds(next),
-      old = form.materialIds.filter((id) => all.includes(id));
-    setForm({ ...form, listing: next, materialIds: all.length <= limit ? all : old });
-  }
+
   function picker(ids: string[], max: number, label: string, change: (ids: string[]) => void) {
     return (
       <ReferencePicker
@@ -324,7 +288,7 @@ export default function OtaWorkspace() {
         label={label}
         value={listRefs(ids)}
         maximum={max}
-        disabled={busy || !!running || uploading}
+        disabled={busy || running || uploading}
         onBusyChange={setUploading}
         onChange={(items) => {
           remember(items);
@@ -333,19 +297,26 @@ export default function OtaWorkspace() {
       />
     );
   }
+
   async function saveDraft(): Promise<{
     creationId: string;
     revisionId: string;
     generation: null;
   }> {
     if (!form) throw new Error('请填写详情页');
+    const cleanedForm = sanitizeListingForm(form);
     const current = revision;
     if (work && current) {
-      const signature = JSON.stringify({ kind: 'edit', work: work.id, parent: current.id, form });
+      const signature = JSON.stringify({
+        kind: 'edit',
+        work: work.id,
+        parent: current.id,
+        form: cleanedForm,
+      });
       const edited = await api<OtaCreation>('/ota/creations/' + work.id + '/edits', 'POST', {
         parentId: current.id,
         idempotencyKey: keyFor(signature),
-        form,
+        form: cleanedForm,
         output: null,
       });
       const r = edited.revisions.at(-1)!;
@@ -354,20 +325,22 @@ export default function OtaWorkspace() {
       pending.current = undefined;
       return { creationId: edited.id, revisionId: r.id, generation: null };
     }
-    const signature = JSON.stringify({ mode: 'draft', form });
+    const signature = JSON.stringify({ mode: 'draft', form: cleanedForm });
     const saved = await api<{ creationId: string; revisionId: string; generation: null }>(
       '/ota/creations',
       'POST',
-      { mode: 'draft', form, idempotencyKey: keyFor(signature) },
+      { mode: 'draft', form: cleanedForm, idempotencyKey: keyFor(signature) },
     );
     pending.current = undefined;
     await open(saved.creationId, saved.revisionId);
     return saved;
   }
+
   function analyze(field?: ListingOptimizationField) {
     if (!form || !catalog) return;
     void action(async () => {
-      const analyzedForm = listingOptimizationForm(form, field);
+      const cleanedForm = sanitizeListingForm(form);
+      const analyzedForm = listingOptimizationForm(cleanedForm, field);
       if (
         analyzedForm.materialIds.length > limit ||
         analyzedForm.materialIds.some((id) => references[id]?.available === false)
@@ -375,7 +348,7 @@ export default function OtaWorkspace() {
         throw new Error('请移除不可用或超出本次数量上限的AI参考图');
       const template = catalog.templates.find((t) => t.scene === tab);
       if (!template) throw new Error('此工具已停用');
-      const submitted = { ...form, templateVersionId: template.versionId };
+      const submitted = { ...cleanedForm, templateVersionId: template.versionId };
       const body = {
         form: submitted,
         mode: field ? 'field' : 'analyze',
@@ -383,8 +356,8 @@ export default function OtaWorkspace() {
         instruction,
         ...(work && revision ? { parentId: revision.id } : {}),
       };
-      const signature = JSON.stringify({ creationId: work?.id, ...body }),
-        token = serial.current;
+      const signature = JSON.stringify({ creationId: work?.id, ...body });
+      const token = serial.current;
       const result = await api<{
         creationId: string;
         revisionId: string;
@@ -413,18 +386,21 @@ export default function OtaWorkspace() {
       if (alive.current && serial.current === taskToken) {
         await open(result.creationId, result.revisionId);
         await refresh();
-        await loadHistory();
+        await loadHistory(page, filter, searchQuery);
       }
     });
   }
-  function render() {
+
+  function renderListing() {
+    if (!form) return;
     void action(async () => {
+      const cleanedForm = sanitizeListingForm(form);
       let current = revision;
       let creationId = work?.id;
       if (
         !current ||
         current.source === 'AI' ||
-        JSON.stringify(current.form) !== JSON.stringify(form)
+        JSON.stringify(sanitizeListingForm(current.form)) !== JSON.stringify(cleanedForm)
       ) {
         const saved = await saveDraft();
         creationId = saved.creationId;
@@ -441,884 +417,321 @@ export default function OtaWorkspace() {
       await open(creationId, current.id, false);
       setMobile('output');
       setNotice('已提交免费排版任务');
-      await loadHistory();
+      await loadHistory(page, filter, searchQuery);
     });
   }
-  async function copy(value: string) {
+
+  async function copy(key: string, value: string) {
     try {
       await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
       setNotice('已复制');
+      setTimeout(() => {
+        if (alive.current) setCopiedKey((prev) => (prev === key ? '' : prev));
+      }, 1800);
     } catch {
       setError('复制失败，请选中文字复制');
     }
   }
+
   function downloadText(value: string) {
-    const blob = new Blob([value], { type: 'text/plain;charset=utf-8' }),
-      url = URL.createObjectURL(blob),
-      a = document.createElement('a');
+    const blob = new Blob([value], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
     a.href = url;
     a.download = (work?.title ?? 'OTA运营结果') + '.txt';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function outputFields() {
-    return [
-      ['publicReply', '公开回复'],
-      ['basis', '分析依据'],
-      ['category', tab === 'review' ? '建议分类' : '平台分类'],
-      ['appealContent', '申诉文案'],
-      ['reportScript', '备案话术'],
-      ['summary', '分析建议'],
-    ] as const;
+
+  function resumePending(generationId: string) {
+    if (!work || !revision) return;
+    void action(async () => {
+      const token = serial.current;
+      await streamGeneration(
+        generationId,
+        (text) => {
+          if (alive.current && serial.current === token) setPartial((v) => v + text);
+        },
+        (phase) => {
+          if (alive.current && serial.current === token) setProgress({ id: generationId, phase });
+        },
+      );
+      await open(work.id, revision.id);
+      await refresh();
+    });
   }
-  const output = revision?.output,
-    rendered = revision?.renders.find((r) => r.status === 'SUCCEEDED' && r.format === format),
-    listingDirty =
-      tab === 'listing' &&
-      revision &&
-      JSON.stringify(revision.form.listing) !== JSON.stringify(form?.listing);
+
+  function saveManualEdit() {
+    if (!work || !revision || !editing) return;
+    void action(async () => {
+      const edited = await api<OtaCreation>('/ota/creations/' + work.id + '/edits', 'POST', {
+        parentId: revision.id,
+        idempotencyKey: keyFor(JSON.stringify({ edit: revision.id, editing })),
+        output: editing,
+      });
+      pending.current = undefined;
+      setWork(edited);
+      selectVersion(edited.id, edited.revisions.at(-1)!.id);
+      setEditing(undefined);
+      setNotice('已保存免费编辑版本');
+      await loadHistory(page, filter, searchQuery);
+    });
+  }
+
+  async function renameWork(nextTitle: string): Promise<boolean> {
+    if (!work) return false;
+    let saved = false;
+    await action(async () => {
+      await api('/ota/creations/' + work.id, 'PATCH', { title: nextTitle });
+      await open(work.id, revision?.id, false);
+      await loadHistory(page, filter, searchQuery);
+      setNotice('名称已保存');
+      saved = true;
+    });
+    return saved;
+  }
+
+  function applyAdvice(
+    advisedListing: ListingForm,
+    field: ListingOptimizationField | null | undefined,
+  ) {
+    if (
+      field &&
+      field !== 'title' &&
+      field !== 'description' &&
+      !form?.listing?.sections.some((section) => section.type === field)
+    ) {
+      setError('该板块已移除，请重新启用后再采用建议。');
+      return;
+    }
+    setForm((current) =>
+      current?.listing
+        ? {
+            ...current,
+            listing: applyListingOptimization(current.listing, advisedListing, field),
+          }
+        : current,
+    );
+    setNotice(
+      field
+        ? '已采用指定内容的建议，其余文字与选图保留，请核对后保存。'
+        : '已采用整页文案建议，选图与风格保留，请核对后保存。',
+    );
+    setMobile('input');
+  }
+
+  const totalCount =
+    !filter && !searchQuery ? (records?.totalAll ?? records?.total) : records?.totalAll;
+
   return (
     <section className="ota-page">
       <PageHeading
         title={scene?.name ?? (tab === 'history' ? '运营记录' : 'OTA 运营')}
         description={scene?.description ?? '处理评价与事件，制作清晰的酒店详情页。'}
       />
+
       <nav className="ota-nav" aria-label="OTA工具">
         {(
           [
             ['home', '工作台'],
             ...otaScenes.map((s) => [s.id, s.name]),
             ['history', '运营记录'],
-          ] as [Tab, string][]
+          ] as [OtaTab, string][]
         ).map(([id, name]) => (
           <button
             key={id}
+            type="button"
             disabled={!catalog || busy || uploading}
             className={tab === id ? 'active' : ''}
             aria-current={tab === id ? 'page' : undefined}
             onClick={() => navigate(id)}
           >
             {name}
+            {id === 'history' && totalCount !== undefined && (
+              <span className="ota-nav-count" aria-hidden="true">
+                {totalCount}
+              </span>
+            )}
           </button>
         ))}
       </nav>
-      {error && <ErrorNotice message={error} />}{' '}
+
+      {error && <ErrorNotice message={error} />}
       {notice && (
         <p className="ota-notice" role="status">
           {notice}
         </p>
       )}
+
       {!catalog && !error && <Skeleton label="正在加载OTA工具" />}
+
       {catalog && tab === 'home' && (
-        <>
-          <OtaInformationPreview />
-          <div className="ota-section-heading">
-            <h2>运营工具</h2>
-          </div>
-          <div className="ota-tools">
-            {otaScenes.map((s) => {
-              const template = catalog.templates.find((t) => t.scene === s.id);
-              return (
-                <button
-                  className="ota-tool"
-                  key={s.id}
-                  disabled={!template}
-                  onClick={() => navigate(s.id)}
-                >
-                  <Icon
-                    name={s.id === 'review' ? 'document' : s.id === 'incident' ? 'info' : 'grid'}
-                  />
-                  <h2>{template?.config.name ?? s.name}</h2>
-                  <p>{s.description}</p>
-                  <span>
-                    {!template
-                      ? '暂未开放'
-                      : s.id === 'listing'
-                        ? '可选AI优化 · 模板排版免费'
-                        : '按实际用量计费'}
-                    <Icon name="arrow" size={15} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="ota-section-heading">
-            <h2>最近运营记录</h2>
-            <button className="text-button" onClick={() => navigate('history')}>
-              全部记录
-            </button>
-          </div>
-          {records?.items.slice(0, 3).map((r) => (
-            <button className="ota-recent" key={r.id} onClick={() => void action(() => open(r.id))}>
-              <span>{r.title}</span>
-              <span>
-                {r.versionCount}个版本 · {date(r.updatedAt)}
-              </span>
-            </button>
-          ))}
-          {!records?.items.length && <p className="muted">还没有记录，从上方选择一个工具开始。</p>}
-        </>
+        <OtaWorkbenchHome
+          catalog={catalog}
+          records={records}
+          busy={busy}
+          onNavigate={navigate}
+          onOpenRecord={(id) => void action(() => open(id))}
+        />
       )}
+
       {tab === 'history' && (
-        <>
-          <div className="ota-line">
-            <label>
-              工具筛选{' '}
-              <select
-                value={filter}
-                onChange={(e) => {
-                  setFilter(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">全部工具</option>
-                {otaScenes.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="secondary-button" onClick={() => void action(loadHistory)}>
-              刷新记录
-            </button>
-          </div>
-          <div className="ota-records">
-            {records?.items.map((r) => (
-              <article className="panel" key={r.id}>
-                <button className="text-button" onClick={() => void action(() => open(r.id))}>
-                  {r.title}
-                </button>
-                <p className="muted">
-                  {otaScenes.find((s) => s.id === r.scene)?.name} · {r.versionCount}个版本 ·{' '}
-                  {date(r.updatedAt)}
-                </p>
-                <button
-                  className="text-button"
-                  disabled={busy}
-                  onClick={() =>
-                    void action(async () => {
-                      await api('/ota/creations/' + r.id, 'DELETE');
-                      await loadHistory();
-                    })
-                  }
-                >
-                  删除记录
-                </button>
-              </article>
-            ))}
-            {records && !records.items.length && <p className="muted">暂无记录。</p>}
-          </div>
-          <div className="ota-pagination">
-            <button
-              className="secondary-button"
-              disabled={page <= 1 || busy}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              上一页
-            </button>
-            <span>
-              第{page}页 · 共{records?.total ?? 0}条
-            </span>
-            <button
-              className="secondary-button"
-              disabled={page * 12 >= (records?.total ?? 0) || busy}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              下一页
-            </button>
-          </div>
-        </>
+        <OtaHistoryPanel
+          records={records}
+          page={page}
+          filter={filter}
+          searchInput={searchInput}
+          searchQuery={searchQuery}
+          busy={busy}
+          onFilterChange={(next) => {
+            setFilter(next);
+            setPage(1);
+          }}
+          onSearchChange={setSearchInput}
+          onClearSearch={() => {
+            setSearchInput('');
+            setSearchQuery('');
+            setPage(1);
+          }}
+          onRefresh={() => void action(() => loadHistory(page, filter, searchQuery))}
+          onPageChange={setPage}
+          onOpenRecord={(id) => void action(() => open(id))}
+          onRequestDelete={setDeleteTarget}
+        />
       )}
+
       {scene && form && catalog && (
         <>
-          <div className="ota-mobile-tabs">
-            <button aria-pressed={mobile === 'input'} onClick={() => setMobile('input')}>
-              输入与设置
-            </button>
-            <button aria-pressed={mobile === 'output'} onClick={() => setMobile('output')}>
-              结果与版本
-            </button>
-          </div>
-          <div className="ota-workspace" data-mobile={mobile}>
-            <div className="panel ota-input-panel">
-              {tab === 'review' && <ReviewUploadExamples platform={form.platform} />}
-              <fieldset disabled={busy || !!running} className="ota-fields">
-                <legend className="sr-only">{scene.name}设置</legend>
-                {tab !== 'listing' && (
-                  <label>
-                    来源平台
-                    <select
-                      aria-label="来源平台"
-                      value={form.platform}
-                      onChange={(e) =>
-                        setForm({ ...form, platform: e.target.value as OtaForm['platform'] })
-                      }
-                    >
-                      {Object.entries(otaPlatforms)
-                        .filter(([id]) => tab !== 'incident' || ['ctrip', 'meituan'].includes(id))
-                        .map(([id, name]) => (
-                          <option value={id} key={id}>
-                            {name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-                {tab === 'listing' && form.listing && (
-                  <>
-                    <div className="ota-styles" aria-label="长图风格">
-                      {Object.entries(styles)
-                        .filter(([id]) =>
-                          catalog.templates
-                            .find((t) => t.scene === 'listing')
-                            ?.config.styles.includes(id as ListingForm['style']),
-                        )
-                        .map(([id, name]) => (
-                          <button
-                            type="button"
-                            className={'ota-style ' + id}
-                            key={id}
-                            aria-pressed={form.listing!.style === id}
-                            onClick={() =>
-                              setListing({ ...form.listing!, style: id as ListingForm['style'] })
-                            }
-                          >
-                            <span aria-hidden="true" />
-                            {name}
-                          </button>
-                        ))}
-                    </div>
-                    <label>
-                      酒店标题
-                      <div className="ota-field-line">
-                        <input
-                          aria-label="酒店标题"
-                          value={form.listing.title}
-                          maxLength={25}
-                          onChange={(e) => setListing({ ...form.listing!, title: e.target.value })}
-                        />
-                        <button
-                          className="text-button"
-                          disabled={!catalog.generation}
-                          onClick={() => analyze('title')}
-                        >
-                          AI优化
-                        </button>
-                      </div>
-                    </label>
-                    <label>
-                      酒店介绍
-                      <div className="ota-field-line">
-                        <ContentTextarea
-                          aria-label="酒店介绍"
-                          value={form.listing.description}
-                          maxLength={110}
-                          onChange={(e) =>
-                            setListing({ ...form.listing!, description: e.target.value })
-                          }
-                        />
-                        <button
-                          className="text-button"
-                          disabled={!catalog?.generation}
-                          onClick={() => analyze('description')}
-                        >
-                          AI优化
-                        </button>
-                      </div>
-                    </label>
-                    {picker(form.listing.heroId ? [form.listing.heroId] : [], 1, '头图', (ids) =>
-                      setListing({ ...form.listing!, heroId: ids[0] ?? null }),
-                    )}
-                    {picker(form.listing.galleryIds, 3, '概览照片', (galleryIds) =>
-                      setListing({ ...form.listing!, galleryIds }),
-                    )}
-                    <h3>正文模块</h3>
-                    {Object.entries(listingSections).map(([id, name]) => {
-                      const block = form.listing!.sections.find((s) => s.type === id);
-                      const update = (patch: Partial<NonNullable<typeof block>>) =>
-                        setListing({
-                          ...form.listing!,
-                          sections: form.listing!.sections.map((s) =>
-                            s.type === id ? { ...s, ...patch } : s,
-                          ),
-                        });
-                      return (
-                        <div className="ota-listing-block" key={id}>
-                          <label className="ota-checkbox">
-                            <input
-                              type="checkbox"
-                              checked={!!block}
-                              onChange={(e) =>
-                                setListing({
-                                  ...form.listing!,
-                                  sections: e.target.checked
-                                    ? [
-                                        ...form.listing!.sections,
-                                        {
-                                          type: id as keyof typeof listingSections,
-                                          title: name,
-                                          description: '',
-                                          highlights: [],
-                                          materialIds: [],
-                                        },
-                                      ]
-                                    : form.listing!.sections.filter((s) => s.type !== id),
-                                })
-                              }
-                            />
-                            {name}
-                          </label>
-                          {block && (
-                            <>
-                              <label>
-                                模块标题
-                                <input
-                                  value={block.title}
-                                  maxLength={25}
-                                  onChange={(e) => update({ title: e.target.value })}
-                                />
-                              </label>
-                              <label>
-                                描述
-                                <ContentTextarea
-                                  aria-label="描述"
-                                  value={block.description}
-                                  maxLength={110}
-                                  onChange={(e) => update({ description: e.target.value })}
-                                />
-                              </label>
-                              <label>
-                                卖点（每行一项，最多三项）
-                                <ContentTextarea
-                                  aria-label="卖点（每行一项，最多三项）"
-                                  value={block.highlights.join('\n')}
-                                  onChange={(e) =>
-                                    update({ highlights: e.target.value.split('\n').slice(0, 3) })
-                                  }
-                                />
-                              </label>
-                              {picker(block.materialIds, 3, name + '照片', (materialIds) =>
-                                update({ materialIds }),
-                              )}
-                              <button
-                                className="text-button"
-                                disabled={!catalog?.generation}
-                                onClick={() => analyze(id as keyof typeof listingSections)}
-                              >
-                                AI优化此模块
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
-                <label>
-                  {tab === 'incident'
-                    ? '事件经过'
-                    : tab === 'listing'
-                      ? '文案补充要求'
-                      : '事件补充说明（选填）'}
-                  <ContentTextarea
-                    aria-label={
-                      tab === 'incident'
-                        ? '事件经过'
-                        : tab === 'listing'
-                          ? '文案补充要求'
-                          : '事件补充说明（选填）'
-                    }
-                    value={form.context}
-                    maxLength={limits?.textInputChars ?? undefined}
-                    rows={4}
-                    placeholder={
-                      tab === 'review'
-                        ? '填写酒店实际掌握的情况，不补造证据。'
-                        : tab === 'incident'
-                          ? '客观描述事件及已经采取的措施。'
-                          : '仅填写已确认的信息。'
-                    }
-                    onChange={(e) => setForm({ ...form, context: e.target.value })}
-                  />
-                </label>
-                {tab !== 'listing' &&
-                  limit > 0 &&
-                  picker(
-                    form.materialIds,
-                    limit,
-                    tab === 'review' ? '差评截图' : '参考图片',
-                    (materialIds) => setForm({ ...form, materialIds }),
-                  )}
-                {tab === 'listing' &&
-                  form.listing &&
-                  listingMaterialIds(form.listing).length > 0 && (
-                    <details className="ota-ai-images" open={form.materialIds.length > limit}>
-                      <summary>
-                        AI看图范围：已选{form.materialIds.length}/{limit}张
-                      </summary>
-                      <p className="muted">
-                        已勾选照片参与本次AI分析；其余照片只参与排版。本次可分析的照片数量以上限提示为准。
-                      </p>
-                      <div className="ota-image-checks">
-                        {listingMaterialIds(form.listing).map((id, i) => (
-                          <label key={id}>
-                            <input
-                              type="checkbox"
-                              checked={form.materialIds.includes(id)}
-                              onChange={(e) =>
-                                setForm({
-                                  ...form,
-                                  materialIds: e.target.checked
-                                    ? [...form.materialIds, id]
-                                    : form.materialIds.filter((v) => v !== id),
-                                })
-                              }
-                            />
-                            照片{i + 1}
-                          </label>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-                {form.materialIds.length > limit && (
-                  <p role="alert" className="ota-warning">
-                    已选图片超过本次数量上限，请调整AI看图范围。
-                  </p>
-                )}
-                {work && (
-                  <label>
-                    继续调整要求
-                    <ContentTextarea
-                      aria-label="继续调整要求"
-                      value={instruction}
-                      maxLength={limits?.textInputChars ?? undefined}
-                      onChange={(e) => setInstruction(e.target.value)}
-                      placeholder="描述这次希望调整的内容"
-                    />
-                  </label>
-                )}
-                <div className="ota-actions">
-                  <button
-                    disabled={
-                      busy ||
-                      uploading ||
-                      !catalog?.generation ||
-                      !!running ||
-                      form.materialIds.length > limit
-                    }
-                    onClick={() => analyze()}
-                  >
-                    <Icon name="bulb" size={17} />
-                    {tab === 'listing'
-                      ? 'AI整体优化'
-                      : revision?.generation?.status === 'FAILED'
-                        ? '重新分析'
-                        : work
-                          ? 'AI继续调整'
-                          : '开始分析'}
-                  </button>
-                  {tab === 'listing' && (
-                    <>
-                      <button
-                        className="secondary-button"
-                        disabled={busy || uploading || !!running}
-                        onClick={() =>
-                          void action(async () => {
-                            const saved = await saveDraft();
-                            await open(saved.creationId, saved.revisionId);
-                            setNotice('已免费保存详情页');
-                            await loadHistory();
-                          })
-                        }
-                      >
-                        保存文字与选图
-                      </button>
-                      <label className="ota-format">
-                        导出格式
-                        <select
-                          value={format}
-                          onChange={(e) => setFormat(e.target.value as 'jpg' | 'png')}
-                        >
-                          <option value="jpg">JPG</option>
-                          <option value="png">PNG</option>
-                        </select>
-                      </label>
-                      <button disabled={busy || uploading || !!running} onClick={render}>
-                        生成排版
-                      </button>
-                    </>
-                  )}
-                </div>
-                <p className="ota-help">
-                  {tab === 'listing'
-                    ? '模板排版不收AI积分，成品占用素材空间；AI优化按实际用量计费。'
-                    : '分析按实际用量计费，完成后可免费编辑、复制和下载。'}
-                </p>
-              </fieldset>
-            </div>
-            <div className="panel ota-result-panel" aria-live="polite">
-              <div className="ota-line">
-                <h2>{tab === 'listing' ? '长图与文案版本' : '处理结果'}</h2>
-                {work && (
-                  <label>
-                    版本
-                    <select
-                      aria-label="选择运营版本"
-                      disabled={busy}
-                      value={revision?.id ?? ''}
-                      onChange={(e) => void action(() => open(work.id, e.target.value))}
-                    >
-                      {work.revisions.map((r) => (
-                        <option value={r.id} key={r.id}>
-                          v{r.sequence} ·{' '}
-                          {r.source === 'AI' ? 'AI' : r.source === 'EDIT' ? '人工编辑' : '手工草稿'}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-              {revision?.generation && (
-                <p className="ota-help">
-                  {generationStatus[revision.generation.status]} · 实扣{revision.generation.charged}
-                  积分
-                  {revision.generation.status === 'FAILED'
-                    ? ' · 失败调用不收费，可主动重新分析。'
-                    : ''}
-                </p>
-              )}
-              {revision?.generation?.status === 'PENDING' && (
-                <button
-                  className="secondary-button"
-                  disabled={busy}
-                  onClick={() =>
-                    void action(async () => {
-                      const id = revision.generation!.id,
-                        token = serial.current;
-                      await streamGeneration(
-                        id,
-                        (text) => {
-                          if (alive.current && serial.current === token)
-                            setPartial((v) => v + text);
-                        },
-                        (phase) => {
-                          if (alive.current && serial.current === token) setProgress({ id, phase });
-                        },
-                      );
-                      await open(work!.id, revision.id);
-                      await refresh();
-                    })
-                  }
-                >
-                  继续读取原请求结果
-                </button>
-              )}
-              {running && (
-                <div className="ota-wait">
-                  <Icon name="refresh" />
-                  <p>
-                    {progress && progress.id === revision?.generation?.id
-                      ? generationPhaseLabel[progress.phase]
-                      : '正在读取分析结果，思考可能需要较长时间。刷新后可以继续查看原请求。'}
-                  </p>
-                  {partial && <p>已收到部分内容，正在整理结果…</p>}
-                </div>
-              )}
-              {revision?.formatError && (
-                <div className="ota-warning">
-                  <p>
-                    结构化结果不可用，原文已保留。可手工整理，或主动重新分析；不会自动重新分析。
-                  </p>
-                  <details>
-                    <summary>查看原文</summary>
-                    <pre className="ota-text">{revision.rawText}</pre>
-                  </details>
-                </div>
-              )}
-              {tab === 'listing' && output?.listing && (
-                <ListingAdvice
-                  listing={output.listing}
-                  original={revision?.form.listing}
-                  field={revision?.field}
-                  disabled={busy}
-                  onApply={() => {
-                    const field = revision?.field;
-                    if (
-                      field &&
-                      field !== 'title' &&
-                      field !== 'description' &&
-                      !form?.listing?.sections.some((section) => section.type === field)
-                    ) {
-                      setError('该板块已移除，请重新启用后再采用建议。');
-                      return;
-                    }
-                    setForm((current) =>
-                      current?.listing
-                        ? {
-                            ...current,
-                            listing: applyListingOptimization(
-                              current.listing,
-                              output.listing!,
-                              field,
-                            ),
-                          }
-                        : current,
-                    );
-                    setNotice(
-                      field
-                        ? '已采用指定内容的建议，其余文字与选图保留，请核对后保存。'
-                        : '已采用整页文案建议，选图与风格保留，请核对后保存。',
-                    );
-                    setMobile('input');
-                  }}
-                />
-              )}
-              {tab === 'listing' && revision && (
-                <div className="ota-long-result">
-                  {listingDirty && (
-                    <p role="status" className="ota-warning">
-                      预览待更新：文字、选图或风格已修改，点击“生成排版”保存并更新成品。
-                    </p>
-                  )}
-                  {activeRender && <p role="status">正在排版，刷新后可继续查看。</p>}
-                  {rendered?.materialId ? (
-                    <ResultImage
-                      key={rendered.materialId}
-                      materialId={rendered.materialId}
-                      format={rendered.format}
-                    />
-                  ) : (
-                    <div className="ota-empty">
-                      <Brand />
-                      <p>
-                        {revision.renders[0]?.status === 'FAILED'
-                          ? (renderErrors[revision.renders[0]?.errorCode ?? ''] ??
-                            '排版未完成，可重新提交排版；不会重新调用AI。')
-                          : '保存资料后点击“生成排版”，查看真实成品。'}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-              {output && tab !== 'listing' && !editing && (
-                <div className="ota-output">
-                  {tab === 'review' && output.appealStatus && (
-                    <span className="badge">{output.appealStatus}</span>
-                  )}
-                  {outputFields()
-                    .filter(([id]) => output[id])
-                    .map(([id, name]) => (
-                      <article key={id}>
-                        <div className="ota-line">
-                          <h3>{name}</h3>
-                          <button
-                            className="text-button"
-                            onClick={() => void copy(String(output[id]))}
-                          >
-                            复制
-                          </button>
-                        </div>
-                        <p className="ota-text">{output[id]}</p>
-                      </article>
-                    ))}
-                  {output.evidence.length > 0 && (
-                    <article>
-                      <h3>需要准备的证据</h3>
-                      <ul>
-                        {output.evidence.map((v, i) => (
-                          <li key={i}>{v}</li>
-                        ))}
-                      </ul>
-                    </article>
-                  )}
-                  {output.risks.length > 0 && (
-                    <article>
-                      <h3>注意事项</h3>
-                      <ul>
-                        {output.risks.map((v, i) => (
-                          <li key={i}>{v}</li>
-                        ))}
-                      </ul>
-                    </article>
-                  )}
-                </div>
-              )}
-              {tab !== 'listing' && revision && (output || revision.formatError) && !editing && (
-                <div className="ota-actions">
-                  <button
-                    className="secondary-button"
-                    disabled={busy}
-                    onClick={() =>
-                      setEditing(output ?? otaOutputSchema.parse({ summary: revision.rawText }))
-                    }
-                  >
-                    人工编辑
-                  </button>
-                  <button
-                    className="secondary-button"
-                    onClick={() =>
-                      downloadText(
-                        output
-                          ? outputFields()
-                              .filter(([id]) => output[id])
-                              .map(([id, label]) => label + '：' + output[id])
-                              .concat(
-                                output.appealStatus ? ['申诉建议：' + output.appealStatus] : [],
-                                output.evidence.map((v) => '证据：' + v),
-                                output.risks.map((v) => '风险：' + v),
-                              )
-                              .join('\n\n')
-                          : revision.rawText,
-                      )
-                    }
-                  >
-                    下载TXT
-                  </button>
-                </div>
-              )}
-              {editing && revision && (
-                <div className="ota-edit-output">
-                  {tab === 'review' && (
-                    <label>
-                      申诉建议
-                      <select
-                        aria-label="申诉建议"
-                        value={editing.appealStatus ?? ''}
-                        onChange={(e) =>
-                          setEditing({
-                            ...editing,
-                            appealStatus: e.target.value as OtaOutput['appealStatus'],
-                          })
-                        }
-                      >
-                        <option value="" disabled>
-                          请选择申诉建议
-                        </option>
-                        <option value="建议申诉">建议申诉</option>
-                        <option value="暂不建议申诉">暂不建议申诉</option>
-                      </select>
-                    </label>
-                  )}
-                  {outputFields()
-                    .filter(
-                      ([id]) =>
-                        (tab === 'review' &&
-                          ['publicReply', 'basis', 'category', 'appealContent'].includes(id)) ||
-                        editing[id] ||
-                        id ===
-                          (tab === 'review'
-                            ? 'publicReply'
-                            : tab === 'incident'
-                              ? 'reportScript'
-                              : 'summary'),
-                    )
-                    .map(([id, name]) => (
-                      <label key={id}>
-                        {name}
-                        <ContentTextarea
-                          aria-label={name}
-                          rows={5}
-                          value={String(editing[id])}
-                          onChange={(e) => setEditing({ ...editing, [id]: e.target.value })}
-                        />
-                      </label>
-                    ))}
-                  <div className="ota-actions">
-                    <button
-                      disabled={busy || (tab === 'review' && !editing.appealStatus)}
-                      onClick={() =>
-                        void action(async () => {
-                          const edited = await api<OtaCreation>(
-                            '/ota/creations/' + work!.id + '/edits',
-                            'POST',
-                            {
-                              parentId: revision.id,
-                              idempotencyKey: keyFor(
-                                JSON.stringify({ edit: revision.id, editing }),
-                              ),
-                              output: editing,
-                            },
-                          );
-                          pending.current = undefined;
-                          setWork(edited);
-                          selectVersion(edited.id, edited.revisions.at(-1)!.id);
-                          setEditing(undefined);
-                          setNotice('已保存免费编辑版本');
-                          await loadHistory();
-                        })
-                      }
-                    >
-                      保存编辑
-                    </button>
-                    <button className="secondary-button" onClick={() => setEditing(undefined)}>
-                      取消
-                    </button>
-                  </div>
-                </div>
-              )}
-              {!revision && (
-                <div className="ota-empty">
-                  <Brand />
-                  <p>填写左侧资料后开始，结果与版本将在这里保存。</p>
-                </div>
-              )}
-              {work && (
-                <details className="ota-record-settings">
-                  <summary>记录设置</summary>
-                  <label>
-                    记录名称
-                    <input
-                      value={title}
-                      maxLength={120}
-                      onChange={(e) => setTitle(e.target.value)}
-                    />
-                  </label>
-                  <div className="ota-actions">
-                    <button
-                      className="secondary-button"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(async () => {
-                          await api('/ota/creations/' + work.id, 'PATCH', { title });
-                          await open(work.id, revision?.id, false);
-                          await loadHistory();
-                          setNotice('名称已保存');
-                        })
-                      }
-                    >
-                      保存名称
-                    </button>
-                    <button
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(async () => {
-                          await api('/ota/creations/' + work.id, 'DELETE');
-                          navigate('history');
-                          await loadHistory();
-                        })
-                      }
-                    >
-                      删除记录
-                    </button>
-                  </div>
-                </details>
-              )}
-              {tab === 'listing' && form.listing?.heroId && (
-                <Link
-                  className="text-button"
-                  href={
-                    '/dashboard/visual-factory?scene=room&material=' +
-                    encodeURIComponent(form.listing.heroId)
-                  }
-                >
-                  去视图工厂美化头图
-                </Link>
-              )}
-            </div>
-          </div>
+          {work && (
+            <TaskContextBar
+              work={work}
+              revision={revision}
+              busy={busy || running}
+              onSelectVersion={(versionId) => void action(() => open(work.id, versionId))}
+              onRename={renameWork}
+              onNewDraft={(targetScene) => navigate(targetScene)}
+              onRequestDelete={() =>
+                setDeleteTarget({ id: work.id, title: work.title, scene: work.scene })
+              }
+            />
+          )}
+
+          {tab === 'listing' ? (
+            <ListingStudio
+              catalog={catalog}
+              form={form}
+              setForm={setForm}
+              work={work}
+              revision={revision}
+              references={references}
+              mobile={mobile}
+              setMobile={setMobile}
+              busy={busy}
+              uploading={uploading}
+              running={running}
+              activeRender={activeRender}
+              partial={partial}
+              progress={progress}
+              limit={limit}
+              textLimit={limits?.textInputChars ?? undefined}
+              instruction={instruction}
+              setInstruction={setInstruction}
+              format={format}
+              setFormat={setFormat}
+              onSaveDraft={() =>
+                void action(async () => {
+                  const saved = await saveDraft();
+                  await open(saved.creationId, saved.revisionId);
+                  setNotice('已免费保存详情页');
+                  await loadHistory(page, filter, searchQuery);
+                })
+              }
+              onAnalyze={analyze}
+              onRender={renderListing}
+              onResumePending={resumePending}
+              onApplyAdvice={applyAdvice}
+              renderPicker={picker}
+            />
+          ) : (
+            <ReviewIncidentStudio
+              tab={tab as 'review' | 'incident'}
+              form={form}
+              setForm={setForm}
+              work={work}
+              revision={revision}
+              mobile={mobile}
+              setMobile={setMobile}
+              busy={busy}
+              uploading={uploading}
+              running={running}
+              partial={partial}
+              progress={progress}
+              hasGeneration={!!catalog.generation}
+              limit={limit}
+              textLimit={limits?.textInputChars ?? undefined}
+              instruction={instruction}
+              setInstruction={setInstruction}
+              editing={editing}
+              setEditing={setEditing}
+              copiedKey={copiedKey}
+              onCopy={(k, v) => void copy(k, v)}
+              onDownloadText={downloadText}
+              onAnalyze={() => analyze()}
+              onResumePending={resumePending}
+              onSaveEdit={saveManualEdit}
+              renderPicker={picker}
+            />
+          )}
         </>
+      )}
+
+      {deleteTarget && (
+        <Modal
+          title="删除运营记录"
+          className="ota-delete-modal"
+          busy={busy}
+          onClose={() => setDeleteTarget(null)}
+        >
+          <h2>删除运营记录</h2>
+          <p className="ota-delete-desc">
+            确定删除记录「<strong>{deleteTarget.title}</strong>
+            」吗？删除后仅从列表与工作台移除该入口，已生成的成品图片与账务流水仍安全保留；此操作无法恢复。
+          </p>
+          <div className="ota-actions ota-modal-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => setDeleteTarget(null)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="ota-danger-btn"
+              disabled={busy}
+              onClick={() => {
+                const target = deleteTarget;
+                void action(async () => {
+                  await api('/ota/creations/' + target.id, 'DELETE');
+                  setDeleteTarget(null);
+                  if (work?.id === target.id) {
+                    navigate('history');
+                  } else {
+                    const isLastOnPage = records && records.items.length === 1 && page > 1;
+                    const nextPage = isLastOnPage ? page - 1 : page;
+                    if (isLastOnPage) setPage(nextPage);
+                    await loadHistory(nextPage, filter, searchQuery);
+                  }
+                  setNotice('已删除记录');
+                });
+              }}
+            >
+              确认删除
+            </button>
+          </div>
+        </Modal>
       )}
     </section>
   );

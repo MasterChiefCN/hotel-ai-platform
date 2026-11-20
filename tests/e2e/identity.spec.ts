@@ -1552,7 +1552,10 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(user.locator('.ota-information-row')).toHaveCount(1);
     await user.getByRole('link', { name: '返回OTA工作台', exact: true }).click();
     await user.locator('.ota-nav').getByRole('button', { name: '差评管理', exact: true }).click();
-    await user.getByLabel('来源平台', { exact: true }).selectOption('feizhu');
+    await user
+      .getByRole('group', { name: '来源平台', exact: true })
+      .getByRole('button', { name: '飞猪', exact: true })
+      .click();
     await user.getByRole('button', { name: '查看示例', exact: true }).click();
     const exampleDialog = user.getByRole('dialog', { name: '差评截图上传示例', exact: true });
     await expect(exampleDialog.getByRole('button', { name: '飞猪', exact: true })).toHaveAttribute(
@@ -1590,7 +1593,11 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     }
     await user.keyboard.press('Escape');
     await expect(exampleDialog).toHaveCount(0);
-    await expect(user.getByLabel('来源平台', { exact: true })).toHaveValue('feizhu');
+    await expect(
+      user
+        .getByRole('group', { name: '来源平台', exact: true })
+        .getByRole('button', { name: '飞猪', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect(user.getByRole('button', { name: '查看示例', exact: true })).toBeFocused();
     expect((await (await readApi(user.request, web + '/api/v1/materials')).json()).total).toBe(0);
     expect((await (await readApi(user.request, web + '/api/v1/ota/creations')).json()).total).toBe(

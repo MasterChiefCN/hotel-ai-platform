@@ -238,12 +238,22 @@ export class Ota {
         .object({
           page: z.coerce.number().int().min(1).max(10000).default(1),
           scene: otaSceneSchema.optional(),
+          search: z.string().trim().max(100).optional(),
         })
         .strict(),
       query,
     );
-    const where = { userId, deletedAt: null, scene: q.scene ?? { in: otaSceneSchema.options } };
-    const [rows, total] = await Promise.all([
+    const searchFilter = q.search
+      ? { title: { contains: q.search, mode: 'insensitive' as const } }
+      : {};
+    const baseWhere = {
+      userId,
+      deletedAt: null,
+      scene: { in: otaSceneSchema.options },
+      ...searchFilter,
+    };
+    const where = { ...baseWhere, ...(q.scene ? { scene: q.scene } : {}) };
+    const [rows, total, review, incident, listing] = await Promise.all([
       this.db.otaCreation.findMany({
         where,
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -252,6 +262,9 @@ export class Ota {
         include: { _count: { select: { revisions: true } } },
       }),
       this.db.otaCreation.count({ where }),
+      this.db.otaCreation.count({ where: { ...baseWhere, scene: 'review' } }),
+      this.db.otaCreation.count({ where: { ...baseWhere, scene: 'incident' } }),
+      this.db.otaCreation.count({ where: { ...baseWhere, scene: 'listing' } }),
     ]);
     return {
       page: q.page,
@@ -263,6 +276,8 @@ export class Ota {
         updatedAt: r.updatedAt.toISOString(),
         versionCount: r._count.revisions,
       })),
+      sceneCounts: { review, incident, listing },
+      totalAll: review + incident + listing,
     };
   }
   private validateForm(scene: string, form: OtaForm) {

@@ -604,6 +604,64 @@ describe('系统公告（真实数据库与身份保护）', () => {
     }
   });
 
+  it('OTA平台信息支持按平台筛选、关键词检索及同栏目上下篇切换', async () => {
+    const ctripDoc = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        channel: 'OTA',
+        platform: 'ctrip',
+        title: '携程规则微调 BetaGuide',
+        content: '携程申诉举证说明。',
+        pinned: true,
+      })
+    ).body;
+    const generalDoc = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        channel: 'OTA',
+        platform: 'all',
+        title: '全平台通用通知 GammaGuide',
+        content: '适用于携程、美团等全渠道。',
+        pinned: true,
+      })
+    ).body;
+    await fixture.database.announcement.update({
+      where: { id: ctripDoc.id },
+      data: { publishedAt: new Date('2090-01-02T00:00:00Z') },
+    });
+    await fixture.database.announcement.update({
+      where: { id: generalDoc.id },
+      data: { publishedAt: new Date('2090-01-01T00:00:00Z') },
+    });
+    const ctripList = (
+      await user.get('/api/v1/announcements?channel=OTA&platform=ctrip').expect(200)
+    ).body;
+    expect(ctripList.items.map((x: { id: string }) => x.id)).toEqual([ctripDoc.id]);
+    const generalList = (
+      await user.get('/api/v1/announcements?channel=OTA&platform=all&pageSize=20').expect(200)
+    ).body;
+    expect(generalList.items.every((x: { platform: string }) => x.platform === 'all')).toBe(true);
+    expect(generalList.items.map((x: { id: string }) => x.id)).toContain(generalDoc.id);
+    expect(generalList.items.map((x: { id: string }) => x.id)).not.toContain(ctripDoc.id);
+    const searchGeneral = (
+      await user.get('/api/v1/announcements?channel=OTA&platform=all&search=GammaGuide').expect(200)
+    ).body;
+    expect(searchGeneral.items.map((x: { id: string }) => x.id)).toEqual([generalDoc.id]);
+    const searchCtrip = (
+      await user
+        .get('/api/v1/announcements?channel=OTA&platform=ctrip&search=betaguide')
+        .expect(200)
+    ).body;
+    expect(searchCtrip.total).toBe(1);
+    await user.get('/api/v1/announcements?channel=OTA&platform=invalid').expect(400);
+    const detail = (await user.get(`/api/v1/announcements/${ctripDoc.id}?channel=OTA`).expect(200))
+      .body;
+    expect(detail.adjacent.prev).toBeNull();
+    expect(detail.adjacent.next?.id).toBe(generalDoc.id);
+    await write(admin, 'delete', `/admin/announcements/${ctripDoc.id}`);
+    await write(admin, 'delete', `/admin/announcements/${generalDoc.id}`);
+  });
+
   it('API与数据库约束OTA平台和来源，更新不能将内容改到其他栏目', async () => {
     const ota = { ...body, channel: 'OTA', platform: 'feizhu' };
     for (const invalid of [

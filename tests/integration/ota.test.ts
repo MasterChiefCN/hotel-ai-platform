@@ -1149,6 +1149,27 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     });
     await f.database.subscription.updateMany({ where: { userId }, data: { status: 'ACTIVE' } });
   });
+  it('运营记录支持按标题检索、场景计数统计与跨用户隔离', async () => {
+    const all = (await user.get('/api/v1/ota/creations').expect(200)).body;
+    expect(all.total).toBeGreaterThan(0);
+    expect(all.totalAll).toBe(all.total);
+    expect(all.sceneCounts.review + all.sceneCounts.incident + all.sceneCounts.listing).toBe(
+      all.totalAll,
+    );
+    const targetTitle = all.items[0]!.title as string;
+    const renamed = 'OTA检索样本_AlphaTest';
+    await write(user, '/ota/creations/' + all.items[0]!.id, { title: renamed }, 200, 'patch');
+    try {
+      const searched = (await user.get('/api/v1/ota/creations?search=alphatest').expect(200)).body;
+      expect(searched.items.map((i: { id: string }) => i.id)).toEqual([all.items[0]!.id]);
+      expect(searched.totalAll).toBe(1);
+      const otherList = (await other.get('/api/v1/ota/creations?search=alphatest').expect(200))
+        .body;
+      expect(otherList.total).toBe(0);
+    } finally {
+      await write(user, '/ota/creations/' + all.items[0]!.id, { title: targetTitle }, 200, 'patch');
+    }
+  });
   it('模板发布有revision竞争保护，已发版/记录不可改写；删除记录保留素材与账务', async () => {
     let t = ((await admin.get('/api/v1/admin/ota/templates')).body as AdminOtaTemplate[]).find(
       (t) => t.scene === 'review',
