@@ -881,25 +881,114 @@
   background: var(--bl-bg);
 }
 
+.billing-pagination > small {
+  font-size: 12px;
+  color: var(--bl-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .billing-pagination .billing-pagination-controls {
-  gap: 10px;
+  gap: 8px;
 }
 
 .billing-pagination .billing-page-size {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 8px 0 0;
+  gap: 8px;
+  margin: 0 4px 0 0;
   font-size: 12px;
+  color: var(--bl-muted);
   white-space: nowrap;
 }
 
+.billing-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .billing-page-size select {
+  appearance: none;
+  -webkit-appearance: none;
   width: auto;
+  height: 32px;
   min-height: 32px;
-  padding: 4px 8px;
-  font-size: 12px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--bl-line-strong);
+  border-radius: 7px;
   background: var(--bl-panel);
+  color: var(--bl-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.billing-page-size select:not(:disabled):hover {
+  background: var(--bl-soft);
+  border-color: #b8b8b0;
+}
+
+.billing-page-size select:focus:not(:focus-visible) {
+  outline: none;
+  border-color: #9e9e96;
+}
+
+.billing-page-size select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.billing-select-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--bl-muted);
+  pointer-events: none;
+}
+
+.billing-pagination .billing-pagination-controls > button {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border: 1px solid var(--bl-line-strong);
+  border-radius: 7px;
+  background: var(--bl-panel);
+  color: var(--bl-ink);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.billing-pagination .billing-pagination-controls > button:not(:disabled):hover {
+  background: var(--bl-soft);
+  border-color: #b8b8b0;
+  color: var(--bl-ink);
+}
+
+.billing-pagination .billing-pagination-controls > button:disabled {
+  background: transparent;
+  border-color: var(--bl-line);
+}
+
+.billing-pagination .billing-pagination-controls > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--bl-accent-border);
+  border-radius: 7px;
+  background: var(--bl-accent-soft);
+  color: var(--bl-accent);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Plan Drawer */
@@ -1072,18 +1161,27 @@
     gap: 6px;
   }
 
-  .billing-pagination button,
-  .billing-pagination select {
+  .billing-pagination .billing-pagination-controls > button {
+    width: 44px;
+    height: 44px;
     min-height: 44px;
   }
 
-  .billing-pagination button {
-    width: 44px;
-    height: 44px;
+  .billing-pagination .billing-page-size {
+    gap: 5px;
+    margin-right: 0;
   }
 
-  .billing-pagination .billing-page-size {
-    margin-right: 2px;
+  .billing-pagination .billing-page-size select {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 26px 0 10px;
+  }
+
+  .billing-pagination .billing-pagination-controls > span {
+    height: 44px;
+    min-width: 42px;
+    padding: 0 8px;
   }
 
   .bl-header-copy h1 {

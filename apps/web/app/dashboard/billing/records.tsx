@@ -374,19 +374,37 @@ export default function BillingRecords({
           <small aria-live="polite">共 {total} 条记录</small>
           <div className="billing-pagination-controls">
             <label className="billing-page-size">
-              每页
-              <select
-                aria-label="每页条数"
-                value={pageSize}
-                disabled={loading}
-                onChange={(event) => changePageSize(Number(event.target.value))}
-              >
-                {BILLING_PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size} 条
-                  </option>
-                ))}
-              </select>
+              <span>每页</span>
+              <span className="billing-select-wrap">
+                <select
+                  aria-label="每页条数"
+                  value={pageSize}
+                  disabled={loading}
+                  onChange={(event) => changePageSize(Number(event.target.value))}
+                >
+                  {BILLING_PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size} 条
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  className="billing-select-chevron"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4.5 6.25L8 9.75L11.5 6.25"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
             </label>
             <button
               className="icon-button outline"

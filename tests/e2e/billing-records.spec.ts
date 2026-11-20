@@ -147,6 +147,11 @@ test('桌面账单采用整页自然纵向滚动、悬浮规则无跳动、服�
   await expect(rulesBtn).toBeFocused();
 
   await expect(size).toHaveValue('10');
+  await expect(size).toHaveCSS('appearance', 'none');
+  await expect(size).toHaveCSS('border-radius', '7px');
+  await expect(size).toHaveCSS('border-top-color', 'rgb(212, 212, 205)');
+  const [sizeBox, nextBox] = await Promise.all([size.boundingBox(), next.boundingBox()]);
+  expect(Math.abs(sizeBox!.height - nextBox!.height)).toBeLessThanOrEqual(1);
   await expect(rows).toHaveCount(10);
   await expect(panel.getByLabel('第 1 页，共 7 页', { exact: true })).toBeVisible();
   // 桌面取消固定高度内部滚动，改为整页自然纵向滚动
