@@ -3582,14 +3582,37 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await expect(page.getByRole('button', { name: '登录后台' })).toBeVisible();
   await page.goto(`${web}/login`);
   await expect(page.getByRole('link', { name: '微信登录', exact: true })).toBeVisible();
+  const [forgotBox, loginBtnBox] = await Promise.all([
+    page.getByRole('link', { name: '忘记密码？', exact: true }).boundingBox(),
+    page.getByRole('button', { name: '登录', exact: true }).boundingBox(),
+  ]);
+  expect(forgotBox!.y).toBeLessThan(loginBtnBox!.y);
+  const loginPw = page.getByLabel('密码', { exact: true });
+  await page.getByRole('button', { name: '显示密码', exact: true }).click();
+  await expect(loginPw).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: '隐藏密码', exact: true }).click();
+  await expect(loginPw).toHaveAttribute('type', 'password');
   await page.screenshot({ path: testInfo.outputPath('wechat-login-1440.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('auth-login-390.png'), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${web}/register`);
+  await expect(page.getByRole('link', { name: '微信扫码注册 / 登录', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('auth-register-1440.png'), fullPage: true });
+  await page.goto(`${web}/login`);
   subject = 'wechat_register_browser';
   await page.getByRole('link', { name: '微信登录', exact: true }).click();
+  await expect(page.locator('.wechat-qr-countdown')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('wechat-qr-1440.png'), fullPage: true });
   await page
     .frameLocator('iframe[title="微信扫码登录"]')
     .getByRole('link', { name: '测试微信确认授权' })
     .click();
   await expect(page.getByRole('heading', { name: '关联你的平台账号' })).toBeVisible();
+  await expect(page.locator('.status-label')).toHaveCSS('background-color', 'rgb(6, 118, 71)');
   expect((await readApi(page.request, `${web}/api/v1/auth/me`)).status()).toBe(401);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByText(/不能解绑|永久关联|更换微信或转移/)).toHaveCount(0);
@@ -3614,7 +3637,11 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
         fullPage: true,
       });
   }
-  await page.getByRole('tab', { name: '注册并关联' }).click();
+  const registerTab = page.getByRole('tab', { name: '注册并关联' });
+  await registerTab.hover();
+  await expect(registerTab).not.toHaveCSS('background-color', 'rgb(52, 52, 52)');
+  await registerTab.click();
+  await expect(page.locator('.wechat-link-explanation h2')).toHaveText('创建新账号并关联');
   expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(1000);
   const registerForm = page.locator('.wechat-link-columns form');
   const username = registerForm.getByLabel('用户名', { exact: true });
@@ -3814,6 +3841,10 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   await page.getByLabel('用户名', { exact: true }).fill('verified_hotel');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByLabel('邮箱', { exact: true }).fill('verified@example.test');
+  await page.screenshot({
+    path: testInfo.outputPath('auth-register-smtp-1440.png'),
+    fullPage: true,
+  });
   await page.getByRole('button', { name: '发送邮箱验证码' }).click();
   await expect(page.getByRole('status')).toContainText('验证码已发送');
   await page.getByLabel('邮件验证码').fill(await mailCode(page, 'verified@example.test'));

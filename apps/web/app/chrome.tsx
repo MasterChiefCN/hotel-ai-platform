@@ -106,7 +106,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
         <main id="main-content" className={isAuth ? 'auth-main' : 'public-main'}>
           {children}
         </main>
-        <footer className="site-footer">
+        <footer className={`site-footer ${isAuth ? 'auth-footer' : ''}`}>
           <div className="footer-inner">
             <div className="footer-brand">
               <Brand />

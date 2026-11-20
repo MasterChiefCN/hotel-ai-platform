@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Chrome from './chrome';
 import './styles.css';
+import './auth.css';
 import '@hotel/announcement-ui/styles.css';
 export const metadata: Metadata = {
   title: '智宿AI · 酒店智能运营',
