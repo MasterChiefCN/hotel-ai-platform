@@ -6,10 +6,15 @@ import type { WechatIdentityView } from '../../../../packages/contracts/src/soci
 import { date, ErrorNotice } from '../ui';
 import WechatIcon from '../wechat-icon';
 
-export default function WechatAccount() {
+export default function WechatAccount({
+  onStatusChange,
+}: {
+  onStatusChange?(value: WechatIdentityView): void;
+}) {
   const [value, setValue] = useState<WechatIdentityView>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+
   useEffect(() => {
     let active = true;
     api<WechatIdentityView>('/auth/identities/wechat')
@@ -17,6 +22,7 @@ export default function WechatAccount() {
         if (active) {
           setValue(result);
           setError('');
+          onStatusChange?.(result);
         }
       })
       .catch((e) => {
@@ -25,45 +31,47 @@ export default function WechatAccount() {
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [revision, onStatusChange]);
+
   return (
-    <section className="panel settings-wechat-panel">
-      <div className="settings-card-head">
-        <h2>第三方账号</h2>
-        {value && (
-          <span className={`badge status-label ${value.linked ? 'green' : ''}`}>
-            {value.linked ? '已关联' : '未关联'}
+    <div className="st-setting-row">
+      <div className="st-row-top">
+        <div className="st-row-lead">
+          <span className="st-row-icon" aria-hidden="true">
+            <WechatIcon />
           </span>
+          <div className="st-row-copy">
+            <div className="st-row-title">
+              <strong>微信账号</strong>
+              {value && (
+                <span className={`badge status-label ${value.linked ? 'green' : ''}`}>
+                  {value.linked ? '已关联' : '未关联'}
+                </span>
+              )}
+            </div>
+            {!value && !error && (
+              <p className="st-row-desc" role="status">
+                正在读取关联状态…
+              </p>
+            )}
+            {value && (
+              <p className="st-row-desc st-num">
+                {value.linked
+                  ? `关联时间：${value.createdAt ? date(value.createdAt) : '—'}。`
+                  : value.available
+                    ? '关联后可使用微信登录。'
+                    : '平台尚未启用微信登录。'}
+              </p>
+            )}
+          </div>
+        </div>
+        {value && !value.linked && value.available && (
+          <Link className="button outline small-button" href="/login/wechat?bind=1">
+            关联微信
+          </Link>
         )}
       </div>
       {error && <ErrorNotice message={error} retry={() => setRevision((v) => v + 1)} />}
-      {!value && !error && (
-        <p className="muted fine-print" role="status">
-          正在读取关联状态…
-        </p>
-      )}
-      {value && (
-        <div className="wechat-account-row">
-          <span className="wechat-icon-box" aria-hidden="true">
-            <WechatIcon />
-          </span>
-          <div className="wechat-account-info">
-            <strong>微信</strong>
-            <p className="muted fine-print">
-              {value.linked
-                ? `关联时间：${value.createdAt ? date(value.createdAt) : '—'}。`
-                : value.available
-                  ? '关联后可使用微信登录。'
-                  : '平台尚未启用微信登录。'}
-            </p>
-          </div>
-          {!value.linked && value.available && (
-            <Link className="button outline small-button" href="/login/wechat?bind=1">
-              关联微信
-            </Link>
-          )}
-        </div>
-      )}
-    </section>
+    </div>
   );
 }

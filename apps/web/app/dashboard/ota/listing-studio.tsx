@@ -23,7 +23,13 @@ import DownloadImageButton from '../../download-image-button';
 import Modal from '../../modal';
 import { Brand, Icon, Skeleton } from '../../ui';
 import { ContentTextarea } from '../content-limits';
-import { LISTING_STYLES, RENDER_ERRORS, listingPhotoSlots, sanitizeListingForm } from './helpers';
+import {
+  LISTING_SECTION_HINTS,
+  LISTING_STYLES,
+  RENDER_ERRORS,
+  listingPhotoSlots,
+  sanitizeListingForm,
+} from './helpers';
 import ListingAdvice from './listing-advice';
 
 function ResultImage({ materialId, format }: { materialId: string; format: 'jpg' | 'png' }) {
@@ -192,6 +198,31 @@ export default function ListingStudio({
     setForm({ ...form, listing: next, materialIds: all.length <= limit ? all : preserved });
   }
 
+  function toggleSection(id: keyof typeof listingSections, name: string, enabled: boolean) {
+    if (enabled) {
+      setCollapsed((prev) => ({ ...prev, [id]: false }));
+      if (listing.sections.some((s) => s.type === id)) return;
+      setListing({
+        ...listing,
+        sections: [
+          ...listing.sections,
+          {
+            type: id,
+            title: name,
+            description: '',
+            highlights: [],
+            materialIds: [],
+          },
+        ],
+      });
+    } else {
+      setListing({
+        ...listing,
+        sections: listing.sections.filter((s) => s.type !== id),
+      });
+    }
+  }
+
   const photoSlots = listingPhotoSlots(listing);
   const output = revision?.output;
   const rendered = revision?.renders.find((r) => r.status === 'SUCCEEDED' && r.format === format);
@@ -273,28 +304,31 @@ export default function ListingStudio({
                   <label htmlFor="ota-listing-title" className="ota-field-label">
                     酒店标题
                   </label>
-                  <span className={`ota-char-count ${listing.title.length >= 22 ? 'is-near' : ''}`}>
-                    {listing.title.length} / 25
-                  </span>
+                  <div className="ota-field-meta">
+                    <span
+                      className={`ota-char-count ${listing.title.length >= 22 ? 'is-near' : ''}`}
+                    >
+                      {listing.title.length} / 25
+                    </span>
+                    <button
+                      type="button"
+                      className="ota-inline-ai-btn"
+                      disabled={!catalog.generation}
+                      onClick={() => onAnalyze('title')}
+                    >
+                      <Icon name="bulb" size={13} />
+                      AI优化
+                    </button>
+                  </div>
                 </div>
-                <div className="ota-field-line">
-                  <input
-                    id="ota-listing-title"
-                    aria-label="酒店标题"
-                    value={listing.title}
-                    maxLength={25}
-                    placeholder="填写酒店名称或核心定位（25字以内）"
-                    onChange={(e) => setListing({ ...listing, title: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={!catalog.generation}
-                    onClick={() => onAnalyze('title')}
-                  >
-                    AI优化
-                  </button>
-                </div>
+                <input
+                  id="ota-listing-title"
+                  aria-label="酒店标题"
+                  value={listing.title}
+                  maxLength={25}
+                  placeholder="填写酒店名称或核心定位（25字以内）"
+                  onChange={(e) => setListing({ ...listing, title: e.target.value })}
+                />
               </div>
 
               <div className="ota-field-block">
@@ -302,31 +336,32 @@ export default function ListingStudio({
                   <label htmlFor="ota-listing-desc" className="ota-field-label">
                     酒店介绍
                   </label>
-                  <span
-                    className={`ota-char-count ${listing.description.length >= 98 ? 'is-near' : ''}`}
-                  >
-                    {listing.description.length} / 110
-                  </span>
+                  <div className="ota-field-meta">
+                    <span
+                      className={`ota-char-count ${listing.description.length >= 98 ? 'is-near' : ''}`}
+                    >
+                      {listing.description.length} / 110
+                    </span>
+                    <button
+                      type="button"
+                      className="ota-inline-ai-btn"
+                      disabled={!catalog.generation}
+                      onClick={() => onAnalyze('description')}
+                    >
+                      <Icon name="bulb" size={13} />
+                      AI优化
+                    </button>
+                  </div>
                 </div>
-                <div className="ota-field-line">
-                  <ContentTextarea
-                    id="ota-listing-desc"
-                    aria-label="酒店介绍"
-                    value={listing.description}
-                    maxLength={110}
-                    rows={3}
-                    placeholder="简要描述商圈位置、建筑风格或核心房型特色"
-                    onChange={(e) => setListing({ ...listing, description: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={!catalog.generation}
-                    onClick={() => onAnalyze('description')}
-                  >
-                    AI优化
-                  </button>
-                </div>
+                <textarea
+                  id="ota-listing-desc"
+                  aria-label="酒店介绍"
+                  value={listing.description}
+                  maxLength={110}
+                  rows={3}
+                  placeholder="简要描述商圈位置、建筑风格或核心房型特色"
+                  onChange={(e) => setListing({ ...listing, description: e.target.value })}
+                />
               </div>
 
               {renderPicker(listing.heroId ? [listing.heroId] : [], 1, '头图', (ids) =>
@@ -374,12 +409,16 @@ export default function ListingStudio({
                   </button>
                 )}
               </div>
+              <p className="ota-section-desc">
+                按需勾选需要展示的酒店板块，未勾选的模块不会出现在长图中。
+              </p>
 
               <div className="ota-blocks-stack">
                 {(Object.entries(listingSections) as [keyof typeof listingSections, string][]).map(
                   ([id, name]) => {
                     const block = listing.sections.find((s) => s.type === id);
                     const isCollapsed = !!collapsed[id];
+                    const isExpanded = !!block && !isCollapsed;
                     const update = (patch: Partial<NonNullable<typeof block>>) =>
                       setListing({
                         ...listing,
@@ -391,63 +430,72 @@ export default function ListingStudio({
                       block?.highlights.filter((h) => h.trim().length > 0).length ?? 0;
 
                     return (
-                      <div className={`ota-listing-block ${block ? 'is-enabled' : ''}`} key={id}>
-                        <div className="ota-block-header">
-                          <label className="ota-checkbox">
-                            <input
-                              type="checkbox"
-                              checked={!!block}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setCollapsed((prev) => ({ ...prev, [id]: false }));
-                                  setListing({
-                                    ...listing,
-                                    sections: [
-                                      ...listing.sections,
-                                      {
-                                        type: id,
-                                        title: name,
-                                        description: '',
-                                        highlights: [],
-                                        materialIds: [],
-                                      },
-                                    ],
-                                  });
-                                } else {
-                                  setListing({
-                                    ...listing,
-                                    sections: listing.sections.filter((s) => s.type !== id),
-                                  });
-                                }
-                              }}
-                            />
-                            <span>{name}</span>
-                          </label>
-                          {block && (
-                            <div className="ota-block-controls">
-                              <span className="ota-block-summary">
-                                {block.description ? '文案已填' : '待填文案'} ·{' '}
-                                {block.materialIds.length}/3 图 · {validHighlights}/3 卖点
-                              </span>
-                              <button
-                                type="button"
-                                className="text-button"
-                                disabled={!catalog.generation}
-                                onClick={() => onAnalyze(id)}
-                              >
-                                AI优化此模块
-                              </button>
-                              <button
-                                type="button"
-                                className="ota-collapse-btn"
-                                aria-expanded={!isCollapsed}
-                                onClick={() =>
-                                  setCollapsed((prev) => ({ ...prev, [id]: !isCollapsed }))
-                                }
-                              >
-                                {isCollapsed ? '展开' : '收起'}
-                              </button>
+                      <div
+                        className={`ota-listing-block ${block ? 'is-enabled' : ''} ${
+                          isExpanded ? 'is-expanded' : ''
+                        }`}
+                        key={id}
+                      >
+                        <div
+                          className="ota-block-header"
+                          onClick={(e) => {
+                            if (
+                              !block &&
+                              !busy &&
+                              !running &&
+                              !(e.target as HTMLElement).closest('label, input, button')
+                            ) {
+                              toggleSection(id, name, true);
+                            }
+                          }}
+                        >
+                          <div className="ota-block-top">
+                            <div className="ota-block-title-group">
+                              <label className="ota-checkbox">
+                                <input
+                                  type="checkbox"
+                                  checked={!!block}
+                                  onChange={(e) => toggleSection(id, name, e.target.checked)}
+                                />
+                                <span>{name}</span>
+                              </label>
+                              {!block && (
+                                <span className="ota-block-hint">{LISTING_SECTION_HINTS[id]}</span>
+                              )}
                             </div>
+                            {block ? (
+                              <div className="ota-block-actions">
+                                <button
+                                  type="button"
+                                  className="ota-inline-ai-btn"
+                                  disabled={!catalog.generation}
+                                  onClick={() => onAnalyze(id)}
+                                >
+                                  <Icon name="bulb" size={13} />
+                                  AI优化此模块
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ota-collapse-btn"
+                                  aria-expanded={!isCollapsed}
+                                  onClick={() =>
+                                    setCollapsed((prev) => ({ ...prev, [id]: !isCollapsed }))
+                                  }
+                                >
+                                  {isCollapsed ? '展开' : '收起'}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="ota-block-idle-tag" aria-hidden="true">
+                                未启用
+                              </span>
+                            )}
+                          </div>
+                          {block && (
+                            <span className="ota-block-summary">
+                              {block.description.trim() ? '文案已填' : '待填文案'} ·{' '}
+                              {block.materialIds.length}/3 图 · {validHighlights}/3 卖点
+                            </span>
                           )}
                         </div>
 
@@ -456,7 +504,13 @@ export default function ListingStudio({
                             <div className="ota-field-block">
                               <div className="ota-field-head">
                                 <label htmlFor={`ota-sec-title-${id}`}>模块标题</label>
-                                <span className="ota-char-count">{block.title.length} / 25</span>
+                                <span
+                                  className={`ota-char-count ${
+                                    block.title.length >= 22 ? 'is-near' : ''
+                                  }`}
+                                >
+                                  {block.title.length} / 25
+                                </span>
                               </div>
                               <input
                                 id={`ota-sec-title-${id}`}
@@ -470,16 +524,21 @@ export default function ListingStudio({
                             <div className="ota-field-block">
                               <div className="ota-field-head">
                                 <label htmlFor={`ota-sec-desc-${id}`}>描述</label>
-                                <span className="ota-char-count">
+                                <span
+                                  className={`ota-char-count ${
+                                    block.description.length >= 98 ? 'is-near' : ''
+                                  }`}
+                                >
                                   {block.description.length} / 110
                                 </span>
                               </div>
-                              <ContentTextarea
+                              <textarea
                                 id={`ota-sec-desc-${id}`}
                                 aria-label="描述"
                                 value={block.description}
                                 maxLength={110}
                                 rows={3}
+                                placeholder="补充该板块的体验细节、特色服务或设施亮点（110字以内）"
                                 onChange={(e) => update({ description: e.target.value })}
                               />
                             </div>
@@ -658,7 +717,7 @@ export default function ListingStudio({
             </div>
 
             <div className="ota-sticky-dock ota-listing-dock">
-              <div className="ota-dock-ai">
+              <div className="ota-dock-tools">
                 <button
                   type="button"
                   className="ota-ai-btn"
@@ -671,21 +730,11 @@ export default function ListingStudio({
                   }
                   onClick={() => onAnalyze()}
                 >
-                  <Icon name="bulb" size={17} />
+                  <Icon name="bulb" size={15} />
                   AI整体优化
                 </button>
-              </div>
-              <div className="ota-dock-render">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={busy || uploading || running}
-                  onClick={onSaveDraft}
-                >
-                  保存文字与选图
-                </button>
                 <label className="ota-format">
-                  导出格式
+                  <span>导出格式</span>
                   <select
                     aria-label="导出格式"
                     value={format}
@@ -695,6 +744,16 @@ export default function ListingStudio({
                     <option value="png">PNG</option>
                   </select>
                 </label>
+              </div>
+              <div className="ota-dock-commit">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy || uploading || running}
+                  onClick={onSaveDraft}
+                >
+                  保存文字与选图
+                </button>
                 <button
                   type="button"
                   className="ota-primary-btn"

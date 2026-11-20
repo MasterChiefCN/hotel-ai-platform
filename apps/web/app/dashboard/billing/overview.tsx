@@ -2,7 +2,8 @@
 import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import type { BillingSummary, OrderView } from '../../../../../packages/contracts/src/billing';
 import { Icon, number } from '../../ui';
-import { compactDate, shortYuan } from './format';
+import { creditUsageStats } from '../overview/helpers';
+import { compactDate, cycleProgress, dailyAverageCredits, shortYuan } from './format';
 
 export default function BillingOverview({
   summary,
@@ -16,51 +17,183 @@ export default function BillingOverview({
   onOpenPlans(): void;
 }) {
   const subscription = summary.subscription;
-  const quota = parseCredits(subscription?.periodCredits ?? '0');
-  const used = parseCredits(summary.periodUsed);
-  const percent = quota > 0n ? Math.min(100, Number((used * 10000n) / quota) / 100) : 0;
+  const stats = creditUsageStats(summary);
+  const cycle = subscription ? cycleProgress(subscription.startsAt, subscription.endsAt) : null;
+  const dailyAvg = subscription
+    ? dailyAverageCredits(summary.periodUsed, subscription.startsAt)
+    : '0.00';
+  const heldPositive = stats.held > 0n;
+  const warnTone =
+    stats.isLowCredits ||
+    (cycle !== null && cycle.remainingDays <= 5 && stats.remainingPercent >= 30);
 
   return (
     <div className="billing-overview">
-      <div className="panel billing-plan-card">
-        <div className="billing-card-top">
-          <span className="billing-card-eyebrow">当前订阅</span>
-          {subscription ? (
-            <span className="badge blue">使用中</span>
-          ) : (
-            <span className="badge">未开通</span>
-          )}
+      <div className="panel billing-credits-card balance-metrics">
+        <div className="bl-credits-body">
+          <div className="billing-card-top">
+            <span className="billing-card-eyebrow">本期可用积分</span>
+            {subscription && cycle ? (
+              <div className="bl-pill-group">
+                <span className={`bl-pill bl-num ${warnTone ? 'bl-pill-amber' : 'bl-pill-blue'}`}>
+                  剩余 {stats.remainingPercent}%
+                </span>
+                <span className="bl-pill bl-pill-neutral bl-num">剩 {cycle.remainingDays} 天</span>
+              </div>
+            ) : (
+              <span className="bl-pill bl-pill-neutral">暂未开通周期额度</span>
+            )}
+          </div>
+
+          <div className="bl-credits-hero bl-num">
+            <strong data-testid="available-credits">{number(summary.available)}</strong>
+            <span>/ {number(subscription?.periodCredits ?? '0')} 积分</span>
+          </div>
+
+          <div className="bl-tracks">
+            <div className="bl-track-block">
+              <div className="bl-track-meta">
+                <span>积分消耗进度</span>
+                <span className="bl-num">
+                  已用 {number(summary.periodUsed)}（{stats.usedPercent}%）
+                  {heldPositive && (
+                    <em className="bl-held-inline"> · 冻结 {number(summary.held)}</em>
+                  )}
+                </span>
+              </div>
+              <div
+                className="bl-track"
+                role="progressbar"
+                aria-label="本期积分使用比例"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={stats.usedPercent}
+              >
+                <div
+                  className={stats.isLowCredits ? 'bl-bar-warn' : 'bl-bar-used'}
+                  style={{ width: `${stats.usedPercent}%` }}
+                />
+                {stats.heldPercent > 0 && (
+                  <div className="bl-bar-held" style={{ width: `${stats.heldPercent}%` }} />
+                )}
+              </div>
+            </div>
+
+            <div className="bl-track-block">
+              <div className="bl-track-meta">
+                <span>30 天周期时间进度</span>
+                <span className="bl-num bl-muted">
+                  {cycle
+                    ? `已过 ${cycle.elapsedDays} / ${cycle.totalDays} 天（${cycle.elapsedPercent}%）`
+                    : '开通后开始计时'}
+                </span>
+              </div>
+              <div
+                className="bl-track bl-track-thin"
+                role="progressbar"
+                aria-label="本期周期时间进度"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={cycle?.elapsedPercent ?? 0}
+              >
+                <div className="bl-bar-time" style={{ width: `${cycle?.elapsedPercent ?? 0}%` }} />
+              </div>
+            </div>
+          </div>
         </div>
 
-        {subscription ? (
-          <>
-            <h2 className="billing-plan-name">{subscription.planName}</h2>
-            <p className="billing-plan-meta">
-              {shortYuan(subscription.priceMinor)} / 30 天 · {number(subscription.periodCredits)}{' '}
-              积分 / 期
-            </p>
-            <p className="billing-plan-expiry">到期 {compactDate(subscription.endsAt)}</p>
-          </>
-        ) : (
-          <>
-            <h2 className="billing-plan-name">尚未订阅</h2>
-            <p className="billing-plan-meta muted">开通套餐后即可获得 30 天周期积分额度。</p>
-          </>
-        )}
-
-        {subscription?.nextPeriod && (
-          <div className="next-period">
-            <span className="next-period-tag">下期已排期</span>
-            <strong>
-              {subscription.nextPeriod.planName} · {number(subscription.nextPeriod.periodCredits)}{' '}
-              积分
-            </strong>
-            <small>
-              {compactDate(subscription.nextPeriod.startsAt)} –{' '}
-              {compactDate(subscription.nextPeriod.endsAt)}
-            </small>
+        <div className="bl-sub-metrics">
+          <div className="bl-sub-metric">
+            <span>本期已用</span>
+            <strong className="bl-num">{number(summary.periodUsed)}</strong>
           </div>
-        )}
+          <div className="bl-sub-metric">
+            <span>日均消耗</span>
+            <span className="bl-sub-metric-value bl-num">
+              {dailyAvg}
+              <small> / 天</small>
+            </span>
+          </div>
+          <div className="bl-sub-metric">
+            <span>任务冻结中</span>
+            <strong
+              className={`bl-num ${
+                parseCredits(summary.held) > 0n ? 'bl-metric-amber' : 'bl-metric-muted'
+              }`}
+            >
+              {number(summary.held)}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel billing-plan-card">
+        <div className="bl-plan-body">
+          <div className="billing-card-top">
+            <span className="billing-card-eyebrow">当前订阅</span>
+            {subscription ? (
+              <span className="bl-status-tag is-active">
+                <i className="bl-dot" aria-hidden="true" />
+                使用中
+              </span>
+            ) : (
+              <span className="bl-status-tag">
+                <i className="bl-dot" aria-hidden="true" />
+                未开通
+              </span>
+            )}
+          </div>
+
+          {subscription ? (
+            <>
+              <div className="bl-plan-headline">
+                <h2 className="billing-plan-name">{subscription.planName}</h2>
+                <div className="bl-plan-price bl-num">
+                  <strong>{shortYuan(subscription.priceMinor)}</strong>
+                  <span>/ 30 天</span>
+                </div>
+              </div>
+              <dl className="bl-plan-specs">
+                <div>
+                  <dt>本期周期</dt>
+                  <dd className="bl-num">
+                    {compactDate(subscription.startsAt)} – {compactDate(subscription.endsAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>周期额度</dt>
+                  <dd className="bl-num">
+                    {number(subscription.periodCredits)} 积分 / 期（到期不结转）
+                  </dd>
+                </div>
+              </dl>
+            </>
+          ) : (
+            <div className="bl-plan-empty">
+              <h2 className="billing-plan-name">尚未订阅</h2>
+              <p className="billing-plan-meta muted">
+                按需选择 30 天周期套餐，确认到账即刻发放完整积分，不自动扣费。
+              </p>
+            </div>
+          )}
+
+          {subscription?.nextPeriod && (
+            <div className="next-period">
+              <span className="next-period-tag">
+                <i className="bl-dot" aria-hidden="true" />
+                下期已排期
+              </span>
+              <strong>
+                {subscription.nextPeriod.planName} · {number(subscription.nextPeriod.periodCredits)}{' '}
+                积分
+              </strong>
+              <small className="bl-num">
+                {compactDate(subscription.nextPeriod.startsAt)} –{' '}
+                {compactDate(subscription.nextPeriod.endsAt)}
+              </small>
+            </div>
+          )}
+        </div>
 
         <div className="billing-plan-actions">
           {subscription ? (
@@ -80,42 +213,6 @@ export default function BillingOverview({
               选择套餐 <Icon name="arrow" size={16} />
             </button>
           )}
-        </div>
-      </div>
-
-      <div className="panel billing-credits-card">
-        <div className="billing-card-top">
-          <span className="billing-card-eyebrow">本期积分</span>
-          <span className="billing-quota-meta">
-            {subscription
-              ? `总额 ${number(subscription.periodCredits)} · 已用 ${percent}%`
-              : '暂未开通周期额度'}
-          </span>
-        </div>
-
-        <div className="balance-metrics">
-          <div className="balance-primary">
-            <span>可用积分</span>
-            <strong data-testid="available-credits">{number(summary.available)}</strong>
-          </div>
-          <div
-            className="usage-track billing-track"
-            role="progressbar"
-            aria-label="本期积分使用比例"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-          >
-            <div style={{ width: `${percent}%` }} />
-          </div>
-          <div className="balance-sub">
-            <span>本期已用</span>
-            <strong>{number(summary.periodUsed)}</strong>
-          </div>
-          <div className="balance-sub">
-            <span>冻结中</span>
-            <strong>{number(summary.held)}</strong>
-          </div>
         </div>
       </div>
     </div>

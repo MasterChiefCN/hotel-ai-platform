@@ -10,7 +10,11 @@ import {
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
-import { BILLING_PAGE_SIZES } from '../../../../../packages/contracts/src/billing';
+import {
+  BILLING_PAGE_SIZES,
+  LEDGER_KINDS,
+  type LedgerKind,
+} from '../../../../../packages/contracts/src/billing';
 import { positiveCreditsSchema } from '../../../../../packages/contracts/src/credit-schemas';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
@@ -43,6 +47,20 @@ const pageSchema = z.object({
       '每页条数须为 10、20 或 50',
     )
     .default(20),
+});
+const ledgerKindSet = new Set<string>(LEDGER_KINDS);
+const ledgerQuerySchema = pageSchema.extend({
+  kind: z
+    .string()
+    .transform((value, ctx) => {
+      const parts = value.split(',').map((part) => part.trim());
+      if (parts.length === 0 || parts.some((part) => !ledgerKindSet.has(part))) {
+        ctx.addIssue({ code: 'custom', message: '流水类型参数无效' });
+        return z.NEVER;
+      }
+      return [...new Set(parts)] as LedgerKind[];
+    })
+    .optional(),
 });
 const orderInclude = {
   user: { select: { username: true } },
@@ -301,16 +319,17 @@ export class BillingService {
     };
   }
   async ledger(userId: string, query: unknown) {
-    const { page, pageSize } = parse(pageSchema, query);
+    const { page, pageSize, kind } = parse(ledgerQuerySchema, query);
     await this.summary(userId);
+    const where: Prisma.CreditLedgerWhereInput = kind ? { userId, kind: { in: kind } } : { userId };
     const [items, total] = await Promise.all([
       this.infra.database.creditLedger.findMany({
-        where: { userId },
+        where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      this.infra.database.creditLedger.count({ where: { userId } }),
+      this.infra.database.creditLedger.count({ where }),
     ]);
     return {
       items: items.map((l) => ({

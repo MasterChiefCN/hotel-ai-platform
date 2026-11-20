@@ -758,29 +758,37 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
     await expect(page.locator('.settings-sessions-panel')).toContainText('2 台有效设备');
     await expect(page.locator('.settings-profile-panel')).toContainText('普通用户');
     await expect(page.locator('.settings-profile-panel')).toContainText('注册时间');
+    const sessionsBox = (await page.locator('.settings-sessions-panel').boundingBox())!;
+    expect(sessionsBox.y).toBeLessThan(900);
     const passwordPanel = page.locator('.settings-password-panel');
-    const [primaryBox, passwordBox] = await Promise.all([
-      page.locator('.settings-bento-primary').boundingBox(),
-      passwordPanel.boundingBox(),
-    ]);
-    expect(passwordBox!.x).toBeGreaterThan(primaryBox!.x + primaryBox!.width - 1);
+    await expect(passwordPanel.getByLabel('当前密码', { exact: true })).toHaveCount(0);
+    await passwordPanel.getByRole('button', { name: '修改密码', exact: true }).click();
     const currentInput = passwordPanel.getByLabel('当前密码', { exact: true });
+    await expectTextFocus(currentInput);
     await passwordPanel.getByRole('button', { name: '显示当前密码', exact: true }).click();
     await expect(currentInput).toHaveAttribute('type', 'text');
     await passwordPanel.getByRole('button', { name: '隐藏当前密码', exact: true }).click();
     await expect(currentInput).toHaveAttribute('type', 'password');
     const newInput = passwordPanel.getByLabel('新密码', { exact: true });
+    await expectTextFocus(newInput);
     await passwordPanel.getByRole('button', { name: '显示新密码', exact: true }).click();
     await expect(newInput).toHaveAttribute('type', 'text');
     await newInput.fill('short');
     await expect(passwordPanel).toContainText('已输入 5 / 8 位');
+    await expect(passwordPanel.getByLabel('密码强度：较弱')).toBeVisible();
     await newInput.fill('OnlyLetters');
     await expect(passwordPanel).toContainText('已输入 11 位');
     await expect(passwordPanel).not.toContainText('符合要求');
+    await newInput.fill('Strong12');
+    await expect(passwordPanel).toContainText('已输入 8 位 · 符合要求');
+    await expect(passwordPanel.getByLabel('密码强度：中等')).toBeVisible();
     await newInput.fill('Strong1!');
     await expect(passwordPanel).toContainText('已输入 8 位 · 符合要求');
+    await expect(passwordPanel.getByLabel('密码强度：高强度')).toBeVisible();
     await newInput.fill('');
     await passwordPanel.getByRole('button', { name: '隐藏新密码', exact: true }).click();
+    await passwordPanel.getByRole('button', { name: '收起', exact: true }).click();
+    await expect(passwordPanel.getByLabel('当前密码', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '退出其他设备', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('操作成功');
     await expect(page.locator('.session')).toHaveCount(1);
@@ -1732,10 +1740,31 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await user.unroute('**/api/v1/ota/catalog');
     await expect(user.locator('.ota-empty .brand')).toBeVisible();
     await expect(user.locator('.ota-empty a.brand')).toHaveCount(0);
-    await user.getByLabel('酒店标题', { exact: true }).fill('安然入宿');
-    await user
-      .getByLabel('酒店介绍', { exact: true })
-      .fill('以温润空间与细致服务，照顾每一段旅途。');
+    const titleField = user.getByLabel('酒店标题', { exact: true });
+    const descField = user.getByLabel('酒店介绍', { exact: true });
+    await expectTextFocus(titleField);
+    await expectTextFocus(descField);
+    const titleBox = await titleField.boundingBox();
+    const descBox = await descField.boundingBox();
+    expect(titleBox && descBox && Math.abs(titleBox.width - descBox.width) <= 2).toBe(true);
+    await expect(user.locator('.ota-field-block').filter({ has: descField })).not.toContainText(
+      '字',
+    );
+    const listingBlocks = user.locator('.ota-listing-block');
+    await expect(listingBlocks).toHaveCount(6);
+    for (let i = 0; i < 6; i++) {
+      const box = await listingBlocks.nth(i).boundingBox();
+      expect(box && box.height < 56).toBe(true);
+    }
+    const saveDraftBtn = user.getByRole('button', { name: '保存文字与选图', exact: true });
+    const renderBtn = user.getByRole('button', { name: '生成排版', exact: true });
+    const saveBox = await saveDraftBtn.boundingBox();
+    const renderBox = await renderBtn.boundingBox();
+    expect(saveBox && renderBox && Math.abs(saveBox.height - renderBox.height) <= 2).toBe(true);
+    await expect(saveDraftBtn).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(renderBtn).toHaveCSS('background-color', 'rgb(23, 23, 23)');
+    await titleField.fill('安然入宿');
+    await descField.fill('以温润空间与细致服务，照顾每一段旅途。');
     await user
       .locator('.ota-input-panel input[type=file]')
       .first()
@@ -1769,9 +1798,11 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     const diningEditor = user.locator('.ota-listing-block').filter({
       has: user.getByRole('checkbox', { name: '酒店餐饮', exact: true }),
     });
-    await accommodationEditor
-      .getByLabel('描述', { exact: true })
-      .fill('有大床房和亲子房，房间有电视及独立卫浴。');
+    const accommodationDesc = accommodationEditor.getByLabel('描述', { exact: true });
+    await expect(
+      user.locator('.ota-field-block').filter({ has: user.locator('#ota-sec-desc-accommodation') }),
+    ).not.toContainText('字');
+    await accommodationDesc.fill('有大床房和亲子房，房间有电视及独立卫浴。');
     await diningEditor.getByLabel('描述', { exact: true }).fill('提供餐饮服务。');
     await user.getByRole('button', { name: '保存文字与选图', exact: true }).click();
     await expect(user.getByText('已免费保存详情页', { exact: true })).toBeVisible();

@@ -17,6 +17,15 @@ export const LISTING_STYLES: Record<ListingForm['style'], { name: string; desc: 
   fashion: { name: '时尚风', desc: '极简美学画报' },
 };
 
+export const LISTING_SECTION_HINTS: Record<keyof typeof listingSections, string> = {
+  accommodation: '房型亮点、床品与入住体验',
+  dining: '早晚餐、特色美食与餐厅环境',
+  leisure: '泳池、健身房与休闲娱乐配套',
+  meetings: '宴会厅规格、设备与会务服务',
+  family: '儿童乐园、亲子设施与家庭活动',
+  features: '建筑美学、景观视野与独家亮点',
+};
+
 export const RENDER_ERRORS: Record<string, string> = {
   RENDER_ACCESS_EXPIRED: '订阅已过期或账号不可用，请恢复订阅后重新排版。',
   RENDER_TEXT_OVERFLOW: '文案超出版式范围，请精简文字后保存并重新排版。',

@@ -11,7 +11,7 @@ import type {
 import { isUpgrade } from '../../../../../packages/contracts/src/subscription-policy';
 import Modal from '../../modal';
 import { ErrorNotice, Icon, number, Skeleton } from '../../ui';
-import { shortYuan } from './format';
+import { creditDiff, shortYuan, yuanPerHundredCredits } from './format';
 
 export default function PlanDrawer({
   subscription,
@@ -103,6 +103,11 @@ export default function PlanDrawer({
               Boolean(pending) ||
               downgradeBlocked ||
               Boolean(isCurrent && subscription?.nextPeriod);
+            const unitPrice = yuanPerHundredCredits(version.priceMinor, version.periodCredits);
+            const extraCredits =
+              upgradable && subscription
+                ? creditDiff(version.periodCredits, subscription.periodCredits)
+                : null;
 
             let buttonLabel = '选择此套餐';
             if (pending) buttonLabel = '已有待处理订单';
@@ -126,6 +131,9 @@ export default function PlanDrawer({
                     <h3>{plan.name}</h3>
                     {isCurrent && <span className="badge blue">使用中</span>}
                     {upgradable && <span className="badge green">可升级</span>}
+                    {extraCredits && (
+                      <span className="badge green bl-num">+{number(extraCredits)} 积分</span>
+                    )}
                   </div>
                   <div className="plan-drawer-price">
                     <strong>{shortYuan(version.priceMinor)}</strong>
@@ -133,10 +141,21 @@ export default function PlanDrawer({
                   </div>
                 </div>
 
-                <p className="plan-drawer-credits">{number(version.periodCredits)} 积分 / 期</p>
+                <div className="plan-drawer-meta-row bl-num">
+                  <span className="plan-drawer-credits">
+                    {number(version.periodCredits)} 积分 / 期
+                  </span>
+                  {unitPrice && (
+                    <span className="plan-drawer-unit">折合 ¥{unitPrice} / 百积分</span>
+                  )}
+                </div>
 
                 {upgradable && (
-                  <small className="plan-drawer-hint">升级后立即替换本期剩余积分并重算 30 天</small>
+                  <p className="plan-drawer-hint">
+                    升级按新套餐全价支付，成功开通后作废旧余量、立即发放{' '}
+                    {number(version.periodCredits)} 积分并重算 30 天
+                    {subscription?.nextPeriod ? '（已付下期顺延）' : ''}。
+                  </p>
                 )}
                 {downgradeBlocked && (
                   <small className="muted">仅支持升级更高价位与积分套餐，降级需等本期到期</small>

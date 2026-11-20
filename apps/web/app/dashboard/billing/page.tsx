@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import type {
@@ -8,9 +9,10 @@ import type {
   BillingPageResult,
 } from '../../../../../packages/contracts/src/billing';
 import type { PaymentCapability } from '../../../../../packages/contracts/src/payments';
-import { ErrorNotice, Icon, PageHeading, Skeleton } from '../../ui';
+import { ErrorNotice, Icon, Skeleton } from '../../ui';
+import { creditUsageStats } from '../overview/helpers';
 import { useDashboard } from '../shell';
-import { compactDate } from './format';
+import { compactDate, cycleProgress, LEDGER_FILTER_OPTIONS, type LedgerFilterKey } from './format';
 import BillingOverview from './overview';
 import PlanDrawer from './plan-drawer';
 import BillingRecords from './records';
@@ -23,6 +25,7 @@ export default function Billing() {
   const [tab, setTab] = useState<'ledger' | 'orders'>('ledger');
   const [orders, setOrders] = useState<BillingPageResult<OrderView>>();
   const [ledger, setLedger] = useState<BillingPageResult<LedgerView>>();
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterKey>('ALL');
   const [orderPage, setOrderPage] = useState(1);
   const [ledgerPage, setLedgerPage] = useState(1);
   const [orderPageSize, setOrderPageSize] = useState(10);
@@ -30,15 +33,41 @@ export default function Billing() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
   const [capability, setCapability] = useState<PaymentCapability>();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
+
+  const rulesWrapRef = useRef<HTMLDivElement>(null);
+  const rulesBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const initialTab = new URLSearchParams(window.location.search).get('tab');
     if (initialTab === 'orders') setTab('orders');
   }, []);
+
+  useEffect(() => {
+    if (!rulesOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (rulesWrapRef.current && !rulesWrapRef.current.contains(event.target as Node)) {
+        setRulesOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setRulesOpen(false);
+        rulesBtnRef.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [rulesOpen]);
 
   useEffect(() => {
     let active = true;
@@ -56,19 +85,11 @@ export default function Billing() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    Promise.all([
-      api<BillingPageResult<OrderView>>(
-        `/billing/orders?page=${orderPage}&pageSize=${orderPageSize}`,
-      ),
-      api<BillingPageResult<LedgerView>>(
-        `/billing/ledger?page=${ledgerPage}&pageSize=${ledgerPageSize}`,
-      ),
-    ])
-      .then(([o, l]) => {
+    setOrdersLoading(true);
+    api<BillingPageResult<OrderView>>(`/billing/orders?page=${orderPage}&pageSize=${orderPageSize}`)
+      .then((value) => {
         if (active) {
-          setOrders(o);
-          setLedger(l);
+          setOrders(value);
           setError('');
         }
       })
@@ -79,12 +100,40 @@ export default function Billing() {
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setOrdersLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [revision, orderPage, ledgerPage, orderPageSize, ledgerPageSize, router]);
+  }, [revision, orderPage, orderPageSize, router]);
+
+  useEffect(() => {
+    let active = true;
+    setLedgerLoading(true);
+    const kinds = LEDGER_FILTER_OPTIONS.find((item) => item.key === ledgerFilter)?.kinds ?? '';
+    const kindQuery = kinds ? `&kind=${kinds}` : '';
+    api<BillingPageResult<LedgerView>>(
+      `/billing/ledger?page=${ledgerPage}&pageSize=${ledgerPageSize}${kindQuery}`,
+    )
+      .then((value) => {
+        if (active) {
+          setLedger(value);
+          setError('');
+        }
+      })
+      .catch((cause) => {
+        if (active) {
+          if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+          else setError(messageOf(cause));
+        }
+      })
+      .finally(() => {
+        if (active) setLedgerLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [revision, ledgerPage, ledgerPageSize, ledgerFilter, router]);
 
   async function cancel(order: OrderView) {
     setBusy(true);
@@ -101,9 +150,31 @@ export default function Billing() {
     }
   }
 
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   const pending = orders?.items.find((order) => order.status === 'PENDING');
   const pendingWechat = Boolean(
     capability?.wechat.enabled || pending?.paymentProvider === 'WECHAT',
+  );
+
+  const subscription = summary?.subscription;
+  const cycle = subscription ? cycleProgress(subscription.startsAt, subscription.endsAt) : null;
+  const stats = summary ? creditUsageStats(summary) : null;
+  const isExpiringWithSurplus = Boolean(
+    !pending &&
+    subscription &&
+    !subscription.nextPeriod &&
+    cycle &&
+    cycle.remainingDays <= 5 &&
+    stats &&
+    stats.remainingPercent >= 30,
   );
 
   function changePage(page: number) {
@@ -121,47 +192,92 @@ export default function Billing() {
     }
   }
 
+  function changeLedgerFilter(filter: LedgerFilterKey) {
+    setLedgerFilter(filter);
+    setLedgerPage(1);
+  }
+
   return (
     <section className="billing-page">
-      <PageHeading title="订阅与积分">
-        <button
-          type="button"
-          className="outline billing-rules-toggle"
-          aria-expanded={rulesOpen}
-          aria-controls="billing-rules-panel"
-          onClick={() => setRulesOpen((open) => !open)}
-        >
-          <Icon name="info" size={16} />
-          计费规则
-        </button>
-      </PageHeading>
-
-      {rulesOpen && (
-        <div id="billing-rules-panel" className="billing-rules-panel">
-          <div>
-            <strong>周期与清零</strong>
-            <span>每期固定 30 天（720 小时），不自动扣费；未用完积分到期作废，不结转。</span>
-          </div>
-          <div>
-            <strong>续订与升级</strong>
-            <span>
-              已付下期于本期结束后生效；有效期内升级立即置换积分并重算 30 天（已付下期顺延）。
-            </span>
-          </div>
-          <div>
-            <strong>付款方式</strong>
-            <span>
-              {capability?.wechat.enabled
-                ? '支持微信扫码支付，确认到账后自动开通套餐。'
-                : '当前需管理员核对线下收款后开通，微信支付暂未开放。'}
-            </span>
-          </div>
-          <div>
-            <strong>时间标准</strong>
-            <span>页面中展示的周期、申请与流水时间均以北京时间为准。</span>
-          </div>
+      <header className="bl-header">
+        <div className="bl-header-copy">
+          <h1>订阅与积分</h1>
+          <p className="bl-subtitle">
+            {subscription && cycle
+              ? `${subscription.planName}使用中 · 本期剩余 ${cycle.remainingDays} 天（${compactDate(subscription.endsAt)} 到期）`
+              : '开通 30 天周期套餐后即可使用智能助手、视图工厂与 OTA 运营工具。'}
+          </p>
         </div>
-      )}
+        <div className="bl-header-actions" ref={rulesWrapRef}>
+          <button
+            ref={rulesBtnRef}
+            type="button"
+            className="outline billing-rules-toggle"
+            aria-expanded={rulesOpen}
+            aria-controls="billing-rules-popover"
+            onClick={() => setRulesOpen((open) => !open)}
+          >
+            <Icon name="info" size={16} />
+            计费规则
+          </button>
+          <button
+            type="button"
+            className="outline billing-refresh-btn"
+            disabled={refreshing}
+            onClick={() => void handleRefresh()}
+          >
+            <Icon name="refresh" size={15} />
+            刷新积分
+          </button>
+          {rulesOpen && (
+            <div
+              id="billing-rules-popover"
+              className="billing-rules-popover"
+              role="region"
+              aria-label="计费规则说明"
+            >
+              <div className="billing-rules-popover-head">
+                <strong>计费与周期规则</strong>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="关闭计费规则"
+                  onClick={() => {
+                    setRulesOpen(false);
+                    rulesBtnRef.current?.focus();
+                  }}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+              <div className="billing-rules-list">
+                <div>
+                  <strong>周期与清零</strong>
+                  <span>每期固定 30 天（720 小时），不自动扣费；未用完积分到期作废，不结转。</span>
+                </div>
+                <div>
+                  <strong>续订与升级</strong>
+                  <span>
+                    已付下期于本期结束后生效；有效期内升级立即置换积分并重算 30 天（已付下期顺延）。
+                  </span>
+                </div>
+                <div>
+                  <strong>付款方式</strong>
+                  <span>
+                    {capability?.wechat.enabled
+                      ? '支持微信扫码支付，确认到账后自动开通套餐。'
+                      : '当前需管理员核对线下收款后开通，微信支付暂未开放。'}
+                  </span>
+                </div>
+                <div>
+                  <strong>异常保护与时间标准</strong>
+                  <span>模型或搜索失败调用免收积分；页面时间均以北京时间为准。</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
 
       {summaryError && <ErrorNotice message={summaryError} retry={() => void refresh()} />}
       {error && <ErrorNotice message={error} retry={() => void refresh()} />}
@@ -190,6 +306,23 @@ export default function Billing() {
         </div>
       )}
 
+      {isExpiringWithSurplus && summary && subscription && cycle && stats && (
+        <div className="info-notice billing-expiring-banner">
+          <Icon name="info" />
+          <div>
+            <strong>周期临期提醒</strong>
+            <p>
+              本期将于 {cycle.remainingDays} 天后（{compactDate(subscription.endsAt)}
+              ）到期，当前仍剩余 {stats.remainingPercent}% 积分，到期不结转，建议提前安排客房修图或
+              OTA 文案任务。
+            </p>
+          </div>
+          <Link href="/dashboard/visual-factory" className="text-link">
+            去使用积分 →
+          </Link>
+        </div>
+      )}
+
       {!summary && !summaryError && <Skeleton />}
       {summary && (
         <BillingOverview
@@ -205,15 +338,16 @@ export default function Billing() {
         onTabChange={setTab}
         ledger={ledger}
         orders={orders}
+        ledgerFilter={ledgerFilter}
+        onLedgerFilterChange={changeLedgerFilter}
         ledgerPage={ledgerPage}
         orderPage={orderPage}
         onPageChange={changePage}
         pageSize={tab === 'ledger' ? ledgerPageSize : orderPageSize}
         onPageSizeChange={changePageSize}
-        loading={loading}
+        loading={tab === 'ledger' ? ledgerLoading : ordersLoading}
         busy={busy}
         wechatEnabled={Boolean(capability?.wechat.enabled)}
-        onRefresh={() => void refresh()}
         onOpenPayment={openPayment}
         onCancelOrder={(order) => void cancel(order)}
       />

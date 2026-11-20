@@ -11,13 +11,23 @@ import {
   type BillingPageResult,
 } from '../../../../../packages/contracts/src/billing';
 import { date, Icon, number, Skeleton } from '../../ui';
-import { compactDate, ledgerKindTone, orderKindLabel, summarizeLedgerReason } from './format';
+import {
+  compactDate,
+  compactLedgerTime,
+  LEDGER_FILTER_OPTIONS,
+  ledgerKindTone,
+  orderKindLabel,
+  summarizeLedgerReason,
+  type LedgerFilterKey,
+} from './format';
 
 export default function BillingRecords({
   tab,
   onTabChange,
   ledger,
   orders,
+  ledgerFilter,
+  onLedgerFilterChange,
   ledgerPage,
   orderPage,
   onPageChange,
@@ -26,7 +36,6 @@ export default function BillingRecords({
   loading,
   busy,
   wechatEnabled,
-  onRefresh,
   onOpenPayment,
   onCancelOrder,
 }: {
@@ -34,6 +43,8 @@ export default function BillingRecords({
   onTabChange(tab: 'ledger' | 'orders'): void;
   ledger?: BillingPageResult<LedgerView>;
   orders?: BillingPageResult<OrderView>;
+  ledgerFilter: LedgerFilterKey;
+  onLedgerFilterChange(filter: LedgerFilterKey): void;
   ledgerPage: number;
   orderPage: number;
   onPageChange(page: number): void;
@@ -42,16 +53,14 @@ export default function BillingRecords({
   loading: boolean;
   busy: boolean;
   wechatEnabled: boolean;
-  onRefresh(): void;
   onOpenPayment(orderId: string): void;
   onCancelOrder(order: OrderView): void;
 }) {
   const [expandedReasonId, setExpandedReasonId] = useState<string>();
   const [copiedOrderNo, setCopiedOrderNo] = useState<string>();
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const recordsRef = useRef<HTMLElement>(null);
-  const scrollAfterPageChange = useRef(false);
+  const scrollAfterUpdate = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -64,22 +73,29 @@ export default function BillingRecords({
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   useEffect(() => {
-    if (loading) return;
-    scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-    if (scrollAfterPageChange.current && window.matchMedia('(max-width: 600px)').matches) {
-      recordsRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (loading || !scrollAfterUpdate.current) return;
+    scrollAfterUpdate.current = false;
+    const node = recordsRef.current;
+    if (!node) return;
+    const narrow = window.matchMedia('(max-width: 600px)').matches;
+    if (narrow || node.getBoundingClientRect().top < 0) {
+      node.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
-    scrollAfterPageChange.current = false;
-  }, [tab, activePage, pageSize, loading]);
+  }, [tab, activePage, pageSize, ledgerFilter, loading]);
 
   function changePage(page: number) {
-    scrollAfterPageChange.current = true;
+    scrollAfterUpdate.current = true;
     onPageChange(page);
   }
 
   function changePageSize(size: number) {
-    scrollAfterPageChange.current = true;
+    scrollAfterUpdate.current = true;
     onPageSizeChange(size);
+  }
+
+  function changeFilter(filter: LedgerFilterKey) {
+    scrollAfterUpdate.current = true;
+    onLedgerFilterChange(filter);
   }
 
   async function copyOrderNo(orderNo: string) {
@@ -93,8 +109,10 @@ export default function BillingRecords({
     }
   }
 
+  const isFilteredEmpty = tab === 'ledger' && total === 0 && ledgerFilter !== 'ALL';
+
   return (
-    <section className="billing-records" ref={recordsRef}>
+    <section className="billing-records table-panel" ref={recordsRef}>
       <div className="billing-toolbar">
         <div className="tabs" role="tablist" aria-label="账务记录">
           <button
@@ -105,6 +123,11 @@ export default function BillingRecords({
             onClick={() => onTabChange('ledger')}
           >
             积分明细
+            {ledger && ledgerFilter === 'ALL' && (
+              <span className="bl-tab-count bl-num" aria-hidden="true">
+                {ledger.total}
+              </span>
+            )}
           </button>
           <button
             role="tab"
@@ -114,19 +137,35 @@ export default function BillingRecords({
             onClick={() => onTabChange('orders')}
           >
             订阅订单
+            {orders && (
+              <span className="bl-tab-count bl-num" aria-hidden="true">
+                {orders.total}
+              </span>
+            )}
           </button>
         </div>
         <div className="billing-toolbar-actions">
+          {tab === 'ledger' && (
+            <div className="bl-filter-pills" role="group" aria-label="流水类型筛选">
+              {LEDGER_FILTER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={`bl-filter-pill${ledgerFilter === opt.key ? ' is-active' : ''}`}
+                  aria-pressed={ledgerFilter === opt.key}
+                  onClick={() => changeFilter(opt.key)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="billing-tz">北京时间</span>
-          <button className="text-button" disabled={loading} onClick={onRefresh}>
-            <Icon name="refresh" size={16} />
-            刷新积分
-          </button>
         </div>
       </div>
 
       <div
-        className="table-panel"
+        className="billing-panel-body"
         role="tabpanel"
         id={`${tab}-panel`}
         aria-labelledby={`${tab}-tab`}
@@ -134,7 +173,6 @@ export default function BillingRecords({
       >
         <div
           className={`table-scroll billing-records-scroll${loading ? ' is-loading' : ''}`}
-          ref={scrollRef}
           role="region"
           aria-label={tab === 'ledger' ? '积分明细列表' : '订阅订单列表'}
           tabIndex={0}
@@ -148,8 +186,8 @@ export default function BillingRecords({
                     <tr>
                       <th>时间</th>
                       <th>类型</th>
-                      <th>积分变动</th>
                       <th>说明</th>
+                      <th className="bl-col-right">积分变动</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -161,24 +199,21 @@ export default function BillingRecords({
                       const deltaRemaining = parseCredits(entry.deltaRemaining);
                       const deltaHeld = parseCredits(entry.deltaHeld);
                       const amountClass =
-                        deltaRemaining > 0n ? 'billing-numeric positive' : 'billing-numeric';
+                        deltaRemaining > 0n
+                          ? 'billing-numeric bl-col-right positive'
+                          : deltaRemaining < 0n
+                            ? 'billing-numeric bl-col-right negative'
+                            : 'billing-numeric bl-col-right muted';
                       return (
                         <tr key={entry.id}>
-                          <td title={date(entry.createdAt)}>{compactDate(entry.createdAt)}</td>
+                          <td title={date(entry.createdAt)}>
+                            {compactLedgerTime(entry.createdAt)}
+                          </td>
                           <td>
                             <span className={`ledger-kind ${ledgerKindTone(entry.kind)}`}>
+                              <i className="bl-dot" aria-hidden="true" />
                               {ledgerKindLabel[entry.kind] ?? entry.kind}
                             </span>
-                          </td>
-                          <td className={amountClass}>
-                            {deltaRemaining > 0n ? '+' : ''}
-                            {number(entry.deltaRemaining)}
-                            {deltaHeld !== 0n && (
-                              <small>
-                                冻结 {deltaHeld > 0n ? '+' : ''}
-                                {number(entry.deltaHeld)}
-                              </small>
-                            )}
                           </td>
                           <td className="ledger-reason-cell">
                             {hasFullDetail ? (
@@ -192,9 +227,20 @@ export default function BillingRecords({
                                 }
                               >
                                 <span>{isExpanded ? entry.reason : summaryText}</span>
+                                <small aria-hidden="true">{isExpanded ? '收起 ▴' : '详情 ▾'}</small>
                               </button>
                             ) : (
                               <span className="ledger-reason">{summaryText}</span>
+                            )}
+                          </td>
+                          <td className={amountClass}>
+                            {deltaRemaining > 0n ? '+' : ''}
+                            {number(entry.deltaRemaining)}
+                            {deltaHeld !== 0n && (
+                              <small className="bl-held-delta">
+                                冻结 {deltaHeld > 0n ? '+' : ''}
+                                {number(entry.deltaHeld)}
+                              </small>
                             )}
                           </td>
                         </tr>
@@ -208,9 +254,9 @@ export default function BillingRecords({
                     <tr>
                       <th>申请时间 / 单号</th>
                       <th>套餐 / 周期</th>
-                      <th>金额</th>
+                      <th className="bl-col-right">金额</th>
                       <th>状态</th>
-                      <th>操作</th>
+                      <th className="bl-col-right">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -248,13 +294,14 @@ export default function BillingRecords({
                             {order.terminatedAt && ` · ${compactDate(order.terminatedAt)} 升级结束`}
                           </small>
                         </td>
-                        <td className="billing-numeric">¥{yuan(order.amountMinor)}</td>
+                        <td className="billing-numeric bl-col-right">¥{yuan(order.amountMinor)}</td>
                         <td>
                           <span className={`order-status ${order.status.toLowerCase()}`}>
+                            <i className="bl-dot" aria-hidden="true" />
                             {orderStatusLabel[order.status]}
                           </span>
                         </td>
-                        <td>
+                        <td className="bl-col-right">
                           {order.status === 'PENDING' ? (
                             <div className="order-actions">
                               {(wechatEnabled || order.paymentProvider === 'WECHAT') && (
@@ -295,12 +342,29 @@ export default function BillingRecords({
             {total === 0 && (
               <div className="empty-state">
                 <Icon name={tab === 'ledger' ? 'document' : 'card'} size={30} />
-                <h3>{tab === 'ledger' ? '暂无积分记录' : '暂无订阅订单'}</h3>
+                <h3>
+                  {isFilteredEmpty
+                    ? '当前筛选下暂无流水记录'
+                    : tab === 'ledger'
+                      ? '暂无积分记录'
+                      : '暂无订阅订单'}
+                </h3>
                 <p>
-                  {tab === 'ledger'
-                    ? '积分发放与使用记录将在这里显示。'
-                    : '你的订阅申请将在这里显示。'}
+                  {isFilteredEmpty
+                    ? '可切换其他流水类型，或恢复查看全部积分变动记录。'
+                    : tab === 'ledger'
+                      ? '积分发放与使用记录将在这里显示。'
+                      : '你的订阅申请将在这里显示。'}
                 </p>
+                {isFilteredEmpty && (
+                  <button
+                    type="button"
+                    className="outline small-button"
+                    onClick={() => changeFilter('ALL')}
+                  >
+                    查看全部记录
+                  </button>
+                )}
               </div>
             )}
           </div>

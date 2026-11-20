@@ -957,6 +957,116 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(adminOrders.body.pageSize).toBe(20);
     expect(adminOrders.body.items).toHaveLength(20);
   });
+
+  it('个人积分流水支持服务端 kind 枚举单选、多选筛选及非法参数拒绝', async () => {
+    const filteredUser = agent();
+    const filteredUserId = (
+      await mutate(filteredUser, '/auth/register', {
+        username: 'billing_kind_filter',
+        password: fixturePassword,
+      })
+    ).body.user.id;
+    const otherReader = agent();
+    await mutate(otherReader, '/auth/register', {
+      username: 'billing_kind_other',
+      password: fixturePassword,
+    });
+
+    const baseTime = new Date();
+    const batch = await grant(filteredUserId, 10000n, baseTime, periodEnd(baseTime));
+    const t = (offsetSec: number) => new Date(baseTime.getTime() + offsetSec * 1000);
+    const settleRows = Array.from({ length: 12 }, (_, idx) => ({
+      id: randomUUID(),
+      userId: filteredUserId,
+      grantId: batch.id,
+      kind: 'SETTLE' as const,
+      deltaRemaining: -100n,
+      deltaHeld: 0n,
+      operationKey: randomUUID(),
+      reason: `消费测试 ${idx + 1}`,
+      createdAt: t(idx + 1),
+    }));
+    const grantRow = {
+      id: randomUUID(),
+      userId: filteredUserId,
+      grantId: batch.id,
+      kind: 'GRANT' as const,
+      deltaRemaining: 500n,
+      deltaHeld: 0n,
+      operationKey: randomUUID(),
+      reason: '发放测试',
+      createdAt: t(20),
+    };
+    const adjustRow = {
+      id: randomUUID(),
+      userId: filteredUserId,
+      grantId: batch.id,
+      kind: 'ADJUST' as const,
+      deltaRemaining: 100n,
+      deltaHeld: 0n,
+      operationKey: randomUUID(),
+      reason: '补偿测试',
+      createdAt: t(21),
+    };
+    const expireRow = {
+      id: randomUUID(),
+      userId: filteredUserId,
+      grantId: batch.id,
+      kind: 'EXPIRE' as const,
+      deltaRemaining: -50n,
+      deltaHeld: 0n,
+      operationKey: randomUUID(),
+      reason: '到期测试',
+      createdAt: t(22),
+    };
+    await f.database.creditLedger.createMany({
+      data: [...settleRows, grantRow, adjustRow, expireRow],
+    });
+
+    const all = await filteredUser.get('/api/v1/billing/ledger?page=1&pageSize=10').expect(200);
+    expect(all.body.total).toBe(15);
+
+    const settlePage1 = await filteredUser
+      .get('/api/v1/billing/ledger?page=1&pageSize=10&kind=SETTLE')
+      .expect(200);
+    expect(settlePage1.body).toMatchObject({ total: 12, page: 1, pageSize: 10 });
+    expect(settlePage1.body.items).toHaveLength(10);
+    expect(settlePage1.body.items.every((item: { kind: string }) => item.kind === 'SETTLE')).toBe(
+      true,
+    );
+
+    const settlePage2 = await filteredUser
+      .get('/api/v1/billing/ledger?page=2&pageSize=10&kind=SETTLE')
+      .expect(200);
+    expect(settlePage2.body.items).toHaveLength(2);
+
+    const grantOnly = await filteredUser
+      .get('/api/v1/billing/ledger?page=1&pageSize=10&kind=GRANT')
+      .expect(200);
+    expect(grantOnly.body.total).toBe(1);
+    expect(grantOnly.body.items[0].id).toBe(grantRow.id);
+
+    const multi = await filteredUser
+      .get('/api/v1/billing/ledger?page=1&pageSize=10&kind=ADJUST,EXPIRE,HOLD,RELEASE')
+      .expect(200);
+    expect(multi.body.total).toBe(2);
+    expect(multi.body.items.map((item: { id: string }) => item.id)).toEqual([
+      expireRow.id,
+      adjustRow.id,
+    ]);
+
+    // 跨用户严格隔离：其他用户带相同筛选不会看到目标用户数据
+    const foreign = await otherReader
+      .get('/api/v1/billing/ledger?page=1&pageSize=10&kind=SETTLE')
+      .expect(200);
+    expect(foreign.body.total).toBe(0);
+
+    for (const invalid of ['', 'INVALID', 'SETTLE,', 'SETTLE,BAD']) {
+      await filteredUser
+        .get(`/api/v1/billing/ledger?page=1&pageSize=10&kind=${encodeURIComponent(invalid)}`)
+        .expect(400);
+    }
+  });
   it('请求守卫之后被撤销的管理员不能提交账务变更，事务内复核会话', async () => {
     const actor = await f.database.user.findUniqueOrThrow({ where: { id: adminId } });
     const session = await f.database.session.findFirstOrThrow({

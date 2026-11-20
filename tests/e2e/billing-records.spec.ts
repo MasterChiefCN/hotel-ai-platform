@@ -29,8 +29,8 @@ const summary: BillingSummary = {
 async function openBilling(page: Page, count = 68) {
   const ledger: LedgerView[] = Array.from({ length: count }, (_, index) => ({
     id: `ledger-${index}`,
-    kind: 'SETTLE',
-    deltaRemaining: '-0.30',
+    kind: index % 15 === 0 ? 'GRANT' : 'SETTLE',
+    deltaRemaining: index % 15 === 0 ? '6500.00' : '-0.30',
     deltaHeld: '0.00',
     reason: `积分记录 ${index + 1}`,
     createdAt: '2026-11-14T00:40:00Z',
@@ -56,6 +56,7 @@ async function openBilling(page: Page, count = 68) {
     paidAt: '2026-11-09T07:15:00Z',
     paymentProvider: null,
   }));
+  const ledgerRequests: string[] = [];
   let gate: Promise<void> | undefined;
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
@@ -73,17 +74,31 @@ async function openBilling(page: Page, count = 68) {
           manualConfirmation: true,
         };
         break;
-      case '/api/v1/billing/ledger':
-      case '/api/v1/billing/orders': {
+      case '/api/v1/billing/ledger': {
         if (gate) await gate;
-        const items = url.pathname.endsWith('/ledger') ? ledger : orders;
-        const page = Number(url.searchParams.get('page') || 1);
+        ledgerRequests.push(url.search);
+        const rawKind = url.searchParams.get('kind');
+        const allowedKinds = rawKind ? new Set(rawKind.split(',')) : null;
+        const items = allowedKinds ? ledger.filter((row) => allowedKinds.has(row.kind)) : ledger;
+        const pageNum = Number(url.searchParams.get('page') || 1);
         const pageSize = Number(url.searchParams.get('pageSize') || 20);
         json = {
-          items: items.slice((page - 1) * pageSize, page * pageSize),
-          page,
+          items: items.slice((pageNum - 1) * pageSize, pageNum * pageSize),
+          page: pageNum,
           pageSize,
           total: items.length,
+        };
+        break;
+      }
+      case '/api/v1/billing/orders': {
+        if (gate) await gate;
+        const pageNum = Number(url.searchParams.get('page') || 1);
+        const pageSize = Number(url.searchParams.get('pageSize') || 20);
+        json = {
+          items: orders.slice((pageNum - 1) * pageSize, pageNum * pageSize),
+          page: pageNum,
+          pageSize,
+          total: orders.length,
         };
         break;
       }
@@ -96,6 +111,7 @@ async function openBilling(page: Page, count = 68) {
   await page.goto(web + '/dashboard/billing');
   await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
   return {
+    ledgerRequests,
     hold() {
       let release!: () => void;
       gate = new Promise<void>((resolve) => {
@@ -109,7 +125,7 @@ async function openBilling(page: Page, count = 68) {
   };
 }
 
-test('桌面账单限高、表头固定、分页常驻，页长切换覆盖全部历史并保留各页签进度', async ({
+test('桌面账单采用整页自然纵向滚动、悬浮规则无跳动、服务端类型筛选及各页签进度保留', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -119,32 +135,55 @@ test('桌面账单限高、表头固定、分页常驻，页长切换覆盖全�
   const rows = panel.locator('tbody tr');
   const size = panel.getByRole('combobox', { name: '每页条数' });
   const next = panel.getByRole('button', { name: '下一页' });
+
+  // 计费规则悬浮弹出，不顶推下方概览卡片
+  const overviewTopBefore = (await page.locator('.billing-overview').boundingBox())!.y;
+  const rulesBtn = page.getByRole('button', { name: '计费规则', exact: true });
+  await rulesBtn.click();
+  await expect(page.getByRole('region', { name: '计费规则说明' })).toBeVisible();
+  expect((await page.locator('.billing-overview').boundingBox())!.y).toBe(overviewTopBefore);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: '计费规则说明' })).toBeHidden();
+  await expect(rulesBtn).toBeFocused();
+
   await expect(size).toHaveValue('10');
   await expect(rows).toHaveCount(10);
   await expect(panel.getByLabel('第 1 页，共 7 页', { exact: true })).toBeVisible();
-  const initialHeight = (await scroll.boundingBox())!.height;
-  expect(initialHeight).toBeGreaterThanOrEqual(420);
-  expect(initialHeight).toBeLessThanOrEqual(480);
-  const pagination = panel.locator('.billing-pagination');
-  const footerBefore = (await pagination.boundingBox())!.y;
-  await scroll.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  expect(await scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  const headerTop = (await panel.locator('th').first().boundingBox())!.y;
-  expect(Math.abs(headerTop - (await scroll.boundingBox())!.y)).toBeLessThan(2);
-  expect((await pagination.boundingBox())!.y).toBe(footerBefore);
+  // 桌面取消固定高度内部滚动，改为整页自然纵向滚动
+  expect(
+    await scroll.evaluate((element) => element.scrollHeight - element.clientHeight),
+  ).toBeLessThanOrEqual(1);
+
   const release = fixture.hold();
   await next.click();
   await expect(panel).toHaveAttribute('aria-busy', 'true');
-  expect((await scroll.boundingBox())!.height).toBe(initialHeight);
   await expect(next).toBeDisabled();
   await expect(size).toBeDisabled();
   release();
   await expect(panel).toHaveAttribute('aria-busy', 'false');
   await expect(rows.first()).toContainText('积分记录 11');
-  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(0);
   await expect(panel.getByLabel('第 2 页，共 7 页', { exact: true })).toBeVisible();
+
+  // 服务端类型筛选：点击「发放」回到第 1 页并传递 kind=GRANT
+  const filters = page.getByRole('group', { name: '流水类型筛选' });
+  await filters.getByRole('button', { name: '发放', exact: true }).click();
+  await expect(panel).toHaveAttribute('aria-busy', 'false');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText('积分记录 1');
+  expect(fixture.ledgerRequests.some((q) => q.includes('kind=GRANT') && q.includes('page=1'))).toBe(
+    true,
+  );
+
+  // 空筛选结果提示并可一键恢复全部
+  await filters.getByRole('button', { name: '调整与作废', exact: true }).click();
+  await expect(panel.getByRole('heading', { name: '当前筛选下暂无流水记录' })).toBeVisible();
+  await panel.getByRole('button', { name: '查看全部记录', exact: true }).click();
+  await expect(rows).toHaveCount(10);
+  await expect(panel.getByLabel('第 1 页，共 7 页', { exact: true })).toBeVisible();
+
+  // 切至第 2 页后验证切页签进度独立保留
+  await next.click();
+  await expect(rows.first()).toContainText('积分记录 11');
 
   await page.getByRole('tab', { name: '订阅订单', exact: true }).click();
   await expect(rows).toHaveCount(10);
@@ -168,17 +207,12 @@ test('桌面账单限高、表头固定、分页常驻，页长切换覆盖全�
   await expect(rows.first()).toContainText('BILLING0051');
   await expect(rows.last()).toContainText('BILLING0068');
   await expect(next).toBeDisabled();
-  expect((await page.getByRole('region', { name: '订阅订单列表' }).boundingBox())!.height).toBe(
-    initialHeight,
-  );
+
   for (const width of [768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    expect((await page.getByRole('region', { name: '订阅订单列表' }).boundingBox())!.height).toBe(
-      initialHeight,
-    );
   }
   await page.locator('.billing-records').scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('billing-desktop.png'), fullPage: true });

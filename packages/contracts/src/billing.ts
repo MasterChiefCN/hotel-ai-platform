@@ -89,6 +89,8 @@ export const orderStatusLabel: Record<OrderView['status'], string> = {
   EXPIRED: '已过期',
   REFUNDED: '已登记退款',
 };
+export const LEDGER_KINDS = ['GRANT', 'HOLD', 'SETTLE', 'RELEASE', 'EXPIRE', 'ADJUST'] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number];
 export const ledgerKindLabel: Record<string, string> = {
   GRANT: '套餐发放',
   HOLD: '预算冻结',

@@ -72,14 +72,14 @@ Worker 每分钟通过 BullMQ 固定调度调用共用维护服务，按批次�
 
 全部前缀 /api/v1。公开套餐目录仅返回已上架套餐当前公开版本；个人入口需会话及写操作 CSRF；管理入口额外 ADMIN，账务写入事务内再次复核。
 
-个人流水、个人订单和后台订单列表接受 `page`（1–100000，默认1）和 `pageSize`（仅10、20、50，默认20），返回 `items`、`total`、`page`、`pageSize`。用户端显式请求默认10条，未传页长的已有调用继续每页20条。排序保持 `createdAt DESC, id DESC`，分页在数据库执行；页长与页码先校验，个人数据范围始终由服务端会话决定。
+个人流水、个人订单和后台订单列表接受 `page`（1–100000，默认1）和 `pageSize`（仅10、20、50，默认20），返回 `items`、`total`、`page`、`pageSize`。`GET /billing/ledger` 与 `GET /admin/billing/users/:id/ledger` 另接受可选 `kind` 查询参数，支持单个或逗号分隔的 `LedgerKind` 枚举值（`GRANT`、`HOLD`、`SETTLE`、`RELEASE`、`EXPIRE`、`ADJUST`），非法枚举或空值返回 400。用户端显式请求默认10条，未传页长的已有调用继续每页20条。排序保持 `createdAt DESC, id DESC`，分页与筛选在数据库执行；页长、页码与类型先校验，个人数据范围始终由服务端会话决定。
 
 | 路径                                            | 用途                                                     |
 | ----------------------------------------------- | -------------------------------------------------------- |
 | GET /public/billing/plans                       | 匿名读取上架套餐的当前价格与积分公开字段                 |
 | GET /billing/plans                              | 上架套餐及当前版本                                       |
 | GET /billing/summary                            | 当前个人订阅、可用/冻结积分、当月结算用量、下期额度      |
-| GET /billing/ledger、/billing/orders            | 个人流水/订单，page 分页                                 |
+| GET /billing/ledger、/billing/orders            | 个人流水/订单，page 分页；流水支持可选 kind 服务端筛选   |
 | POST /billing/orders                            | 提交申请；不支付、不发积分                               |
 | POST /billing/orders/:id/cancel                 | 取消自己的待确认申请                                     |
 | GET/POST /admin/billing/plans                   | 历史版本、创建套餐                                       |
