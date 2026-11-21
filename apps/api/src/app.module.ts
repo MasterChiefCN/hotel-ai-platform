@@ -29,6 +29,7 @@ import { SocialLoginService } from './modules/identity/social-login.service';
 import { WechatLoginTransport } from './modules/identity/wechat.transport';
 import { MailService } from './modules/mail/mail.service';
 import { PlatformController } from './modules/platform/platform.controller';
+import { AdminOverviewService } from './modules/platform/admin-overview.service';
 import { ChannelsController } from './modules/channels/channels.controller';
 import { ChannelsService } from './modules/channels/channels.service';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
@@ -115,6 +116,7 @@ import { DashboardService } from './modules/dashboard/dashboard.service';
     SocialLoginService,
     WechatLoginTransport,
     MailService,
+    AdminOverviewService,
     CsrfGuard,
     SessionGuard,
     PlatformGuard,

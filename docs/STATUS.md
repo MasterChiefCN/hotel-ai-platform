@@ -1,8 +1,23 @@
 # 当前状态
 
-日期：2026-11-19。
+日期：2026-11-21。
+
+## 管理后台前端体验重构与模块化
+
+- 重构 `apps/admin/src/` 为分层模块化架构（`app/`、`design-system/`、`shared/`、`features/*`），移除 28 个旧版扁平模块文件，实现按业务模块代码分割懒加载与统一设计系统（`Brand`、`PageShell`、`FilterBar`、`WorkDrawer`、`SetupStepper`、`StickySaveBar`、`CopyableId`、`MediaDropzone`、`VersionDiffView`、`StatusBadge`、`ToastViewport`）。
+- 同步在 `apps/api` 新增只读聚合接口 `GET /api/v1/admin/overview`（`AdminOverviewService`、`packages/contracts/src/admin-overview.ts`、`PlatformController`、`AppModule`）及集成测试 `tests/integration/admin-overview.test.ts`，支撑默认入口「运营总览 `#overview`」展示六项核心服务就绪度、平台运行指标、优先运维待办与智能助手反馈分布。
+- 将「微信支付与对账 `#payments`」提升为独立一级导航与工作区，保留 `#billing/payments` 自动重定向及套餐页快捷跳转；补齐二级 Hash 子路由、`⌘K` / `Ctrl+K` 命令面板 `CommandPalette`、用户档案抽屉 `User360Drawer`，并在 320/360/390/768/1440px 下通过响应式与无障碍回归，同时完整保留 `AGENTS.md` 中的现行管理员会话授权（无二次确认弹窗或重复密码）、BigInt 积分、加密凭据及权限隔离规则；更新 `docs/ADMIN-UI.md` 与 `tests/e2e/identity.spec.ts`。
+
+最新本地验证结果（本机无 Docker，数据库集成测试使用隔离 PGlite，`PLAYWRIGHT_USE_BUILT_WEB=1` 对齐 CI）：
+
+- `pnpm format` / `pnpm format:check`：通过
+- `pnpm check`：通过（Prisma 校验通过、`eslint . --max-warnings=0` 通过、根目录及 `@hotel/web` / `@hotel/admin` TypeScript strict 检查通过；单元与 API 测试 37 文件 213 条全部通过；PGlite 数据库测试 33 文件 368 条通过、3 条因缺失真实 PostgreSQL / Redis / 实时通道服务条件跳过；服务端、`@hotel/web` 22 路由及 `@hotel/admin` Vite 生产构建通过）
+- `PLAYWRIGHT_USE_BUILT_WEB=1 pnpm test:e2e`：36 项 Playwright 端到端测试全部通过
+- 受环境限制未运行项目：Docker 容器镜像构建与 Compose 冒烟、生产数据库迁移、真实外部付费模型 / COS / 微信支付实盘接口。
 
 ## 详情页文案与局部优化
+
+日期基线：2026-11-19。
 
 - 替换默认润色提示词，加入事实约束、三种文风、空字段补写规则及表达示例。升级迁移遵循后台模板字符上限，并保留历史和自定义内容。
 - 局部请求只分析指定字段或板块及其勾选照片，版本返回范围；建议按范围默认展开，完整显示描述与卖点。

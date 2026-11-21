@@ -239,6 +239,8 @@ test('管理员权限与状态调整直接执行，无重复密码输入或确�
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await expectTextFocus(page.getByLabel('密码', { exact: true }));
   await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('heading', { name: '运营总览', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: '用户管理', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: 'regular_user' });
   for (const [button, result] of [
     ['设为平台管理员', '撤销平台管理员'],
@@ -546,6 +548,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '用户管理', exact: true }).click();
   await expect(page.getByRole('cell', { name: /^regular_user/ })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath('admin-users.png'),
@@ -683,7 +686,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
     'aria-busy',
     'false',
   );
-  await page.locator('.model-settings-modal .ant-modal-body').evaluate((el) => el.scrollTo(0, 0));
+  await page.locator('.model-settings-drawer .ant-drawer-body').evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({
     path: testInfo.outputPath('model-routes-prices-modal.png'),
     animations: 'disabled',
@@ -734,7 +737,7 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toContainText(
     '50.00 积分/张',
   );
-  await page.locator('.model-settings-modal .ant-modal-body').evaluate((el) => el.scrollTo(0, 0));
+  await page.locator('.model-settings-drawer .ant-drawer-body').evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({
     path: testInfo.outputPath('image-prices-modal.png'),
     animations: 'disabled',
@@ -961,7 +964,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     await expect(subscriber.getByTestId('available-credits')).toHaveText('100.00');
     await subscriber.getByRole('button', { name: '取消申请', exact: true }).click();
     await expect(subscriber.getByRole('button', { name: '续订下一期', exact: true })).toBeEnabled();
-    await page.getByRole('tab', { name: '支付接入', exact: true }).click();
+    await page.getByRole('menuitem', { name: '微信支付与对账', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: '微信 Native 扫码支付', exact: true }),
     ).toBeVisible();
@@ -970,7 +973,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       path: testInfo.outputPath('payment-configuration.png'),
       fullPage: true,
     });
-    await page.getByRole('tab', { name: '套餐配置', exact: true }).click();
+    await page.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
     await expect(page.getByRole('heading', { name: '最近订阅' })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
@@ -2181,7 +2184,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   const slowPriceModalMotion = await page.addStyleTag({
     content:
-      '.model-settings-modal.ant-zoom-appear, .model-settings-modal.ant-zoom-enter { animation-delay: 200ms !important; animation-duration: 800ms !important; }',
+      '.model-settings-drawer .ant-drawer-content-wrapper { transition-delay: 200ms !important; transition-duration: 800ms !important; }',
   });
   await page.getByRole('button', { name: '路由与价格 酒店图片', exact: true }).click();
   await selectModelPriceTab(page, '酒店图片');
@@ -2508,7 +2511,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
-  await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '运营总览', exact: true })).toBeVisible();
   const context = await browser.newContext(),
     subscriber = await context.newPage();
   const retiredRequests: string[] = [];
@@ -3193,14 +3196,21 @@ test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', as
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('admin-desktop.png'), animations: 'disabled' });
   for (const [section, title] of [
+    ['overview', '运营总览'],
     ['users', '用户管理'],
     ['channels', '渠道与模型'],
+    ['payments', '微信支付与对账'],
     ['announcements', '系统公告'],
     ['storage', '文件存储'],
     ['smtp', 'SMTP 与邮件验证'],
   ]) {
     await page.getByRole('menuitem', { name: title, exact: true }).click();
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    if (section === 'overview') {
+      await expect(page.getByRole('region', { name: '核心服务就绪度' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '平台运行指标' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '运维重点与效果' })).toBeVisible();
+    }
     for (const width of [360, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -3212,8 +3222,28 @@ test('后台导航搜索、模块收藏、帮助与移动端抽屉及弹窗', as
       animations: 'disabled',
     });
   }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('menuitem', { name: '用户管理', exact: true }).click();
+  await page
+    .getByRole('button', { name: /regular_user/ })
+    .first()
+    .click();
+  const userDrawer = page.getByRole('dialog', { name: /用户档案/ });
+  await expect(userDrawer).toBeVisible();
+  await expect(userDrawer).toContainText('可用积分');
+  await expect(userDrawer).toContainText('素材占用');
+  await userDrawer.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(userDrawer).toBeHidden();
+  await page.getByRole('button', { name: '快速跳转', exact: true }).click();
+  const cmdk = page.getByRole('dialog', { name: '快速跳转', exact: true });
+  await expect(cmdk).toBeVisible();
+  await cmdk.getByRole('textbox', { name: '命令面板搜索' }).fill('日账单');
+  await cmdk.getByRole('option', { name: /微信交易日账单对账与查单/ }).click();
+  await expect(cmdk).toBeHidden();
+  await expect(page).toHaveURL(/#payments\/reconciliation$/);
+  await expect(page.getByRole('heading', { name: '微信支付与对账', exact: true })).toBeVisible();
   await page.goto(`${admin}/#generation`);
-  await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '运营总览', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '生成工作台', exact: true })).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
@@ -3376,11 +3406,11 @@ test('后台配置微信 Native、用户扫码到账开通、主动查单与日�
 }, testInfo) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`${admin}/#billing`);
+  await page.goto(`${admin}/#payments`);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
-  await page.getByRole('tab', { name: '支付接入', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '微信支付与对账', exact: true })).toBeVisible();
   const fixture = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json())
     .wechatFixture;
   await page.getByRole('button', { name: '配置微信 Native', exact: true }).click();
@@ -3736,7 +3766,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录后台' }).click();
-  await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '运营总览' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '工作空间概览' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'SMTP 与邮件验证' }).click();
   await page.getByRole('button', { name: '邮件模板预览' }).click();
@@ -4567,7 +4597,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await page.getByLabel('密码', { exact: true }).fill('Admin-2026!');
     await page.getByRole('button', { name: '登录后台' }).click();
     await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '运营总览' })).toBeVisible();
   } finally {
     await oldDevice.close();
   }

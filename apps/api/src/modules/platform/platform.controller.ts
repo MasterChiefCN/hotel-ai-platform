@@ -26,6 +26,7 @@ import { emailSchema, parse, userSelect, uuid } from '../validation';
 import { MailService } from '../mail/mail.service';
 import { previewMail } from '../../../../../packages/mail/src/templates';
 import { mailTemplateOptions } from '../../../../../packages/contracts/src/mail';
+import { AdminOverviewService } from './admin-overview.service';
 
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -40,7 +41,11 @@ export class PlatformController {
     @Inject(MailService) private readonly mail: MailService,
     @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(AdminOverviewService) private readonly overviewService: AdminOverviewService,
   ) {}
+  @Get('overview') overview() {
+    return this.overviewService.overview();
+  }
   @Get('users') async users(@Query() query: unknown) {
     const { page, search } = parse(pageSchema, query);
     const where = { OR: [{ username: { contains: search } }, { email: { contains: search } }] };

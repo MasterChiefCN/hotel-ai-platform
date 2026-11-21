@@ -1,0 +1,687 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Card, Form, Input, Modal, Select, Space, Spin, Table, Tabs } from 'antd';
+import { api, messageOf } from '../../../../../packages/client/src';
+import {
+  BILLING_PAGE_SIZES,
+  ledgerKindLabel,
+  orderStatusLabel,
+  yuan,
+  type BillingPageResult,
+  type BillingSummary,
+  type LedgerView,
+  type OrderView,
+  type PlanView,
+} from '../../../../../packages/contracts/src/billing';
+import type { UserView } from '../../../../../packages/contracts/src/identity';
+import { CopyableId } from '../../design-system/components/CopyableId';
+import { PageShell } from '../../design-system/components/PageShell';
+import { StatusBadge } from '../../design-system/components/StatusBadge';
+import { Icon } from '../../design-system/icons';
+import { formatBeijingTime, formatInteger, formatPriceYuan } from '../../shared/format';
+import { toast } from '../../shared/toast';
+
+function yuanToMinor(input: string): string {
+  const cleaned = input.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+    throw new Error('请输入有效的非负金额（最多两位小数）');
+  }
+  const [whole, frac = ''] = cleaned.split('.');
+  const minor = BigInt(whole!) * 100n + BigInt(frac.padEnd(2, '0'));
+  if (minor <= 0n) throw new Error('套餐金额必须大于 0 元');
+  return minor.toString();
+}
+
+export type BillingSubTab = 'plans' | 'orders' | 'accounts';
+
+export function BillingPage({
+  subTab,
+  onSubTabChange,
+  onNavigatePayments,
+}: {
+  subTab?: string;
+  onSubTabChange?: (sub: string) => void;
+  onNavigatePayments: () => void;
+}) {
+  const activeTab: BillingSubTab = subTab === 'orders' || subTab === 'accounts' ? subTab : 'plans';
+
+  const [plans, setPlans] = useState<PlanView[]>([]);
+  const [ordersPage, setOrdersPage] = useState<BillingPageResult<OrderView>>({
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 20,
+  });
+  const [orderPageNum, setOrderPageNum] = useState(1);
+  const [orderPageSize, setOrderPageSize] = useState(20);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<PlanView | null>(null);
+  const [planCode, setPlanCode] = useState('');
+  const [planName, setPlanName] = useState('');
+  const [planPriceYuan, setPlanPriceYuan] = useState('99.00');
+  const [planCredits, setPlanCredits] = useState('1000.00');
+  const [planEnabled, setPlanEnabled] = useState(false);
+  const [planError, setPlanError] = useState('');
+
+  const [paymentAction, setPaymentAction] = useState<{
+    order: OrderView;
+    refund: boolean;
+  } | null>(null);
+  const [actionReason, setActionReason] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  const [userSearch, setUserSearch] = useState('');
+  const [userOptions, setUserOptions] = useState<UserView[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<string>();
+  const [userSummary, setUserSummary] = useState<BillingSummary | null>(null);
+  const [userLedger, setUserLedger] = useState<BillingPageResult<LedgerView> | null>(null);
+  const [ledgerPage, setLedgerPage] = useState(1);
+
+  const loadPlans = useCallback(async () => {
+    setPlans(await api<PlanView[]>('/admin/billing/plans'));
+  }, []);
+
+  const loadOrders = useCallback(
+    async (page = orderPageNum, pageSize = orderPageSize) => {
+      setOrdersPage(
+        await api<BillingPageResult<OrderView>>(
+          `/admin/billing/orders?page=${page}&pageSize=${pageSize}`,
+        ),
+      );
+    },
+    [orderPageNum, orderPageSize],
+  );
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await Promise.all([loadPlans(), loadOrders(orderPageNum, orderPageSize)]);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [loadPlans, loadOrders, orderPageNum, orderPageSize]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [orderPageNum, orderPageSize]);
+
+  useEffect(() => {
+    if (activeTab !== 'accounts') return;
+    void api<{ items: UserView[] }>(
+      `/admin/users?page=1${userSearch.trim() ? `&search=${encodeURIComponent(userSearch.trim())}` : ''}`,
+    )
+      .then((res) => setUserOptions(res.items))
+      .catch(() => undefined);
+  }, [activeTab, userSearch]);
+
+  useEffect(() => {
+    if (!selectedUserId) return;
+    void Promise.all([
+      api<BillingSummary>(`/admin/billing/users/${selectedUserId}/summary`),
+      api<BillingPageResult<LedgerView>>(
+        `/admin/billing/users/${selectedUserId}/ledger?page=${ledgerPage}&pageSize=20`,
+      ),
+    ])
+      .then(([sum, led]) => {
+        setUserSummary(sum);
+        setUserLedger(led);
+      })
+      .catch((e) => setError(messageOf(e)));
+  }, [selectedUserId, ledgerPage]);
+
+  function openCreatePlan() {
+    setEditingPlan(null);
+    setPlanCode('');
+    setPlanName('');
+    setPlanPriceYuan('99.00');
+    setPlanCredits('1000.00');
+    setPlanEnabled(false);
+    setPlanError('');
+    setPlanModalOpen(true);
+  }
+
+  function openEditPlan(plan: PlanView) {
+    const current = plan.versions[0];
+    setEditingPlan(plan);
+    setPlanCode(plan.code);
+    setPlanName(plan.name);
+    setPlanPriceYuan(current ? yuan(current.priceMinor) : '99.00');
+    setPlanCredits(current?.periodCredits ?? '1000.00');
+    setPlanEnabled(plan.enabled);
+    setPlanError('');
+    setPlanModalOpen(true);
+  }
+
+  async function savePlan() {
+    setBusy(true);
+    setPlanError('');
+    try {
+      const creditsText = planCredits.trim();
+      if (!/^\d+(\.\d{1,2})?$/.test(creditsText)) {
+        throw new Error('请输入非负积分，最多两位小数');
+      }
+      const priceMinor = yuanToMinor(planPriceYuan);
+      if (editingPlan) {
+        const updated = await api<PlanView[]>(`/admin/billing/plans/${editingPlan.id}`, 'PATCH', {
+          name: planName.trim(),
+          enabled: planEnabled,
+          periodCredits: creditsText,
+          priceMinor,
+          expectedVersion: editingPlan.versions[0]?.version,
+        });
+        setPlans(updated);
+        toast.success(`已更新套餐「${planName.trim()}」`);
+      } else {
+        const created = await api<PlanView[]>('/admin/billing/plans', 'POST', {
+          code: planCode.trim(),
+          name: planName.trim(),
+          enabled: planEnabled,
+          periodCredits: creditsText,
+          priceMinor,
+        });
+        setPlans(created);
+        toast.success(`已创建套餐「${planName.trim()}」`);
+      }
+      setPlanModalOpen(false);
+    } catch (e) {
+      setPlanError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitOrderPayment() {
+    if (!paymentAction) return;
+    setBusy(true);
+    setActionError('');
+    try {
+      const endpoint = paymentAction.refund
+        ? `/admin/billing/orders/${paymentAction.order.id}/refund`
+        : `/admin/billing/orders/${paymentAction.order.id}/confirm`;
+      await api(endpoint, 'POST', {
+        amountMinor: paymentAction.order.amountMinor,
+        reason: actionReason.trim(),
+      });
+      toast.success(
+        paymentAction.refund
+          ? '已登记线下退款并撤销对应批次'
+          : '已确认收款，订阅和积分已按周期发放。',
+      );
+      setPaymentAction(null);
+      setActionReason('');
+      await loadOrders(orderPageNum, orderPageSize);
+    } catch (e) {
+      setActionError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <PageShell
+      title="套餐与积分"
+      description="配置 30 天月度订阅套餐版本、审核线下对公/人工订单并查询用户积分流水。"
+      actions={
+        <Space wrap size={8}>
+          <Button icon={<Icon name="wallet" size={14} />} onClick={onNavigatePayments}>
+            微信支付与对账
+          </Button>
+          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={openCreatePlan}>
+            新建套餐
+          </Button>
+        </Space>
+      }
+    >
+      {error && <Alert type="error" showIcon message={error} />}
+
+      <Tabs
+        className="module-tabs"
+        activeKey={activeTab}
+        onChange={(next) => onSubTabChange?.(next)}
+        items={[
+          {
+            key: 'plans',
+            label: '套餐配置',
+            children:
+              loading && plans.length === 0 ? (
+                <div className="module-loading">
+                  <Spin />
+                  <span>正在加载套餐版本…</span>
+                </div>
+              ) : (
+                <Space direction="vertical" size={16} className="module-stack">
+                  <p className="settings-note">
+                    积分按每期 30 天的套餐周期管理，未使用积分到期作废，不结转。
+                  </p>
+
+                  <div className="plan-grid">
+                    {plans.map((plan) => {
+                      const current = plan.versions[0];
+                      const credits = current?.periodCredits ?? '0.00';
+                      const [whole = '0', frac] = credits.split('.');
+                      return (
+                        <article key={plan.id} className="plan-card" aria-label={plan.name}>
+                          <div className="plan-card-header">
+                            <div className="plan-icon">
+                              <Icon name="credits" size={18} />
+                            </div>
+                            <div>
+                              <h2>{plan.name}</h2>
+                              <span className="plan-code">{plan.code}</span>
+                            </div>
+                            <StatusBadge tone={plan.enabled ? 'success' : 'neutral'}>
+                              {plan.enabled ? '上架' : '下架'}
+                            </StatusBadge>
+                          </div>
+
+                          <div className="plan-price">
+                            <strong>{current ? formatPriceYuan(current.priceMinor) : '¥0'}</strong>
+                            <span>/ 30 天</span>
+                          </div>
+
+                          <div className="plan-credit">
+                            <span>每期积分</span>
+                            <strong>
+                              {formatInteger(whole)}
+                              {frac ? `.${frac}` : ''}
+                            </strong>
+                          </div>
+
+                          <dl className="plan-detail">
+                            <dt>当前版本</dt>
+                            <dd>V{current?.version ?? 1}</dd>
+                            <dt>币种</dt>
+                            <dd>人民币（CNY）</dd>
+                          </dl>
+
+                          <div className="plan-footer">
+                            <span>版本历史不可覆盖</span>
+                            <Button size="small" onClick={() => openEditPlan(plan)}>
+                              编辑版本
+                            </Button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {plans.some((p) => p.versions.length > 0) && (
+                    <details className="policy-details">
+                      <summary>查看历史套餐快照（不可改写，仅作审计参照）</summary>
+                      <div className="history-list" style={{ marginTop: 12 }}>
+                        {plans.map((p) => (
+                          <details key={p.id}>
+                            <summary>
+                              {p.name}（{p.code}）· {p.versions.length} 个版本
+                            </summary>
+                            {p.versions.map((h) => (
+                              <p key={h.id}>
+                                V{h.version} · {formatPriceYuan(h.priceMinor)} / {h.periodCredits}{' '}
+                                积分 · {formatBeijingTime(h.createdAt)}
+                              </p>
+                            ))}
+                          </details>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+
+                  <Card
+                    size="small"
+                    title={<h3 style={{ margin: 0, fontSize: 15 }}>最近订阅</h3>}
+                    extra={
+                      <Button size="small" type="link" onClick={() => onSubTabChange?.('orders')}>
+                        查看全部订单
+                      </Button>
+                    }
+                  >
+                    {ordersPage.items.length === 0 ? (
+                      <p className="settings-note">暂无用户订阅订单记录。</p>
+                    ) : (
+                      <Table<OrderView>
+                        rowKey="id"
+                        size="small"
+                        pagination={false}
+                        dataSource={ordersPage.items.slice(0, 5)}
+                        columns={[
+                          {
+                            title: '订单号',
+                            key: 'orderNo',
+                            render: (_, o) => <CopyableId value={o.orderNo} />,
+                          },
+                          { title: '用户', dataIndex: 'username', key: 'username' },
+                          { title: '套餐', dataIndex: 'planName', key: 'planName' },
+                          {
+                            title: '金额',
+                            dataIndex: 'amountMinor',
+                            key: 'amountMinor',
+                            render: (m: string) => formatPriceYuan(m),
+                          },
+                          {
+                            title: '状态',
+                            dataIndex: 'status',
+                            key: 'status',
+                            render: (s: OrderView['status']) => (
+                              <StatusBadge
+                                tone={
+                                  s === 'PAID' ? 'success' : s === 'PENDING' ? 'warning' : 'neutral'
+                                }
+                              >
+                                {orderStatusLabel[s] ?? s}
+                              </StatusBadge>
+                            ),
+                          },
+                        ]}
+                      />
+                    )}
+                  </Card>
+                </Space>
+              ),
+          },
+          {
+            key: 'orders',
+            label: '订阅订单',
+            children: (
+              <div className="panel-surface list-panel">
+                <Table<OrderView>
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={ordersPage.items}
+                  pagination={{
+                    current: orderPageNum,
+                    pageSize: orderPageSize,
+                    total: ordersPage.total,
+                    pageSizeOptions: [...BILLING_PAGE_SIZES],
+                    showSizeChanger: true,
+                    showTotal: (t) => `共 ${t} 笔订单`,
+                    onChange: (p, ps) => {
+                      setOrderPageNum(p);
+                      setOrderPageSize(ps);
+                    },
+                  }}
+                  columns={[
+                    {
+                      title: '订单号',
+                      key: 'orderNo',
+                      render: (_, o) => <CopyableId value={o.orderNo} />,
+                    },
+                    { title: '用户', dataIndex: 'username', key: 'username' },
+                    {
+                      title: '套餐与金额',
+                      key: 'plan',
+                      render: (_, o) => (
+                        <div>
+                          <strong>{o.planName}</strong>
+                          <div className="settings-note">
+                            {formatPriceYuan(o.amountMinor)} · {o.periodCredits} 积分
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      title: '支付方式',
+                      dataIndex: 'paymentProvider',
+                      key: 'paymentProvider',
+                      width: 110,
+                      render: (v: string | null) => (v === 'WECHAT' ? '微信扫码' : '线下人工'),
+                    },
+                    {
+                      title: '状态',
+                      dataIndex: 'status',
+                      key: 'status',
+                      width: 110,
+                      render: (s: OrderView['status']) => (
+                        <StatusBadge
+                          tone={s === 'PAID' ? 'success' : s === 'PENDING' ? 'warning' : 'neutral'}
+                        >
+                          {orderStatusLabel[s] ?? s}
+                        </StatusBadge>
+                      ),
+                    },
+                    {
+                      title: '创建时间',
+                      dataIndex: 'createdAt',
+                      key: 'createdAt',
+                      width: 165,
+                      render: (v: string) => formatBeijingTime(v),
+                    },
+                    {
+                      title: '操作',
+                      key: 'actions',
+                      width: 160,
+                      render: (_, o) => (
+                        <Space size={8}>
+                          {o.status === 'PENDING' && o.paymentProvider !== 'WECHAT' && (
+                            <Button
+                              size="small"
+                              type="primary"
+                              disabled={busy}
+                              onClick={() => {
+                                setActionReason('');
+                                setActionError('');
+                                setPaymentAction({ order: o, refund: false });
+                              }}
+                            >
+                              确认线下收款
+                            </Button>
+                          )}
+                          {o.status === 'PAID' && (
+                            <Button
+                              size="small"
+                              danger
+                              disabled={busy}
+                              onClick={() => {
+                                setActionReason('');
+                                setActionError('');
+                                setPaymentAction({ order: o, refund: true });
+                              }}
+                            >
+                              登记线下退款
+                            </Button>
+                          )}
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+            ),
+          },
+          {
+            key: 'accounts',
+            label: '用户账务',
+            children: (
+              <Space direction="vertical" size={14} className="module-stack">
+                <div className="panel-surface">
+                  <Space wrap size={12} align="center">
+                    <span>选择用户：</span>
+                    <Select
+                      aria-label="选择账务查询用户"
+                      className="billing-user-picker"
+                      showSearch
+                      filterOption={false}
+                      placeholder="输入用户名搜索并选择…"
+                      value={selectedUserId}
+                      onSearch={setUserSearch}
+                      onChange={(id) => {
+                        setSelectedUserId(id);
+                        setLedgerPage(1);
+                      }}
+                      options={userOptions.map((u) => ({
+                        value: u.id,
+                        label: `${u.username}${u.email ? `（${u.email}）` : ''}`,
+                      }))}
+                    />
+                  </Space>
+                </div>
+
+                {userSummary && (
+                  <div className="user360-stats">
+                    <div className="user360-stat">
+                      <span>可用余额</span>
+                      <strong>{userSummary.available}</strong>
+                    </div>
+                    <div className="user360-stat">
+                      <span>在途冻结</span>
+                      <strong>{userSummary.held}</strong>
+                    </div>
+                    <div className="user360-stat">
+                      <span>当前套餐</span>
+                      <strong>{userSummary.subscription?.planName ?? '无有效订阅'}</strong>
+                    </div>
+                  </div>
+                )}
+
+                {userLedger && (
+                  <div className="panel-surface list-panel">
+                    <Table<LedgerView>
+                      rowKey="id"
+                      dataSource={userLedger.items}
+                      pagination={{
+                        current: ledgerPage,
+                        total: userLedger.total,
+                        pageSize: 20,
+                        onChange: setLedgerPage,
+                      }}
+                      columns={[
+                        {
+                          title: '流水类型',
+                          dataIndex: 'kind',
+                          key: 'kind',
+                          render: (k: string) => ledgerKindLabel[k] ?? k,
+                        },
+                        { title: '余额变动', dataIndex: 'deltaRemaining', key: 'deltaRemaining' },
+                        { title: '冻结变动', dataIndex: 'deltaHeld', key: 'deltaHeld' },
+                        { title: '摘要备注', dataIndex: 'reason', key: 'reason' },
+                        {
+                          title: '记账时间',
+                          dataIndex: 'createdAt',
+                          key: 'createdAt',
+                          render: (v: string) => formatBeijingTime(v),
+                        },
+                      ]}
+                    />
+                  </div>
+                )}
+              </Space>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        title={editingPlan ? `编辑套餐 · ${editingPlan.name}` : '新增套餐'}
+        open={planModalOpen}
+        onCancel={() => {
+          if (!busy) setPlanModalOpen(false);
+        }}
+        onOk={() => void savePlan()}
+        okText="保存套餐"
+        confirmLoading={busy}
+        destroyOnHidden
+      >
+        {planError && (
+          <Alert type="error" showIcon message={planError} style={{ marginBottom: 12 }} />
+        )}
+        <Form layout="vertical" component="div">
+          {!editingPlan && (
+            <Form.Item label="套餐标识" required>
+              <Input
+                aria-label="套餐标识"
+                placeholder="如 pro-monthly"
+                value={planCode}
+                disabled={busy}
+                onChange={(e) => setPlanCode(e.target.value)}
+              />
+            </Form.Item>
+          )}
+          <Form.Item label="套餐名称" required>
+            <Input
+              aria-label="套餐名称"
+              placeholder="如 专业月卡"
+              value={planName}
+              disabled={busy}
+              onChange={(e) => setPlanName(e.target.value)}
+            />
+          </Form.Item>
+          <div className="form-grid">
+            <Form.Item label="每期价格（人民币元）" required>
+              <Input
+                aria-label="每期价格（人民币元）"
+                value={planPriceYuan}
+                disabled={busy}
+                onChange={(e) => setPlanPriceYuan(e.target.value)}
+              />
+            </Form.Item>
+            <Form.Item label="每期积分" required>
+              <Input
+                aria-label="每期积分"
+                value={planCredits}
+                disabled={busy}
+                onChange={(e) => setPlanCredits(e.target.value)}
+              />
+            </Form.Item>
+          </div>
+          <Form.Item label="上架状态" htmlFor="billing-plan-enabled" style={{ marginBottom: 0 }}>
+            <Select
+              id="billing-plan-enabled"
+              value={planEnabled}
+              disabled={busy}
+              options={[
+                { value: true, label: '上架' },
+                { value: false, label: '下架' },
+              ]}
+              onChange={setPlanEnabled}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={paymentAction?.refund ? '登记线下退款' : '确认线下收款'}
+        open={Boolean(paymentAction)}
+        onCancel={() => {
+          if (!busy) setPaymentAction(null);
+        }}
+        onOk={() => void submitOrderPayment()}
+        okText={paymentAction?.refund ? '确认退款登记' : '确定'}
+        confirmLoading={busy}
+        destroyOnHidden
+      >
+        {paymentAction && (
+          <Form layout="vertical" component="div">
+            {actionError && (
+              <Alert type="error" showIcon message={actionError} style={{ marginBottom: 12 }} />
+            )}
+            <p className="dialog-description">
+              订单号 {paymentAction.order.orderNo} · 用户 {paymentAction.order.username} · 核对金额{' '}
+              {formatPriceYuan(paymentAction.order.amountMinor)}
+              {paymentAction.refund
+                ? '。注意：登记线下退款将作废对应周期未用积分（不会通过微信发起资金划转）。'
+                : '。'}
+            </p>
+            <Form.Item label="收款或退款备注" required style={{ marginBottom: 0 }}>
+              <Input.TextArea
+                aria-label="收款或退款备注"
+                rows={3}
+                maxLength={300}
+                placeholder="请填写线下对公流水号或退款凭证备注…"
+                value={actionReason}
+                disabled={busy}
+                onChange={(e) => setActionReason(e.target.value)}
+              />
+            </Form.Item>
+          </Form>
+        )}
+      </Modal>
+    </PageShell>
+  );
+}
+
+export default BillingPage;
