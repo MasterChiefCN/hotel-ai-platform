@@ -5,6 +5,9 @@ import { StorageManager } from '../../storage/src/manager';
 import {
   MATERIAL_GENERATION_RESERVE,
   MATERIAL_IMAGE_MAX_BYTES,
+  MATERIAL_NAME_MAX,
+  UNFILED_MATERIALS,
+  type MaterialFolderView,
   type MaterialPage,
   type MaterialPageSize,
   type MaterialSortField,
@@ -26,6 +29,28 @@ const active = {
   status: { in: ['PENDING', 'RUNNING', 'UNKNOWN'] as ('PENDING' | 'RUNNING' | 'UNKNOWN')[] },
 };
 const filesInclude = { files: true } as const;
+const defaultFolders = ['客房', '餐饮', 'OTA差评'];
+// Multer may read a multipart filename parameter's UTF-8 bytes as Latin-1.
+function multipartFilename(filename?: string) {
+  if (!filename) return filename;
+  const bytes = Buffer.from(filename, 'latin1');
+  if (bytes.toString('latin1') !== filename) return filename;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return filename;
+  }
+}
+
+function uploadName(name?: string) {
+  const filename = name
+    ?.split(/[\\/]/u)
+    .at(-1)
+    ?.replace(/\p{Cc}/gu, '')
+    .trim();
+  if (!filename || filename === 'blob') return `上传图片 ${new Date().toISOString().slice(0, 10)}`;
+  return Array.from(filename).slice(0, MATERIAL_NAME_MAX).join('');
+}
 const error = (message: string, status = 400): never => {
   throw new BillingError(status, message);
 };
@@ -176,7 +201,16 @@ export class Materials {
       sha256: digest(bytes),
     };
   }
-  async upload(userId: string, sessionId: string, bytes: Buffer) {
+  async upload(
+    userId: string,
+    sessionId: string,
+    bytes: Buffer,
+    {
+      name,
+      originalName,
+      folderId,
+    }: { name?: string; originalName?: string; folderId?: string } = {},
+  ) {
     const image = await prepareUpload(bytes);
     const location = await this.storage.forWrite();
     const id = randomUUID();
@@ -202,12 +236,14 @@ export class Materials {
     await this.db.$transaction(async (tx) => {
       await this.authorize(tx, userId, sessionId);
       await this.reserve(tx, userId, operation, original.sizeBytes + thumbnail.sizeBytes);
+      if (folderId) await this.requireFolder(tx, userId, folderId);
       await tx.material.create({
         data: {
           id,
           userId,
           source: 'UPLOAD',
-          name: `上传图片 ${new Date().toISOString().slice(0, 10)}`,
+          name: uploadName(name ?? multipartFilename(originalName)),
+          folderId,
           width: image.width,
           height: image.height,
           leaseUntil: new Date(Date.now() + 300000),
@@ -592,6 +628,7 @@ export class Materials {
     return {
       id: m.id,
       name: m.name,
+      folderId: m.folderId,
       source: m.source as MaterialView['source'],
       state: m.state,
       width: m.width,
@@ -678,18 +715,29 @@ export class Materials {
     order: 'asc' | 'desc' = 'desc',
     sort: MaterialSortField = 'createdAt',
     pageSize: MaterialPageSize = 20,
+    folder?: string,
   ): Promise<MaterialPage> {
+    const folderId = folder === UNFILED_MATERIALS ? null : folder;
+    const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
     const where: Prisma.MaterialWhereInput = {
       userId,
       state: { in: ['READY', 'DELETING', 'MISSING'] },
       ...(source ? { source } : {}),
-      ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
+      ...(folderId !== undefined ? { folderId } : {}),
+      ...(search ? { name: { contains: escapedSearch, mode: 'insensitive' } } : {}),
     };
     if (sort === 'size') {
-      const escapedSearch = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : '';
       const direction = order === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
       const sourceFilter = source ? Prisma.sql`AND m.source = ${source}` : Prisma.empty;
-      const searchFilter = search ? Prisma.sql`AND m.name ILIKE ${escapedSearch}` : Prisma.empty;
+      const folderFilter =
+        folderId === null
+          ? Prisma.sql`AND m."folderId" IS NULL`
+          : folderId
+            ? Prisma.sql`AND m."folderId" = ${folderId}::uuid`
+            : Prisma.empty;
+      const searchFilter = search
+        ? Prisma.sql`AND m.name ILIKE ${`%${escapedSearch}%`}`
+        : Prisma.empty;
       const offset = (page - 1) * pageSize;
       const [idRows, total] = await Promise.all([
         this.db.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -700,6 +748,7 @@ export class Materials {
           WHERE m."userId" = ${userId}::uuid
             AND m.state IN ('READY', 'DELETING', 'MISSING')
             ${sourceFilter}
+            ${folderFilter}
             ${searchFilter}
           ORDER BY COALESCE(f."sizeBytes", 0) ${direction}, m."createdAt" DESC, m.id DESC
           LIMIT ${pageSize} OFFSET ${offset}
@@ -709,7 +758,7 @@ export class Materials {
       const ids = idRows.map((row) => row.id);
       if (!ids.length) return { items: [], total, page, pageSize };
       const rows = await this.db.material.findMany({
-        where: { userId, id: { in: ids } },
+        where: { ...where, id: { in: ids } },
         include: filesInclude,
       });
       const byId = new Map(rows.map((row) => [row.id, row]));
@@ -727,6 +776,74 @@ export class Materials {
       this.db.material.count({ where }),
     ]);
     return { items: await Promise.all(items.map((m) => this.view(m))), total, page, pageSize };
+  }
+  private async initializeFolders(tx: Tx, userId: string, initialized: boolean) {
+    if (initialized) return;
+    await tx.materialFolder.createMany({
+      data: defaultFolders.map((name, position) => ({ userId, name, position })),
+      skipDuplicates: true,
+    });
+    await tx.storageAccount.update({ where: { userId }, data: { defaultFoldersCreated: true } });
+  }
+  async listFolders(userId: string): Promise<MaterialFolderView[]> {
+    const account = await this.db.storageAccount.findUnique({
+      where: { userId },
+      select: { defaultFoldersCreated: true },
+    });
+    if (!account?.defaultFoldersCreated) {
+      await this.db.$transaction(async (tx) => {
+        const locked = await this.lock(tx, userId);
+        await this.initializeFolders(tx, userId, locked.defaultFoldersCreated);
+      });
+    }
+    return this.db.materialFolder.findMany({
+      where: { userId },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, name: true },
+    });
+  }
+  private async requireFolder(tx: Tx, userId: string, id: string) {
+    const folder = await tx.materialFolder.findUnique({ where: { id_userId: { id, userId } } });
+    if (!folder) error('文件夹不存在', 404);
+  }
+  async createFolder(userId: string, sessionId: string, name: string): Promise<MaterialFolderView> {
+    return this.db.$transaction(async (tx) => {
+      await this.authorize(tx, userId, sessionId);
+      const account = await this.lock(tx, userId);
+      await this.initializeFolders(tx, userId, account.defaultFoldersCreated);
+      const duplicate = await tx.materialFolder.findFirst({
+        where: { userId, name: { equals: name, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (duplicate) error('已存在同名文件夹', 409);
+      return tx.materialFolder.create({
+        data: { userId, name },
+        select: { id: true, name: true },
+      });
+    });
+  }
+  async deleteFolder(userId: string, sessionId: string, id: string) {
+    await this.db.$transaction(async (tx) => {
+      await this.authorize(tx, userId, sessionId);
+      await this.lock(tx, userId);
+      await this.requireFolder(tx, userId, id);
+      await tx.material.updateMany({ where: { userId, folderId: id }, data: { folderId: null } });
+      await tx.materialFolder.delete({ where: { id_userId: { id, userId } } });
+    });
+    return { id };
+  }
+  async moveToFolder(userId: string, sessionId: string, ids: string[], folderId: string | null) {
+    await this.db.$transaction(async (tx) => {
+      await this.authorize(tx, userId, sessionId);
+      await this.lock(tx, userId);
+      if (folderId) await this.requireFolder(tx, userId, folderId);
+      const { count } = await tx.material.updateMany({
+        where: { userId, id: { in: ids }, state: 'READY' },
+        data: { folderId },
+      });
+      if (count !== ids.length) error('有素材不存在或不可移动', 404);
+    });
+    return { ids, folderId };
   }
   async summary(userId: string): Promise<MaterialSummary> {
     // 统计只读已提交数据，不争用上传、清理或配额配置的写锁。

@@ -22,6 +22,7 @@ export function asReference(m: MaterialView): ReferenceView {
 export async function uploadMaterial(
   file: File,
   progress: (percent: number) => void,
+  options: { useDateName?: boolean; folderId?: string } = {},
 ): Promise<MaterialView> {
   if (!file.size || file.size > REFERENCE_MAX_BYTES) throw new ApiError('图片不能超过 10 MiB', 400);
   const csrf = await getCsrfToken();
@@ -48,7 +49,11 @@ export async function uploadMaterial(
       }
     };
     const form = new FormData();
-    form.append('file', file);
+    const filename = options.useDateName ? 'blob' : file.name || 'blob';
+    // Browsers escape quotes and line breaks in multipart filename parameters.
+    if (/["\r\n]/u.test(filename)) form.append('name', filename);
+    if (options.folderId) form.append('folderId', options.folderId);
+    form.append('file', file, filename);
     xhr.send(form);
   });
 }

@@ -1,7 +1,8 @@
 'use client';
-import type {
-  MaterialSortField,
-  MaterialSummary,
+import {
+  MATERIAL_NAME_MAX,
+  type MaterialSortField,
+  type MaterialSummary,
 } from '../../../../../packages/contracts/src/materials';
 import { Icon } from '../../ui';
 
@@ -106,6 +107,7 @@ export default function MaterialToolbar({
               type="search"
               aria-label="搜索素材名称"
               placeholder="搜索素材名称"
+              maxLength={MATERIAL_NAME_MAX}
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
             />

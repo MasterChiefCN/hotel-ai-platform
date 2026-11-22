@@ -11,6 +11,7 @@ export function BatchDock({
   busy,
   onSelectAllVisible,
   onClear,
+  onMoveSelected,
   onDeleteSelected,
   onClose,
 }: {
@@ -20,6 +21,7 @@ export function BatchDock({
   busy: boolean;
   onSelectAllVisible(): void;
   onClear(): void;
+  onMoveSelected?(): void;
   onDeleteSelected(): void;
   onClose(): void;
 }) {
@@ -62,6 +64,16 @@ export function BatchDock({
         <Link className="mat-dock-btn" href={referenceHref}>
           用作参考图
         </Link>
+      )}
+      {onMoveSelected && (
+        <button
+          type="button"
+          className="mat-dock-link"
+          disabled={busy || !readyIds.length || readyIds.length !== selectedItems.length}
+          onClick={onMoveSelected}
+        >
+          移动到文件夹
+        </button>
       )}
       <button
         type="button"
