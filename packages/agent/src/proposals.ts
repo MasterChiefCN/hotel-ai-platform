@@ -10,7 +10,7 @@ import { lockAccount } from '../../billing/src/credits';
 import { proposalSchema, submitSchema, type ImageAction } from './config';
 import { declinesImage } from './image-intent';
 import { omitsHotelLogo } from './image-references';
-import { requireAgentMemory } from './memory';
+import { agentMemoryContext, requireAgentMemory } from './memory';
 import { fail, parse, type AgentPlatform } from './service';
 import { automaticSkillSelectionVersion } from './skills';
 
@@ -38,7 +38,7 @@ export class AgentProposals {
     const value = proposalSchema.parse(raw),
       input = submitSchema.parse(this.p.open(run.id, run.encryptedInput));
     if (declinesImage(input.message)) fail('用户本轮不需要图片，不提出图片建议');
-    const memory = await this.p.memory(run.userId);
+    const memory = agentMemoryContext(await this.p.memory(run.userId));
     const template =
       value.action.tool === 'generate_image'
         ? visualFreeTemplate((await this.p.visual.catalog()).templates)

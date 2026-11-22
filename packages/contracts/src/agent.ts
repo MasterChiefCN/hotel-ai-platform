@@ -44,6 +44,10 @@ export interface AgentMemoryView extends AgentMemoryDetails {
   revision: number;
   profileRevision: number;
   onboardingDismissed: boolean;
+  onboardingSkipped?: boolean;
+}
+export function canUseAgentMemory(memory: AgentMemoryView | undefined) {
+  return memory?.readiness === 'READY' || memory?.onboardingSkipped === true;
 }
 export const agentStates: Record<string, string> = {
   FOLLOWUP: '补充要求已排队',

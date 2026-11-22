@@ -926,6 +926,8 @@ model AgentSettings {
   revision         Int     @default(1)
   currentVersionId String? @db.Uuid
   draft            Json
+  starterCards     Json?
+  starterRevision  Int     @default(0)
 }
 
 model AgentConfigVersion {

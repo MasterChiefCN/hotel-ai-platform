@@ -8,12 +8,13 @@ import { VisualFactory } from '../../visual-factory/src/service';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
-import type {
-  AgentActionPolicyView,
-  AgentExecutionView,
-  AgentMemoryView,
-  AgentTaskFeedbackView,
-  AgentTaskView,
+import {
+  canUseAgentMemory,
+  type AgentActionPolicyView,
+  type AgentExecutionView,
+  type AgentMemoryView,
+  type AgentTaskFeedbackView,
+  type AgentTaskView,
 } from '../../contracts/src/agent';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
 import { AgentSearch } from './search';
@@ -36,6 +37,12 @@ import { Ota } from '../../ota/src/service';
 import { AgentBusinessTools } from './business-tools';
 import { summarizeStep } from './step-summary';
 import { creditsString } from '../../contracts/src/credits';
+import type { AgentStarterSettings } from '../../contracts/src/agent-starters';
+import {
+  agentStarterCardsSchema,
+  agentStarterSettingsSchema,
+  defaultAgentStarters,
+} from './starters';
 
 type Tx = Prisma.TransactionClient;
 export const activeStates = ['QUEUED', 'RUNNING', 'WAITING_TOOL'];
@@ -223,26 +230,64 @@ export class AgentPlatform {
       : [];
     const creativePreferences = profile?.creativePreferences ?? emptyCreativePreferences();
     const missingFields = missingMemoryFields(profile?.hotelProfile ?? null, creativePreferences);
+    const ready = profile?.confirmed === true && missingFields.length === 0;
+    const onboardingSkipped = profile?.onboardingSkipped === true;
     return {
       facts,
       logoMaterialId: m?.logoMaterialId ?? null,
       profileRevision: m?.profileRevision ?? 0,
       preferences,
       revision: m?.revision ?? 0,
-      onboardingDismissed: !!profile?.confirmed && !missingFields.length,
+      onboardingDismissed: ready || onboardingSkipped,
+      onboardingSkipped,
       schemaVersion: profile?.schemaVersion ?? null,
       hotelProfile: profile?.hotelProfile ?? null,
       creativePreferences,
-      readiness: profile
-        ? profile.confirmed && !missingFields.length
-          ? 'READY'
-          : 'DRAFT'
-        : 'NEEDS_SETUP',
+      readiness: ready ? 'READY' : profile?.hotelProfile ? 'DRAFT' : 'NEEDS_SETUP',
       missingFields,
       legacyFacts: profile?.legacyFacts ?? facts,
       legacyPreferences: profile?.legacyPreferences ?? preferences,
       updatedAt: m?.updatedAt.toISOString() ?? null,
     };
+  }
+  async skipMemoryOnboarding(userId: string, sessionId: string, body: unknown) {
+    const { revision } = parse(z.object({ revision: z.number().int().min(0) }).strict(), body);
+    return this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId);
+      await lockAccount(tx, userId);
+      const memory = await this.memory(userId, tx);
+      if (canUseAgentMemory(memory)) return memory;
+      if (revision !== memory.revision) fail('资料已更新，请重新读取后修改', 409);
+
+      const encryptedProfile = this.seal('profile:' + userId, {
+        schemaVersion: 2,
+        hotelProfile: memory.hotelProfile,
+        creativePreferences: memory.creativePreferences,
+        confirmed: false,
+        onboardingSkipped: true,
+        legacyFacts: memory.legacyFacts,
+        legacyPreferences: memory.legacyPreferences,
+      } satisfies z.infer<typeof storedProfileSchema>);
+      await tx.agentMemory.upsert({
+        where: { userId },
+        create: {
+          userId,
+          encryptedProfile,
+          encryptedPreferences: this.seal('memory:' + userId, []),
+        },
+        update: { encryptedProfile, revision: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'agent.onboarding.skipped',
+          targetType: 'User',
+          targetId: userId,
+          detail: {},
+        },
+      });
+      return this.memory(userId, tx);
+    });
   }
   async saveMemory(userId: string, sessionId: string, body: unknown, sourceRunId?: string) {
     const q = parse(memorySchema, body);
@@ -278,12 +323,13 @@ export class AgentPlatform {
           schemaVersion: 2,
           ...validated.data,
           confirmed: mode === 'complete',
+          onboardingSkipped: m.onboardingSkipped || undefined,
           legacyFacts: sourceRunId ? (q.legacyFacts ?? m.legacyFacts) : m.legacyFacts,
           legacyPreferences: sourceRunId
             ? (q.legacyPreferences ?? m.legacyPreferences)
             : m.legacyPreferences,
         };
-        facts = hotelProfileFacts(profile.hotelProfile);
+        facts = hotelProfileFacts(validated.data.hotelProfile);
         preferences = creativePreferencesList(profile.creativePreferences);
       }
       checkChars(
@@ -302,6 +348,16 @@ export class AgentPlatform {
             q.creativePreferences ?? emptyCreativePreferences(),
           ),
         );
+      if (!profile && m.onboardingSkipped)
+        profile = {
+          schemaVersion: 2,
+          hotelProfile: null,
+          creativePreferences: emptyCreativePreferences(),
+          confirmed: false,
+          onboardingSkipped: true,
+          legacyFacts: facts,
+          legacyPreferences: preferences,
+        };
       if (logoMaterialId && logoMaterialId !== m.logoMaterialId) {
         // Serialize selection with deletion; a saved Logo is a reference, not a new file.
         await this.engine.materials.lock(tx, userId);
@@ -386,6 +442,57 @@ export class AgentPlatform {
   }
   async settings() {
     return this.db.agentSettings.findUnique({ where: { id: 'default' } });
+  }
+  async starterSettings(): Promise<AgentStarterSettings> {
+    const settings = await this.db.agentSettings.findUnique({
+      where: { id: 'default' },
+      select: { starterCards: true, starterRevision: true },
+    });
+    return {
+      revision: settings?.starterRevision ?? 0,
+      cards:
+        settings?.starterCards == null
+          ? defaultAgentStarters
+          : agentStarterCardsSchema.parse(settings.starterCards),
+    };
+  }
+  async saveStarterSettings(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+  ): Promise<AgentStarterSettings> {
+    const { revision, cards } = parse(agentStarterSettingsSchema, body);
+    return this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      await lockAccount(tx, userId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(715022)`;
+      const settings = await tx.agentSettings.findUnique({
+        where: { id: 'default' },
+        select: { starterRevision: true },
+      });
+      if ((settings?.starterRevision ?? 0) !== revision) fail('快捷卡片已更新，请刷新列表', 409);
+      const starterRevision = revision + 1;
+      await tx.agentSettings.upsert({
+        where: { id: 'default' },
+        create: {
+          id: 'default',
+          draft: { ...defaultConfig },
+          starterCards: cards,
+          starterRevision,
+        },
+        update: { starterCards: cards, starterRevision },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'agent.starters.saved',
+          targetType: 'AgentSettings',
+          targetId: 'default',
+          detail: { revision: starterRevision, count: cards.length },
+        },
+      });
+      return { revision: starterRevision, cards };
+    });
   }
   runConfig(run: { modelSnapshot: unknown }, value: unknown) {
     const config = configSchema.parse(value);

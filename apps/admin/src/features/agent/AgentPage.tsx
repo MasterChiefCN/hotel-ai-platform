@@ -22,6 +22,7 @@ import { AgentFeedbackTab } from './AgentFeedbackTab';
 import { AgentRunsTab } from './AgentRunsTab';
 import { AgentSearchTab } from './AgentSearchTab';
 import { AgentSkillsTab } from './AgentSkillsTab';
+import { AgentStartersTab } from './AgentStartersTab';
 
 interface AdminAgentSettingsResponse {
   revision: number;
@@ -47,7 +48,7 @@ const TOOL_LABELS: Record<(typeof agentTools)[number], string> = {
   render_ota: '免费生成 OTA 长图',
 };
 
-export type AgentSubTab = 'settings' | 'search' | 'skills' | 'runs' | 'feedback';
+export type AgentSubTab = 'settings' | 'starters' | 'search' | 'skills' | 'runs' | 'feedback';
 
 export function AgentPage({
   subTab,
@@ -57,7 +58,11 @@ export function AgentPage({
   onSubTabChange?: (sub: string) => void;
 }) {
   const activeTab: AgentSubTab =
-    subTab === 'search' || subTab === 'skills' || subTab === 'runs' || subTab === 'feedback'
+    subTab === 'starters' ||
+    subTab === 'search' ||
+    subTab === 'skills' ||
+    subTab === 'runs' ||
+    subTab === 'feedback'
       ? subTab
       : 'settings';
 
@@ -111,7 +116,7 @@ export function AgentPage({
   return (
     <PageShell
       title="智能助手"
-      description="配置 Pi Agent Core 运行参数、联网搜索、Markdown 技能库、运行批次与用户效果反馈。"
+      description="管理助手设置、快捷卡片、联网搜索、Markdown 技能库、运行批次与用户效果反馈。"
     >
       <Tabs
         className="module-tabs"
@@ -283,6 +288,11 @@ export function AgentPage({
                   )}
                 </Space>
               ),
+          },
+          {
+            key: 'starters',
+            label: '快捷卡片',
+            children: <AgentStartersTab />,
           },
           {
             key: 'search',

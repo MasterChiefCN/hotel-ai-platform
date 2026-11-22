@@ -11,21 +11,31 @@ import { defaultConfig } from '../../packages/agent/src/config';
 // Isolated browser fixture: real API, database, Pi, HTTP upstream and generation queue.
 async function main() {
   const upstream = await testUpstream();
+  const webOrigin = process.env.AGENT_TEST_WEB_ORIGIN ?? 'http://127.0.0.1:3000';
+  const withoutProfile = process.argv.includes('--without-profile');
   const fixture = await testApplication({
-    webOrigin: 'http://127.0.0.1:3000',
+    webOrigin,
     adminOrigin: 'http://127.0.0.1:3001',
     transport: upstream.transport,
   });
   const client = request.agent(fixture.app.getHttpServer());
-  async function write(path: string, body: object, method = 'post') {
-    const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
-    return (method === 'patch' ? client.patch('/api/v1' + path) : client.post('/api/v1' + path))
-      .set('Origin', 'http://127.0.0.1:3000')
+  async function write(path: string, body: object, method = 'post', session = client) {
+    const csrf = (await session.get('/api/v1/auth/csrf')).body.csrfToken;
+    return (method === 'patch' ? session.patch('/api/v1' + path) : session.post('/api/v1' + path))
+      .set('Origin', webOrigin)
       .set('x-csrf-token', csrf)
       .send(body)
       .expect(method === 'patch' ? 200 : 201);
   }
   await write('/auth/setup', { username: 'proposal_browser', password: fixturePassword });
+  const customer = withoutProfile ? request.agent(fixture.app.getHttpServer()) : client;
+  if (withoutProfile)
+    await write(
+      '/auth/register',
+      { username: 'onboarding_browser', password: fixturePassword },
+      'post',
+      customer,
+    );
   const plan = (
     await write('/admin/billing/plans', {
       code: 'proposals',
@@ -36,11 +46,16 @@ async function main() {
     })
   ).body[0];
   const order = (
-    await write('/billing/orders', {
-      planVersionId: plan.versions[0].id,
-      idempotencyKey: randomUUID(),
-      acceptBillingRules: true,
-    })
+    await write(
+      '/billing/orders',
+      {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: randomUUID(),
+        acceptBillingRules: true,
+      },
+      'post',
+      customer,
+    )
   ).body;
   await write('/admin/billing/orders/' + order.id + '/confirm', {
     amountMinor: '100',
@@ -109,8 +124,12 @@ async function main() {
       imageModelId: models['image-generation'],
     },
   });
-  const memory = (await client.get('/api/v1/agent/memory')).body;
-  await write('/agent/memory', readyMemory(memory), 'patch');
+  if (withoutProfile) {
+    upstream.state.agentResponses = [{ content: '欢迎入住，祝您旅途愉快。' }];
+  } else {
+    const memory = (await client.get('/api/v1/agent/memory')).body;
+    await write('/agent/memory', readyMemory(memory), 'patch');
+  }
   await fixture.app.listen(0, '127.0.0.1');
   const address = fixture.app.getHttpServer().address() as { port: number };
   const agent = fixture.app.get(AgentService);

@@ -2,7 +2,10 @@
 import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
-import type { AgentMemoryView } from '../../../../../packages/contracts/src/agent';
+import {
+  canUseAgentMemory,
+  type AgentMemoryView,
+} from '../../../../../packages/contracts/src/agent';
 import {
   audienceOptions,
   toneOptions,
@@ -152,7 +155,7 @@ export default function MemoryEditor({
 }: {
   value: AgentMemoryView;
   onClose(): void;
-  onSaved(v: AgentMemoryView): void;
+  onSaved(v: AgentMemoryView, intent?: 'skip' | 'clear'): void;
   onExit(): void;
   onReadOnly(): void;
   onReload(v: AgentMemoryView): void;
@@ -162,6 +165,7 @@ export default function MemoryEditor({
   // Keep the revision the user began editing; background reads must not replace their draft.
   const value = useRef(incoming).current;
   const required = value.readiness !== 'READY';
+  const firstSetup = required && !canUseAgentMemory(value);
   const [profile, setProfile] = useState<HotelProfile>(value.hotelProfile ?? emptyHotelProfile());
   const [preferences, setPreferences] = useState<CreativePreferences>(value.creativePreferences);
   const [sellingPoints, setSellingPoints] = useState(profile.sellingPoints.join('\n'));
@@ -273,9 +277,11 @@ export default function MemoryEditor({
     setError('');
     return true;
   }
-  async function save(mode: 'draft' | 'complete' | 'clear', exit = false) {
+  async function save(mode: 'draft' | 'complete' | 'clear' | 'skip', exit = false) {
     if (lock.current || blocked || conflict) return;
-    if (mode !== 'clear' && !check(mode === 'complete')) return;
+    const skipping = mode === 'skip';
+    const intent = mode === 'skip' || mode === 'clear' ? mode : undefined;
+    if (!skipping && mode !== 'clear' && !check(mode === 'complete')) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -292,23 +298,25 @@ export default function MemoryEditor({
         logoMaterialId: logoId,
         saveMode: mode,
       };
-      const next = await api<AgentMemoryView>(
-        '/agent/memory',
-        'PATCH',
-        mode === 'clear'
-          ? {
-              revision: value.revision,
-              profileRevision: value.profileRevision,
-              facts: '',
-              preferences: [],
-              onboardingDismissed: false,
-              logoMaterialId: null,
-              saveMode: 'clear',
-            }
-          : payload,
-      );
+      const next = skipping
+        ? await api<AgentMemoryView>('/agent/memory/skip', 'POST', { revision: value.revision })
+        : await api<AgentMemoryView>(
+            '/agent/memory',
+            'PATCH',
+            mode === 'clear'
+              ? {
+                  revision: value.revision,
+                  profileRevision: value.profileRevision,
+                  facts: '',
+                  preferences: [],
+                  onboardingDismissed: false,
+                  logoMaterialId: null,
+                  saveMode: 'clear',
+                }
+              : payload,
+          );
       setDirty(false);
-      onSaved(next);
+      onSaved(next, intent);
       if (exit) onExit();
     } catch (e) {
       setError(messageOf(e));
@@ -321,8 +329,9 @@ export default function MemoryEditor({
             hotelProfile: p,
             creativePreferences: c,
           });
-          const matches =
-            mode === 'clear'
+          const matches = skipping
+            ? canUseAgentMemory(latest)
+            : mode === 'clear'
               ? latest.readiness === 'NEEDS_SETUP' &&
                 !latest.facts &&
                 !latest.preferences.length &&
@@ -337,9 +346,9 @@ export default function MemoryEditor({
                   JSON.stringify(normalized.data.creativePreferences) &&
                 latest.logoMaterialId === logoId &&
                 latest.readiness === (mode === 'complete' ? 'READY' : 'DRAFT');
-          if (latest.revision > value.revision && matches) {
+          if ((skipping || latest.revision > value.revision) && matches) {
             setDirty(false);
-            onSaved(latest);
+            onSaved(latest, intent);
             if (exit) onExit();
           } else if (e instanceof ApiError && e.status === 409) setConflict(latest);
         } catch {
@@ -360,7 +369,7 @@ export default function MemoryEditor({
       );
       return;
     }
-    if (required) onExit();
+    if (firstSetup) onExit();
     else onClose();
   }
   function field(
@@ -764,7 +773,7 @@ export default function MemoryEditor({
           <button
             type="button"
             className="icon-button memory-exit"
-            aria-label="退出智能助手"
+            aria-label={firstSetup ? '退出智能助手' : '关闭资料设置'}
             disabled={blocked}
             onClick={requestClose}
           >
@@ -786,7 +795,9 @@ export default function MemoryEditor({
         </div>
         <p>
           {required
-            ? '完成三步基础设置后即可使用。带 * 项为必填。'
+            ? firstSetup
+              ? '你可以先跳过，之后再补资料。保存资料时，带 * 的项目必填。'
+              : '保存资料时，带 * 的项目必填。'
             : '维护真实信息，让每次创作更贴合你的品牌。资料仅在智能助手中使用。'}
         </p>
         {!required && value.updatedAt && (
@@ -854,16 +865,16 @@ export default function MemoryEditor({
                   继续编辑
                 </button>
                 {required && (
-                  <button type="button" onClick={() => void save('draft', true)}>
-                    保存草稿并退出
+                  <button type="button" onClick={() => void save('draft', firstSetup)}>
+                    {firstSetup ? '保存草稿并退出' : '保存草稿'}
                   </button>
                 )}
                 <button
                   type="button"
                   className="text-button danger"
-                  onClick={() => (required ? onExit() : onClose())}
+                  onClick={() => (firstSetup ? onExit() : onClose())}
                 >
-                  放弃本次修改并{required ? '退出' : '关闭'}
+                  放弃本次修改并{firstSetup ? '退出' : '关闭'}
                 </button>
               </div>
             </div>
@@ -912,7 +923,11 @@ export default function MemoryEditor({
               </button>
               {clearing && (
                 <div className="memory-inline-notice">
-                  <p>清空后将暂停 Agent 使用，需要重新填写。历史成果和素材保留。</p>
+                  <p>
+                    {value.onboardingSkipped
+                      ? '清空后仍可使用智能助手。历史成果和素材保留。'
+                      : '清空后会重新打开基础设置，可补填或跳过。历史成果和素材保留。'}
+                  </p>
                   <div className="agent-actions">
                     <button
                       type="button"
@@ -920,7 +935,7 @@ export default function MemoryEditor({
                       disabled={blocked}
                       onClick={() => void save('clear')}
                     >
-                      清空资料并暂停 Agent
+                      {value.onboardingSkipped ? '清空资料' : '清空资料并暂停 Agent'}
                     </button>
                     <button type="button" onClick={() => setClearing(false)}>
                       取消
@@ -946,18 +961,20 @@ export default function MemoryEditor({
                   type="button"
                   className="text-button"
                   disabled={blocked}
-                  onClick={() => void save('draft', true)}
+                  onClick={() => void save('draft', firstSetup)}
                 >
-                  保存草稿并退出
+                  {firstSetup ? '保存草稿并退出' : '保存草稿'}
                 </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={blocked || dirty}
-                  onClick={onReadOnly}
-                >
-                  只读查看历史
-                </button>
+                {firstSetup && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={blocked || dirty}
+                    onClick={onReadOnly}
+                  >
+                    只读查看历史
+                  </button>
+                )}
               </>
             ) : (
               <small
@@ -989,6 +1006,15 @@ export default function MemoryEditor({
             ) : (
               <button type="button" disabled={blocked} onClick={requestClose}>
                 取消
+              </button>
+            )}
+            {firstSetup && (
+              <button
+                type="button"
+                disabled={blocked || !!conflict}
+                onClick={() => void save('skip')}
+              >
+                跳过
               </button>
             )}
             <button className="primary" disabled={blocked || !!conflict}>
