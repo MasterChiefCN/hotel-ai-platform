@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import {
   BILLING_PAGE_SIZES,
-  ledgerKindLabel,
+  ledgerEntryLabel,
   orderStatusLabel,
   yuan,
   type LedgerView,
@@ -212,7 +212,7 @@ export default function BillingRecords({
                           <td>
                             <span className={`ledger-kind ${ledgerKindTone(entry.kind)}`}>
                               <i className="bl-dot" aria-hidden="true" />
-                              {ledgerKindLabel[entry.kind] ?? entry.kind}
+                              {ledgerEntryLabel(entry)}
                             </span>
                           </td>
                           <td className="ledger-reason-cell">
@@ -231,6 +231,14 @@ export default function BillingRecords({
                               </button>
                             ) : (
                               <span className="ledger-reason">{summaryText}</span>
+                            )}
+                            {entry.checkInExpiresAt && (
+                              <small className="bl-check-in-expiry">
+                                <time dateTime={entry.checkInExpiresAt}>
+                                  {compactDate(entry.checkInExpiresAt)}
+                                </time>{' '}
+                                到期
+                              </small>
                             )}
                           </td>
                           <td className={amountClass}>

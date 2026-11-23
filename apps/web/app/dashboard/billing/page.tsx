@@ -16,6 +16,7 @@ import { compactDate, cycleProgress, LEDGER_FILTER_OPTIONS, type LedgerFilterKey
 import BillingOverview from './overview';
 import PlanDrawer from './plan-drawer';
 import BillingRecords from './records';
+import DailyCheckInCard from './daily-check-in-card';
 import './styles.css';
 
 export default function Billing() {
@@ -331,6 +332,16 @@ export default function Billing() {
           pending={pending}
           onRenew={(planId) => openSubscription(planId)}
           onOpenPlans={() => setPlanDrawerOpen(true)}
+        />
+      )}
+
+      {subscription && (
+        <DailyCheckInCard
+          revision={revision}
+          onClaim={async () => {
+            changeLedgerFilter('ALL');
+            await refresh();
+          }}
         />
       )}
 

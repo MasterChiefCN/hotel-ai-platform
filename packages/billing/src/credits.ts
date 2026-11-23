@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
 import { MAX_CREDIT_UNITS } from '../../contracts/src/credits';
+import { DAILY_CHECK_IN_SOURCE } from '../../contracts/src/billing';
 type Tx = Prisma.TransactionClient;
 
 // 所有账务变动先锁个人账户，顺序统一为账户 -> 批次 -> 冻结，避免跨批次死锁。
@@ -11,8 +12,8 @@ export async function lockAccount(tx: Tx, userId: string) {
   if (!accounts.length) throw new BillingError(404, '积分账户不存在');
   return accounts[0]!.creditEpoch;
 }
-export async function requireActiveSubscription(tx: Tx, userId: string, now = new Date()) {
-  const period = await tx.subscriptionPeriod.findFirst({
+export function findActiveSubscriptionPeriod(tx: Tx, userId: string, now: Date) {
+  return tx.subscriptionPeriod.findFirst({
     where: {
       userId,
       voidedAt: null,
@@ -22,6 +23,9 @@ export async function requireActiveSubscription(tx: Tx, userId: string, now = ne
       subscription: { status: 'ACTIVE' },
     },
   });
+}
+export async function requireActiveSubscription(tx: Tx, userId: string, now = new Date()) {
+  const period = await findActiveSubscriptionPeriod(tx, userId, now);
   if (!period) throw new BillingError(402, '请先开通订阅套餐');
   return period;
 }
@@ -69,7 +73,10 @@ export async function expireCredits(tx: Tx, userId: string, now: Date) {
         deltaHeld: 0n,
         // 账户锁和余额归零保证补跑幂等；不同失败补偿可能恢复相同数额，不能复用数额作为流水标识。
         operationKey: `expire:${grant.id}:${randomUUID()}`,
-        reason: '积分有效期结束，未使用积分作废',
+        reason:
+          grant.source === DAILY_CHECK_IN_SOURCE
+            ? '签到积分到期作废'
+            : '积分有效期结束，未使用积分作废',
       },
     });
   }

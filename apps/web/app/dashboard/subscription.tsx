@@ -15,7 +15,7 @@ import Modal from '../modal';
 import { PlanBenefits } from '../plan-benefits';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
-import { availableGrantCredits } from './overview/helpers';
+import { availableGrantCredits, creditBatchRows } from './overview/helpers';
 
 export default function Subscription({
   planId,
@@ -67,8 +67,9 @@ export default function Subscription({
   const upgrading = Boolean(
     subscription && subscription.planId !== planId && version && isUpgrade(subscription, version),
   );
-  const retainedPreview =
-    summary?.grants.filter((grant) => availableGrantCredits(grant) > 0n) ?? [];
+  const retainedPreview = creditBatchRows(
+    summary?.grants.filter((grant) => availableGrantCredits(grant) > 0n) ?? [],
+  );
   const blocked = pending
     ? '你已有待确认收款的申请，请先处理现有订单。'
     : subscription && subscription.planId !== planId && !upgrading
@@ -164,9 +165,8 @@ export default function Subscription({
                 <p>预计保留的积分以确认到账时的余额为准。</p>
                 <ul>
                   {retainedPreview.map((grant) => (
-                    <li key={grant.id}>
-                      {grant.planName ?? '套餐积分'} ·{' '}
-                      {number(creditsString(availableGrantCredits(grant)))} 积分 ·{' '}
+                    <li key={grant.key}>
+                      {grant.label} · {number(creditsString(grant.available))} 积分 ·{' '}
                       <time dateTime={grant.expiresAt}>{date(grant.expiresAt)}</time> 到期
                     </li>
                   ))}

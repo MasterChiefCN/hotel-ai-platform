@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  HttpCode,
   Inject,
   Param,
   Patch,
@@ -43,6 +45,16 @@ export class BillingController {
   @Get('orders') orders(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.billing.orders(query, req.identity.user.id);
   }
+  @Get('check-in')
+  @Header('Cache-Control', 'no-store')
+  checkInStatus(@Req() req: AuthRequest) {
+    return this.billing.checkInStatus(req.identity.user.id);
+  }
+  @Post('check-in')
+  @HttpCode(200)
+  checkIn(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.billing.checkIn(req, body);
+  }
   @Post('orders') create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.billing.create(req, body);
   }
@@ -53,6 +65,15 @@ export class AdminBillingController {
   constructor(@Inject(BillingService) private readonly billing: BillingService) {}
   @Get('plans') plans() {
     return this.billing.plans(true);
+  }
+  @Get('check-in/settings') checkInSettings() {
+    return this.billing.checkInSettings();
+  }
+  @Patch('check-in/settings') saveCheckInSettings(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.billing.saveCheckInSettings(req, body);
+  }
+  @Get('check-in/records') checkInRecords(@Query() query: unknown) {
+    return this.billing.checkInRecords(query);
   }
   @Post('plans') create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.billing.savePlan(req, null, body);

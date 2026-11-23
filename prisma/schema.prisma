@@ -77,6 +77,7 @@ model User {
   indirectReferrals  PromotionReferral[] @relation("PromotionIndirect")
   promotionAccount   PromotionAccount?
   promotionRewards   PromotionReward[]
+  dailyCheckIns      DailyCheckIn[]
 }
 
 model Session {
@@ -395,18 +396,19 @@ model Subscription {
 }
 
 model SubscriptionPeriod {
-  id             String        @id @default(uuid()) @db.Uuid
-  userId         String        @db.Uuid
-  subscriptionId String        @db.Uuid
-  planVersionId  String        @db.Uuid
-  startsAt       DateTime      @db.Timestamptz(3)
-  endsAt         DateTime      @db.Timestamptz(3)
-  voidedAt       DateTime?     @db.Timestamptz(3)
-  terminatedAt   DateTime?     @db.Timestamptz(3)
-  subscription   Subscription  @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
-  planVersion    PlanVersion   @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @db.Uuid
+  subscriptionId String         @db.Uuid
+  planVersionId  String         @db.Uuid
+  startsAt       DateTime       @db.Timestamptz(3)
+  endsAt         DateTime       @db.Timestamptz(3)
+  voidedAt       DateTime?      @db.Timestamptz(3)
+  terminatedAt   DateTime?      @db.Timestamptz(3)
+  subscription   Subscription   @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
+  planVersion    PlanVersion    @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   order          Order?
   grants         CreditGrant[]
+  dailyCheckIns  DailyCheckIn[]
 
   @@unique([id, userId])
   @@index([subscriptionId, startsAt])
@@ -422,25 +424,48 @@ model CreditAccount {
 
 // All credit amount/remaining/held/delta fields use hundredths (scale 100).
 model CreditGrant {
-  creditEpoch Int                     @default(0)
-  revokedAt   DateTime?               @db.Timestamptz(3)
-  id          String                  @id @default(uuid()) @db.Uuid
-  userId      String                  @db.Uuid
-  periodId    String?                 @unique @db.Uuid
-  source      String                  @db.VarChar(30)
-  sourceKey   String                  @unique @db.VarChar(200)
-  amount      BigInt
-  remaining   BigInt
-  held        BigInt                  @default(0)
-  validFrom   DateTime                @db.Timestamptz(3)
-  expiresAt   DateTime                @db.Timestamptz(3)
-  account     CreditAccount           @relation(fields: [userId], references: [userId], onDelete: Restrict)
-  period      SubscriptionPeriod?     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
-  allocations ReservationAllocation[]
-  entries     CreditLedger[]
+  creditEpoch   Int                     @default(0)
+  revokedAt     DateTime?               @db.Timestamptz(3)
+  id            String                  @id @default(uuid()) @db.Uuid
+  userId        String                  @db.Uuid
+  periodId      String?                 @unique @db.Uuid
+  source        String                  @db.VarChar(30)
+  sourceKey     String                  @unique @db.VarChar(200)
+  amount        BigInt
+  remaining     BigInt
+  held          BigInt                  @default(0)
+  validFrom     DateTime                @db.Timestamptz(3)
+  expiresAt     DateTime                @db.Timestamptz(3)
+  account       CreditAccount           @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  period        SubscriptionPeriod?     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  allocations   ReservationAllocation[]
+  entries       CreditLedger[]
+  dailyCheckIns DailyCheckIn[]
 
   @@unique([id, userId])
   @@index([userId, expiresAt])
+}
+
+model DailyCheckInSettings {
+  id           String  @id @default("default") @db.VarChar(20)
+  enabled      Boolean @default(false)
+  rewardAmount BigInt  @default(1000)
+  revision     Int     @default(1)
+}
+
+model DailyCheckIn {
+  userId       String             @db.Uuid
+  businessDate DateTime           @db.Date
+  periodId     String             @db.Uuid
+  grantId      String             @unique @db.Uuid
+  claimedAt    DateTime           @db.Timestamptz(3)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  period       SubscriptionPeriod @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+  grant        CreditGrant        @relation(fields: [grantId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@id([userId, businessDate])
+  @@index([periodId, userId])
+  @@index([businessDate, claimedAt, grantId])
 }
 
 model CreditReservation {

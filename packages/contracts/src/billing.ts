@@ -54,6 +54,7 @@ export interface LedgerView {
   deltaHeld: string;
   reason: string;
   createdAt: string;
+  checkInExpiresAt?: string;
 }
 export interface BillingSummary {
   available: string;
@@ -85,6 +86,7 @@ export interface BillingSummary {
     expiresAt: string;
     planName: string | null;
     currentPeriod: boolean;
+    dailyCheckIn?: true;
   }[];
 }
 export interface PageResult<T> {
@@ -96,6 +98,37 @@ export const BILLING_PAGE_SIZES = [10, 20, 50] as const;
 export interface BillingPageResult<T> extends PageResult<T> {
   pageSize: number;
 }
+export const DAILY_CHECK_IN_SOURCE = 'DAILY_CHECK_IN';
+
+export interface DailyCheckInSettingsView {
+  enabled: boolean;
+  rewardAmount: string;
+  revision: number;
+}
+export interface DailyCheckInReceipt {
+  grantId: string;
+  businessDate: string;
+  amount: string;
+  claimedAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+}
+export interface AdminDailyCheckInRecord extends DailyCheckInReceipt {
+  userId: string;
+  username: string;
+  planName: string;
+}
+export type DailyCheckInStatus =
+  | { state: 'UNAVAILABLE' }
+  | {
+      state: 'AVAILABLE';
+      businessDate: string;
+      amount: string;
+      expiresAt: string;
+      refreshAfterMs: number;
+    }
+  | { state: 'CLAIMED'; receipt: DailyCheckInReceipt; refreshAfterMs: number };
+
 export const orderStatusLabel: Record<OrderView['status'], string> = {
   PENDING: '待确认收款',
   PAID: '已开通',
@@ -113,6 +146,9 @@ export const ledgerKindLabel: Record<string, string> = {
   EXPIRE: '到期作废',
   ADJUST: '账务调整',
 };
+export function ledgerEntryLabel(entry: LedgerView) {
+  return entry.checkInExpiresAt ? '每日签到' : (ledgerKindLabel[entry.kind] ?? entry.kind);
+}
 // 金额仅作十进制字符串格式化，不经过 Number 或浮点运算。
 export function yuan(minor: string) {
   const value = BigInt(minor);

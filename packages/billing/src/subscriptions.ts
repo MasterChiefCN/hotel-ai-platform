@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
 import { isUpgrade, periodEnd } from '../../contracts/src/subscription-policy';
 import { expireCredits, lockAccount } from './credits';
+import { revokeDailyCheckInGrants } from './daily-check-in';
 import {
   recordPromotionPayment,
   recordPromotionRefund,
@@ -318,6 +319,7 @@ export async function refundOrder(
   });
   if (subscription.paidThrough.getTime() !== order.period!.endsAt.getTime())
     throw new BillingError(409, '请先处理后续已付周期的退款');
+  await revokeDailyCheckInGrants(tx, order.userId, grant.periodId!, actorId, now);
   await tx.creditGrant.update({ where: { id: grant.id }, data: { remaining: 0n } });
   await tx.subscriptionPeriod.update({ where: { id: grant.periodId! }, data: { voidedAt: now } });
   await tx.creditLedger.create({

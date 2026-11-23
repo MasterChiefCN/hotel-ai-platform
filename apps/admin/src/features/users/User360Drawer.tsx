@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, Space, Spin, Table, Tabs } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
-  ledgerKindLabel,
+  ledgerEntryLabel,
   type BillingPageResult,
   type BillingSummary,
   type LedgerView,
@@ -271,7 +271,7 @@ export function User360Drawer({
                               dataIndex: 'kind',
                               key: 'kind',
                               width: 110,
-                              render: (k: string) => ledgerKindLabel[k] ?? k,
+                              render: (_kind, row) => ledgerEntryLabel(row),
                             },
                             {
                               title: '余额变动',

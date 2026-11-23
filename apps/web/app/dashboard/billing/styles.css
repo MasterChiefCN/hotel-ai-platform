@@ -533,6 +533,38 @@
   font-size: 13px;
 }
 
+.bl-check-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-top: 20px;
+  padding: 16px 20px;
+}
+
+.bl-check-in h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.bl-check-in p {
+  margin: 0;
+  color: var(--bl-muted);
+  font-size: 13px;
+}
+
+.bl-check-in p[role='alert'] {
+  margin-top: 4px;
+  color: var(--bl-red);
+}
+
+.bl-check-in-expiry {
+  display: block;
+  margin-top: 3px;
+  color: var(--bl-muted);
+}
+
 /* Integrated Records Card (Natural Page Vertical Scroll) */
 .billing-records {
   margin-top: 20px;

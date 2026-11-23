@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { ledgerKindLabel } from '../../../../../packages/contracts/src/billing';
+import { ledgerEntryLabel } from '../../../../../packages/contracts/src/billing';
 import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import type { DashboardOverview } from '../../../../../packages/contracts/src/dashboard';
 import { ErrorNotice, Icon, number } from '../../ui';
@@ -39,7 +39,7 @@ export default function CreditLedgerCard({
           {overview.recentLedger.map((entry) => {
             const deltaRemaining = parseCredits(entry.deltaRemaining);
             const deltaHeld = parseCredits(entry.deltaHeld);
-            const kindLabel = ledgerKindLabel[entry.kind] ?? entry.kind;
+            const kindLabel = ledgerEntryLabel(entry);
             const reasonSummary = summarizeLedgerReason(entry.reason);
             const toneClass =
               deltaRemaining > 0n

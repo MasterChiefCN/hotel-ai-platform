@@ -22,6 +22,8 @@
 
 `202611230004_retain_upgrade_credits` 允许套餐周期提前结束后保留原积分批次。批次开始、到期和额度仍须与原周期和套餐版本一致。历史撤销批次继续保留原撤销时刻；迁移只更新约束函数。
 
+`202611230005_daily_check_in` 新增 `DailyCheckInSettings` 和 `DailyCheckIn`，总表数增至 101。签到记录按账号和北京时间日期唯一且不可修改，使用含 `userId` 的外键关联订阅周期及积分批次。签到批次的周期归属通过签到记录保存，套餐批次继续使用唯一的 `CreditGrant.periodId`。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |
@@ -30,7 +32,7 @@
 | 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit                                                    |
 | 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                                                                |
 | 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                                                                  |
-| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger                                                   |
+| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger、DailyCheckInSettings、DailyCheckIn               |
 | 推广       | PromotionCode、PromotionReferral、PromotionRule、PromotionOrder、PromotionReward、PromotionRefund、PromotionAccount、PromotionLedger |
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                                                              |
 | 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement、AnnouncementAsset、AnnouncementImage                                       |

@@ -12,18 +12,31 @@ import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
 import {
   BILLING_PAGE_SIZES,
+  DAILY_CHECK_IN_SOURCE,
   DEFAULT_PLAN_BENEFITS,
   LEDGER_KINDS,
   MAX_PLAN_BENEFIT_LENGTH,
   MAX_PLAN_BENEFITS,
   type LedgerKind,
+  type AdminDailyCheckInRecord,
+  type BillingPageResult,
+  type DailyCheckInSettingsView,
 } from '../../../../../packages/contracts/src/billing';
-import { positiveCreditsSchema } from '../../../../../packages/contracts/src/credit-schemas';
+import {
+  creditAmountSchema,
+  positiveCreditsSchema,
+} from '../../../../../packages/contracts/src/credit-schemas';
 import { InfrastructureService } from '../../infrastructure.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse, uuidSchema } from '../validation';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
+import {
+  claimDailyCheckIn,
+  dailyCheckInGrantInclude,
+  dailyCheckInReceipt,
+  dailyCheckInStatus,
+} from '../../../../../packages/billing/src/daily-check-in';
 import {
   confirmOrder,
   createOrder,
@@ -73,6 +86,26 @@ const pageSchema = z.object({
     .default(20),
 });
 const ledgerKindSet = new Set<string>(LEDGER_KINDS);
+const checkInSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    rewardAmount: creditAmountSchema.refine(
+      (amount) => parseCredits(amount) > 0n,
+      '签到奖励必须大于零',
+    ),
+    expectedRevision: z.number().int().positive(),
+  })
+  .strict();
+const checkInRecordQuerySchema = pageSchema.extend({
+  username: z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .regex(/^[a-z0-9_]+$/i, '请输入有效的用户名')
+    .optional(),
+  businessDate: z.iso.date().optional(),
+});
 const ledgerQuerySchema = pageSchema.extend({
   kind: z
     .string()
@@ -343,6 +376,7 @@ export class BillingService {
           expiresAt: g.expiresAt,
           planName: g.period?.planVersion.plan.name ?? null,
           currentPeriod: current?.id === g.periodId,
+          ...(g.source === DAILY_CHECK_IN_SOURCE ? { dailyCheckIn: true as const } : {}),
         })),
       };
     });
@@ -378,6 +412,7 @@ export class BillingService {
     const [items, total] = await Promise.all([
       this.infra.database.creditLedger.findMany({
         where,
+        include: { grant: { select: { source: true, expiresAt: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -392,6 +427,87 @@ export class BillingService {
         deltaHeld: creditsString(l.deltaHeld),
         reason: l.reason,
         createdAt: l.createdAt,
+        ...(l.kind === 'GRANT' && l.grant.source === DAILY_CHECK_IN_SOURCE
+          ? { checkInExpiresAt: l.grant.expiresAt }
+          : {}),
+      })),
+      total,
+      page,
+      pageSize,
+    };
+  }
+  checkInStatus(userId: string) {
+    return this.run((tx) => dailyCheckInStatus(tx, userId));
+  }
+  async checkIn(req: AuthRequest, body: unknown) {
+    const { businessDate } = parse(z.object({ businessDate: z.iso.date() }).strict(), body);
+    await this.security.limit('billing-check-in', req.identity.user.id, 20, 60);
+    return this.run(async (tx) => claimDailyCheckIn(tx, await this.actor(tx, req), businessDate));
+  }
+  async checkInSettings(): Promise<DailyCheckInSettingsView> {
+    const { enabled, rewardAmount, revision } =
+      await this.infra.database.dailyCheckInSettings.findUniqueOrThrow({
+        where: { id: 'default' },
+      });
+    return { enabled, rewardAmount: creditsString(rewardAmount), revision };
+  }
+  async saveCheckInSettings(req: AuthRequest, body: unknown): Promise<DailyCheckInSettingsView> {
+    const data = parse(checkInSettingsSchema, body);
+    await this.security.limit('billing-check-in-settings', req.identity.user.id, 20, 60);
+    return this.run(async (tx) => {
+      const actorId = await this.actor(tx, req, true);
+      const updated = await tx.dailyCheckInSettings.updateMany({
+        where: { id: 'default', revision: data.expectedRevision },
+        data: {
+          enabled: data.enabled,
+          rewardAmount: parseCredits(data.rewardAmount),
+          revision: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1) throw new ConflictException('签到设置已更新，请刷新后再保存');
+      const view = {
+        enabled: data.enabled,
+        rewardAmount: data.rewardAmount,
+        revision: data.expectedRevision + 1,
+      };
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'billing.daily-check-in-settings',
+          targetType: 'DailyCheckInSettings',
+          targetId: 'default',
+          detail: view,
+        },
+      });
+      return view;
+    });
+  }
+  async checkInRecords(query: unknown): Promise<BillingPageResult<AdminDailyCheckInRecord>> {
+    const { page, pageSize, businessDate, username } = parse(checkInRecordQuerySchema, query);
+    const where: Prisma.DailyCheckInWhereInput = {
+      ...(businessDate ? { businessDate: new Date(businessDate) } : {}),
+      ...(username ? { user: { username: username.toLowerCase() } } : {}),
+    };
+    const [records, total] = await this.infra.database.$transaction([
+      this.infra.database.dailyCheckIn.findMany({
+        where,
+        include: {
+          ...dailyCheckInGrantInclude,
+          user: { select: { username: true } },
+          period: { select: { planVersion: { select: { plan: { select: { name: true } } } } } },
+        },
+        orderBy: [{ businessDate: 'desc' }, { claimedAt: 'desc' }, { grantId: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.infra.database.dailyCheckIn.count({ where }),
+    ]);
+    return {
+      items: records.map((row) => ({
+        ...dailyCheckInReceipt(row),
+        userId: row.userId,
+        username: row.user.username,
+        planName: row.period.planVersion.plan.name,
       })),
       total,
       page,

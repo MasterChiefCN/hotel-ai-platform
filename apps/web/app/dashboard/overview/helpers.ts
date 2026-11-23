@@ -35,6 +35,37 @@ export function availableGrantCredits(grant: BillingSummary['grants'][number]) {
   return parseCredits(grant.remaining) - parseCredits(grant.held);
 }
 
+export function hasAdditionalCreditBalance(grants: BillingSummary['grants']) {
+  return grants.some(
+    (grant) =>
+      !grant.currentPeriod &&
+      (grant.planName || grant.dailyCheckIn) &&
+      availableGrantCredits(grant) > 0n,
+  );
+}
+
+export function creditBatchRows(grants: BillingSummary['grants']) {
+  const rows = new Map<
+    string,
+    { key: string; label: string; available: bigint; expiresAt: string }
+  >();
+  for (const grant of grants) {
+    const key = grant.dailyCheckIn ? `check-in:${grant.expiresAt}` : grant.id;
+    const available = availableGrantCredits(grant);
+    const row = rows.get(key);
+    if (row) row.available += available;
+    else {
+      rows.set(key, {
+        key,
+        label: grant.dailyCheckIn ? '签到积分' : (grant.planName ?? '套餐积分'),
+        available,
+        expiresAt: grant.expiresAt,
+      });
+    }
+  }
+  return [...rows.values()];
+}
+
 export function creditUsageStats(summary: BillingSummary): CreditUsageStats {
   const quota = parseCredits(summary.subscription?.periodCredits ?? '0');
   const used = parseCreditTotal(summary.periodUsed);

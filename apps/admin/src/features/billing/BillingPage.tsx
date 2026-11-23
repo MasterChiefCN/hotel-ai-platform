@@ -3,7 +3,7 @@ import { Alert, Button, Card, Form, Input, Modal, Select, Space, Spin, Table, Ta
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
   BILLING_PAGE_SIZES,
-  ledgerKindLabel,
+  ledgerEntryLabel,
   orderStatusLabel,
   yuan,
   type AdminPlanView,
@@ -20,6 +20,7 @@ import { Icon } from '../../design-system/icons';
 import { formatBeijingTime, formatInteger, formatPriceYuan } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { PlanBenefitsEditor, type PlanBenefitDraft } from './PlanBenefitsEditor';
+import { DailyCheckInSettings } from './DailyCheckInSettings';
 
 function yuanToMinor(input: string): string {
   const cleaned = input.trim();
@@ -32,7 +33,7 @@ function yuanToMinor(input: string): string {
   return minor.toString();
 }
 
-export type BillingSubTab = 'plans' | 'orders' | 'accounts';
+export type BillingSubTab = 'plans' | 'orders' | 'accounts' | 'check-in';
 
 export function BillingPage({
   subTab,
@@ -43,7 +44,8 @@ export function BillingPage({
   onSubTabChange?: (sub: string) => void;
   onNavigatePayments: () => void;
 }) {
-  const activeTab: BillingSubTab = subTab === 'orders' || subTab === 'accounts' ? subTab : 'plans';
+  const activeTab: BillingSubTab =
+    subTab === 'orders' || subTab === 'accounts' || subTab === 'check-in' ? subTab : 'plans';
 
   const [plans, setPlans] = useState<AdminPlanView[]>([]);
   const [ordersPage, setOrdersPage] = useState<BillingPageResult<OrderView>>({
@@ -504,6 +506,11 @@ export function BillingPage({
             ),
           },
           {
+            key: 'check-in',
+            label: '签到设置',
+            children: activeTab === 'check-in' ? <DailyCheckInSettings /> : null,
+          },
+          {
             key: 'accounts',
             label: '用户账务',
             children: (
@@ -564,7 +571,7 @@ export function BillingPage({
                           title: '流水类型',
                           dataIndex: 'kind',
                           key: 'kind',
-                          render: (k: string) => ledgerKindLabel[k] ?? k,
+                          render: (_kind, row) => ledgerEntryLabel(row),
                         },
                         { title: '余额变动', dataIndex: 'deltaRemaining', key: 'deltaRemaining' },
                         { title: '冻结变动', dataIndex: 'deltaHeld', key: 'deltaHeld' },
@@ -674,7 +681,7 @@ export function BillingPage({
               订单号 {paymentAction.order.orderNo} · 用户 {paymentAction.order.username} · 核对金额{' '}
               {formatPriceYuan(paymentAction.order.amountMinor)}
               {paymentAction.refund
-                ? '。注意：登记线下退款将作废对应周期未用积分（不会通过微信发起资金划转）。'
+                ? '。登记退款前请确认已完成线下退款。本操作会撤回该周期的套餐和签到积分。如有已用或冻结积分，无法登记全额退款。'
                 : '。'}
             </p>
             <Form.Item label="收款或退款备注" required style={{ marginBottom: 0 }}>
