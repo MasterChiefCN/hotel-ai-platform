@@ -1,8 +1,10 @@
 # CI 自动检查流程
 
-工作流源文件为 `.github/workflows/ci.yml`。push、pull_request 或手动触发后，`verify`、`browser` 和 `containers` 在独立的 Ubuntu runner 上并行执行。三个作业都通过后才启动 `publish`。main 由此发布 GHCR 镜像，部署在服务器上单独执行。
+工作流源文件为 `.github/workflows/ci.yml`。push、pull_request 或手动触发后，四个作业均使用仓库的 Linux x64 自托管 runner `bowen`。单台 runner 逐个运行作业。三个验证作业都通过后才启动 `publish`。main 由此发布 GHCR 镜像，部署在服务器上单独执行。
 
-## 并行验证
+PostgreSQL 和 Redis 测试服务使用本机动态端口。Compose 和安装器测试按运行 ID 与重试次数隔离，结束后清理本次测试的容器与卷。Runner 需具备 Docker、Compose、ShellCheck 与 Chromium 系统依赖，并为浏览器和 Compose 测试预留本机端口。
+
+## 验证作业
 
 - `verify` 检查格式、Bash/ShellCheck、Prisma schema、ESLint 和 TypeScript，并运行单元、API 和 PostgreSQL / Redis 集成测试。
 - `browser` 使用自己的临时 PostgreSQL，编译全部应用，执行正式迁移和两次 seed，再运行 Playwright 浏览器测试。Chromium 和浏览器失败产物由此作业管理。
