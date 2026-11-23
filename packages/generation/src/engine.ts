@@ -166,11 +166,6 @@ export class GenerationEngine {
     const model = await tx.platformModel.findFirst({
       where: { id, enabled: true },
       include: {
-        prices: {
-          where: { effectiveAt: { lte: new Date() } },
-          orderBy: [{ effectiveAt: 'desc' }, { version: 'desc' }],
-          take: 1,
-        },
         routes: {
           where: routes,
           include: { providerModel: { include: { provider: true } } },
@@ -179,9 +174,9 @@ export class GenerationEngine {
         },
       },
     });
-    if (!model || !model.prices[0] || !model.routes[0])
+    if (!model || model.creditRates === null || !model.routes[0])
       invalid('创作服务暂不可用，请稍后重试', 409);
-    const rates = creditRatesSchema.parse(model.prices[0].creditRates);
+    const rates = creditRatesSchema.parse(model.creditRates);
     if (rates.kind === 'image-generation' && rates.schemaVersion !== 2)
       invalid('图片生成服务暂不可用，请稍后重试', 409);
     const upstream = model.routes[0].providerModel;
@@ -192,7 +187,7 @@ export class GenerationEngine {
       !upstream.capabilities.includes(model.kind)
     )
       invalid('创作服务配置异常，请联系管理员', 409);
-    return { model, rates, price: model.prices[0], route: model.routes[0] };
+    return { model, rates, route: model.routes[0] };
   }
   async models(db: Tx | PrismaClient = this.db): Promise<GenerationModel[]> {
     const models = await db.platformModel.findMany({
@@ -202,12 +197,11 @@ export class GenerationEngine {
     const result: GenerationModel[] = [];
     for (const item of models) {
       try {
-        const { model, rates, price } = await this.model(db, item.id);
+        const { model, rates } = await this.model(db, item.id);
         result.push({
           id: model.id,
           name: model.name,
           kind: rates.kind,
-          priceVersionId: price.id,
           rates,
           maxReferenceImages:
             model.routes[0]!.providerModel.imageInput === 'none'
@@ -394,7 +388,7 @@ export class GenerationEngine {
             409,
           );
         input.modelId = modelId;
-        const { model, price, route, rates: modelRates } = await this.model(tx, modelId);
+        const { model, route, rates: modelRates } = await this.model(tx, modelId);
         const rates =
           extension?.imagePrice && model.kind === 'image-generation'
             ? {
@@ -415,7 +409,7 @@ export class GenerationEngine {
             userId,
             creditEpoch,
             platformModelId: model.id,
-            priceVersionId: price.id,
+            creditRates: rates,
             idempotencyKey,
             payloadHash,
             purpose: admin ? 'admin-test' : 'user',
@@ -445,8 +439,6 @@ export class GenerationEngine {
               upstreamId: route.providerModel.upstreamId,
               protocol: route.providerModel.protocol,
               configurationVersion: route.providerModel.provider.configurationVersion,
-              priceVersionId: price.id,
-              creditRates: extension?.imagePrice ? rates : price.creditRates,
               ...(extension?.imagePrice
                 ? {
                     priceSource: extension.imagePrice.freePriceVersionId
@@ -590,7 +582,7 @@ export class GenerationEngine {
     const snapshot = source.attempts[0]?.routeSnapshot as Record<string, Prisma.JsonValue> | null;
     const lockedRates =
       snapshot && ['visual-template', 'visual-free'].includes(String(snapshot.priceSource))
-        ? creditRatesSchema.parse(snapshot.creditRates)
+        ? creditRatesSchema.parse(source.creditRates)
         : null;
     const imagePrice =
       lockedRates?.kind === 'image-generation' &&
@@ -649,7 +641,7 @@ export class GenerationEngine {
   ) {
     const original = await this.db.aiRequest.findUnique({
       where: { id },
-      include: { attempts: { take: 1 }, priceVersion: true, reservation: true },
+      include: { attempts: { take: 1 } },
     });
     if (!original?.encryptedInput || !original.attempts[0] || original.status !== 'PENDING') return;
     const input = JSON.parse(this.decrypt(id, original.encryptedInput, 'input')) as Input & {
@@ -689,6 +681,7 @@ export class GenerationEngine {
         return true;
       });
       if (!claimed) return;
+      const rates = creditRatesSchema.parse(original.creditRates);
       releaseLease = maintainLease(async () => {
         const now = new Date();
         const renewed = await this.db.aiRequest.updateMany({
@@ -743,12 +736,9 @@ export class GenerationEngine {
             ))
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);
-        if (!reservation && !isFree(lockedCreditRates(original), input))
+        if (!reservation && !isFree(rates, input))
           await this.available(tx, original.userId, original.createdAt, original.creditEpoch);
-        if (
-          original.priceVersion.creditRates &&
-          (original.priceVersion.creditRates as { kind?: string }).kind === 'image-generation'
-        ) {
+        if (rates.kind === 'image-generation') {
           const hold = await tx.storageReservation.findUnique({ where: { requestId: id } });
           if (!hold) await this.materials.reserveGeneration(tx, original.userId, id);
           else if (hold.state !== 'HELD') invalid('结果存储预留已失效', 409);
@@ -784,7 +774,6 @@ export class GenerationEngine {
           `provider:${p.id}:api-key:v1`,
         ),
       };
-      const rates = lockedCreditRates(original);
       const snapshot = attempt.routeSnapshot as Record<string, Prisma.JsonValue>;
       // 新任务锁定最终像素值；旧任务继续使用原参数和旧价格。
       const size = typeof snapshot.size === 'string' ? snapshot.size : input.size;
@@ -1024,7 +1013,7 @@ export class GenerationEngine {
         try {
           const output = await this.materials.recoverGeneration(original.userId, id);
           if (output) {
-            const rates = lockedCreditRates(original);
+            const rates = creditRatesSchema.parse(original.creditRates);
             if (rates.kind !== 'image-generation')
               throw new Error('INVALID_IMAGE_PRICE', { cause: error });
             await this.finish(id, {
@@ -1092,7 +1081,7 @@ export class GenerationEngine {
         await lockAccount(tx, request.userId);
         const current = await tx.aiRequest.findUniqueOrThrow({
           where: { id },
-          include: { reservation: true, priceVersion: true, attempts: true, job: true },
+          include: { reservation: true, attempts: true, job: true },
         });
         if (
           !['RUNNING', 'UNKNOWN'].includes(current.status) &&
@@ -1188,8 +1177,7 @@ export class GenerationEngine {
               imageCount: result.imageCount,
               usageSource: result.usage || result.imageCount ? 'upstream' : 'unknown',
               priceSnapshot: {
-                priceVersionId: current.priceVersionId,
-                creditRates: lockedCreditSnapshot(current),
+                creditRates: current.creditRates,
                 route: a.routeSnapshot,
                 providerCost: null,
               },
@@ -1440,19 +1428,4 @@ function imageType(bytes: Buffer) {
   )
     return { extension: 'webp', contentType: 'image/webp' };
   throw new UpstreamError('INVALID_IMAGE');
-}
-
-// Route snapshots are immutable. Historical and other product requests retain model pricing.
-function lockedCreditSnapshot(request: {
-  priceVersion: { creditRates: Prisma.JsonValue };
-  attempts: { routeSnapshot: Prisma.JsonValue }[];
-}) {
-  const snapshot = request.attempts[0]?.routeSnapshot as Record<string, Prisma.JsonValue> | null;
-  return snapshot?.priceSource === 'visual-template' || snapshot?.priceSource === 'visual-free'
-    ? snapshot.creditRates!
-    : request.priceVersion.creditRates;
-}
-
-function lockedCreditRates(request: Parameters<typeof lockedCreditSnapshot>[0]) {
-  return creditRatesSchema.parse(lockedCreditSnapshot(request));
 }

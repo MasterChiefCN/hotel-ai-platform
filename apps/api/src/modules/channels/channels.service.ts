@@ -623,7 +623,6 @@ export class ChannelsService {
     const items = await this.infra.database.platformModel.findMany({
       orderBy: { slug: 'asc' },
       include: {
-        prices: { orderBy: { version: 'desc' } },
         routes: {
           orderBy: { priority: 'asc' },
           include: { providerModel: { include: { provider: true } } },
@@ -636,12 +635,7 @@ export class ChannelsService {
       name: m.name,
       kind: m.kind,
       enabled: m.enabled,
-      prices: m.prices.map((p) => ({
-        id: p.id,
-        version: p.version,
-        creditRates: creditRatesSchema.parse(p.creditRates),
-        effectiveAt: p.effectiveAt,
-      })),
+      creditRates: m.creditRates === null ? null : creditRatesSchema.parse(m.creditRates),
       routes: m.routes.map((r) => ({
         id: r.id,
         providerModelId: r.providerModelId,
@@ -692,13 +686,9 @@ export class ChannelsService {
             },
           },
         });
-        const price = await tx.modelPriceVersion.findFirst({
-          where: { platformModelId: id, effectiveAt: { lte: new Date() } },
-          orderBy: [{ effectiveAt: 'desc' }, { version: 'desc' }],
-        });
-        if (!route || !price)
-          throw new BadRequestException('启用前请配置可用渠道路由和已生效价格版本');
-        if (!currentCreditRatesSchema.safeParse(price.creditRates).success)
+        if (!route || m.creditRates === null)
+          throw new BadRequestException('启用前请配置可用渠道路由和积分价格');
+        if (!currentCreditRatesSchema.safeParse(m.creditRates).success)
           throw new BadRequestException('请先保存按张计费的图片单价');
       }
       await tx.platformModel.update({ where: { id }, data });
@@ -754,41 +744,16 @@ export class ChannelsService {
       return route;
     });
   }
-  async addPrice(actor: Actor, id: string, input: unknown) {
-    const data = parse(
-      z
-        .object({
-          creditRates: currentCreditRatesSchema,
-          effectiveAt: z.iso.datetime({ offset: true }),
-        })
-        .strict(),
-      input,
-    );
+  async savePrice(actor: Actor, id: string, input: unknown) {
+    const data = parse(z.object({ creditRates: currentCreditRatesSchema }).strict(), input);
     return this.infra.database.$transaction(async (tx) => {
       await this.actor(tx, actor);
       const model = await tx.platformModel.findUniqueOrThrow({ where: { id } });
-      const last = await tx.modelPriceVersion.findFirst({
-        where: { platformModelId: id },
-        orderBy: { version: 'desc' },
-      });
-      const effectiveAt = new Date(data.effectiveAt);
       if (model.kind !== data.creditRates.kind)
         throw new BadRequestException('价格类型与模型能力不匹配');
-      if (effectiveAt.getTime() < Date.now() - 60000 || (last && effectiveAt <= last.effectiveAt))
-        throw new BadRequestException('生效时间不可回溯，且必须晚于上一版本');
-      const price = await tx.modelPriceVersion.create({
-        data: {
-          platformModelId: id,
-          version: (last?.version ?? 0) + 1,
-          creditRates: data.creditRates,
-          effectiveAt,
-        },
-      });
-      await this.audit(tx, actor, 'model.price-append', 'ModelPriceVersion', price.id, {
-        platformModelId: id,
-        version: price.version,
-      });
-      return price;
+      await tx.platformModel.update({ where: { id }, data });
+      await this.audit(tx, actor, 'model.price-save', 'PlatformModel', id);
+      return data;
     });
   }
   async removeRoute(actor: Actor, id: string, routeId: string) {

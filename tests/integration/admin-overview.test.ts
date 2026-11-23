@@ -84,25 +84,18 @@ describe('/admin/overview 运营总览只读聚合接口与权限隔离', () => 
         enabled: true,
       },
     });
-    const price = await f.database.modelPriceVersion.create({
-      data: {
-        platformModelId: model.id,
-        version: 1,
-        effectiveAt: new Date(),
-        creditRates: {
-          schemaVersion: 1,
-          kind: 'text',
-          inputPerMillion: '1.00',
-          cachedInputPerMillion: '0.00',
-          outputPerMillion: '1.00',
-        },
-      },
-    });
+    const creditRates = {
+      schemaVersion: 1,
+      kind: 'text',
+      inputPerMillion: '1.00',
+      cachedInputPerMillion: '0.00',
+      outputPerMillion: '1.00',
+    };
     await f.database.aiRequest.create({
       data: {
         userId: memberId,
         platformModelId: model.id,
-        priceVersionId: price.id,
+        creditRates,
         idempotencyKey: randomUUID(),
         payloadHash: 'a'.repeat(64),
         status: 'UNKNOWN',

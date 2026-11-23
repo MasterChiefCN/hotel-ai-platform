@@ -111,22 +111,16 @@ describe('助手Logo与完整对话上下文', () => {
           kind,
           enabled: true,
           routes: { create: { providerModelId: pm.id, enabled: true } },
-          prices: {
-            create: {
-              version: 1,
-              effectiveAt: new Date(Date.now() - 1000),
-              creditRates:
-                kind === 'text'
-                  ? {
-                      schemaVersion: 1,
-                      kind: 'text',
-                      inputPerMillion: '10000',
-                      cachedInputPerMillion: '10000',
-                      outputPerMillion: '10000',
-                    }
-                  : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
-            },
-          },
+          creditRates:
+            kind === 'text'
+              ? {
+                  schemaVersion: 1,
+                  kind: 'text',
+                  inputPerMillion: '10000',
+                  cachedInputPerMillion: '10000',
+                  outputPerMillion: '10000',
+                }
+              : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
         },
       });
       if (kind === 'text') modelId = m.id;

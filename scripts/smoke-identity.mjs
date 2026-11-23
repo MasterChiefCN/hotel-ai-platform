@@ -93,8 +93,7 @@ assert.equal(
 );
 assert.equal(
   (
-    await administrator(`/admin/models/${platform.body.id}/prices`, 'POST', {
-      effectiveAt: new Date().toISOString(),
+    await administrator(`/admin/models/${platform.body.id}/price`, 'PATCH', {
       creditRates: {
         schemaVersion: 1,
         kind: 'text',
@@ -104,7 +103,7 @@ assert.equal(
       },
     })
   ).status,
-  201,
+  200,
 );
 assert.equal(
   (await administrator(`/admin/models/${platform.body.id}`, 'PATCH', { enabled: true })).status,

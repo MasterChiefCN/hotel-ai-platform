@@ -146,26 +146,20 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
           kind: kind!,
           enabled: true,
           routes: { create: { providerModelId: p.id, enabled: true } },
-          prices: {
-            create: {
-              version: 1,
-              effectiveAt: new Date(Date.now() - 1000),
-              creditRates:
-                kind === 'text'
-                  ? {
-                      schemaVersion: 1,
-                      kind,
-                      inputPerMillion: '1000000',
-                      cachedInputPerMillion: '500000',
-                      outputPerMillion: '2000000',
-                    }
-                  : {
-                      schemaVersion: 2,
-                      kind,
-                      creditsPerImage: '5',
-                    },
-            },
-          },
+          creditRates:
+            kind === 'text'
+              ? {
+                  schemaVersion: 1,
+                  kind,
+                  inputPerMillion: '1000000',
+                  cachedInputPerMillion: '500000',
+                  outputPerMillion: '2000000',
+                }
+              : {
+                  schemaVersion: 2,
+                  kind,
+                  creditsPerImage: '5',
+                },
         },
       });
       if (kind === 'text') textId = model.id;
@@ -240,14 +234,14 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
       referenceIds: [],
     };
     const legacyKey = randomUUID();
-    const oldPrice = await f.database.modelPriceVersion.findFirstOrThrow({
-      where: { platformModelId: textId },
+    const oldPrice = await f.database.platformModel.findUniqueOrThrow({
+      where: { id: textId },
     });
     const stored = await f.database.aiRequest.create({
       data: {
         userId,
         platformModelId: textId,
-        priceVersionId: oldPrice.id,
+        creditRates: oldPrice.creditRates!,
         idempotencyKey: legacyKey,
         payloadHash: createHash('sha256')
           .update(JSON.stringify({ ...oldInput, admin: false }))
@@ -276,7 +270,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const old = await engine.create(userId, session.id, body);
     const original = await f.database.platformModel.findUniqueOrThrow({
       where: { id: textId },
-      include: { routes: true, prices: true },
+      include: { routes: true },
     });
     const alternative = await f.database.platformModel.create({
       data: {
@@ -285,13 +279,7 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
         kind: 'text',
         enabled: true,
         routes: { create: { providerModelId: original.routes[0]!.providerModelId, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: original.prices[0]!.creditRates!,
-          },
-        },
+        creditRates: original.creditRates!,
       },
     });
     const next = await patch({
@@ -577,11 +565,9 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     await request(f.app.getHttpServer()).get(`${link}x`).expect(403);
   });
   it('图片费用超过一分余额时正常完成并扣完一分，素材可下载且不重复扣费', async () => {
-    await f.database.modelPriceVersion.create({
+    await f.database.platformModel.update({
+      where: { id: imageId },
       data: {
-        platformModelId: imageId,
-        version: 2,
-        effectiveAt: new Date(),
         creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '2000000' },
       },
     });
@@ -629,11 +615,9 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     expect(
       await f.database.creditLedger.count({ where: { requestId: view.id, kind: 'SETTLE' } }),
     ).toBe(1);
-    await f.database.modelPriceVersion.create({
+    await f.database.platformModel.update({
+      where: { id: imageId },
       data: {
-        platformModelId: imageId,
-        version: 3,
-        effectiveAt: new Date(),
         creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
       },
     });
@@ -1115,11 +1099,9 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     });
     await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }, 402);
     const locked = await create();
-    await f.database.modelPriceVersion.create({
+    await f.database.platformModel.update({
+      where: { id: textId },
       data: {
-        platformModelId: textId,
-        version: 2,
-        effectiveAt: new Date(),
         creditRates: {
           schemaVersion: 1,
           kind: 'text',

@@ -134,26 +134,20 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
           kind,
           enabled: true,
           routes: { create: { providerModelId: model.id, enabled: true } },
-          prices: {
-            create: {
-              version: 1,
-              effectiveAt: new Date(Date.now() - 1000),
-              creditRates:
-                kind === 'text'
-                  ? {
-                      schemaVersion: 1,
-                      kind,
-                      inputPerMillion: '1000000',
-                      cachedInputPerMillion: '500000',
-                      outputPerMillion: '2000000',
-                    }
-                  : {
-                      schemaVersion: 2,
-                      kind,
-                      creditsPerImage: '5',
-                    },
-            },
-          },
+          creditRates:
+            kind === 'text'
+              ? {
+                  schemaVersion: 1,
+                  kind,
+                  inputPerMillion: '1000000',
+                  cachedInputPerMillion: '500000',
+                  outputPerMillion: '2000000',
+                }
+              : {
+                  schemaVersion: 2,
+                  kind,
+                  creditsPerImage: '5',
+                },
         },
       });
       if (kind === 'text') {

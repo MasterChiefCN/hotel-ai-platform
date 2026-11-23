@@ -155,18 +155,12 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
           kind: 'text',
           enabled: true,
           routes: { create: { providerModelId, enabled: true } },
-          prices: {
-            create: {
-              version: 1,
-              effectiveAt: new Date(Date.now() - 1000),
-              creditRates: {
-                schemaVersion: 1,
-                kind: 'text',
-                inputPerMillion: '10000',
-                cachedInputPerMillion: '10000',
-                outputPerMillion: '10000',
-              },
-            },
+          creditRates: {
+            schemaVersion: 1,
+            kind: 'text',
+            inputPerMillion: '10000',
+            cachedInputPerMillion: '10000',
+            outputPerMillion: '10000',
           },
         },
       })
@@ -1088,11 +1082,9 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     ).toBe(0n);
   });
   it('有效订阅零余额可调用免费模型，未订阅与到期仍拒绝；历史免费编辑不受影响', async () => {
-    await f.database.modelPriceVersion.create({
+    await f.database.platformModel.update({
+      where: { id: modelId },
       data: {
-        platformModelId: modelId,
-        version: 2,
-        effectiveAt: new Date(Date.now() - 100),
         creditRates: {
           schemaVersion: 1,
           kind: 'text',
@@ -1110,11 +1102,9 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       { idempotencyKey: randomUUID(), form: form('incident') },
       402,
     );
-    await f.database.modelPriceVersion.create({
+    await f.database.platformModel.update({
+      where: { id: modelId },
       data: {
-        platformModelId: modelId,
-        version: 3,
-        effectiveAt: new Date(Date.now() - 50),
         creditRates: {
           schemaVersion: 1,
           kind: 'text',

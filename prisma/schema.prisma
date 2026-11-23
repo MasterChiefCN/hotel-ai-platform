@@ -312,16 +312,17 @@ model ProviderModel {
 }
 
 model PlatformModel {
-  globalTextSettings  PlatformSettings[]  @relation("GlobalTextModel")
-  globalImageSettings PlatformSettings[]  @relation("GlobalImageModel")
-  id                  String              @id @default(uuid()) @db.Uuid
-  slug                String              @unique @db.VarChar(100)
-  name                String              @db.VarChar(120)
-  kind                String              @db.VarChar(40)
-  enabled             Boolean             @default(false)
+  globalTextSettings  PlatformSettings[]    @relation("GlobalTextModel")
+  globalImageSettings PlatformSettings[]    @relation("GlobalImageModel")
+  id                  String                @id @default(uuid()) @db.Uuid
+  slug                String                @unique @db.VarChar(100)
+  name                String                @db.VarChar(120)
+  kind                String                @db.VarChar(40)
+  enabled             Boolean               @default(false)
   routes              ModelRoute[]
-  prices              ModelPriceVersion[]
+  creditRates         Json?
   requests            AiRequest[]
+  agentProposals      AgentActionProposal[]
 }
 
 model ModelRoute {
@@ -334,22 +335,6 @@ model ModelRoute {
   providerModel   ProviderModel @relation(fields: [providerModelId], references: [id], onDelete: Restrict)
 
   @@unique([platformModelId, providerModelId])
-}
-
-model ModelPriceVersion {
-  agentProposals  AgentActionProposal[]
-  id              String                @id @default(uuid()) @db.Uuid
-  platformModelId String                @db.Uuid
-  version         Int
-  // JSON 保存用户积分费率；历史调用保留实际单价快照。单位在 schemaVersion 中定义。
-  creditRates     Json
-  effectiveAt     DateTime              @db.Timestamptz(3)
-  createdAt       DateTime              @default(now()) @db.Timestamptz(3)
-  platformModel   PlatformModel         @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
-  requests        AiRequest[]
-
-  @@unique([platformModelId, version])
-  @@unique([id, platformModelId])
 }
 
 model Plan {
@@ -545,7 +530,8 @@ model AiRequest {
   id                     String             @id @default(uuid()) @db.Uuid
   userId                 String             @db.Uuid
   platformModelId        String             @db.Uuid
-  priceVersionId         String             @db.Uuid
+  // 创建时锁定的实际计费规则，包含适用的场景专属价格。
+  creditRates            Json
   idempotencyKey         String             @db.VarChar(200)
   // 同 key 不同 payload 必须返回冲突。
   payloadHash            String             @db.Char(64)
@@ -564,7 +550,6 @@ model AiRequest {
   createdAt              DateTime           @default(now()) @db.Timestamptz(3)
   user                   User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   platformModel          PlatformModel      @relation(fields: [platformModelId], references: [id], onDelete: Restrict)
-  priceVersion           ModelPriceVersion  @relation(fields: [priceVersionId, platformModelId], references: [id, platformModelId], onDelete: Restrict)
   reservation            CreditReservation?
   attempts               AiAttempt[]
   job                    GenerationJob?
@@ -1274,25 +1259,24 @@ model AgentStep {
 }
 
 model AgentActionProposal {
-  id               String            @id @db.Uuid
-  userId           String            @db.Uuid
-  taskId           String            @db.Uuid
-  runId            String            @db.Uuid
-  approvedRunId    String?           @unique @db.Uuid
-  task             AgentTask         @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
-  run              AgentRun          @relation("ProposalSource", fields: [runId, userId], references: [id, userId], onDelete: Restrict)
-  approvedRun      AgentRun?         @relation("ProposalExecution", fields: [approvedRunId, userId], references: [id, userId], onDelete: Restrict)
-  step             AgentStep         @relation(fields: [id, userId], references: [id, userId], onDelete: Restrict)
-  modelId          String            @db.Uuid
-  priceVersionId   String            @db.Uuid
-  priceVersion     ModelPriceVersion @relation(fields: [priceVersionId, modelId], references: [id, platformModelId], onDelete: Restrict)
+  id               String        @id @db.Uuid
+  userId           String        @db.Uuid
+  taskId           String        @db.Uuid
+  runId            String        @db.Uuid
+  approvedRunId    String?       @unique @db.Uuid
+  task             AgentTask     @relation(fields: [taskId, userId], references: [id, userId], onDelete: Restrict)
+  run              AgentRun      @relation("ProposalSource", fields: [runId, userId], references: [id, userId], onDelete: Restrict)
+  approvedRun      AgentRun?     @relation("ProposalExecution", fields: [approvedRunId, userId], references: [id, userId], onDelete: Restrict)
+  step             AgentStep     @relation(fields: [id, userId], references: [id, userId], onDelete: Restrict)
+  modelId          String        @db.Uuid
+  model            PlatformModel @relation(fields: [modelId], references: [id], onDelete: Restrict)
   creditsPerImage  BigInt
   encryptedContent String
-  revision         Int               @default(1)
-  status           String            @default("PENDING") @db.VarChar(20)
-  decisionKey      String?           @db.Uuid
-  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  revision         Int           @default(1)
+  status           String        @default("PENDING") @db.VarChar(20)
+  decisionKey      String?       @db.Uuid
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
 
   @@unique([id, userId])
   @@unique([userId, decisionKey])

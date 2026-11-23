@@ -113,22 +113,16 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
           kind,
           enabled: true,
           routes: { create: { providerModelId: pm.id, enabled: true } },
-          prices: {
-            create: {
-              version: 1,
-              effectiveAt: new Date(Date.now() - 1000),
-              creditRates:
-                kind === 'text'
-                  ? {
-                      schemaVersion: 1,
-                      kind: 'text',
-                      inputPerMillion: '10000',
-                      cachedInputPerMillion: '10000',
-                      outputPerMillion: '10000',
-                    }
-                  : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
-            },
-          },
+          creditRates:
+            kind === 'text'
+              ? {
+                  schemaVersion: 1,
+                  kind: 'text',
+                  inputPerMillion: '10000',
+                  cachedInputPerMillion: '10000',
+                  outputPerMillion: '10000',
+                }
+              : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
         },
       });
       if (kind === 'text') modelId = m.id;
@@ -226,7 +220,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     ).rejects.toThrow();
     const sourceModel = await f.database.platformModel.findUniqueOrThrow({
       where: { id: modelId },
-      include: { routes: true, prices: true },
+      include: { routes: true },
     });
     const nextModel = await f.database.platformModel.create({
       data: {
@@ -237,13 +231,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         routes: {
           create: { providerModelId: sourceModel.routes[0]!.providerModelId, enabled: true },
         },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: sourceModel.prices[0]!.creditRates!,
-          },
-        },
+        creditRates: sourceModel.creditRates!,
       },
     });
     const originalLimits = generationLimitsSchema.parse(
@@ -741,11 +729,9 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       amountMinor: '100',
       reason: '低余额测试',
     });
-    await f.database.modelPriceVersion.create({
+    await f.database.platformModel.update({
+      where: { id: modelId },
       data: {
-        platformModelId: modelId,
-        version: 2,
-        effectiveAt: new Date(Date.now() - 1000),
         creditRates: {
           schemaVersion: 1,
           kind: 'text',
@@ -1227,15 +1213,12 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       const priced = await suggest(),
         item = priced.proposals[0]!;
       const before = u.state.calls.filter((c) => c.endpoint.startsWith('images/')).length;
-      const price = await f.database.modelPriceVersion.findFirstOrThrow({
-        where: { platformModelId: imageId },
-        orderBy: { version: 'desc' },
+      const price = await f.database.platformModel.findUniqueOrThrow({
+        where: { id: imageId },
       });
-      await f.database.modelPriceVersion.create({
+      await f.database.platformModel.update({
+        where: { id: imageId },
         data: {
-          platformModelId: imageId,
-          version: price.version + 1,
-          effectiveAt: new Date(),
           creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '6.00' },
         },
       });
@@ -1253,11 +1236,9 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
         revision: 1,
         idempotencyKey: randomUUID(),
       });
-      await f.database.modelPriceVersion.create({
+      await f.database.platformModel.update({
+        where: { id: imageId },
         data: {
-          platformModelId: imageId,
-          version: price.version + 2,
-          effectiveAt: new Date(),
           creditRates: price.creditRates!,
         },
       });

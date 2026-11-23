@@ -134,13 +134,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         kind: 'image-generation',
         enabled: true,
         routes: { create: { providerModelId: pm.id, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
-          },
-        },
+        creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
       },
     });
     modelId = m.id;

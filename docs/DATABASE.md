@@ -28,13 +28,15 @@
 
 `202611230007_subscription_gifts` 新增 `SubscriptionGift`，总表数增至 101。每个赠送周期最多一个赠送记录，通过含 `userId` 的复合外键关联周期，按用户及请求标识去重。授权及撤销记录保留，数据库禁止改写赠送原始字段和已登记撤销。周期排期和积分沿用已有约束。
 
+`202611230008_current_model_prices` 将当前已生效的价格迁入 `PlatformModel.creditRates`，将原请求的锁定费率迁入不可改写的 `AiRequest.creditRates`。助手图片提案继续用原单价复核，直接关联平台模型。旧模型价格版本表随迁移删除，总表数为 100。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 用户账号   | User、Session                                                                                                                        |
 | 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit                                                    |
-| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                                                                |
+| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute                                                                                   |
 | 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod、SubscriptionGift                                                                |
 | 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger、DailyCheckInSettings、DailyCheckIn               |
 | 推广       | PromotionCode、PromotionReferral、PromotionRule、PromotionOrder、PromotionReward、PromotionRefund、PromotionAccount、PromotionLedger |
@@ -58,7 +60,6 @@ erDiagram
   CreditGrant ||--o{ ReservationAllocation : allocates
   CreditReservation ||--o{ ReservationAllocation : splits
   AiRequest ||--o| CreditReservation : reserves
-  PlatformModel ||--o{ ModelPriceVersion : prices
   PlatformModel ||--o{ ModelRoute : routes
   Provider ||--o{ ProviderModel : exposes
   ProviderModel ||--o{ ModelRoute : serves
@@ -89,9 +90,9 @@ User 是业务数据和计费归属边界。每个用户一个 CreditAccount，S
 - 请求幂等范围为用户；同 key 不同 payloadHash 的冲突由服务层处理。
 - remaining 包含 held；必须 0 ≤ held ≤ remaining ≤ amount。跨表分配之和由共用计费核心在个人账户锁内维护，见 BILLING.md。
 - 缓存 Token 是输入 Token 子集，不能重复计算；缺失实际用量或成本保留 NULL。
-- 流水、审计、支付事件、套餐和价格版本只追加。SQL 触发器阻止 UPDATE/DELETE；订单金额/用户/版本/幂等键/周期快照禁止改写。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
+- 流水、审计、支付事件和套餐版本只追加。SQL 触发器保护生成请求的锁定费率，以及订单金额、用户、版本、幂等键和周期快照。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
 - 套餐仅 CNY，周期固定 720 小时；SubscriptionPeriod.planVersionId 固定该期权益，续订采用新版本不会改变本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
-- 模型能力和价格 JSON 通过共享 Zod 校验。套餐可在现有 `PlanVersion.entitlements` JSON 中保存 `schemaVersion: 1` 和有序的 `displayBenefits` 文案。历史版本和默认版本缺少 `displayBenefits` 时回退到系统默认清单。生成网关已实现锁定价格版本、实际用量计价和单次执行。
+- 模型能力和价格 JSON 通过共享 Zod 校验。套餐可在现有 `PlanVersion.entitlements` JSON 中保存 `schemaVersion: 1` 和有序的 `displayBenefits` 文案。历史版本和默认版本缺少 `displayBenefits` 时回退到系统默认清单。生成网关使用请求提交时锁定的费率及实际用量计价。
 
 ## 全新安装基线
 

@@ -22,10 +22,15 @@ describe('零单价和两位小数积分的完整账务链', () => {
   let f: Awaited<ReturnType<typeof testApplication>>;
   let upstream: Awaited<ReturnType<typeof testUpstream>>;
   let admin: Client, providerId: string, engine: GenerationService['engine'];
-  async function post(client: Client, path: string, body: object, status = 201) {
+  async function post(
+    client: Client,
+    path: string,
+    body: object,
+    status = 201,
+    method: 'post' | 'patch' = 'post',
+  ) {
     const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
-    return client
-      .post('/api/v1' + path)
+    return client[method]('/api/v1' + path)
       .set('Origin', 'http://localhost:3000')
       .set('x-csrf-token', csrf)
       .send(body)
@@ -85,9 +90,7 @@ describe('零单价和两位小数积分的完整账务链', () => {
         kind: rates.kind,
         enabled: true,
         routes: { create: { providerModelId: providerModel.id, enabled: true } },
-        prices: {
-          create: { version: 1, effectiveAt: new Date(Date.now() - 1000), creditRates: rates },
-        },
+        creditRates: rates,
       },
     });
     return model;
@@ -135,13 +138,18 @@ describe('零单价和两位小数积分的完整账务链', () => {
     await upstream?.close();
   });
 
-  it('后台费率接受免费和小数并规范化，套餐额度不能为零，价格版本不可改写', async () => {
+  it('后台费率接受免费和小数并规范化，套餐额度不能为零', async () => {
     const m = await model(textRates());
     const priced = (
-      await post(admin, `/admin/models/${m.id}/prices`, {
-        effectiveAt: new Date().toISOString(),
-        creditRates: textRates('0', '1.5', '0.01'),
-      })
+      await post(
+        admin,
+        `/admin/models/${m.id}/price`,
+        {
+          creditRates: textRates('0', '1.5', '0.01'),
+        },
+        200,
+        'patch',
+      )
     ).body;
     expect(priced.creditRates).toMatchObject({
       inputPerMillion: '0.00',
@@ -151,12 +159,12 @@ describe('零单价和两位小数积分的完整账务链', () => {
     for (const price of ['-0.01', '0.001', '1e2', '', '92233720368547758.08']) {
       await post(
         admin,
-        `/admin/models/${m.id}/prices`,
+        `/admin/models/${m.id}/price`,
         {
-          effectiveAt: new Date().toISOString(),
           creditRates: textRates(price),
         },
         400,
+        'patch',
       );
     }
     for (const quota of ['0', '0.00', '1.555']) {
@@ -179,12 +187,6 @@ describe('零单价和两位小数积分的完整账务链', () => {
       (await f.database.planVersion.findUniqueOrThrow({ where: { id: p.versions[0]!.id } }))
         .periodCredits,
     ).toBe(150n);
-    await expect(
-      f.database.modelPriceVersion.update({
-        where: { id: priced.id },
-        data: { creditRates: textRates() },
-      }),
-    ).rejects.toThrow();
   });
   it('余额为零可调用免费文本和图片，仍保留零结算并要求有效订阅', async () => {
     const { client, userId } = await account('0.01');
@@ -286,16 +288,20 @@ describe('零单价和两位小数积分的完整账务链', () => {
       await f.database.creditLedger.count({ where: { requestId: r.id, kind: 'ADJUST' } }),
     ).toBe(1);
   });
-  it('排队免费任务锁定旧价，新收费版本不追收；订阅到期后免费任务也不能执行', async () => {
+  it('排队免费任务锁定旧价，新请求按当前价格收费；订阅到期后免费任务也不能执行', async () => {
     const { client, userId } = await account('0.01');
     const m = await model(textRates());
     const r = await create(client, m.id);
-    await post(admin, `/admin/models/${m.id}/prices`, {
-      effectiveAt: new Date().toISOString(),
-      creditRates: textRates('1000000', '1000000', '1000000'),
-    });
+    const paidRates = textRates('1000000', '1000000', '1000000');
+    await post(admin, `/admin/models/${m.id}/price`, { creditRates: paidRates }, 200, 'patch');
     await engine.execute(r.id);
     expect(await engine.view(r.id, userId)).toMatchObject({ charged: '0.00', status: 'SUCCEEDED' });
+    const paid = await create(client, m.id);
+    await engine.execute(paid.id);
+    expect(await engine.view(paid.id, userId)).toMatchObject({
+      charged: '0.01',
+      status: 'SUCCEEDED',
+    });
     const free = await model(textRates());
     const end = new Date(Date.now() + 1000),
       start = new Date(end.getTime() - BILLING_PERIOD_MS);

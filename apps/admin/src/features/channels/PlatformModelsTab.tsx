@@ -13,10 +13,10 @@ import { Icon } from '../../design-system/icons';
 import { toast } from '../../shared/toast';
 import { RoutePriceDrawer } from './RoutePriceDrawer';
 
-function priceSummary(rates?: CreditRates): string {
+function priceSummary(rates: CreditRates | null): string {
   if (!rates) return '未定价';
   if (rates.kind === 'image-generation') {
-    return rates.schemaVersion === 2 ? `${rates.creditsPerImage} 积分 / 张` : '旧版分比例定价';
+    return rates.schemaVersion === 2 ? `${rates.creditsPerImage} 积分 / 张` : '待设置按张价格';
   }
   return `入 ${rates.inputPerMillion} / 缓 ${rates.cachedInputPerMillion} / 出 ${rates.outputPerMillion}`;
 }
@@ -173,7 +173,7 @@ export function PlatformModelsTab({
           {
             title: '当前价格',
             key: 'price',
-            render: (_, m) => priceSummary(m.prices[0]?.creditRates),
+            render: (_, m) => priceSummary(m.creditRates),
           },
           {
             title: '启用',

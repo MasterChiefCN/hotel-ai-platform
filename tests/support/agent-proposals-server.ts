@@ -94,22 +94,16 @@ async function main() {
         kind,
         enabled: true,
         routes: { create: { providerModelId: pm.id, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates:
-              kind === 'text'
-                ? {
-                    schemaVersion: 1,
-                    kind: 'text',
-                    inputPerMillion: '0',
-                    cachedInputPerMillion: '0',
-                    outputPerMillion: '0',
-                  }
-                : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5.00' },
-          },
-        },
+        creditRates:
+          kind === 'text'
+            ? {
+                schemaVersion: 1,
+                kind: 'text',
+                inputPerMillion: '0',
+                cachedInputPerMillion: '0',
+                outputPerMillion: '0',
+              }
+            : { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5.00' },
       },
     });
     models[kind] = model.id;

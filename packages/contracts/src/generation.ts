@@ -9,7 +9,6 @@ export interface GenerationModel {
   id: string;
   name: string;
   kind: ModelKind;
-  priceVersionId: string;
   rates: CurrentCreditRates;
   maxReferenceImages: number;
   imageSizes: string[];

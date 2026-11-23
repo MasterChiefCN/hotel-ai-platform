@@ -286,7 +286,7 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
     expect(JSON.stringify(failed.body)).not.toContain(upstream.state.key);
     upstream.state.status = 200;
   });
-  it('平台模型默认禁用，能力不兼容路由被拒绝，启用需要路由和生效价格', async () => {
+  it('平台模型默认禁用，能力不兼容路由被拒绝，启用需要路由和当前价格', async () => {
     const created = await change(admin, '/admin/models', {
       slug: 'hotel-text',
       name: '酒店文本',
@@ -310,22 +310,28 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       priority: 10,
     });
     await change(admin, `/admin/models/${platformId}`, { enabled: true }, 'patch', 400);
-    await change(admin, `/admin/models/${platformId}/prices`, {
-      effectiveAt: new Date().toISOString(),
-      creditRates: {
-        schemaVersion: 1,
-        kind: 'text',
-        inputPerMillion: '9007199254740993',
-        cachedInputPerMillion: '0',
-        outputPerMillion: '1000',
+    await change(
+      admin,
+      `/admin/models/${platformId}/price`,
+      {
+        creditRates: {
+          schemaVersion: 1,
+          kind: 'text',
+          inputPerMillion: '9007199254740993',
+          cachedInputPerMillion: '0',
+          outputPerMillion: '1000',
+        },
       },
-    });
+      'patch',
+      200,
+    );
     await change(admin, `/admin/models/${platformId}`, { enabled: true }, 'patch', 200);
     const listed = await admin.get('/api/v1/admin/models').expect(200);
     expect(listed.body[0].routes[0].usable).toBe(true);
     expect(JSON.stringify(listed.body)).not.toContain(upstream.state.key);
   });
-  it('价格只追加并发版本，拒绝浮点、回溯与错误能力，数据库阻止改写历史', async () => {
+  it('保存立即覆盖当前价格，拒绝浮点、计划时间、错误能力与越权', async () => {
+    const path = `/admin/models/${platformId}/price`;
     const rates = {
       schemaVersion: 1,
       kind: 'text',
@@ -333,21 +339,24 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
       cachedInputPerMillion: '1',
       outputPerMillion: '20',
     };
+    await change(admin, path, { creditRates: { ...rates, inputPerMillion: 1.555 } }, 'patch', 400);
     await change(
       admin,
-      `/admin/models/${platformId}/prices`,
-      { effectiveAt: new Date().toISOString(), creditRates: { ...rates, inputPerMillion: 1.555 } },
-      'post',
+      path,
+      { effectiveAt: '2090-01-01T00:00:00Z', creditRates: rates },
+      'patch',
       400,
     );
     await change(
       admin,
-      `/admin/models/${platformId}/prices`,
-      { effectiveAt: '2020-01-01T00:00:00Z', creditRates: rates },
-      'post',
+      path,
+      {
+        creditRates: { kind: 'image-generation', schemaVersion: 2, creditsPerImage: '10' },
+      },
+      'patch',
       400,
     );
-    // 同一生效时间并发追加，必须只有一个成功；另一个不能改写或插入回溯价格。
+    await change(ordinary, path, { creditRates: rates }, 'patch', 403);
     const clients = [
       request.agent(fixture.app.getHttpServer()),
       request.agent(fixture.app.getHttpServer()),
@@ -363,31 +372,34 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
         ),
       ),
     );
-    const effectiveAt = new Date(Date.now() + 60000).toISOString();
     const prices = await Promise.all(
-      clients.map((client) =>
+      clients.map((client, i) =>
         change(
           client,
-          `/admin/models/${platformId}/prices`,
-          { effectiveAt, creditRates: rates },
-          'post',
-          [201, 400],
+          path,
+          { creditRates: { ...rates, inputPerMillion: String(i) } },
+          'patch',
+          200,
         ),
       ),
     );
-    expect(prices.map((p) => p.status).sort()).toEqual([201, 400]);
-    const third = await change(admin, `/admin/models/${platformId}/prices`, {
-      effectiveAt: new Date(Date.now() + 120000).toISOString(),
-      creditRates: rates,
+    const listed = await admin.get('/api/v1/admin/models').expect(200);
+    const current = listed.body.find((m: { id: string }) => m.id === platformId);
+    expect(prices.map((price) => price.body.creditRates)).toContainEqual(current.creditRates);
+    expect(current).not.toHaveProperty('prices');
+    const saved = await change(admin, path, { creditRates: rates }, 'patch', 200);
+    expect(saved.body).toEqual({
+      creditRates: {
+        ...rates,
+        inputPerMillion: '10.00',
+        cachedInputPerMillion: '1.00',
+        outputPerMillion: '20.00',
+      },
     });
-    expect(third.body.version).toBe(3);
-    const price = prices.find((p) => p.status === 201)!.body.id as string;
-    await expect(
-      fixture.database.modelPriceVersion.update({ where: { id: price }, data: { version: 20 } }),
-    ).rejects.toThrow();
-    await expect(
-      fixture.database.modelPriceVersion.delete({ where: { id: price } }),
-    ).rejects.toThrow();
+    const actions = await fixture.database.auditLog.count({
+      where: { action: 'model.price-save', targetId: platformId },
+    });
+    expect(actions).toBe(4);
   });
   it('选择性导入不改动已有同步模型和路由，并发确认只创建一次', async () => {
     const originalModels = upstream.state.models;
@@ -550,8 +562,13 @@ describe('渠道、模型、路由与价格（真实 API、数据库和 HTTP 上
     });
     expect(p.models.find((m) => m.upstreamId === 'manual-alias')?.available).toBe(true);
     expect(
-      await fixture.database.modelPriceVersion.count({ where: { platformModelId: platformId } }),
-    ).toBe(3);
+      (await fixture.database.platformModel.findUniqueOrThrow({ where: { id: platformId } }))
+        .creditRates,
+    ).toMatchObject({
+      inputPerMillion: '10.00',
+      cachedInputPerMillion: '1.00',
+      outputPerMillion: '20.00',
+    });
     expect(
       (
         await fixture.database.modelRoute.findFirstOrThrow({

@@ -889,11 +889,9 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.getByLabel('每百万输入 Token 积分').fill('100');
   await page.getByLabel('每百万缓存输入 Token 积分').fill('10');
   await page.getByLabel('每百万输出 Token 积分').fill('200');
-  await page.getByRole('button', { name: '追加价格版本' }).click();
-  await expect(
-    page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
+  await page.getByRole('button', { name: '保存价格' }).click();
+  await expect(page.getByText('价格已保存。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存价格', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -905,6 +903,8 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.setViewportSize({ width: 390, height: 844 });
   const routeDialog = page.getByRole('dialog', { name: '路由与价格 · 酒店文本' });
   await expect(routeDialog).toBeVisible();
+  await expect(routeDialog.getByText('生效时间', { exact: false })).toHaveCount(0);
+  await expect(routeDialog.getByRole('table')).toHaveCount(0);
   const routeBounds = await routeDialog.boundingBox();
   expect(routeBounds!.width).toBeLessThanOrEqual(390);
   await page.screenshot({
@@ -940,14 +940,12 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
   await page.getByRole('button', { name: '创建平台模型', exact: true }).click();
   await selectModelPriceTab(page, '酒店图片');
   await page.getByLabel('每张图片积分').fill('50');
-  await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
-  await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
+  await page.getByRole('button', { name: '保存价格', exact: true }).click();
+  await expect(page.getByRole('button', { name: '保存价格', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
-  await expect(page.getByRole('dialog', { name: '路由与价格 · 酒店图片' })).toContainText(
-    '50.00 积分/张',
-  );
+  await expect(page.getByLabel('每张图片积分')).toHaveValue('50.00');
   await page.locator('.model-settings-drawer .ant-drawer-body').evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({
     path: testInfo.outputPath('image-prices-modal.png'),
@@ -1431,20 +1429,22 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
     await page.getByLabel('每百万输出 Token 积分').fill(output);
     const response = page.waitForResponse(
       (r) =>
-        r.url().endsWith(`/admin/models/${model.id}/prices`) && r.request().method() === 'POST',
+        r.url().endsWith(`/admin/models/${model.id}/price`) && r.request().method() === 'PATCH',
     );
-    await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
-    expect((await response).status()).toBe(201);
-    await expect(page.getByRole('button', { name: '追加价格版本', exact: true })).toHaveAttribute(
+    await page.getByRole('button', { name: '保存价格', exact: true }).click();
+    expect((await response).status()).toBe(200);
+    await expect(page.getByRole('button', { name: '保存价格', exact: true })).toHaveAttribute(
       'aria-busy',
       'false',
     );
   }
   await prices('0', '0.25', '1.50');
-  await expect(page.getByRole('dialog', { name: '路由与价格 · 小数回归文本' })).toContainText(
-    '缓存输入 0.25',
-  );
+  await expect(page.getByLabel('每百万缓存输入 Token 积分')).toHaveValue('0.25');
   await prices('150000', '150000', '150000');
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('button', { name: '路由与价格 小数回归文本', exact: true }).click();
+  await selectModelPriceTab(page, '小数回归文本');
+  await expect(page.getByLabel('每百万缓存输入 Token 积分')).toHaveValue('150000.00');
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await page.getByRole('switch', { name: '启用平台模型 小数回归文本' }).click();
   await expect(page.getByRole('switch', { name: '启用平台模型 小数回归文本' })).toBeChecked();
@@ -2493,10 +2493,8 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
   });
   await expect(page.getByLabel('参考图生成积分（可选）')).toHaveCount(0);
   await page.getByLabel('每张图片积分').fill('10');
-  await page.getByRole('button', { name: '追加价格版本', exact: true }).click();
-  await expect(
-    page.getByText('新的价格版本已追加，历史版本保持不变。', { exact: true }),
-  ).toBeVisible();
+  await page.getByRole('button', { name: '保存价格', exact: true }).click();
+  await expect(page.getByText('价格已保存。', { exact: true })).toBeVisible();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect
@@ -4315,14 +4313,13 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     image = settings.models.find((m) => m.kind === 'image-generation')!;
   // Keep this multi-step UI case within the fixture account's remaining credits.
   const csrf = (await (await readApi(page.request, admin + '/api/v1/auth/csrf')).json()).csrfToken;
-  const price = await page.request.post(admin + '/api/v1/admin/models/' + image.id + '/prices', {
+  const price = await page.request.patch(admin + '/api/v1/admin/models/' + image.id + '/price', {
     headers: { Origin: admin, 'x-csrf-token': csrf },
     data: {
-      effectiveAt: new Date().toISOString(),
       creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '1' },
     },
   });
-  expect(price.status()).toBe(201);
+  expect(price.status()).toBe(200);
   for (const label of ['规划模型', '文案模型', '图片模型'])
     await expect(page.getByRole('combobox', { name: label, exact: true })).toHaveCount(0);
   await page.getByLabel('启用智能助手').click();

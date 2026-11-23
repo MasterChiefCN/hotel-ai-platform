@@ -77,10 +77,12 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       priority: 1,
       enabled: true,
     });
-    await write(`/admin/models/${platformId}/prices`, {
-      effectiveAt: new Date().toISOString(),
-      creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '7' },
-    });
+    await write(
+      `/admin/models/${platformId}/price`,
+      { creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '7' } },
+      200,
+      'patch',
+    );
     await write(`/admin/models/${platformId}`, { enabled: true }, 200, 'patch');
     const plans = (
       await write('/admin/billing/plans', {
@@ -214,11 +216,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
       kind: 'image-generation',
       images: [{ size: '1024x1024', quality: 'low', credits: '11' }],
     };
-    await write(
-      `/admin/models/${platformId}/prices`,
-      { effectiveAt: new Date().toISOString(), creditRates },
-      400,
-    );
+    await write(`/admin/models/${platformId}/price`, { creditRates }, 400, 'patch');
     const legacy = await f.database.platformModel.create({
       data: {
         slug: 'legacy-images',
@@ -226,9 +224,8 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
         kind: 'image-generation',
         enabled: true,
         routes: { create: { providerModelId: modelId, enabled: true } },
-        prices: { create: { version: 1, effectiveAt: new Date(Date.now() - 1000), creditRates } },
+        creditRates,
       },
-      include: { prices: true },
     });
     await configureTestModels(f.database, { imageModelId: legacy.id });
     await write(
@@ -257,7 +254,7 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
           id,
           userId,
           platformModelId: legacy.id,
-          priceVersionId: legacy.prices[0]!.id,
+          creditRates,
           idempotencyKey: randomUUID(),
           payloadHash: 'a'.repeat(64),
           encryptedInput: encryptSecret(
@@ -279,7 +276,6 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
             imageInput: 'auto',
             maxReferenceImages: 4,
             imageTokenBudget: 0,
-            creditRates,
           },
         },
       });
@@ -292,10 +288,12 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
         },
       });
     });
-    await write(`/admin/models/${legacy.id}/prices`, {
-      effectiveAt: new Date().toISOString(),
-      creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '3' },
-    });
+    await write(
+      `/admin/models/${legacy.id}/price`,
+      { creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '3' } },
+      200,
+      'patch',
+    );
     await engine.execute(id);
     expect(await engine.view(id, userId)).toMatchObject({
       status: 'SUCCEEDED',

@@ -5,6 +5,7 @@ import type { AgentActionProposal, AgentRun, AgentStep, Prisma } from '@prisma/c
 import { z } from 'zod';
 import type { AgentActionProposalView, AgentToolName } from '../../contracts/src/agent';
 import { creditsString, parseCredits } from '../../contracts/src/credits';
+import { currentCreditRatesSchema } from '../../contracts/src/prices';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
 import { lockAccount } from '../../billing/src/credits';
 import { proposalSchema, submitSchema, type ImageAction } from './config';
@@ -118,7 +119,6 @@ export class AgentProposals {
           taskId: run.taskId,
           runId: run.id,
           modelId: model.id,
-          priceVersionId: model.priceVersionId,
           creditsPerImage: parseCredits(model.rates.creditsPerImage),
           encryptedContent: this.p.seal(step.id + ':proposal', {
             ...value,
@@ -180,7 +180,10 @@ export class AgentProposals {
     )
       return '助手配置已变化，请重新整理方案';
     const model = models.find((m) => m.id === row.modelId && m.kind === 'image-generation');
-    if (!model || model.priceVersionId !== row.priceVersionId)
+    if (
+      model?.rates.kind !== 'image-generation' ||
+      parseCredits(model.rates.creditsPerImage) !== row.creditsPerImage
+    )
       return '图片服务或价格已更新，请重新整理方案';
     if (
       data.referenceMaterialIds.length > model.maxReferenceImages ||
@@ -483,7 +486,12 @@ export class AgentProposals {
     });
     if (!row) return;
     const request = await tx.aiRequest.findUniqueOrThrow({ where: { id: requestId } });
-    if (request.platformModelId !== row.modelId || request.priceVersionId !== row.priceVersionId)
+    const rates = currentCreditRatesSchema.parse(request.creditRates);
+    if (
+      request.platformModelId !== row.modelId ||
+      rates.kind !== 'image-generation' ||
+      parseCredits(rates.creditsPerImage) !== row.creditsPerImage
+    )
       fail('图片服务或价格已更新，请重新整理方案', 409);
   }
   async views(userId: string, taskId: string): Promise<AgentActionProposalView[]> {

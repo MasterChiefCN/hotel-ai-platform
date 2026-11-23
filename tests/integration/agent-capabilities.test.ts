@@ -165,18 +165,12 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
         kind: 'text',
         enabled: true,
         routes: { create: { providerModelId: pm.id, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: {
-              schemaVersion: 1,
-              kind: 'text',
-              inputPerMillion: '1000',
-              cachedInputPerMillion: '1000',
-              outputPerMillion: '1000',
-            },
-          },
+        creditRates: {
+          schemaVersion: 1,
+          kind: 'text',
+          inputPerMillion: '1000',
+          cachedInputPerMillion: '1000',
+          outputPerMillion: '1000',
         },
       },
     });
@@ -197,13 +191,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
         kind: 'image-generation',
         enabled: true,
         routes: { create: { providerModelId: imageProvider.id, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5.00' },
-          },
-        },
+        creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5.00' },
       },
     });
     await configureTestModels(f.database);

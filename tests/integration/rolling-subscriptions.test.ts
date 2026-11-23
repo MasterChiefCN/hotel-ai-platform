@@ -245,14 +245,11 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     const model = await f.database.platformModel.create({
       data: { slug: randomUUID(), name: 'test', kind: 'text' },
     });
-    const price = await f.database.modelPriceVersion.create({
-      data: { platformModelId: model.id, version: 1, effectiveAt: start, creditRates: {} },
-    });
     const request = await f.database.aiRequest.create({
       data: {
         userId: id,
         platformModelId: model.id,
-        priceVersionId: price.id,
+        creditRates: {},
         idempotencyKey: randomUUID(),
         payloadHash: 'a'.repeat(64),
         createdAt: start,
@@ -262,7 +259,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
       data: {
         userId: id,
         platformModelId: model.id,
-        priceVersionId: price.id,
+        creditRates: {},
         idempotencyKey: randomUUID(),
         payloadHash: 'b'.repeat(64),
         createdAt: start,
@@ -283,7 +280,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
         data: {
           userId: id,
           platformModelId: model.id,
-          priceVersionId: price.id,
+          creditRates: {},
           creditEpoch: 1,
           idempotencyKey: randomUUID(),
           payloadHash: 'c'.repeat(64),
@@ -326,9 +323,6 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     const model = await f.database.platformModel.create({
       data: { slug: randomUUID(), name: 'failure', kind: 'text' },
     });
-    const price = await f.database.modelPriceVersion.create({
-      data: { platformModelId: model.id, version: 1, effectiveAt: start, creditRates: {} },
-    });
     const credits = new Credits(f.database);
     const requests: string[] = [];
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -339,7 +333,7 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
           data: {
             userId: id,
             platformModelId: model.id,
-            priceVersionId: price.id,
+            creditRates: {},
             idempotencyKey: randomUUID(),
             payloadHash: 'd'.repeat(64),
             createdAt: start,

@@ -419,16 +419,11 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       update: {},
       create: { slug: 'billing-test', name: 'Billing Test', kind: 'text' },
     });
-    const price = await f.database.modelPriceVersion.upsert({
-      where: { platformModelId_version: { platformModelId: model.id, version: 1 } },
-      update: {},
-      create: { platformModelId: model.id, version: 1, effectiveAt: new Date(), creditRates: {} },
-    });
     return f.database.aiRequest.create({
       data: {
         userId: id,
         platformModelId: model.id,
-        priceVersionId: price.id,
+        creditRates: {},
         idempotencyKey: randomUUID(),
         payloadHash: 'a'.repeat(64),
         createdAt,

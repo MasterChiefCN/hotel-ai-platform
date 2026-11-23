@@ -77,7 +77,7 @@ export interface PlatformModelView {
     upstreamId: string;
     usable: boolean;
   }[];
-  prices: { id: string; version: number; creditRates: CreditRates; effectiveAt: string }[];
+  creditRates: CreditRates | null;
 }
 export interface ConnectionTestResult {
   success: boolean;

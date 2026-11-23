@@ -15,6 +15,76 @@ describe('PostgreSQL 数据完整性', () => {
   const userA = randomUUID();
   const userB = randomUUID();
   const grantId = randomUUID();
+  const modelId = randomUUID();
+  const futureOnlyModelId = randomUUID();
+  const requestId = randomUUID();
+  const sceneRequestId = randomUUID();
+  const imageRates = (creditsPerImage: string) => ({
+    schemaVersion: 2,
+    kind: 'image-generation',
+    creditsPerImage,
+  });
+
+  async function seedLegacyModelPrices() {
+    const [providerId, providerModelId, oldPriceId] = Array.from({ length: 3 }, () => randomUUID());
+    await query(
+      `INSERT INTO "User" (id, username, "passwordHash", "updatedAt")
+      VALUES ($1, 'legacy_price_user', 'hash', now())`,
+      [userA],
+    );
+    await query(
+      `INSERT INTO "PlatformModel" (id, slug, name, kind)
+      VALUES ($1, 'legacy-prices', 'Legacy prices', 'image-generation'),
+             ($2, 'future-price', 'Future price', 'image-generation')`,
+      [modelId, futureOnlyModelId],
+    );
+    await query(
+      `INSERT INTO "ModelPriceVersion" (id, "platformModelId", version, "creditRates", "effectiveAt")
+      VALUES ($1, $2, 1, $3, now() - interval '2 days'),
+             ($4, $2, 2, $5, now() - interval '1 day'),
+             ($6, $2, 3, $7, now() + interval '1 day'),
+             ($8, $9, 1, $7, now() + interval '1 day')`,
+      [
+        oldPriceId,
+        modelId,
+        imageRates('1.00'),
+        randomUUID(),
+        imageRates('2.00'),
+        randomUUID(),
+        imageRates('3.00'),
+        randomUUID(),
+        futureOnlyModelId,
+      ],
+    );
+    await query(
+      `INSERT INTO "AiRequest" (id, "userId", "platformModelId", "priceVersionId", "idempotencyKey", "payloadHash")
+      VALUES ($1, $2, $3, $4, 'legacy-regular', repeat('a', 64)),
+             ($5, $2, $3, $4, 'legacy-scene', repeat('b', 64))`,
+      [requestId, userA, modelId, oldPriceId, sceneRequestId],
+    );
+    await query(
+      `INSERT INTO "Provider" (id, name, "baseUrl", "encryptedApiKey")
+      VALUES ($1, 'Legacy provider', 'https://example.com/v1', 'encrypted')`,
+      [providerId],
+    );
+    await query(
+      `INSERT INTO "ProviderModel" (id, "providerId", "upstreamId", protocol, capabilities)
+      VALUES ($1, $2, 'legacy-image', 'images_generations', '["image-generation"]')`,
+      [providerModelId, providerId],
+    );
+    await query(
+      `INSERT INTO "AiAttempt" (id, "userId", "requestId", "providerModelId", sequence, "routeSnapshot")
+      VALUES ($1, $2, $3, $4, 1, $5)`,
+      [
+        randomUUID(),
+        userA,
+        sceneRequestId,
+        providerModelId,
+        { priceSource: 'visual-free', creditRates: imageRates('4.00') },
+      ],
+    );
+  }
+
   beforeAll(async () => {
     if (process.env.TEST_DATABASE_URL) {
       pg = new Client({ connectionString: process.env.TEST_DATABASE_URL });
@@ -24,13 +94,14 @@ describe('PostgreSQL 数据完整性', () => {
       await pg.query(`SET search_path TO "${schema}"`);
     } else embedded = new PGlite();
     for (const file of await migrationFolders()) {
+      if (file === '202611230008_current_model_prices') await seedLegacyModelPrices();
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
     }
     await query(
-      'INSERT INTO "User" (id,username,"passwordHash","updatedAt") VALUES ($1,$2,\'hash\',now()),($3,$4,\'hash\',now())',
-      [userA, 'user_a', userB, 'user_b'],
+      'INSERT INTO "User" (id,username,"passwordHash","updatedAt") VALUES ($1,$2,\'hash\',now())',
+      [userB, 'user_b'],
     );
     await query('INSERT INTO "CreditAccount" ("userId") VALUES ($1), ($2)', [userA, userB]);
     await query(
@@ -49,7 +120,29 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(101);
+    expect(result.rows[0]?.count).toBe(100);
+  });
+  it('升级只保留当前模型价格，同时保留普通和场景请求的锁价', async () => {
+    expect(
+      (await query(`SELECT "creditRates" FROM "PlatformModel" WHERE id = $1`, [modelId])).rows,
+    ).toEqual([{ creditRates: imageRates('2.00') }]);
+    expect(
+      (await query(`SELECT "creditRates" FROM "PlatformModel" WHERE id = $1`, [futureOnlyModelId]))
+        .rows,
+    ).toEqual([{ creditRates: null }]);
+    expect(
+      (await query(`SELECT "creditRates" FROM "AiRequest" WHERE id = $1`, [requestId])).rows,
+    ).toEqual([{ creditRates: imageRates('1.00') }]);
+    expect(
+      (await query(`SELECT "creditRates" FROM "AiRequest" WHERE id = $1`, [sceneRequestId])).rows,
+    ).toEqual([{ creditRates: imageRates('4.00') }]);
+    await expect(
+      query(`UPDATE "AiRequest" SET "creditRates" = $1 WHERE id = $2`, [
+        imageRates('2.00'),
+        requestId,
+      ]),
+    ).rejects.toThrow('generation request snapshot is immutable');
+    await expect(query(`SELECT 1 FROM "ModelPriceVersion"`)).rejects.toThrow(/does not exist/);
   });
   it('新环境没有组织或酒店表，数据库只允许两种用户角色', async () => {
     const retired = await query(

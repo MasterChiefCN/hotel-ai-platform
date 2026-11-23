@@ -141,18 +141,12 @@ describe('智能助手联网搜索与按次积分', () => {
         kind: 'text',
         enabled: true,
         routes: { create: { providerModelId: pm.id, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: {
-              schemaVersion: 1,
-              kind: 'text',
-              inputPerMillion: '10000',
-              cachedInputPerMillion: '10000',
-              outputPerMillion: '10000',
-            },
-          },
+        creditRates: {
+          schemaVersion: 1,
+          kind: 'text',
+          inputPerMillion: '10000',
+          cachedInputPerMillion: '10000',
+          outputPerMillion: '10000',
         },
       },
     });

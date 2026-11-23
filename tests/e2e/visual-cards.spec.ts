@@ -124,7 +124,6 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       id: randomUUID(),
       name,
       kind: 'image-generation',
-      priceVersionId: randomUUID(),
       rates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '1.00' },
       maxReferenceImages: 2,
       imageSizes: ['1024x1024', '1824x1024'],

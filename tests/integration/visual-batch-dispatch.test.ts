@@ -121,13 +121,7 @@ describe('批量调度：跨用户轮转与生成限制快照', () => {
         kind: 'image-generation',
         enabled: true,
         routes: { create: { providerModelId: pm.id, enabled: true } },
-        prices: {
-          create: {
-            version: 1,
-            effectiveAt: new Date(Date.now() - 1000),
-            creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
-          },
-        },
+        creditRates: { schemaVersion: 2, kind: 'image-generation', creditsPerImage: '5' },
       },
     });
     modelId = m.id;

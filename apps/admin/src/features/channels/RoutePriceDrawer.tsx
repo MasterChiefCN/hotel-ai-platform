@@ -8,19 +8,9 @@ import type {
 } from '../../../../../packages/contracts/src/channels';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
-import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 
 type PlatformRouteRow = PlatformModelView['routes'][number];
-type PlatformPriceRow = PlatformModelView['prices'][number];
-
-function formatRatesSummary(rates: CreditRates) {
-  if (rates.kind === 'image-generation') {
-    if (rates.schemaVersion === 2) return `${rates.creditsPerImage} 积分/张`;
-    return `${rates.images.map((item) => `${item.size}: ${item.credits}`).join(' / ')}（旧版）`;
-  }
-  return `输入 ${rates.inputPerMillion} / 缓存输入 ${rates.cachedInputPerMillion} / 输出 ${rates.outputPerMillion}`;
-}
 
 export function RoutePriceDrawer({
   platform,
@@ -43,7 +33,6 @@ export function RoutePriceDrawer({
   const [inputPerMillion, setInputPerMillion] = useState('10.00');
   const [cachedInputPerMillion, setCachedInputPerMillion] = useState('2.50');
   const [outputPerMillion, setOutputPerMillion] = useState('30.00');
-  const [effectiveInput, setEffectiveInput] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -62,20 +51,19 @@ export function RoutePriceDrawer({
 
   useEffect(() => {
     if (!platform) return;
-    const latest = platform.prices[0]?.creditRates;
-    if (latest?.kind === 'image-generation' && latest.schemaVersion === 2) {
-      setCreditsPerImage(latest.creditsPerImage);
-    } else if (latest?.kind === 'text') {
-      setInputPerMillion(latest.inputPerMillion);
-      setCachedInputPerMillion(latest.cachedInputPerMillion);
-      setOutputPerMillion(latest.outputPerMillion);
+    const rates = platform.creditRates;
+    if (rates?.kind === 'image-generation') {
+      setCreditsPerImage(rates.schemaVersion === 2 ? rates.creditsPerImage : '');
+    } else if (rates?.kind === 'text') {
+      setInputPerMillion(rates.inputPerMillion);
+      setCachedInputPerMillion(rates.cachedInputPerMillion);
+      setOutputPerMillion(rates.outputPerMillion);
     } else {
       setCreditsPerImage('12.00');
       setInputPerMillion('10.00');
       setCachedInputPerMillion('2.50');
       setOutputPerMillion('30.00');
     }
-    setEffectiveInput('');
   }, [platform]);
 
   const channelOptions = useMemo(() => {
@@ -163,20 +151,11 @@ export function RoutePriceDrawer({
     }
   }
 
-  async function appendPrice() {
+  async function savePrice() {
     if (!platform) return;
     setBusy(true);
     setError('');
     try {
-      const trimmedEffective = effectiveInput.trim();
-      const parsedMs = trimmedEffective ? new Date(`${trimmedEffective}:00+08:00`).getTime() : NaN;
-      if (trimmedEffective && !Number.isFinite(parsedMs)) {
-        throw new Error('请输入有效的生效时间');
-      }
-      const effectiveAt = trimmedEffective
-        ? new Date(parsedMs).toISOString()
-        : new Date().toISOString();
-
       const creditRates: CreditRates =
         platform.kind === 'image-generation'
           ? {
@@ -192,11 +171,8 @@ export function RoutePriceDrawer({
               outputPerMillion: outputPerMillion.trim(),
             };
 
-      await api(`/admin/models/${platform.id}/prices`, 'POST', {
-        creditRates,
-        effectiveAt,
-      });
-      toast.success('新的价格版本已追加，历史版本保持不变。');
+      await api(`/admin/models/${platform.id}/price`, 'PATCH', { creditRates });
+      toast.success('价格已保存。');
       await onRefresh();
     } catch (e) {
       setError(messageOf(e));
@@ -358,10 +334,11 @@ export function RoutePriceDrawer({
                 label: '积分价格',
                 children: (
                   <section className="dialog-section">
-                    <h3>积分价格版本</h3>
-                    <p className="dialog-description">
-                      价格版本按时间只增不改；进行中的请求继续锁定提交时的价格版本。
-                    </p>
+                    <p className="dialog-description">保存后，新提交的请求立即使用此价格。</p>
+                    {platform.creditRates?.kind === 'image-generation' &&
+                      platform.creditRates.schemaVersion === 1 && (
+                        <Alert type="warning" showIcon message="请设置每张图片积分以启用图片生成" />
+                      )}
                     <Form layout="vertical" component="div">
                       {platform.kind === 'image-generation' ? (
                         <div className="price-form-grid">
@@ -372,15 +349,6 @@ export function RoutePriceDrawer({
                               value={creditsPerImage}
                               disabled={busy}
                               onChange={(e) => setCreditsPerImage(e.target.value)}
-                            />
-                          </Form.Item>
-                          <Form.Item label="生效时间（留空立即生效，按北京时间输入）">
-                            <Input
-                              type="datetime-local"
-                              aria-label="生效时间（北京时间）"
-                              value={effectiveInput}
-                              disabled={busy}
-                              onChange={(e) => setEffectiveInput(e.target.value)}
                             />
                           </Form.Item>
                         </div>
@@ -410,58 +378,18 @@ export function RoutePriceDrawer({
                               onChange={(e) => setOutputPerMillion(e.target.value)}
                             />
                           </Form.Item>
-                          <Form.Item label="生效时间（留空立即生效，按北京时间输入）">
-                            <Input
-                              type="datetime-local"
-                              aria-label="生效时间（北京时间）"
-                              value={effectiveInput}
-                              disabled={busy}
-                              onChange={(e) => setEffectiveInput(e.target.value)}
-                            />
-                          </Form.Item>
                         </div>
                       )}
                       <Button
                         type="primary"
-                        aria-label="追加价格版本"
                         loading={busy}
                         aria-busy={busy}
                         disabled={busy}
-                        onClick={() => void appendPrice()}
+                        onClick={() => void savePrice()}
                       >
-                        追加价格版本
+                        保存价格
                       </Button>
                     </Form>
-
-                    <Table<PlatformPriceRow>
-                      style={{ marginTop: 14 }}
-                      rowKey="id"
-                      size="small"
-                      pagination={false}
-                      dataSource={platform.prices}
-                      locale={{ emptyText: '尚未设置价格版本' }}
-                      columns={[
-                        {
-                          title: '版本',
-                          dataIndex: 'version',
-                          key: 'version',
-                          width: 80,
-                          render: (v: number) => `V${v}`,
-                        },
-                        {
-                          title: '费率规则',
-                          key: 'rates',
-                          render: (_, p) => formatRatesSummary(p.creditRates),
-                        },
-                        {
-                          title: '生效时间',
-                          dataIndex: 'effectiveAt',
-                          key: 'effectiveAt',
-                          width: 170,
-                          render: (v: string) => formatBeijingTime(v),
-                        },
-                      ]}
-                    />
                   </section>
                 ),
               },

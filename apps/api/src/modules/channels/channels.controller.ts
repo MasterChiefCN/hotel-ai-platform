@@ -121,12 +121,12 @@ export class ChannelsController {
   ) {
     return this.channels.saveRoute(actor(req), uuid(id), body);
   }
-  @Post('models/:id/prices') price(
+  @Patch('models/:id/price') price(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.channels.addPrice(actor(req), uuid(id), body);
+    return this.channels.savePrice(actor(req), uuid(id), body);
   }
   @Delete('models/:id/routes/:routeId') removeRoute(
     @Req() req: AuthRequest,
