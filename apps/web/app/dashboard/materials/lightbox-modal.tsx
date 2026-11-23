@@ -4,7 +4,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
-import { storageSize, type MaterialView } from '../../../../../packages/contracts/src/materials';
+import {
+  MATERIAL_NAME_MAX,
+  storageSize,
+  type MaterialView,
+} from '../../../../../packages/contracts/src/materials';
 import DownloadImageButton from '../../download-image-button';
 import Modal from '../../modal';
 import { ErrorNotice, Icon, date } from '../../ui';
@@ -16,6 +20,7 @@ export default function LightboxModal({
   busy,
   onSelect,
   onRenamed,
+  onMove,
   onDelete,
   onClose,
 }: {
@@ -24,6 +29,7 @@ export default function LightboxModal({
   busy: boolean;
   onSelect(m: MaterialView): void;
   onRenamed(updated: MaterialView): void;
+  onMove?(material: MaterialView): void;
   onDelete(m: MaterialView): void;
   onClose(): void;
 }) {
@@ -251,7 +257,7 @@ export default function LightboxModal({
                 <input
                   aria-label="素材名称"
                   required
-                  maxLength={120}
+                  maxLength={MATERIAL_NAME_MAX}
                   autoFocus
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
@@ -336,6 +342,16 @@ export default function LightboxModal({
             >
               用作参考图
             </Link>
+            {onMove && (
+              <button
+                type="button"
+                className="outline full-width"
+                disabled={busy || savingName}
+                onClick={() => onMove(material)}
+              >
+                <Icon name="folder" size={16} /> 移动到文件夹
+              </button>
+            )}
           </div>
         </div>
 

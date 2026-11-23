@@ -3554,6 +3554,9 @@ select:focus-visible {
   .mp-search-box input {
     font-size: 16px;
   }
+  .material-picker-modal select.mp-folder-select {
+    min-width: 0;
+  }
   .material-picker-modal select.mp-sort-select,
   .mp-upload-btn {
     flex: 1;

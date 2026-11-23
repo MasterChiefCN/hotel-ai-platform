@@ -37,8 +37,13 @@ export class GenerationService {
     await this.security.limit('generation-create', req.identity.user.id, 60, 3600);
     return this.engine.create(req.identity.user.id, req.identity.session.id, body);
   }
-  async upload(req: AuthRequest, bytes: Buffer) {
-    return this.engine.references.upload(req.identity.user.id, req.identity.session.id, bytes);
+  async upload(req: AuthRequest, bytes: Buffer, originalName?: string) {
+    return this.engine.references.upload(
+      req.identity.user.id,
+      req.identity.session.id,
+      bytes,
+      originalName,
+    );
   }
   page(query: unknown) {
     return parse(z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }), query)

@@ -7,7 +7,9 @@ import {
   type MaterialUploadProgress,
 } from '../../../../../packages/client/src/materials';
 import {
+  MATERIAL_NAME_MAX,
   MATERIAL_PAGE_SIZES,
+  UNFILED_MATERIALS,
   storageSize,
   type MaterialPage,
   type MaterialPageSize,
@@ -26,12 +28,24 @@ import {
 } from './asset-views';
 import { BatchDock, DeleteConfirmModal } from './batch-dock';
 import { CapacityCapsule, QuotaBanner } from './capacity-bar';
+import CameraModal from './camera-modal';
+import {
+  MaterialFolderBar,
+  MaterialFolderDialog,
+  useMaterialFolders,
+  type FolderDialog,
+} from './folders';
 import LightboxModal from './lightbox-modal';
 import MaterialToolbar, { type MaterialViewMode } from './toolbar';
 
 export default function MaterialsPage() {
   const [data, setData] = useState<MaterialPage>();
   const [summary, setSummary] = useState<MaterialSummary>();
+  const { folders, folderError, refreshFolders } = useMaterialFolders();
+  const [folder, setFolder] = useState('');
+  const [folderDialog, setFolderDialog] = useState<FolderDialog>();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraUploadError, setCameraUploadError] = useState('');
   const [source, setSource] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -40,6 +54,7 @@ export default function MaterialsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<MaterialPageSize>(20);
   const [viewMode, setViewMode] = useState<MaterialViewMode>('grid');
+  const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,11 +68,14 @@ export default function MaterialsPage() {
   const [renameValue, setRenameValue] = useState('');
   const [sheetItem, setSheetItem] = useState<MaterialView>();
   const [pendingDelete, setPendingDelete] = useState<MaterialView[]>();
+  const activeFolder = useRef(folder);
   const sequence = useRef(0);
   const uploadLock = useRef(false);
   const dragDepth = useRef(0);
 
   const reload = useCallback(async () => {
+    // 上传或删除完成后，回调可能仍指向切换前的文件夹。
+    if (folder !== activeFolder.current) return;
     const version = ++sequence.current;
     const params = new URLSearchParams({
       page: String(page),
@@ -66,6 +84,7 @@ export default function MaterialsPage() {
       sort,
       order,
       ...(source ? { source } : {}),
+      ...(folder ? { folder } : {}),
     });
     try {
       const [list, usage] = await Promise.all([
@@ -73,13 +92,16 @@ export default function MaterialsPage() {
         api<MaterialSummary>('/materials/summary'),
       ]);
       if (version !== sequence.current) return;
+      setLoadError('');
       setData(list);
       setSummary(usage);
-      if (!list.items.length && page > 1) setPage(page - 1);
+      if (!list.items.length && page > 1) {
+        setPage(Math.max(1, Math.ceil(list.total / pageSize)));
+      }
     } catch (e) {
-      if (version === sequence.current) setError(messageOf(e));
+      if (version === sequence.current) setLoadError(messageOf(e));
     }
-  }, [page, pageSize, query, sort, order, source]);
+  }, [page, pageSize, query, sort, order, source, folder]);
 
   useEffect(() => {
     void reload();
@@ -87,6 +109,16 @@ export default function MaterialsPage() {
       sequence.current++;
     };
   }, [reload]);
+
+  useEffect(() => {
+    if (
+      folder &&
+      ((!folders && folderError) ||
+        (folders && folder !== UNFILED_MATERIALS && !folders.some(({ id }) => id === folder)))
+    ) {
+      selectFolder('');
+    }
+  }, [folder, folderError, folders]);
 
   useEffect(() => {
     if (search === query) return;
@@ -108,18 +140,19 @@ export default function MaterialsPage() {
     setRefreshing(true);
     setError('');
     try {
-      await reload();
+      await Promise.all([reload(), refreshFolders()]);
     } finally {
       setRefreshing(false);
     }
   }
 
-  async function upload(files: FileList) {
+  async function upload(files: ArrayLike<File>, fromCamera = false) {
     if (busy || uploadLock.current || !files.length) return;
     const queue = Array.from(files);
     uploadLock.current = true;
     setBusy(true);
     setError('');
+    if (fromCamera) setCameraUploadError('');
     setNotice('');
     try {
       for (const [index, file] of queue.entries()) {
@@ -129,14 +162,21 @@ export default function MaterialsPage() {
           total: queue.length,
           percent: 0,
         });
-        await uploadMaterial(file, (percent) =>
-          setUploadProgress((value) => value && { ...value, percent }),
+        await uploadMaterial(
+          file,
+          (percent) => setUploadProgress((value) => value && { ...value, percent }),
+          {
+            useDateName: fromCamera,
+            folderId: folder && folder !== UNFILED_MATERIALS ? folder : undefined,
+          },
         );
       }
+      if (fromCamera) setCameraOpen(false);
       setNotice('图片已保存到素材库');
       await reload();
     } catch (e) {
-      setError(messageOf(e));
+      if (fromCamera) setCameraUploadError(messageOf(e));
+      else setError(messageOf(e));
       await reload();
     } finally {
       setBusy(false);
@@ -204,6 +244,23 @@ export default function MaterialsPage() {
     });
   }
 
+  function selectFolder(id: string) {
+    if (id !== activeFolder.current) {
+      activeFolder.current = id;
+      sequence.current++;
+      setData(undefined);
+      setLoadError('');
+      setPreviewId(undefined);
+      setRenaming(undefined);
+      setSheetItem(undefined);
+      setPendingDelete(undefined);
+      setFolderDialog((dialog) => (dialog?.mode === 'move' ? undefined : dialog));
+    }
+    setFolder(id);
+    setPage(1);
+    setSelected([]);
+  }
+
   return (
     <div
       className="mat-page"
@@ -243,20 +300,33 @@ export default function MaterialsPage() {
 
         <div className="mat-header-controls">
           {summary && <CapacityCapsule summary={summary} />}
-          <label className="primary mat-upload-btn">
-            <span aria-hidden="true">＋</span> 上传图片
-            <input
-              aria-label="上传素材图片"
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
+          <div className="mat-upload-actions">
+            <label className="primary mat-upload-btn">
+              <span aria-hidden="true">＋</span> 上传图片
+              <input
+                aria-label="上传素材图片"
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                disabled={busy || isFull}
+                onChange={(e) => {
+                  if (e.target.files?.length) void upload(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            <button
+              className="outline mat-camera-btn"
+              type="button"
               disabled={busy || isFull}
-              onChange={(e) => {
-                if (e.target.files?.length) void upload(e.target.files);
-                e.target.value = '';
+              onClick={() => {
+                setCameraUploadError('');
+                setCameraOpen(true);
               }}
-            />
-          </label>
+            >
+              <Icon name="camera" size={17} /> 拍照上传
+            </button>
+          </div>
         </div>
       </header>
 
@@ -269,6 +339,7 @@ export default function MaterialsPage() {
         />
       )}
 
+      {loadError && <ErrorNotice message={loadError} retry={() => void refreshMaterials()} />}
       {error && <ErrorNotice message={error} />}
 
       <MaterialToolbar
@@ -313,18 +384,32 @@ export default function MaterialsPage() {
         onRefresh={() => void refreshMaterials()}
       />
 
+      <MaterialFolderBar
+        folders={folders}
+        folder={folder}
+        busy={busy}
+        onSelect={selectFolder}
+        onCreate={() => setFolderDialog({ mode: 'create' })}
+        onManage={() => setFolderDialog({ mode: 'manage' })}
+      />
+
+      {folderError && <ErrorNotice message={folderError} retry={() => void refreshFolders()} />}
+
       {!data ? (
-        <MaterialSkeleton />
+        loadError ? null : (
+          <MaterialSkeleton />
+        )
       ) : !items.length ? (
         <MaterialEmpty
           query={query}
           source={source}
+          folder={folder}
           busy={busy || isFull}
           onClearFilters={() => {
             setSource('');
             setSearch('');
             setQuery('');
-            setPage(1);
+            selectFolder('');
           }}
           onUploadFiles={(files) => void upload(files)}
         />
@@ -420,7 +505,7 @@ export default function MaterialsPage() {
         </div>
       )}
 
-      {uploadProgress && (
+      {uploadProgress && !cameraOpen && (
         <div className="mat-upload-dock">
           <UploadProgress progress={uploadProgress} />
         </div>
@@ -449,6 +534,9 @@ export default function MaterialsPage() {
           busy={busy}
           onSelectAllVisible={() => setSelected(selectableItems.map((m) => m.id))}
           onClear={() => setSelected([])}
+          onMoveSelected={
+            folders ? () => setFolderDialog({ mode: 'move', items: selectedItems }) : undefined
+          }
           onDeleteSelected={() => setPendingDelete(selectedItems)}
           onClose={() => {
             setBatch(false);
@@ -476,6 +564,14 @@ export default function MaterialsPage() {
             void reload();
           }}
           onDelete={(m) => setPendingDelete([m])}
+          onMove={
+            folders
+              ? (m) => {
+                  setPreviewId(undefined);
+                  setFolderDialog({ mode: 'move', items: [m] });
+                }
+              : undefined
+          }
           onClose={() => setPreviewId(undefined)}
         />
       )}
@@ -504,7 +600,7 @@ export default function MaterialsPage() {
               <input
                 aria-label="素材名称"
                 required
-                maxLength={120}
+                maxLength={MATERIAL_NAME_MAX}
                 autoFocus
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
@@ -562,6 +658,20 @@ export default function MaterialsPage() {
                   <span>重命名</span>
                   <Icon name="edit" size={16} />
                 </button>
+                {folders && (
+                  <button
+                    type="button"
+                    className="mat-sheet-item"
+                    disabled={busy}
+                    onClick={() => {
+                      setFolderDialog({ mode: 'move', items: [sheetItem] });
+                      setSheetItem(undefined);
+                    }}
+                  >
+                    <span>移动到文件夹</span>
+                    <Icon name="folder" size={16} />
+                  </button>
+                )}
               </>
             )}
             <button
@@ -587,6 +697,33 @@ export default function MaterialsPage() {
           busy={busy}
           onCancel={() => setPendingDelete(undefined)}
           onConfirm={() => void confirmDelete()}
+        />
+      )}
+
+      {folderDialog && folders && (
+        <MaterialFolderDialog
+          dialog={folderDialog}
+          folders={folders}
+          onClose={() => setFolderDialog(undefined)}
+          onSaved={(message, deletedId) => {
+            setFolderDialog(undefined);
+            setNotice(message);
+            setError('');
+            if (folderDialog.mode === 'move') setSelected([]);
+            if (deletedId && deletedId === folder) selectFolder('');
+            else void reload();
+            if (folderDialog.mode !== 'move') void refreshFolders();
+          }}
+        />
+      )}
+      {cameraOpen && (
+        <CameraModal
+          busy={busy}
+          error={cameraUploadError}
+          progress={uploadProgress}
+          onClose={() => setCameraOpen(false)}
+          onRetake={() => setCameraUploadError('')}
+          onConfirm={(file) => void upload([file], true)}
         />
       )}
     </div>

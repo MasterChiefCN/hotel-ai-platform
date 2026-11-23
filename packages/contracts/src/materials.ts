@@ -3,6 +3,13 @@ export const MATERIAL_IMAGE_MAX_BYTES = 16 * 1024 * 1024;
 export const MATERIAL_THUMB_MAX_BYTES = 256 * 1024;
 export const MATERIAL_GENERATION_RESERVE = MATERIAL_IMAGE_MAX_BYTES + MATERIAL_THUMB_MAX_BYTES;
 export const MATERIAL_PAGE_SIZES = [20, 40, 60] as const;
+export const MATERIAL_NAME_MAX = 255;
+export const MATERIAL_FOLDER_NAME_MAX = 60;
+export const UNFILED_MATERIALS = 'unfiled';
+export interface MaterialFolderView {
+  id: string;
+  name: string;
+}
 export type MaterialPageSize = (typeof MATERIAL_PAGE_SIZES)[number];
 export type MaterialSortField = 'createdAt' | 'size';
 export interface MaterialSourceCounts {
@@ -14,6 +21,7 @@ export interface MaterialSourceCounts {
 export interface MaterialView {
   id: string;
   name: string;
+  folderId: string | null;
   source: 'UPLOAD' | 'AIGC' | 'OTA_RENDER';
   state: string;
   width: number | null;

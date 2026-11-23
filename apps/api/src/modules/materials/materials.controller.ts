@@ -23,6 +23,11 @@ import {
   type AuthRequest,
 } from '../identity/security.service';
 import { GenerationService, ReferenceUploadGuard } from '../generation/generation.service';
+import {
+  MATERIAL_FOLDER_NAME_MAX,
+  MATERIAL_NAME_MAX,
+  UNFILED_MATERIALS,
+} from '../../../../../packages/contracts/src/materials';
 import { REFERENCE_MAX_BYTES } from '../../../../../packages/contracts/src/references';
 import { parse, uuid } from '../validation';
 import { MaterialsService } from './materials.service';
@@ -33,6 +38,36 @@ export class MaterialsController {
   constructor(@Inject(GenerationService) private readonly generation: GenerationService) {}
   @Get('summary') summary(@Req() req: AuthRequest) {
     return this.generation.engine.materials.summary(req.identity.user.id);
+  }
+  @Get('folders') folders(@Req() req: AuthRequest) {
+    return this.generation.engine.materials.listFolders(req.identity.user.id);
+  }
+  @Post('folders') createFolder(@Req() req: AuthRequest, @Body() body: unknown) {
+    const { name } = parse(
+      z
+        .object({
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .max(MATERIAL_FOLDER_NAME_MAX)
+            .refine((v) => !/\p{Cc}/u.test(v)),
+        })
+        .strict(),
+      body,
+    );
+    return this.generation.engine.materials.createFolder(
+      req.identity.user.id,
+      req.identity.session.id,
+      name,
+    );
+  }
+  @Delete('folders/:id') deleteFolder(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.generation.engine.materials.deleteFolder(
+      req.identity.user.id,
+      req.identity.session.id,
+      uuid(id),
+    );
   }
   @Get() list(@Req() req: AuthRequest, @Query() query: unknown) {
     const q = parse(
@@ -47,7 +82,8 @@ export class MaterialsController {
             })
             .default(20),
           source: z.enum(['UPLOAD', 'AIGC', 'OTA_RENDER']).optional(),
-          search: z.string().trim().max(120).default(''),
+          folder: z.union([z.uuid(), z.literal(UNFILED_MATERIALS)]).optional(),
+          search: z.string().trim().max(MATERIAL_NAME_MAX).default(''),
           order: z.enum(['asc', 'desc']).default('desc'),
           sort: z.enum(['createdAt', 'size']).default('createdAt'),
         })
@@ -62,21 +98,31 @@ export class MaterialsController {
       q.order,
       q.sort,
       q.pageSize,
+      q.folder,
     );
   }
   @Post()
   @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: REFERENCE_MAX_BYTES, files: 1, fields: 0, parts: 1 },
+      limits: { fileSize: REFERENCE_MAX_BYTES, files: 1, fields: 2, fieldSize: 2048, parts: 4 },
     }),
   )
-  upload(@Req() req: AuthRequest, @UploadedFile() file?: { buffer: Buffer }) {
+  upload(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+    @UploadedFile() file?: { buffer: Buffer; originalname?: string },
+  ) {
     if (!file?.buffer) throw new BadRequestException('请选择图片');
+    const { name, folderId } = parse(
+      z.object({ name: z.string().max(1024).optional(), folderId: z.uuid().optional() }).strict(),
+      body,
+    );
     return this.generation.engine.materials.upload(
       req.identity.user.id,
       req.identity.session.id,
       file.buffer,
+      { name, originalName: file.originalname, folderId },
     );
   }
   @Post('batch-delete') async batchDelete(@Req() req: AuthRequest, @Body() body: unknown) {
@@ -123,8 +169,32 @@ export class MaterialsController {
   @Get(':id') detail(@Req() req: AuthRequest, @Param('id') id: string) {
     return this.generation.engine.materials.detail(req.identity.user.id, uuid(id));
   }
+  @Patch('folder') moveToFolder(@Req() req: AuthRequest, @Body() body: unknown) {
+    const { ids, folderId } = parse(
+      z
+        .object({
+          ids: z
+            .array(z.uuid())
+            .min(1)
+            .max(100)
+            .refine((v) => new Set(v).size === v.length),
+          folderId: z.uuid().nullable(),
+        })
+        .strict(),
+      body,
+    );
+    return this.generation.engine.materials.moveToFolder(
+      req.identity.user.id,
+      req.identity.session.id,
+      ids,
+      folderId,
+    );
+  }
   @Patch(':id') rename(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
-    const q = parse(z.object({ name: z.string().trim().min(1).max(120) }).strict(), body);
+    const q = parse(
+      z.object({ name: z.string().trim().min(1).max(MATERIAL_NAME_MAX) }).strict(),
+      body,
+    );
     return this.generation.engine.materials.rename(
       req.identity.user.id,
       req.identity.session.id,

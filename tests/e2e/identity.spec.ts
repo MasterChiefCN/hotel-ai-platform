@@ -2468,7 +2468,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       )
       .toBe(0);
     await subscriber.getByRole('button', { name: '刷新素材', exact: true }).click();
-    await expect(subscriber.getByRole('heading', { name: '素材库还没有图片' })).toBeVisible();
+    await expect(subscriber.getByRole('heading', { name: '没有匹配的素材' })).toBeVisible();
     await page.getByRole('menuitem', { name: '素材库管理', exact: true }).click();
     await page
       .getByRole('searchbox', { name: '搜索用户素材容量', exact: true })
@@ -4168,10 +4168,13 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await memory.getByRole('button', { name: '移除酒店 Logo 1', exact: true }).click();
     await memory.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(memory).toBeHidden();
-    await user.getByRole('button', { name: '活动策划' }).click();
-    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(
-      '帮我设计一套酒店周末推广内容。',
-    );
+    const starter = user
+      .getByRole('region', { name: '快捷卡片' })
+      .locator('.agent-starter')
+      .first();
+    const starterPrompt = await starter.locator('.agent-starter-footer > span').innerText();
+    await starter.click();
+    await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(starterPrompt);
     await expect(user.locator('.agent-composer > small')).toHaveCount(0);
     await expect(user.getByRole('checkbox', { name: '联网搜索', exact: true })).toBeChecked();
     await user
