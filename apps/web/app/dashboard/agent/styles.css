@@ -4751,7 +4751,6 @@
   flex-shrink: 0;
 }
 .agent-skill-cat-tag,
-.agent-skill-ver-tag,
 .agent-skill-state-pill,
 .agent-skill-locked-pill {
   display: inline-flex;
@@ -4767,11 +4766,6 @@
   border: 1px solid #e6e7df;
   color: #55564f;
   font-weight: 500;
-}
-.agent-skill-ver-tag {
-  padding-inline: 2px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 .agent-skill-state-pill {
   background: #eef4ff;

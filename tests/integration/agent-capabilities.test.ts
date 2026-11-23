@@ -60,6 +60,21 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       .send(body)
       .expect(status);
   }
+  async function setSkillStatus(
+    id: string,
+    revision: number,
+    enabled: boolean,
+    autoSelectable?: boolean,
+  ) {
+    await write(
+      admin,
+      '/admin/agent/skills/' + id + '/status',
+      { revision, enabled, autoSelectable },
+      'patch',
+      200,
+    );
+  }
+  const storedSkill = (id: string) => f.database.agentSkill.findUniqueOrThrow({ where: { id } });
   async function submit(
     message: string,
     materialIds: string[] = [],
@@ -207,7 +222,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     await u?.close();
   });
 
-  it('管理员添加发布技能、校验、并发版本及不可变约束', async () => {
+  it('管理员只保存当前内容，替换时清理旧批次并保留已交付消息', async () => {
     expect(await f.database.agentSkill.count()).toBe(0);
     await user.get('/api/v1/admin/agent/skills').expect(403);
     await write(admin, '/admin/agent/skills', { invalid: true }, 'post', 400);
@@ -217,12 +232,18 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       name: '自定义业务',
       tools: ['find_materials'],
     };
-    const id = (await write(admin, '/admin/agent/skills', { revision: 0, config })).body.id;
-    await write(admin, '/admin/agent/skills/' + id + '/publish', { revision: 1, config });
+    const { id, revision } = (await write(admin, '/admin/agent/skills', { revision: 0, config }))
+      .body;
     const row = (await admin.get('/api/v1/admin/agent/skills')).body.items[0] as SkillView;
-    expect(row.enabled).toBe(true);
-    expect(row.versions).toHaveLength(1);
-    await write(admin, '/admin/agent/skills/' + id, { revision: 1, config }, 'patch', 409);
+    expect(row).toMatchObject({ enabled: false, config: { name: config.name } });
+    expect(row).not.toHaveProperty('versions');
+    expect((await user.get('/api/v1/agent/skills')).body.items).toEqual([]);
+    await write(admin, '/admin/agent/skills/' + id + '/publish', { revision, config }, 'post', 404);
+    await setSkillStatus(id, revision, true);
+
+    const old = await storedSkill(id);
+    const edit = { revision: old.revision, config: { ...config, instructions: '当前工作方法。' } };
+    await write(admin, '/admin/agent/skills/' + id, { ...edit, revision }, 'patch', 409);
     await write(admin, '/admin/agent/skills/preview', { ...config, tools: ['shell'] }, 'post', 400);
     await write(
       admin,
@@ -232,36 +253,65 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       400,
     );
     await expect(
-      f.database.agentSkillVersion.update({
-        where: { id: row.currentVersionId! },
-        data: { config },
+      f.database.agentSkill.update({
+        where: { id },
+        data: { config: edit.config, revision: { increment: 1 } },
       }),
-    ).rejects.toThrow();
-    const task = await submit('为我的酒店写推广文案', [], undefined, [id]);
-    await write(admin, '/admin/agent/skills/' + id + '/publish', {
-      revision: row.revision,
-      config: { ...config, instructions: '新版工作方法。' },
-    });
+    ).rejects.toThrow('content identity');
+
+    const first = await submit('为我的酒店写推广文案', [], undefined, [id]);
     u.state.agentResponses = [
-      { tools: [{ name: 'load_skill', arguments: { versionId: row.currentVersionId } }] },
-      { content: '本次沿用已锁定的工作方法。' },
+      { tools: [{ name: 'load_skill', arguments: { versionId: old.contentId } }] },
+      { content: '本次已交付原先的工作方法。' },
     ];
-    const done = await settle(task.id);
+    const done = await settle(first.id);
     expect(done.runs[0]!.status).toBe('SUCCEEDED');
-    const loaded = await f.database.agentRunSkill.findFirstOrThrow({
-      where: { runId: task.runs[0]!.id },
-    });
-    expect(loaded.skillVersionId).toBe(row.currentVersionId);
+    const runId = done.runs[0]!.id;
+    const loaded = await f.database.agentRunSkill.findFirstOrThrow({ where: { runId } });
+    expect(loaded.skillVersionId).toBe(old.contentId);
     await expect(f.database.agentRunSkill.delete({ where: { id: loaded.id } })).rejects.toThrow();
-    const current = (await admin.get('/api/v1/admin/agent/skills')).body.items[0] as SkillView;
-    await write(
-      admin,
-      '/admin/agent/skills/' + id + '/status',
-      { revision: current.revision, enabled: false },
-      'patch',
-      200,
+    const queued = await submit('请再写一条', [], first.id, [id]);
+    const queuedId = queued.runs[0]!.id;
+    await f.database.agentRun.update({ where: { id: queuedId }, data: { status: 'RUNNING' } });
+    await write(admin, '/admin/agent/skills/' + id, edit, 'patch', 409);
+    expect((await storedSkill(id)).contentId).toBe(old.contentId);
+    await f.database.agentRun.update({ where: { id: queuedId }, data: { status: 'QUEUED' } });
+    await write(admin, '/admin/agent/skills/' + id, edit, 'patch', 200);
+    const current = await storedSkill(id);
+    expect(current.enabled).toBe(true);
+    expect(current.contentId).not.toBe(old.contentId);
+    expect(current.config).toMatchObject({
+      instructions: expect.stringContaining('当前工作方法。'),
+    });
+    expect(
+      (await admin.get('/api/v1/admin/agent/skills/' + id + '/export')).body.markdown,
+    ).toContain('当前工作方法。');
+    expect(await f.database.agentRun.findUniqueOrThrow({ where: { id: queuedId } })).toMatchObject({
+      status: 'STOPPED',
+      errorCode: 'SKILL_CHANGED',
+      skillCatalog: [],
+    });
+    expect(await f.database.agentRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({
+      status: 'SUCCEEDED',
+      skillContextPurged: true,
+      encryptedContext: null,
+    });
+    expect(await f.database.agentRunSkill.count({ where: { runId } })).toBe(0);
+    expect(await f.database.agentStep.count({ where: { runId, name: 'load_skill' } })).toBe(0);
+    expect((await a.platform.detail(userId, first.id)).messages).toEqual(
+      expect.arrayContaining([expect.objectContaining({ content: '本次已交付原先的工作方法。' })]),
     );
-    const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: loaded.runId } });
+
+    const fresh = await submit('再写一条酒店文案', [], first.id, [id]);
+    u.state.agentResponses = [
+      { tools: [{ name: 'load_skill', arguments: { versionId: current.contentId } }] },
+      { content: '已按当前技能提供新文案。' },
+    ];
+    const next = (await settle(fresh.id)).runs[0]!;
+    expect(next.status).toBe('SUCCEEDED');
+    expect(next.skills?.[0]?.loaded).toBe(true);
+    await setSkillStatus(id, current.revision, false);
+    const run = await f.database.agentRun.findUniqueOrThrow({ where: { id: next.id } });
     await expect(f.database.$transaction((tx) => a.platform.skills.guard(tx, run))).rejects.toThrow(
       '停用',
     );
@@ -272,10 +322,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     const created = (
       await write(admin, '/admin/agent/skills', { revision: 0, config: fixtureSkill })
     ).body;
-    await write(admin, '/admin/agent/skills/' + created.id + '/publish', {
-      revision: created.revision,
-      config: fixtureSkill,
-    });
+    await setSkillStatus(created.id, created.revision, true);
     const available = (await user.get('/api/v1/agent/skills')).body;
     expect(available.selectedIds).toEqual([]);
     expect(available.items[0].userEnabled).toBe(false);
@@ -304,7 +351,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
             arguments: {
               versionId: (
                 await f.database.agentSkill.findUniqueOrThrow({ where: { id: created.id } })
-              ).currentVersionId,
+              ).contentId,
             },
           },
         ],
@@ -314,7 +361,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     expect(done.runs[0]!.status).toBe('PARTIAL');
   });
 
-  it('普通Markdown导入、版本导出、同标识更新提示与权限校验', async () => {
+  it('普通Markdown导入、当前内容导出、同标识更新提示与权限校验', async () => {
     const document = {
       fileName: '自定义方法.md',
       markdown: '# 纯文案方法\n\n核对事实，直接交付。',
@@ -325,10 +372,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     await write(admin, '/admin/agent/skills', { revision: 0, ...document }, 'post', 400);
     const body = { ...document, metadata: { code: 'plain-copy', description: '普通文件测试' } };
     const created = (await write(admin, '/admin/agent/skills', { revision: 0, ...body })).body;
-    await write(admin, '/admin/agent/skills/' + created.id + '/publish', {
-      revision: created.revision,
-      ...body,
-    });
+    await setSkillStatus(created.id, created.revision, true);
     const repeated = (await write(admin, '/admin/agent/skills/import-preview', body)).body;
     expect(repeated.existingSkillId).toBe(created.id);
     await write(admin, '/admin/agent/skills', { revision: 0, ...body }, 'post', 409);
@@ -340,7 +384,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     await user.get('/api/v1/admin/agent/skills/' + created.id + '/export').expect(403);
     await admin
       .get('/api/v1/admin/agent/skills/' + created.id + '/export?versionId=' + randomUUID())
-      .expect(404);
+      .expect(400);
     await write(
       user,
       '/agent/skills/' + created.id + '/preference',
@@ -361,10 +405,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
         config: { ...fixtureSkill, code: 'third-copy' },
       })
     ).body;
-    await write(admin, '/admin/agent/skills/' + third.id + '/publish', {
-      revision: third.revision,
-      config: { ...fixtureSkill, code: 'third-copy' },
-    });
+    await setSkillStatus(third.id, third.revision, true);
     await write(
       user,
       '/agent/skills/' + third.id + '/preference',
@@ -386,7 +427,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
             arguments: {
               versionId: (
                 await f.database.agentSkill.findUniqueOrThrow({ where: { id: created.id } })
-              ).currentVersionId,
+              ).contentId,
             },
           },
         ],
@@ -414,22 +455,29 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       'patch',
       200,
     );
-    const original = await f.database.agentSkillVersion.findUniqueOrThrow({
-      where: { id: (run.skillCatalog as { versionId: string }[])[0]!.versionId },
+    const original = await f.database.agentSkill.findUniqueOrThrow({
+      where: { contentId: (run.skillCatalog as { versionId: string }[])[0]!.versionId },
     });
     expect(original.config).toEqual(
       expect.objectContaining({ schemaVersion: 2, sourceMarkdown: document.markdown }),
     );
   });
 
-  it('停用技能使待批准建议失效，已批准批次继承版本且不能绕过停用', async () => {
+  it('停用技能使待批准建议失效，已批准批次继承技能且不能绕过停用', async () => {
     let skill = (await admin.get('/api/v1/admin/agent/skills')).body.items.find(
       (s: SkillView) => s.code === 'hotel-promotion',
     ) as SkillView;
     async function propose() {
       const task = await submit('帮我准备一个周末推广方案', [], undefined, [skill.id]);
       u.state.agentResponses = [
-        { tools: [{ name: 'load_skill', arguments: { versionId: skill.currentVersionId } }] },
+        {
+          tools: [
+            {
+              name: 'load_skill',
+              arguments: { versionId: (await storedSkill(skill.id)).contentId },
+            },
+          ],
+        },
         {
           content: '已整理方案，建议配一张宣传图。',
           tools: [
@@ -490,7 +538,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     expect(
       (await f.database.agentRunSkill.findFirstOrThrow({ where: { runId: approved.runs[0]!.id } }))
         .skillVersionId,
-    ).toBe(skill.currentVersionId);
+    ).toBe((await storedSkill(skill.id)).contentId);
     await write(
       admin,
       '/admin/agent/skills/' + skill.id + '/status',
@@ -501,6 +549,28 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     const before = u.state.calls.length;
     expect((await settle(done.id)).runs[0]!.status).toBe('PARTIAL');
     expect(u.state.calls.length).toBe(before);
+
+    await setSkillStatus(skill.id, (await storedSkill(skill.id)).revision, true);
+    const pending = await propose();
+    expect(pending.runs[0]!.status).toBe('WAITING_APPROVAL');
+    await write(
+      admin,
+      '/admin/agent/skills/' + skill.id,
+      {
+        revision: (await storedSkill(skill.id)).revision,
+        config: { ...skill.config, instructions: '使用店方确认过的卖点。' },
+      },
+      'patch',
+      200,
+    );
+    expect(
+      await f.database.agentActionProposal.findUniqueOrThrow({
+        where: { id: pending.proposals[0]!.id },
+      }),
+    ).toMatchObject({ status: 'STALE', approvedRunId: null });
+    expect(
+      await f.database.agentRun.findUniqueOrThrow({ where: { id: pending.runs[0]!.id } }),
+    ).toMatchObject({ status: 'STOPPED', errorCode: 'SKILL_CHANGED' });
   });
 
   it('计划与完整正文同批交付，状态由凭据决定且不会追加付费规划', async () => {
@@ -744,11 +814,11 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       }),
     ).rejects.toThrow();
     const skill = await f.database.agentSkill.findFirstOrThrow({
-      where: { enabled: false, currentVersionId: { not: null } },
+      where: { enabled: false },
     });
     await expect(
       f.database.agentRunSkill.create({
-        data: { runId: run.id, userId, skillId: skill.id, skillVersionId: skill.currentVersionId! },
+        data: { runId: run.id, userId, skillId: skill.id, skillVersionId: skill.contentId },
       }),
     ).rejects.toThrow();
   });
@@ -765,7 +835,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     expect((await settle(imageTask.id)).runs[0]!.status).toBe('PARTIAL');
   });
 
-  it('自动选用只加载获准的版本，永久删除同时清理已运行和排队批次的技能副本', async () => {
+  it('自动选用只加载获准的技能，永久删除同时清理已运行和排队批次的技能副本', async () => {
     const config = skillSchema.parse({
       code: 'review-appeal',
       name: 'OTA差评处理',
@@ -776,12 +846,8 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     const create = async () =>
       (await write(admin, '/admin/agent/skills', { revision: 0, config })).body;
     const { id, revision } = await create();
-    const publish = (
-      await write(admin, '/admin/agent/skills/' + id + '/publish', { revision, config })
-    ).body;
-    const { currentVersionId: versionId } = (
-      await admin.get('/api/v1/admin/agent/skills/' + id).expect(200)
-    ).body as SkillView;
+    await setSkillStatus(id, revision, true);
+    const { contentId: versionId, revision: enabledRevision } = await storedSkill(id);
     const auto = async (message: string, taskId?: string) =>
       (
         await write(user, taskId ? '/agent/tasks/' + taskId + '/messages' : '/agent/tasks', {
@@ -800,18 +866,15 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       admin,
       '/admin/agent/skills/' + id + '/status',
       {
-        revision: publish.revision,
+        revision: enabledRevision,
         autoSelectable: true,
       },
       'patch',
       200,
     );
-    const deletion = { revision: publish.revision + 1 };
+    const deletion = { revision: enabledRevision + 1 };
     await write(user, '/admin/agent/skills/' + id, deletion, 'delete', 403);
-    await write(admin, '/admin/agent/skills/' + id, { revision: publish.revision }, 'delete', 409);
-    await expect(
-      f.database.agentSkillVersion.delete({ where: { id: versionId! } }),
-    ).rejects.toThrow();
+    await write(admin, '/admin/agent/skills/' + id, { revision: enabledRevision }, 'delete', 409);
     await write(
       user,
       '/agent/skills/' + id + '/preference',
@@ -830,7 +893,6 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
       {
         id,
         name: config.name,
-        version: 1,
         loaded: false,
         selectionMode: 'auto',
         reason: '匹配：差评、申诉',
@@ -871,7 +933,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     });
     await expect(a.platform.skills.assertReusable(purged)).rejects.toThrow('已永久删除');
     expect(await f.database.agentRunSkill.count({ where: { skillId: id } })).toBe(0);
-    expect(await f.database.agentSkillVersion.count({ where: { skillId: id } })).toBe(0);
+    expect(await f.database.agentSkill.count({ where: { id } })).toBe(0);
     expect(await f.database.userAgentSkill.count({ where: { skillId: id } })).toBe(0);
     expect(await f.database.agentStep.count({ where: { runId, name: 'load_skill' } })).toBe(0);
     expect(
@@ -946,16 +1008,7 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     for (const config of configs) {
       const { id, revision } = (await write(admin, '/admin/agent/skills', { revision: 0, config }))
         .body;
-      const published = (
-        await write(admin, '/admin/agent/skills/' + id + '/publish', { revision, config })
-      ).body;
-      await write(
-        admin,
-        '/admin/agent/skills/' + id + '/status',
-        { revision: published.revision, autoSelectable: true },
-        'patch',
-        200,
-      );
+      await setSkillStatus(id, revision, true, true);
       rows.push((await admin.get('/api/v1/admin/agent/skills/' + id).expect(200)).body);
     }
     const message = '请生成并润色竹林套餐推广文案';
@@ -984,7 +1037,11 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
           tools: [
             {
               name: 'load_skill',
-              arguments: { versionIds: candidates.map((skill) => skill.currentVersionId) },
+              arguments: {
+                versionIds: await Promise.all(
+                  candidates.map(async (skill) => (await storedSkill(skill.id)).contentId),
+                ),
+              },
             },
           ],
         },

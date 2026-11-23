@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { fixturePassword } from '../support/constants';
 import { fixturePng } from '../support/upstream';
 
-test('技能后台发布与版本恢复、任务计划、用户技能选择和素材库在桌面和窄屏可用', async ({
+test('后台技能直接保存和覆盖、任务计划、用户技能选择和素材库在桌面和窄屏可用', async ({
   browser,
 }, info) => {
   test.setTimeout(120000);
@@ -75,11 +75,13 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     await expect(drawer.getByLabel('技能 Markdown', { exact: true })).toHaveValue(skillMarkdown);
     await drawer.getByRole('button', { name: '校验与预览' }).click();
     await expect(drawer.getByText(/共 \d+ 字符/)).toBeVisible();
-    await drawer.getByRole('button', { name: '发布技能', exact: true }).click();
+    await drawer.getByRole('button', { name: '保存技能', exact: true }).click();
     await expect(drawer).not.toBeVisible();
-    await expect(manager.getByRole('row').filter({ hasText: 'browser-garden' })).toContainText(
-      '已启用',
-    );
+    await expect(manager.getByRole('columnheader', { name: '当前版本' })).toHaveCount(0);
+    const enableGarden = manager.getByRole('switch', { name: '启用技能「庭院推广技能」' });
+    await expect(enableGarden).not.toBeChecked();
+    await enableGarden.click();
+    await expect(enableGarden).toBeChecked();
     await manager
       .getByRole('row')
       .filter({ hasText: 'browser-garden' })
@@ -88,37 +90,38 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
     const edit = manager.getByRole('dialog', { name: '编辑技能 · 庭院推广技能', exact: true });
     await edit
       .getByLabel('技能 Markdown', { exact: true })
-      .fill(skillMarkdown.replace('先核对事实，再交付简短文案。', '新版方法：保留真实卖点。'));
-    await edit.getByRole('button', { name: '发布技能', exact: true }).click();
+      .fill(skillMarkdown.replace('先核对事实，再交付简短文案。', '修改后的方法：保留真实卖点。'));
+    await edit.getByRole('button', { name: '保存技能', exact: true }).click();
     await expect(edit).not.toBeVisible();
     await manager
       .getByRole('row')
       .filter({ hasText: 'browser-garden' })
       .getByRole('button', { name: '编辑', exact: true })
       .click();
-    await edit.getByRole('combobox').click();
-    await manager.getByTitle(/^V1 ·/).click();
+    await expect(edit.getByText('发布历史', { exact: true })).toHaveCount(0);
     await expect(edit.getByLabel('技能 Markdown', { exact: true })).toHaveValue(
-      /先核对事实，再交付简短文案。/,
+      /修改后的方法：保留真实卖点。/,
     );
-    await edit.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await edit.getByRole('button', { name: '关闭', exact: true }).last().click();
     await expect(edit).not.toBeVisible();
     await manager.screenshot({ path: info.outputPath('skills-desktop.png'), fullPage: true });
     await manager.setViewportSize({ width: 390, height: 844 });
     await expect(manager.getByRole('button', { name: '新增技能', exact: true })).toBeVisible();
+    const mobileSkillRow = manager.getByRole('row').filter({ hasText: 'browser-garden' });
+    expect((await mobileSkillRow.boundingBox())!.height).toBeLessThan(100);
     await manager.screenshot({ path: info.outputPath('skills-mobile.png'), fullPage: true });
 
     await manager.getByLabel('导入技能文件', { exact: true }).setInputFiles({
       name: '更新庭院文案.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from(
-        skillMarkdown.replace('先核对事实，再交付简短文案。', '再次导入的新草稿。'),
+        skillMarkdown.replace('先核对事实，再交付简短文案。', '再次导入的当前内容。'),
       ),
     });
-    await manager.getByRole('button', { name: '作为已有技能的新草稿', exact: true }).click();
+    await manager.getByRole('button', { name: '更新已有技能', exact: true }).click();
     await manager
       .getByRole('dialog', { name: '编辑技能 · 庭院推广技能', exact: true })
-      .getByRole('button', { name: '保存草稿', exact: true })
+      .getByRole('button', { name: '保存技能', exact: true })
       .click();
     await expect(manager.getByRole('dialog')).not.toBeVisible();
     const autoPermission = manager.getByRole('switch', { name: '允许自动选用「庭院推广技能」' });
@@ -137,8 +140,11 @@ test('技能后台发布与版本恢复、任务计划、用户技能选择和�
       ),
     });
     await expect(drawer.getByLabel('文件名', { exact: true })).toHaveValue('庭院文案润色.md');
-    await drawer.getByRole('button', { name: '发布技能', exact: true }).click();
+    await drawer.getByRole('button', { name: '保存技能', exact: true }).click();
     await expect(drawer).not.toBeVisible();
+    const enablePolish = manager.getByRole('switch', { name: '启用技能「庭院文案润色」' });
+    await enablePolish.click();
+    await expect(enablePolish).toBeChecked();
     const polishPermission = manager.getByRole('switch', { name: '允许自动选用「庭院文案润色」' });
     await polishPermission.click();
     await expect(polishPermission).toBeChecked();

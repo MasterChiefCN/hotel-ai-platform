@@ -24,6 +24,8 @@
 
 `202611230005_daily_check_in` 新增 `DailyCheckInSettings` 和 `DailyCheckIn`，总表数增至 101。签到记录按账号和北京时间日期唯一且不可修改，使用含 `userId` 的外键关联订阅周期及积分批次。签到批次的周期归属通过签到记录保存，套餐批次继续使用唯一的 `CreditGrant.periodId`。
 
+`202611230006_current_agent_skills` 将技能当前 Markdown 存入 `AgentSkill.config`，删除 `AgentSkillVersion` 和历史内容，总表数减至 100。旧批次的失效技能引用和私有执行缓存同步清理。用户选择、已交付消息和原计费记录保留。详见[技能管理与升级](AGENT-SKILLS.md)。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |

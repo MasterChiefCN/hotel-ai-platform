@@ -1358,26 +1358,15 @@ model AgentArtifact {
 }
 
 model AgentSkill {
-  id               String   @id @default(uuid()) @db.Uuid
-  code             String   @unique @db.VarChar(60)
-  revision         Int      @default(1)
-  enabled          Boolean  @default(false)
-  autoSelectable   Boolean  @default(false)
-  currentVersionId String?  @unique @db.Uuid
-  draft            Json
-  createdAt        DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
-}
-
-model AgentSkillVersion {
-  id        String   @id @default(uuid()) @db.Uuid
-  skillId   String   @db.Uuid
-  version   Int
-  config    Json
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-
-  @@unique([skillId, version])
-  @@unique([id, skillId])
+  id             String   @id @default(uuid()) @db.Uuid
+  code           String   @unique @db.VarChar(60)
+  revision       Int      @default(1)
+  enabled        Boolean  @default(false)
+  autoSelectable Boolean  @default(false)
+  contentId      String   @unique @default(uuid()) @db.Uuid
+  config         Json
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
 }
 
 model AgentRunSkill {

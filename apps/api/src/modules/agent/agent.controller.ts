@@ -262,8 +262,8 @@ export class AdminAgentController {
     return this.service.platform.skills.get(uuid(id));
   }
   @Get('skills/:id/export') exportSkill(@Param('id') id: string, @Query() query: unknown) {
-    const q = parse(z.object({ versionId: z.uuid().optional() }).strict(), query);
-    return this.service.platform.skills.export(uuid(id), q.versionId);
+    parse(z.object({}).strict(), query);
+    return this.service.platform.skills.export(uuid(id));
   }
   @Patch('skills/:id') async saveSkill(
     @Req() req: AuthRequest,
@@ -276,20 +276,6 @@ export class AdminAgentController {
       req.identity.session.id,
       body,
       uuid(id),
-    );
-  }
-  @Post('skills/:id/publish') async publishSkill(
-    @Req() req: AuthRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ) {
-    await this.service.limit(req);
-    return this.service.platform.skills.save(
-      req.identity.user.id,
-      req.identity.session.id,
-      body,
-      uuid(id),
-      true,
     );
   }
   @Patch('skills/:id/status') async toggleSkill(

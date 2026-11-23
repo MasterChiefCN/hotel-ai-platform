@@ -30,21 +30,13 @@ export const skillSchema = z
   .strict();
 export type SkillDefinition = z.infer<typeof skillSchema>;
 export type SkillMode = 'manual' | 'auto';
-export interface SkillVersionView {
-  id: string;
-  version: number;
-  config: SkillDefinition;
-  createdAt: string;
-}
 export interface SkillView {
   id: string;
   code: string;
   revision: number;
   enabled: boolean;
   autoSelectable: boolean;
-  currentVersionId: string | null;
-  draft: SkillDefinition;
-  versions: SkillVersionView[];
+  config: SkillDefinition;
 }
 export const taskPlanSchema = z
   .object({
@@ -155,7 +147,6 @@ export interface UserSkillView {
   name: string;
   description: string;
   category: string;
-  version: number;
   userEnabled: boolean;
   revision: number;
 }

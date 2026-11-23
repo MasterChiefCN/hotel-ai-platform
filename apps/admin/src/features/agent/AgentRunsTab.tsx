@@ -19,7 +19,7 @@ interface AdminRunRow {
   createdAt: string;
   deliveryCount: number;
   completedCount: number;
-  skills: { name: string; version: number }[];
+  skills: { name: string }[];
   charged: string;
 }
 
@@ -114,9 +114,7 @@ export function AgentRunsTab() {
               r.skills.length > 0 ? (
                 <Space size={4} wrap>
                   {r.skills.map((s, i) => (
-                    <Tag key={`${s.name}-${i}`}>
-                      {s.name} V{s.version}
-                    </Tag>
+                    <Tag key={`${s.name}-${i}`}>{s.name}</Tag>
                   ))}
                 </Space>
               ) : (

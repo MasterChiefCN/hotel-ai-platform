@@ -150,9 +150,7 @@ async function main() {
         where: { code: { in: ['browser-garden', 'browser-polish'] } },
         orderBy: { code: 'asc' },
       });
-      const versionIds = skills.flatMap((skill) =>
-        skill.currentVersionId ? [skill.currentVersionId] : [],
-      );
+      const versionIds = skills.map((skill) => skill.contentId);
       upstream.state.agentResponses = [
         ...(versionIds.length
           ? [{ tools: [{ name: 'load_skill', arguments: { versionIds } }] }]

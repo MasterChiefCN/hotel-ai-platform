@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Form, Input, Select, Space, Switch, Table, Tag } from 'antd';
+import { Alert, Button, Form, Input, Space, Switch, Table, Tag } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type {
   SkillDefinition,
@@ -10,7 +10,6 @@ import { FilterBar } from '../../design-system/components/FilterBar';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
 import { Icon } from '../../design-system/icons';
-import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 
 interface SkillPage {
@@ -30,7 +29,7 @@ interface SkillPreview {
   unavailableTools: string[];
 }
 
-type SkillFilter = 'ALL' | 'PUBLISHED' | 'AUTO' | 'DRAFT';
+type SkillFilter = 'ALL' | 'ENABLED' | 'AUTO' | 'DISABLED';
 
 export function AgentSkillsTab() {
   const [page, setPage] = useState(1);
@@ -43,7 +42,6 @@ export function AgentSkillsTab() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selected, setSelected] = useState<SkillView | null>(null);
-  const [versionSelect, setVersionSelect] = useState<string | undefined>(undefined);
   const [fileName, setFileName] = useState('skill.md');
   const [markdown, setMarkdown] = useState('');
   const [metaCode, setMetaCode] = useState('');
@@ -75,11 +73,11 @@ export function AgentSkillsTab() {
   const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
     return data.items.filter((row) => {
-      if (filter === 'PUBLISHED' && !row.currentVersionId) return false;
+      if (filter === 'ENABLED' && !row.enabled) return false;
       if (filter === 'AUTO' && !row.autoSelectable) return false;
-      if (filter === 'DRAFT' && row.currentVersionId) return false;
+      if (filter === 'DISABLED' && row.enabled) return false;
       if (!term) return true;
-      return `${row.draft.name} ${row.code} ${row.draft.category}`.toLowerCase().includes(term);
+      return `${row.config.name} ${row.code} ${row.config.category}`.toLowerCase().includes(term);
     });
   }, [data.items, filter, search]);
 
@@ -105,7 +103,6 @@ export function AgentSkillsTab() {
 
   function openCreate() {
     setSelected(null);
-    setVersionSelect(undefined);
     setFileName('skill.md');
     setMarkdown(
       '---\ncode: hotel-skill-example\nname: 示例技能\ndescription: 描述该技能适用的酒店场景\ncategory: 酒店运营\n---\n\n# 执行步骤\n\n1. 根据酒店实际资料给出真实建议。',
@@ -127,7 +124,6 @@ export function AgentSkillsTab() {
         markdown: content,
       });
       setSelected(null);
-      setVersionSelect(undefined);
       setFileName(targetName);
       setMarkdown(content);
       clearOverrides();
@@ -149,7 +145,6 @@ export function AgentSkillsTab() {
         `/admin/agent/skills/${row.id}/export`,
       );
       setSelected(row);
-      setVersionSelect(undefined);
       setFileName(exported.fileName);
       setMarkdown(exported.markdown);
       clearOverrides();
@@ -157,31 +152,6 @@ export function AgentSkillsTab() {
       setDrawerOpen(true);
     } catch (e) {
       toast.error(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function selectStudioVersion(verId: string | undefined) {
-    if (!selected) return;
-    setVersionSelect(verId);
-    setBusy(true);
-    setStudioError('');
-    try {
-      const url = verId
-        ? `/admin/agent/skills/${selected.id}/export?versionId=${encodeURIComponent(verId)}`
-        : `/admin/agent/skills/${selected.id}/export`;
-      const exported = await api<{ fileName: string; markdown: string }>(url);
-      setFileName(exported.fileName);
-      setMarkdown(exported.markdown);
-      clearOverrides();
-      const result = await api<SkillPreview>('/admin/agent/skills/import-preview', 'POST', {
-        fileName: exported.fileName,
-        markdown: exported.markdown,
-      });
-      setPreview(result);
-    } catch (e) {
-      setStudioError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -204,60 +174,17 @@ export function AgentSkillsTab() {
     }
   }
 
-  async function saveDraft() {
+  async function saveSkill() {
     setBusy(true);
     setStudioError('');
     try {
-      const body = buildBody();
+      const body = { revision: selected?.revision ?? 0, ...buildBody() };
       if (selected) {
-        const res = await api<{ id: string; revision: number }>(
-          `/admin/agent/skills/${selected.id}`,
-          'PATCH',
-          { revision: selected.revision, ...body },
-        );
-        const refreshed = await api<SkillView>(`/admin/agent/skills/${res.id}`);
-        setSelected(refreshed);
-        toast.success(`已保存技能草稿「${refreshed.draft.name}」`);
+        await api(`/admin/agent/skills/${selected.id}`, 'PATCH', body);
       } else {
-        const created = await api<{ id: string; revision: number }>('/admin/agent/skills', 'POST', {
-          revision: 0,
-          ...body,
-        });
-        const refreshed = await api<SkillView>(`/admin/agent/skills/${created.id}`);
-        setSelected(refreshed);
-        toast.success(`已创建技能草稿「${refreshed.draft.name}」`);
+        await api('/admin/agent/skills', 'POST', body);
       }
-      setDrawerOpen(false);
-      await loadSkills(page);
-    } catch (e) {
-      setStudioError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function publishSkill() {
-    setBusy(true);
-    setStudioError('');
-    try {
-      const body = buildBody();
-      let skillId = selected?.id;
-      let revision = selected?.revision ?? 0;
-      if (!skillId) {
-        const created = await api<{ id: string; revision: number }>('/admin/agent/skills', 'POST', {
-          revision: 0,
-          ...body,
-        });
-        skillId = created.id;
-        revision = created.revision;
-      }
-      await api(`/admin/agent/skills/${skillId}/publish`, 'POST', {
-        revision,
-        ...body,
-      });
-      const refreshed = await api<SkillView>(`/admin/agent/skills/${skillId}`);
-      setSelected(refreshed);
-      toast.success(`已发布技能「${refreshed.draft.name}」并启用`);
+      toast.success(selected ? '技能已保存' : '技能已新增，可在列表中启用');
       setDrawerOpen(false);
       await loadSkills(page);
     } catch (e) {
@@ -274,8 +201,7 @@ export function AgentSkillsTab() {
     try {
       const existing = await api<SkillView>(`/admin/agent/skills/${preview.existingSkillId}`);
       setSelected(existing);
-      setVersionSelect(undefined);
-      toast.info(`已切换至已有技能「${existing.draft.name}」，可继续保存草稿或发布新版本`);
+      toast.info(`已切换至已有技能「${existing.config.name}」，保存将替换当前内容`);
     } catch (e) {
       setStudioError(messageOf(e));
     } finally {
@@ -293,7 +219,7 @@ export function AgentSkillsTab() {
         revision: row.revision,
         ...patch,
       });
-      toast.success(`已更新技能「${row.draft.name}」状态`);
+      toast.success(`已更新技能「${row.config.name}」状态`);
       await loadSkills(page);
     } catch (e) {
       toast.error(messageOf(e));
@@ -323,7 +249,7 @@ export function AgentSkillsTab() {
     setBusy(true);
     try {
       await api(`/admin/agent/skills/${row.id}`, 'DELETE', { revision: row.revision });
-      toast.success(`已永久删除「${row.draft.name}」`);
+      toast.success(`已永久删除「${row.config.name}」`);
       if (selected?.id === row.id) {
         setDrawerOpen(false);
         setSelected(null);
@@ -346,9 +272,9 @@ export function AgentSkillsTab() {
         pills={[
           { key: 'ALL', label: '全部', count: data.items.length },
           {
-            key: 'PUBLISHED',
-            label: '已发布',
-            count: data.items.filter((s) => Boolean(s.currentVersionId)).length,
+            key: 'ENABLED',
+            label: '已启用',
+            count: data.items.filter((s) => s.enabled).length,
           },
           {
             key: 'AUTO',
@@ -356,9 +282,9 @@ export function AgentSkillsTab() {
             count: data.items.filter((s) => s.autoSelectable).length,
           },
           {
-            key: 'DRAFT',
-            label: '仅草稿',
-            count: data.items.filter((s) => !s.currentVersionId).length,
+            key: 'DISABLED',
+            label: '未启用',
+            count: data.items.filter((s) => !s.enabled).length,
           },
         ]}
         activePill={filter}
@@ -399,6 +325,7 @@ export function AgentSkillsTab() {
         rowKey="id"
         loading={loading}
         dataSource={filteredItems}
+        scroll={{ x: 650 }}
         pagination={{
           current: page,
           total: data.total,
@@ -411,25 +338,12 @@ export function AgentSkillsTab() {
             key: 'name',
             render: (_, row) => (
               <div>
-                <strong>{row.draft.name}</strong>
+                <strong>{row.config.name}</strong>
                 <div className="settings-note">
-                  <CopyableId value={row.code} truncate={false} /> · {row.draft.category}
+                  <CopyableId value={row.code} truncate={false} /> · {row.config.category}
                 </div>
               </div>
             ),
-          },
-          {
-            title: '当前版本',
-            key: 'version',
-            width: 120,
-            render: (_, row) => {
-              const cur = row.versions.find((v) => v.id === row.currentVersionId);
-              return cur ? (
-                <StatusBadge tone="success">V{cur.version} 已发布</StatusBadge>
-              ) : (
-                <StatusBadge tone="warning">未发布草稿</StatusBadge>
-              );
-            },
           },
           {
             title: '自动选用',
@@ -437,9 +351,9 @@ export function AgentSkillsTab() {
             width: 110,
             render: (_, row) => (
               <Switch
-                aria-label={`允许自动选用「${row.draft.name}」`}
+                aria-label={`允许自动选用「${row.config.name}」`}
                 checked={row.autoSelectable}
-                disabled={busy || !row.currentVersionId}
+                disabled={busy}
                 onChange={(checked) => void toggleStatus(row, { autoSelectable: checked })}
               />
             ),
@@ -451,9 +365,9 @@ export function AgentSkillsTab() {
             render: (_, row) => (
               <Space size={6}>
                 <Switch
-                  aria-label={`启用技能「${row.draft.name}」`}
+                  aria-label={`启用技能「${row.config.name}」`}
                   checked={row.enabled}
-                  disabled={busy || !row.currentVersionId}
+                  disabled={busy}
                   onChange={(checked) => void toggleStatus(row, { enabled: checked })}
                 />
                 <StatusBadge tone={row.enabled ? 'success' : 'neutral'}>
@@ -485,7 +399,7 @@ export function AgentSkillsTab() {
 
       <WorkDrawer
         open={drawerOpen}
-        title={selected ? `编辑技能 · ${selected.draft.name}` : '新增技能'}
+        title={selected ? `编辑技能 · ${selected.config.name}` : '新增技能'}
         width={980}
         busy={busy}
         onClose={() => setDrawerOpen(false)}
@@ -495,9 +409,6 @@ export function AgentSkillsTab() {
               <Button disabled={busy} onClick={() => void runPreview()}>
                 校验与预览
               </Button>
-              <Button disabled={busy || !markdown.trim()} onClick={() => void saveDraft()}>
-                保存草稿
-              </Button>
             </Space>
             <Space size={8}>
               <Button disabled={busy} onClick={() => setDrawerOpen(false)}>
@@ -505,12 +416,12 @@ export function AgentSkillsTab() {
               </Button>
               <Button
                 type="primary"
-                aria-label="发布技能"
+                aria-label="保存技能"
                 loading={busy}
-                disabled={busy}
-                onClick={() => void publishSkill()}
+                disabled={busy || !markdown.trim()}
+                onClick={() => void saveSkill()}
               >
-                发布技能
+                保存技能
               </Button>
             </Space>
           </Space>
@@ -522,24 +433,6 @@ export function AgentSkillsTab() {
 
         <div className="skill-studio-grid">
           <Form layout="vertical" component="div">
-            {selected && selected.versions.length > 0 && (
-              <Form.Item label="发布历史" htmlFor="skill-version-select">
-                <Select
-                  id="skill-version-select"
-                  style={{ width: '100%' }}
-                  placeholder="选择旧版本载入编辑器，再保存或发布"
-                  value={versionSelect}
-                  allowClear
-                  disabled={busy}
-                  options={selected.versions.map((v) => ({
-                    value: v.id,
-                    label: `V${v.version} · ${formatBeijingTime(v.createdAt)}`,
-                  }))}
-                  onChange={(val) => void selectStudioVersion(val)}
-                />
-              </Form.Item>
-            )}
-
             <Form.Item label="文件名" required>
               <Input
                 aria-label="文件名"
@@ -609,8 +502,7 @@ export function AgentSkillsTab() {
             <strong>校验与解析预览</strong>
             {!preview ? (
               <p className="settings-note">
-                点击底部「校验与预览」，确认
-                Frontmatter、必需字段、字数与工具依赖无误后再保存或发布。
+                点击底部「校验与预览」，确认 文件头、必填字段和工具依赖无误后再保存。
               </p>
             ) : (
               <>
@@ -642,7 +534,7 @@ export function AgentSkillsTab() {
                         disabled={busy}
                         onClick={() => void switchToExistingSkill()}
                       >
-                        作为已有技能的新草稿
+                        更新已有技能
                       </Button>
                     }
                   />

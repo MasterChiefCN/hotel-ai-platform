@@ -1033,7 +1033,6 @@ export class AgentPlatform {
           skills: this.skills.manifest(r).map((s) => ({
             id: s.id,
             name: s.name,
-            version: s.version,
             loaded: loadedSkills.some((v) => v.runId === r.id && v.skillId === s.id),
             ...this.skills.explanation(r, s),
           })),
@@ -1214,8 +1213,8 @@ export class AgentPlatform {
     return Promise.all(
       rows.map(async (row) => {
         const loaded = await this.db.agentRunSkill.findMany({ where: { runId: row.id } });
-        const versions = await this.db.agentSkillVersion.findMany({
-          where: { id: { in: loaded.map((s) => s.skillVersionId) } },
+        const skills = await this.db.agentSkill.findMany({
+          where: { contentId: { in: loaded.map((s) => s.skillVersionId) } },
         });
         const steps = await this.db.agentStep.findMany({
           where: { runId: row.id, requestId: { not: null } },
@@ -1227,10 +1226,7 @@ export class AgentPlatform {
         });
         return {
           ...row,
-          skills: versions.map((v) => ({
-            name: (v.config as { name?: string }).name ?? '',
-            version: v.version,
-          })),
+          skills: skills.map((skill) => ({ name: (skill.config as { name?: string }).name ?? '' })),
           charged: creditsString(
             requests.reduce(
               (n, r) => n + (r.reservation?.settled ?? 0n) - r.failureRefundedCredits,
@@ -1254,7 +1250,7 @@ export class AgentPlatform {
         FROM "AgentTaskFeedback" f
         JOIN "AgentRun" r ON r."taskId" = f."taskId" AND r."userId" = f."userId"
         JOIN "AgentRunSkill" rs ON rs."runId" = r.id AND rs."userId" = f."userId"
-        JOIN "AgentSkillVersion" v ON v.id = rs."skillVersionId"
+        JOIN "AgentSkill" v ON v.id = rs."skillId" AND v."contentId" = rs."skillVersionId"
         GROUP BY rs."skillId", v.config->>'name'
         ORDER BY count DESC, name ASC
         LIMIT 20

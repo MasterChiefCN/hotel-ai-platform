@@ -125,7 +125,7 @@ export function SkillSelector({
             <header className="agent-skill-head">
               <div>
                 <h2>技能选择</h2>
-                <p>切换使用方式从下一次发送消息开始生效，服务端按轮锁定技能版本。</p>
+                <p>切换使用方式从下一次发送消息开始生效。</p>
               </div>
             </header>
 
@@ -167,7 +167,7 @@ export function SkillSelector({
                 </div>
                 <div>
                   <strong>已开启自动选用模式</strong>
-                  <p>从下一条消息开始，助手可按任务需要自动匹配并组合已发布的适用技能。</p>
+                  <p>助手可按任务需要自动匹配并组合已启用的适用技能。</p>
                 </div>
               </div>
             </div>
@@ -304,7 +304,6 @@ export function SkillSelector({
                               {row.category && (
                                 <span className="agent-skill-cat-tag">{row.category}</span>
                               )}
-                              <span className="agent-skill-ver-tag">V{row.version}</span>
                             </span>
                           </span>
                           {row.description && (

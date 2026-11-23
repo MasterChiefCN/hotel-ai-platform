@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Prisma, type AgentRun, type AgentStep } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
+import { Prisma, type AgentRun, type AgentSkill, type AgentStep } from '@prisma/client';
 import { z } from 'zod';
 import {
   capabilitySchemas,
@@ -20,13 +21,23 @@ import { lockAccount } from '../../billing/src/credits';
 import { agentFrameworkTools, type AgentConfig } from '../../contracts/src/agent';
 
 export const automaticSkillSelectionVersion = 3;
-const deletedSkillMessage = '本批次引用的技能已永久删除，请发送新消息继续';
+const retiredSkillMessage = '本批次使用的技能已更新或已永久删除，请发送新消息继续';
+
+function skillView(row: AgentSkill): SkillView {
+  return {
+    id: row.id,
+    code: row.code,
+    revision: row.revision,
+    enabled: row.enabled,
+    autoSelectable: row.autoSelectable,
+    config: readSkillDefinition(row.config),
+  };
+}
 
 export interface SkillManifest {
   id: string;
   versionId: string;
   name: string;
-  version: number;
   description: string;
   applicability: string;
   exclusions: string;
@@ -36,7 +47,6 @@ const manifestSchema = z.array(
     id: z.uuid(),
     versionId: z.uuid(),
     name: z.string(),
-    version: z.number(),
     description: z.string(),
     applicability: z.string(),
     exclusions: z.string(),
@@ -90,29 +100,7 @@ export class AgentSkills {
       skip: (page - 1) * 20,
       take: 20,
     });
-    const items: SkillView[] = await Promise.all(
-      rows.map(async (s) => ({
-        id: s.id,
-        code: s.code,
-        revision: s.revision,
-        enabled: s.enabled,
-        autoSelectable: s.autoSelectable,
-        currentVersionId: s.currentVersionId,
-        draft: readSkillDefinition(s.draft),
-        versions: (
-          await this.p.db.agentSkillVersion.findMany({
-            where: { skillId: s.id },
-            orderBy: { version: 'desc' },
-          })
-        ).map((v) => ({
-          id: v.id,
-          version: v.version,
-          config: readSkillDefinition(v.config),
-          createdAt: v.createdAt.toISOString(),
-        })),
-      })),
-    );
-    return { items, total: await this.p.db.agentSkill.count(), page };
+    return { items: rows.map(skillView), total: await this.p.db.agentSkill.count(), page };
   }
   async preview(value: unknown) {
     const document = this.document(value);
@@ -144,7 +132,7 @@ export class AgentSkills {
     )
       fail('技能包含未注册的业务工具', 400);
   }
-  async save(actorId: string, sessionId: string, body: unknown, id?: string, publish = false) {
+  async save(actorId: string, sessionId: string, body: unknown, id?: string) {
     const q = parse(skillImportSchema.extend({ revision: z.number().int().min(0) }).strict(), body);
     const config = this.document({
       fileName: q.fileName,
@@ -152,54 +140,38 @@ export class AgentSkills {
       metadata: q.metadata,
     }).config;
     if (!config) fail('请补齐技能标识、名称和简短说明', 400);
-    return this.p.db.$transaction(async (tx) => {
+    this.validateTools(config);
+
+    return this.updateContent(async (tx) => {
       await this.p.engine.authorize(tx, actorId, sessionId, true);
-      this.validateTools(config);
-      if (id) await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE`;
+      if (id)
+        await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE NOWAIT`;
       const old = id ? await tx.agentSkill.findUnique({ where: { id } }) : null;
       if (id && !old) fail('技能不存在', 404);
       if ((old?.revision ?? 0) !== q.revision) fail('技能已更新，请重新读取', 409);
-      if (old && old.code !== config.code) fail('技能标识发布后不可修改', 409);
-      const duplicate = await tx.agentSkill.findUnique({ where: { code: config.code } });
-      if (duplicate && duplicate.id !== id) fail('技能标识已存在', 409);
-      const skillId = id ?? randomUUID();
-      if (!old)
-        await tx.agentSkill.create({ data: { id: skillId, code: config.code, draft: config } });
-      let currentVersionId = old?.currentVersionId ?? null;
-      if (publish) {
-        const previous = await tx.agentSkillVersion.findFirst({
-          where: { skillId },
-          orderBy: { version: 'desc' },
-        });
-        currentVersionId = (
-          await tx.agentSkillVersion.create({
-            data: { skillId, version: (previous?.version ?? 0) + 1, config: config },
+      if (old && old.code !== config.code) fail('技能标识不可修改', 409);
+      const changed = old && !isDeepStrictEqual(old.config, config);
+      const row = old
+        ? await tx.agentSkill.update({
+            where: { id: old.id },
+            data: {
+              revision: { increment: 1 },
+              ...(changed ? { config, contentId: randomUUID() } : {}),
+            },
           })
-        ).id;
-      }
-      if (old || publish)
-        await tx.agentSkill.update({
-          where: { id: skillId },
-          data: {
-            draft: config,
-            revision: { increment: 1 },
-            currentVersionId,
-            ...(publish ? { enabled: true } : {}),
-          },
-        });
+        : await tx.agentSkill.create({ data: { code: config.code, config } });
+      if (changed)
+        await tx.$queryRaw`SELECT purge_retired_agent_skill_content(${row.id}::uuid, 'SKILL_CHANGED')`;
       await tx.auditLog.create({
         data: {
           actorId,
-          action: publish ? 'agent.skill.published' : 'agent.skill.saved',
+          action: 'agent.skill.saved',
           targetType: 'AgentSkill',
-          targetId: skillId,
-          detail: { versionId: currentVersionId },
+          targetId: row.id,
+          detail: { revision: row.revision },
         },
       });
-      return {
-        id: skillId,
-        revision: (await tx.agentSkill.findUniqueOrThrow({ where: { id: skillId } })).revision,
-      };
+      return { id: row.id, revision: row.revision };
     });
   }
   async toggle(actorId: string, sessionId: string, id: string, body: unknown) {
@@ -219,7 +191,6 @@ export class AgentSkills {
       await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE`;
       const row = await tx.agentSkill.findUnique({ where: { id } });
       if (!row || row.revision !== q.revision) fail('技能不存在或已更新', 409);
-      if ((q.enabled || q.autoSelectable) && !row.currentVersionId) fail('请先发布技能', 409);
       await tx.agentSkill.update({
         where: { id },
         data: {
@@ -244,115 +215,40 @@ export class AgentSkills {
   }
   async remove(actorId: string, sessionId: string, id: string, body: unknown) {
     const q = parse(z.object({ revision: z.number().int().positive() }).strict(), body);
-    try {
-      return await this.p.db.$transaction(
-        async (tx) => {
-          await this.p.engine.authorize(tx, actorId, sessionId, true);
-          await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE NOWAIT`;
-          const skill = await tx.agentSkill.findUnique({ where: { id } });
-          if (!skill) fail('技能不存在', 404);
-          if (skill.revision !== q.revision) fail('技能已更新，请重新读取', 409);
+    return this.updateContent(async (tx) => {
+      await this.p.engine.authorize(tx, actorId, sessionId, true);
+      await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR UPDATE NOWAIT`;
+      const skill = await tx.agentSkill.findUnique({ where: { id } });
+      if (!skill) fail('技能不存在', 404);
+      if (skill.revision !== q.revision) fail('技能已更新，请重新读取', 409);
 
-          const affected = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM "AgentRun"
-          WHERE "skillCatalog" @> jsonb_build_array(jsonb_build_object('id', ${id}::text))
-          ORDER BY id FOR UPDATE NOWAIT
-        `;
-          const ids = affected.map((r) => r.id);
-          const runs = await tx.agentRun.findMany({ where: { id: { in: ids } } });
-          const busy =
-            runs.some(
-              (r) =>
-                ['RUNNING', 'WAITING_TOOL', 'RECONCILIATION'].includes(r.status) ||
-                (r.leaseExpiresAt && r.leaseExpiresAt.getTime() > Date.now()),
-            ) ||
-            (ids.length > 0 &&
-              (await tx.agentStep.count({
-                where: {
-                  runId: { in: ids },
-                  status: { in: ['WAITING', 'RECONCILIATION'] },
-                  OR: [
-                    { requestId: { not: null } },
-                    { name: { in: ['render_ota', 'web_search'] } },
-                  ],
-                },
-              })) > 0);
-          if (busy) fail('仍有任务正在使用该技能，请等任务结束后再删除', 409);
-
-          const steps = await tx.agentStep.findMany({
-            where: { runId: { in: ids }, name: { in: ['planner', 'load_skill'] } },
-            select: { id: true, name: true, requestId: true, encryptedInput: true },
-          });
-          const deletedVersions = new Set(
-            runs.flatMap((r) =>
-              this.manifest(r)
-                .filter((entry) => entry.id === id)
-                .map((entry) => entry.versionId),
-            ),
-          );
-          const loads = steps.filter((s) => {
-            if (s.name !== 'load_skill') return false;
-            const request = capabilitySchemas.load_skill.parse(this.p.open(s.id, s.encryptedInput));
-            const versionIds = request.versionIds ?? [request.versionId!];
-            return versionIds.some((versionId) => deletedVersions.has(versionId));
-          });
-          const planners = steps.filter((s) => s.name === 'planner');
-
-          await tx.agentSkill.delete({ where: { id } });
-          await tx.agentActionProposal.updateMany({
-            where: { runId: { in: ids }, status: 'PENDING' },
-            data: { status: 'STALE' },
-          });
-          for (const run of runs) {
-            const stop = ['QUEUED', 'FOLLOWUP', 'WAITING_APPROVAL'].includes(run.status);
-            await tx.agentRun.update({
-              where: { id: run.id },
-              data: {
-                skillCatalog: this.manifest(run).filter(
-                  (entry) => entry.id !== id,
-                ) as unknown as Prisma.InputJsonValue,
-                skillContextPurged: true,
-                encryptedContext: null,
-                leaseToken: null,
-                leaseExpiresAt: null,
-                ...(stop
-                  ? { status: 'STOPPED', stopRequested: true, errorCode: 'SKILL_DELETED' }
-                  : {}),
-              },
-            });
-          }
-          await tx.agentStep.deleteMany({ where: { id: { in: loads.map((s) => s.id) } } });
-          await tx.agentStep.updateMany({
-            where: { id: { in: planners.map((s) => s.id) } },
-            data: { encryptedOutput: null, encryptedPreview: null },
-          });
-          await tx.aiRequest.updateMany({
-            where: { id: { in: planners.flatMap((s) => (s.requestId ? [s.requestId] : [])) } },
-            data: { encryptedInput: null, encryptedResult: null },
-          });
-          await tx.agentTask.updateMany({
-            where: { id: { in: [...new Set(runs.map((r) => r.taskId))] } },
-            data: { revision: { increment: 1 }, updatedAt: new Date() },
-          });
-          await tx.auditLog.create({
-            data: {
-              actorId,
-              action: 'agent.skill.deleted',
-              targetType: 'AgentSkill',
-              targetId: id,
-              detail: { affectedRuns: runs.length },
-            },
-          });
-          return { message: '技能已永久删除' };
+      await tx.agentSkill.delete({ where: { id } });
+      const [purged] = await tx.$queryRaw<{ count: number }[]>`
+        SELECT purge_retired_agent_skill_content(${id}::uuid, 'SKILL_DELETED') AS count
+      `;
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'agent.skill.deleted',
+          targetType: 'AgentSkill',
+          targetId: id,
+          detail: { affectedRuns: purged?.count ?? 0 },
         },
-        { timeout: 15000 },
-      );
+      });
+      return { message: '技能已永久删除' };
+    });
+  }
+  private async updateContent<T>(update: (tx: Prisma.TransactionClient) => Promise<T>) {
+    try {
+      return await this.p.db.$transaction(update, { timeout: 15000 });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        (error.code === 'P2034' || (error.code === 'P2010' && error.meta?.code === '55P03'))
-      )
-        fail('技能或相关任务正在更新，请稍后再试', 409);
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') fail('技能标识已存在', 409);
+        if (error.code === 'P2010' && error.meta?.code === '55006')
+          fail('仍有任务正在使用该技能，请等任务结束后再操作', 409);
+        if (error.code === 'P2034' || (error.code === 'P2010' && error.meta?.code === '55P03'))
+          fail('技能或相关任务正在更新，请稍后再试', 409);
+      }
       throw error;
     }
   }
@@ -367,51 +263,21 @@ export class AgentSkills {
   async get(id: string): Promise<SkillView> {
     const row = await this.p.db.agentSkill.findUnique({ where: { id } });
     if (!row) fail('技能不存在', 404);
-    const versions = await this.p.db.agentSkillVersion.findMany({
-      where: { skillId: id },
-      orderBy: { version: 'desc' },
-    });
-    return {
-      id,
-      code: row.code,
-      revision: row.revision,
-      enabled: row.enabled,
-      autoSelectable: row.autoSelectable,
-      currentVersionId: row.currentVersionId,
-      draft: readSkillDefinition(row.draft),
-      versions: versions.map((v) => ({
-        id: v.id,
-        version: v.version,
-        config: readSkillDefinition(v.config),
-        createdAt: v.createdAt.toISOString(),
-      })),
-    };
+    return skillView(row);
   }
-  async export(id: string, versionId?: string) {
-    const row = await this.p.db.agentSkill.findUnique({ where: { id } });
-    if (!row) fail('技能不存在', 404);
-    const version = versionId
-      ? await this.p.db.agentSkillVersion.findFirst({ where: { id: versionId, skillId: id } })
-      : null;
-    if (versionId && !version) fail('技能版本不存在', 404);
-    const config = readSkillDefinition(version?.config ?? row.draft);
-    return { fileName: row.code + '.md', markdown: exportSkillMarkdown(config) };
+  async export(id: string) {
+    const skill = await this.get(id);
+    return { fileName: skill.code + '.md', markdown: exportSkillMarkdown(skill.config) };
   }
   async userList(userId: string, query: { page: number; search: string; category: string }) {
     const preferences = await this.p.db.userAgentSkill.findMany({ where: { userId } });
     const chosen = preferences.filter((p) => p.enabled).map((p) => p.skillId);
     const skills = await this.p.db.agentSkill.findMany({
-      where: { enabled: true, currentVersionId: { not: null } },
+      where: { enabled: true },
       orderBy: [{ code: 'asc' }],
     });
-    const versions = await this.p.db.agentSkillVersion.findMany({
-      where: {
-        id: { in: skills.flatMap((s) => (s.currentVersionId ? [s.currentVersionId] : [])) },
-      },
-    });
     const all = skills.map((s) => {
-      const version = versions.find((v) => v.id === s.currentVersionId)!;
-      const config = readSkillDefinition(version.config);
+      const config = readSkillDefinition(s.config);
       const preference = preferences.find((p) => p.skillId === s.id);
       return {
         id: s.id,
@@ -419,7 +285,6 @@ export class AgentSkills {
         name: config.name,
         description: config.description,
         category: config.category,
-        version: version.version,
         userEnabled: !!preference?.enabled,
         revision: preference?.revision ?? 0,
       };
@@ -448,8 +313,7 @@ export class AgentSkills {
       await lockAccount(tx, userId);
       await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${skillId}::uuid FOR SHARE`;
       const skill = await tx.agentSkill.findUnique({ where: { id: skillId } });
-      if (!skill || (q.enabled && (!skill.enabled || !skill.currentVersionId)))
-        fail('技能尚未发布或已停用', 409);
+      if (!skill || (q.enabled && !skill.enabled)) fail('技能已停用或不存在', 409);
       const old = await tx.userAgentSkill.findUnique({
         where: { userId_skillId: { userId, skillId } },
       });
@@ -460,7 +324,6 @@ export class AgentSkills {
           where: {
             id: { in: chosen.map((p) => p.skillId) },
             enabled: true,
-            currentVersionId: { not: null },
           },
         });
         if (count >= ((await this.p.published(tx))?.config.maxSkills ?? 2))
@@ -482,26 +345,22 @@ export class AgentSkills {
     for (const id of [...ids].sort())
       await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR SHARE`;
     const skills = await tx.agentSkill.findMany({
-      where: { id: { in: ids }, enabled: true, currentVersionId: { not: null } },
+      where: { id: { in: ids }, enabled: true },
     });
-    if (skills.length !== ids.length) fail('所选技能尚未发布或已停用，请更新技能选择', 409);
+    if (skills.length !== ids.length) fail('所选技能已停用或不存在，请更新技能选择', 409);
     if (ids.length > (config.maxSkills ?? 2)) fail('所选技能超过本批次数量上限', 400);
-    const versions = await tx.agentSkillVersion.findMany({
-      where: { id: { in: skills.map((s) => s.currentVersionId!) } },
-    });
-    return ids.map((id) => {
-      const version = versions.find((v) => v.skillId === id)!;
-      const c = readSkillDefinition(version.config);
-      return {
-        id,
-        versionId: version.id,
-        version: version.version,
-        name: c.name,
-        description: c.description,
-        applicability: c.applicability,
-        exclusions: c.exclusions,
-      };
-    });
+    return ids.map((id) => this.entry(skills.find((skill) => skill.id === id)!));
+  }
+  private entry(skill: AgentSkill, limit?: number): SkillManifest {
+    const definition = readSkillDefinition(skill.config);
+    return {
+      id: skill.id,
+      versionId: skill.contentId,
+      name: definition.name,
+      description: definition.description,
+      applicability: definition.applicability.slice(0, limit),
+      exclusions: definition.exclusions.slice(0, limit),
+    };
   }
   async automaticCatalog(
     tx: Prisma.TransactionClient,
@@ -522,12 +381,12 @@ export class AgentSkills {
         keywords: string[] | null;
       }[]
     >`
-      SELECT s.id, v.id AS "versionId", s.code, v.config->>'name' AS name,
-        COALESCE(v.config->>'description', '') AS description,
-        COALESCE(v.config->>'category', '') AS category,
-        COALESCE(v.config->>'applicability', '') AS applicability,
-        v.config->'keywords' AS keywords
-      FROM "AgentSkill" s JOIN "AgentSkillVersion" v ON v.id = s."currentVersionId"
+      SELECT s.id, s."contentId" AS "versionId", s.code, s.config->>'name' AS name,
+        COALESCE(s.config->>'description', '') AS description,
+        COALESCE(s.config->>'category', '') AS category,
+        COALESCE(s.config->>'applicability', '') AS applicability,
+        s.config->'keywords' AS keywords
+      FROM "AgentSkill" s
       WHERE s.enabled AND s."autoSelectable"
     `;
     const ranked = skills
@@ -537,30 +396,17 @@ export class AgentSkills {
       .slice(0, Math.max(6, config.maxSkills ?? 2));
     if (!ranked.length) return [];
 
-    const locked = await tx.$queryRaw<{ id: string; currentVersionId: string }[]>`
-      SELECT id, "currentVersionId" FROM "AgentSkill"
+    const locked = await tx.$queryRaw<AgentSkill[]>`
+      SELECT * FROM "AgentSkill"
       WHERE id IN (${Prisma.join(ranked.map((s) => Prisma.sql`${s.id}::uuid`))})
         AND enabled AND "autoSelectable"
       ORDER BY id FOR SHARE
     `;
-    const available = ranked.filter((s) =>
-      locked.some((row) => row.id === s.id && row.currentVersionId === s.versionId),
-    );
-    const versions = await tx.agentSkillVersion.findMany({
-      where: { id: { in: available.map((s) => s.versionId) } },
-    });
-    return available.map((s) => {
-      const version = versions.find((v) => v.id === s.versionId)!;
-      const definition = readSkillDefinition(version.config);
-      return {
-        id: s.id,
-        versionId: version.id,
-        version: version.version,
-        name: definition.name,
-        description: definition.description,
-        applicability: definition.applicability.slice(0, 180),
-        exclusions: definition.exclusions.slice(0, 180),
-      };
+    return ranked.flatMap((candidate) => {
+      const skill = locked.find(
+        (row) => row.id === candidate.id && row.contentId === candidate.versionId,
+      );
+      return skill ? [this.entry(skill, 180)] : [];
     });
   }
   async lockReplay(tx: Prisma.TransactionClient, run: AgentRun) {
@@ -571,7 +417,7 @@ export class AgentSkills {
     await this.assertReusable(await tx.agentRun.findUniqueOrThrow({ where: { id: run.id } }), tx);
   }
   async assertReusable(run: AgentRun, db: Prisma.TransactionClient | typeof this.p.db = this.p.db) {
-    if (run.skillContextPurged) fail(deletedSkillMessage, 409);
+    if (run.skillContextPurged) fail(retiredSkillMessage, 409);
     if (run.skillSelectionVersion !== 1) return;
     if (run.encryptedContext) {
       const retired = [...removedAgentTools, 'load_skill'];
@@ -654,18 +500,13 @@ export class AgentSkills {
       const ids = candidates.map((candidate) => candidate.id).sort();
       for (const id of ids)
         await tx.$queryRaw`SELECT id FROM "AgentSkill" WHERE id=${id}::uuid FOR SHARE`;
-      const enabled = new Set(
-        (
-          await tx.agentSkill.findMany({
-            where: {
-              id: { in: ids },
-              enabled: true,
-              ...(automatic ? { autoSelectable: true } : {}),
-            },
-            select: { id: true },
-          })
-        ).map((skill) => skill.id),
-      );
+      const available = await tx.agentSkill.findMany({
+        where: {
+          id: { in: ids },
+          enabled: true,
+          ...(automatic ? { autoSelectable: true } : {}),
+        },
+      });
       const loaded = new Set(
         (
           await tx.agentRunSkill.findMany({ where: { runId: run.id }, select: { skillId: true } })
@@ -675,7 +516,11 @@ export class AgentSkills {
       const unavailable: { skillVersionId: string; status: 'UNAVAILABLE'; message: string }[] = [];
       const toRead = candidates.filter((candidate) => {
         const skillVersionId = candidate.versionId;
-        if (!enabled.has(candidate.id)) {
+        if (
+          !available.some(
+            (skill) => skill.id === candidate.id && skill.contentId === skillVersionId,
+          )
+        ) {
           if (!automatic) fail('技能已停用', 409);
           unavailable.push({
             skillVersionId,
@@ -698,13 +543,10 @@ export class AgentSkills {
         toAdd.push({ runId: run.id, userId: run.userId, skillId: candidate.id, skillVersionId });
         return true;
       });
-      const versions = await tx.agentSkillVersion.findMany({
-        where: { id: { in: toRead.map((candidate) => candidate.versionId) } },
-      });
       const skills = toRead.map(({ versionId }) => ({
         skillVersionId: versionId,
         config: this.payload(
-          readSkillDefinition(versions.find((version) => version.id === versionId)!.config),
+          readSkillDefinition(available.find((skill) => skill.contentId === versionId)!.config),
         ),
       }));
       if (toAdd.length) {
@@ -720,7 +562,7 @@ export class AgentSkills {
     });
   }
   async guard(tx: Prisma.TransactionClient, run: AgentRun, tool?: string) {
-    if (run.skillContextPurged) fail(deletedSkillMessage, 409);
+    if (run.skillContextPurged) fail(retiredSkillMessage, 409);
     const loaded = await tx.agentRunSkill.findMany({
       where: { runId: run.id },
       orderBy: { skillId: 'asc' },
@@ -737,7 +579,15 @@ export class AgentSkills {
           : {}),
       },
     });
-    if (skills.length !== loaded.length) fail('本批次使用的技能已停用，请发送新的要求继续', 409);
+    if (
+      loaded.some(
+        (entry) =>
+          !skills.some(
+            (skill) => skill.id === entry.skillId && skill.contentId === entry.skillVersionId,
+          ),
+      )
+    )
+      fail('本批次使用的技能已停用或更新，请发送新的要求继续', 409);
     if (
       !tool ||
       tool === 'planner' ||
@@ -745,10 +595,7 @@ export class AgentSkills {
       ['read_profile', 'find_materials', 'read_creation', 'get_job_result'].includes(tool)
     )
       return;
-    const versions = await tx.agentSkillVersion.findMany({
-      where: { id: { in: loaded.map((s) => s.skillVersionId) } },
-    });
-    if (!versions.some((v) => readSkillDefinition(v.config).tools.includes(tool)))
+    if (!skills.some((skill) => readSkillDefinition(skill.config).tools.includes(tool)))
       fail('当前技能未开放此业务工具', 403);
   }
 }

@@ -142,7 +142,7 @@ export class AgentProposals {
       this.p.published(db),
       this.p.engine.models(db),
     ]);
-    if (run.skillContextPurged) return '方案使用的技能已永久删除，请重新提出需求';
+    if (run.skillContextPurged) return '方案使用的技能已更新或删除，请重新提出需求';
     const data = this.content(row);
     const loadedSkills = await db.agentRunSkill.findMany({ where: { runId: run.id } });
     if (

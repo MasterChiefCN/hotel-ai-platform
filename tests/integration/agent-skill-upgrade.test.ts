@@ -156,11 +156,112 @@ describe('Markdown技能追加升级保留历史并清除经验数据', () => {
       (await query('SELECT "skillSelectionVersion" FROM "AgentRun" WHERE id=$1', [id])).rows[0]!
         .skillSelectionVersion,
     ).toBe(2);
+    await query('UPDATE "AgentRun" SET status=\'SUCCEEDED\' WHERE id=$1', [id]);
     await expect(
       query('INSERT INTO "UserAgentSkill" ("userId","skillId") VALUES ($1,$2)', [
         ids.user,
         randomUUID(),
       ]),
     ).rejects.toThrow();
+  });
+
+  it('迁移仅保留正在使用的 Markdown，草稿独有的技能保留停用，并清理旧的执行副本', async () => {
+    const currentMigration = '202611230006_current_agent_skills';
+    for (const folder of (await migrationFolders()).filter(
+      (f) => f > upgrade && f < currentMigration,
+    ))
+      await execute(await readFile(`prisma/migrations/${folder}/migration.sql`, 'utf8'));
+
+    const currentId = randomUUID();
+    const current = { ...definition, instructions: '当前发布的工作方法', tools: [] };
+    const draftId = randomUUID();
+    const draftOnly = { ...current, code: 'draft-only', instructions: '仅有的技能内容' };
+    await query(
+      'INSERT INTO "AgentSkillVersion" (id,"skillId",version,config) VALUES ($1,$2,2,$3::jsonb)',
+      [currentId, ids.skill, JSON.stringify(current)],
+    );
+    await query(
+      'UPDATE "AgentSkill" SET "currentVersionId"=$1,draft=$2::jsonb,revision=revision+1,"autoSelectable"=true WHERE id=$3',
+      [currentId, JSON.stringify({ ...definition, instructions: '单独未发布的草稿' }), ids.skill],
+    );
+    await query(
+      'INSERT INTO "AgentSkill" (id,code,draft,"updatedAt") VALUES ($1,$2,$3::jsonb,now())',
+      [draftId, draftOnly.code, JSON.stringify(draftOnly)],
+    );
+    await query('INSERT INTO "UserAgentSkill" ("userId","skillId",enabled) VALUES ($1,$2,true)', [
+      ids.user,
+      ids.skill,
+    ]);
+    await query('UPDATE "AgentRun" SET "encryptedContext"=$1 WHERE id=$2', [
+      'obsolete-cache',
+      ids.run,
+    ]);
+    await query(
+      'INSERT INTO "AgentStep" (id,"runId","userId",key,name,status,"encryptedInput","encryptedOutput","updatedAt") VALUES ($1,$2,$3,\'load\',\'load_skill\',\'SUCCEEDED\',\'old-input\',\'old-skill\',now())',
+      [randomUUID(), ids.run, ids.user],
+    );
+    const queued = randomUUID();
+    const retained = randomUUID();
+    for (const [id, versionId] of [
+      [queued, ids.version],
+      [retained, currentId],
+    ]) {
+      await query(
+        'INSERT INTO "AgentRun" (id,"taskId","userId","sessionId","configVersionId","idempotencyKey","payloadHash","encryptedInput","skillCatalog","updatedAt",status) VALUES ($1,$2,$3,$4,$5,$6,$7,\'opaque\',$8::jsonb,now(),$9)',
+        [
+          id,
+          ids.task,
+          ids.user,
+          ids.session,
+          ids.config,
+          randomUUID(),
+          'c'.repeat(64),
+          JSON.stringify([
+            {
+              id: ids.skill,
+              versionId,
+              name: definition.name,
+              version: 2,
+              description: '',
+              applicability: '',
+              exclusions: '',
+            },
+          ]),
+          id === queued ? 'QUEUED' : 'SUCCEEDED',
+        ],
+      );
+    }
+
+    await execute(await readFile(`prisma/migrations/${currentMigration}/migration.sql`, 'utf8'));
+    expect(
+      (await query('SELECT to_regclass(\'"AgentSkillVersion"\') AS name')).rows[0]!.name,
+    ).toBeNull();
+    expect(
+      (await query('SELECT * FROM "AgentSkill" WHERE id=$1', [ids.skill])).rows[0],
+    ).toMatchObject({ config: current, contentId: currentId, enabled: true, autoSelectable: true });
+    expect(
+      (await query('SELECT * FROM "AgentSkill" WHERE id=$1', [draftId])).rows[0],
+    ).toMatchObject({ config: draftOnly, enabled: false });
+    expect((await query('SELECT * FROM "UserAgentSkill"')).rows).toHaveLength(1);
+    expect((await query('SELECT * FROM "AgentRun" WHERE id=$1', [ids.run])).rows[0]).toMatchObject({
+      status: 'SUCCEEDED',
+      skillContextPurged: true,
+      encryptedContext: null,
+      skillCatalog: [],
+    });
+    expect((await query('SELECT * FROM "AgentRun" WHERE id=$1', [queued])).rows[0]).toMatchObject({
+      status: 'STOPPED',
+      errorCode: 'SKILL_CHANGED',
+      skillCatalog: [],
+    });
+    expect((await query('SELECT * FROM "AgentRun" WHERE id=$1', [retained])).rows[0]).toMatchObject(
+      { status: 'SUCCEEDED', skillContextPurged: false, skillCatalog: [{ versionId: currentId }] },
+    );
+    expect((await query('SELECT * FROM "AgentRunSkill"')).rows).toEqual([]);
+    expect((await query('SELECT * FROM "AgentStep" WHERE "runId"=$1', [ids.run])).rows).toEqual([]);
+    expect(
+      (await query('SELECT "encryptedContent" FROM "AgentMessage" WHERE id=$1', [ids.message]))
+        .rows[0],
+    ).toEqual({ encryptedContent: 'opaque-message' });
   });
 });

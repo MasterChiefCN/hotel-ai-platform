@@ -96,7 +96,6 @@ export interface AgentTaskView {
     skills?: {
       id: string;
       name: string;
-      version: number;
       loaded: boolean;
       selectionMode?: 'manual' | 'auto';
       reason?: string;

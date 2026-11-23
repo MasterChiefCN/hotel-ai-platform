@@ -71,6 +71,7 @@ function statusMessage(value: string) {
   if (value === 'AGENT_PROFILE_INCOMPLETE') return '请完善酒店资料与偏好后，发送新的要求继续。';
   if (value === 'MEMORY_CHANGED') return '酒店资料已更新，后续步骤已停止。可以发送新的要求继续。';
   if (value === 'SKILL_DELETED') return '本轮引用的技能已永久删除，请发送新的要求继续。';
+  if (value === 'SKILL_CHANGED') return '本轮使用的技能已更新，请发送新的要求继续。';
   return /^[A-Z][A-Z_0-9]+$/.test(value) ? generationFailureMessage(value) : value;
 }
 function formatDuration(ms?: number) {
