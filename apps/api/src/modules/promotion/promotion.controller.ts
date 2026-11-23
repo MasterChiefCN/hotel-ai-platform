@@ -35,8 +35,8 @@ export class PromotionController {
 
   @Get()
   @UseGuards(SessionGuard)
-  summary(@Req() req: AuthRequest, @Query('page') page: unknown) {
-    return this.promotion.summary(req.identity.user.id, page);
+  summary(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.promotion.summary(req.identity.user.id, query, { includeShareUrl: true });
   }
 
   @Post('poster')

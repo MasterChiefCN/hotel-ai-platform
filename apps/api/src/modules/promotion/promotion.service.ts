@@ -5,11 +5,13 @@ import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
-import type {
-  AdminPromotionOrder,
-  PromotionPoster,
-  PromotionRules,
-  PromotionSummary,
+import {
+  PROMOTION_ENTRY_KINDS,
+  type AdminPromotionOrder,
+  type PromotionEntryKind,
+  type PromotionPoster,
+  type PromotionRules,
+  type PromotionSummary,
 } from '../../../../../packages/contracts/src/promotion';
 import {
   currentPromotionRule,
@@ -29,10 +31,14 @@ import { randomToken } from '../../../../../packages/security/src';
 import { paymentActor } from '../../../../../packages/payments/src/engine';
 import { cookie, SecurityService, type AuthRequest } from '../identity/security.service';
 import { PaymentsService } from '../payments/payments.service';
-import { parse, uuid, usernameSchema } from '../validation';
+import { commaEnumFilter, parse, uuid, usernameSchema } from '../validation';
 
 const pageSize = 20;
 const pageSchema = z.coerce.number().int().min(1).max(100000).default(1);
+const summaryQuerySchema = z.object({
+  page: pageSchema,
+  kind: commaEnumFilter(PROMOTION_ENTRY_KINDS, '流水类型参数无效'),
+});
 const reason = z.string().trim().min(2).max(500);
 const basisPoints = z.number().int().min(0).max(10000);
 const money = z.number().int().min(0).max(2147483647);
@@ -73,6 +79,10 @@ export class PromotionService {
     });
   }
 
+  private shareLink(code: string) {
+    return new URL(`/api/v1/promotion/r/${code}`, this.infra.env.WEB_ORIGIN).toString();
+  }
+
   async poster(req: AuthRequest): Promise<PromotionPoster> {
     const userId = req.identity.user.id;
     await this.security.limit('promotion-poster', userId, 12, 60);
@@ -83,50 +93,88 @@ export class PromotionService {
       skipDuplicates: true,
     });
     const { code } = await db.promotionCode.findUniqueOrThrow({ where: { userId } });
-    const url = new URL(`/api/v1/promotion/r/${code}`, this.infra.env.WEB_ORIGIN).toString();
+    const url = this.shareLink(code);
     const png = await renderPromotionPoster(url);
     return { url, png: `data:image/png;base64,${png.toString('base64')}` };
   }
 
-  async summary(userId: string, input: unknown): Promise<PromotionSummary> {
-    const page = parse(pageSchema, input);
+  async summary(
+    userId: string,
+    input: unknown,
+    options: { includeShareUrl?: boolean } = {},
+  ): Promise<PromotionSummary> {
+    const raw = typeof input === 'object' && input !== null ? input : { page: input };
+    const { page, kind } = parse(summaryQuerySchema, raw);
     const db = this.infra.database;
+    if (options.includeShareUrl) {
+      const [currentRule, existingCode] = await Promise.all([
+        currentPromotionRule(db),
+        db.promotionCode.findUnique({ where: { userId }, select: { code: true } }),
+      ]);
+      if (currentRule.enabled && !existingCode) {
+        await db.promotionCode.createMany({
+          data: { userId, code: randomToken() },
+          skipDuplicates: true,
+        });
+      }
+    }
     const paid = { orders: { some: { status: 'PAID' } } };
-    const [rule, account, direct, directPaid, indirect, indirectPaid, pending, entries, total] =
-      await db.$transaction(
-        [
-          currentPromotionRule(db),
-          db.promotionAccount.findUnique({ where: { userId } }),
-          db.promotionReferral.count({ where: { directId: userId } }),
-          db.promotionReferral.count({ where: { directId: userId, buyer: paid } }),
-          db.promotionReferral.count({ where: { indirectId: userId } }),
-          db.promotionReferral.count({ where: { indirectId: userId, buyer: paid } }),
-          db.$queryRaw<{ amount: string }[]>`
+    const entryWhere: Prisma.PromotionLedgerWhereInput = kind
+      ? { userId, kind: { in: kind } }
+      : { userId };
+    const [
+      rule,
+      account,
+      codeRow,
+      direct,
+      directPaid,
+      indirect,
+      indirectPaid,
+      pending,
+      entries,
+      total,
+    ] = await db.$transaction(
+      [
+        currentPromotionRule(db),
+        db.promotionAccount.findUnique({ where: { userId } }),
+        db.promotionCode.findUnique({ where: { userId }, select: { code: true } }),
+        db.promotionReferral.count({ where: { directId: userId } }),
+        db.promotionReferral.count({ where: { directId: userId, buyer: paid } }),
+        db.promotionReferral.count({ where: { indirectId: userId } }),
+        db.promotionReferral.count({ where: { indirectId: userId, buyer: paid } }),
+        db.$queryRaw<{ amount: string }[]>`
           SELECT COALESCE(SUM(FLOOR((o."paidMinor" - o."refundedMinor")::numeric * r."rateBps" / 10000)), 0)::text AS amount
           FROM "PromotionReward" r JOIN "PromotionOrder" o ON o."orderId" = r."orderId"
           WHERE r."userId" = ${userId}::uuid AND o."settledAt" IS NULL AND o."paidMinor" IS NOT NULL`,
-          db.promotionLedger.findMany({
-            where: { userId },
-            include: {
-              reward: { select: { order: { select: { order: { select: { orderNo: true } } } } } },
-            },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            skip: (page - 1) * pageSize,
-            take: pageSize,
-          }),
-          db.promotionLedger.count({ where: { userId } }),
-        ],
-        { isolationLevel: 'RepeatableRead' },
-      );
+        db.promotionLedger.findMany({
+          where: entryWhere,
+          include: {
+            reward: { select: { order: { select: { order: { select: { orderNo: true } } } } } },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        }),
+        db.promotionLedger.count({ where: entryWhere }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
     return {
       enabled: rule.enabled,
+      rules: {
+        directBps: rule.directBps,
+        indirectBps: rule.indirectBps,
+        holdHours: rule.holdHours,
+      },
+      shareUrl:
+        options.includeShareUrl && rule.enabled && codeRow ? this.shareLink(codeRow.code) : null,
       balance: creditsString(account?.balance ?? 0n),
       pending: creditsString(BigInt(pending[0]?.amount ?? '0')),
       direct: { registered: direct, paid: directPaid },
       indirect: { registered: indirect, paid: indirectPaid },
       entries: entries.map((entry) => ({
         id: entry.id,
-        kind: entry.kind as PromotionSummary['entries'][number]['kind'],
+        kind: entry.kind as PromotionEntryKind,
         delta: creditsString(entry.delta),
         level: entry.level,
         reason: entry.reason,
@@ -148,7 +196,10 @@ export class PromotionService {
       select: { id: true, username: true },
     });
     if (!user) throw new BillingError(404, '用户不存在');
-    return { ...(await this.summary(user.id, data.page)), username: user.username };
+    return {
+      ...(await this.summary(user.id, { page: data.page }, { includeShareUrl: false })),
+      username: user.username,
+    };
   }
 
   async save(req: AuthRequest, input: unknown): Promise<PromotionRules> {

@@ -286,4 +286,33 @@ describe('推广积分商城', () => {
     );
     expect(JSON.stringify(audits)).not.toContain(alipayAccount);
   });
+
+  it('我的兑换列表支持按状态服务端筛选，非法状态返回 400', async () => {
+    const pendingOrder = await submit();
+    expect(pendingOrder.status).toBe(201);
+
+    const pendingRes = await user.get(mall + '/redemptions?status=PENDING').expect(200);
+    expect(pendingRes.body.total).toBe(1);
+    expect(pendingRes.body.items[0].id).toBe(pendingOrder.body.id);
+
+    const activeRes = await user
+      .get(mall + '/redemptions?status=PENDING,APPROVED,PROCESSING')
+      .expect(200);
+    expect(activeRes.body.total).toBe(1);
+    expect(activeRes.body.items[0].status).toBe('PENDING');
+
+    const paidRes = await user.get(mall + '/redemptions?status=PAID').expect(200);
+    expect(paidRes.body.total).toBe(1);
+    expect(paidRes.body.items[0].status).toBe('PAID');
+
+    const returnedRes = await user.get(mall + '/redemptions?status=REJECTED,CLOSED').expect(200);
+    expect(returnedRes.body.total).toBe(2);
+    expect(
+      returnedRes.body.items.every(
+        (item: { status: string }) => item.status === 'REJECTED' || item.status === 'CLOSED',
+      ),
+    ).toBe(true);
+
+    await user.get(mall + '/redemptions?status=UNKNOWN').expect(400);
+  });
 });

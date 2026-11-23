@@ -1,275 +1,454 @@
 'use client';
 
-import Image from 'next/image';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
+import { parseCreditTotal } from '../../../../../packages/contracts/src/credits';
 import type {
+  PromotionList,
   PromotionPoster,
+  PromotionProduct,
+  PromotionRedemption,
   PromotionSummary,
 } from '../../../../../packages/contracts/src/promotion';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
-import { PromotionMall, PromotionRedemptionHistory } from './mall';
+import {
+  formatBpsPercent,
+  formatHoldDuration,
+  LEDGER_FILTER_OPTIONS,
+  type LedgerFilterKey,
+} from './format';
+import { PromotionLedgerPanel } from './ledger-panel';
+import { PromotionMall } from './mall';
+import { PromotionOverviewStrip } from './overview-strip';
+import { PosterStudio } from './poster-studio';
+import { PromotionRedemptionHistory } from './redemption-history';
 import './styles.css';
 
-const labels = {
-  GRANT: '奖励到账',
-  REFUND: '退款冲正',
-  ADJUST: '后台扣减',
-  REDEEM: '商城兑换',
-  REDEEM_BACK: '兑换退回',
-};
 const views = ['推广概览', '积分商城', '我的兑换'] as const;
-const timestamp = new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Asia/Shanghai',
-});
+type PromotionView = (typeof views)[number];
 
 export default function PromotionCenter() {
   const [summary, setSummary] = useState<PromotionSummary>();
-  const [page, setPage] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [summaryPage, setSummaryPage] = useState(1);
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterKey>('ALL');
+  const [summaryLoading, setSummaryLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+
+  const [mallProducts, setMallProducts] = useState<PromotionList<PromotionProduct>>();
+  const [mallPage, setMallPage] = useState(1);
+  const [mallLoading, setMallLoading] = useState(true);
+  const [mallError, setMallError] = useState('');
+
+  const [activeRedemptionCount, setActiveRedemptionCount] = useState<number | null>(null);
+  const [historyRevision, setHistoryRevision] = useState(0);
+
   const [poster, setPoster] = useState<PromotionPoster>();
   const [rendering, setRendering] = useState(false);
   const [posterError, setPosterError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [view, setView] = useState<(typeof views)[number]>('推广概览');
+
+  const [view, setView] = useState<PromotionView>('推广概览');
   const [submitted, setSubmitted] = useState(false);
-  const link = useRef<HTMLInputElement>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const summarySeq = useRef(0);
+  const mallSeq = useRef(0);
+  const activeCountSeq = useRef(0);
+  const rulesWrapRef = useRef<HTMLDivElement>(null);
+  const rulesBtnRef = useRef<HTMLButtonElement>(null);
+
+  const fetchSummary = useCallback(async (page: number, filter: LedgerFilterKey) => {
+    const seq = ++summarySeq.current;
+    setSummaryLoading(true);
+    setLoadError('');
+    const kinds = LEDGER_FILTER_OPTIONS.find((item) => item.key === filter)?.kinds ?? '';
+    const kindQuery = kinds ? `&kind=${kinds}` : '';
+    try {
+      const result = await api<PromotionSummary>(`/promotion?page=${page}${kindQuery}`);
+      if (seq === summarySeq.current) {
+        setSummary(result);
+      }
+    } catch (error: unknown) {
+      if (seq === summarySeq.current) {
+        setLoadError(messageOf(error));
+      }
+    } finally {
+      if (seq === summarySeq.current) {
+        setSummaryLoading(false);
+      }
+    }
+  }, []);
+
+  const fetchMall = useCallback(async (page: number) => {
+    const seq = ++mallSeq.current;
+    setMallLoading(true);
+    setMallError('');
+    try {
+      const result = await api<PromotionList<PromotionProduct>>(
+        `/promotion/mall/products?page=${page}`,
+      );
+      if (seq === mallSeq.current) {
+        setMallProducts(result);
+      }
+    } catch (error: unknown) {
+      if (seq === mallSeq.current) {
+        setMallError(messageOf(error));
+      }
+    } finally {
+      if (seq === mallSeq.current) {
+        setMallLoading(false);
+      }
+    }
+  }, []);
+
+  const fetchActiveRedemptionCount = useCallback(async () => {
+    const seq = ++activeCountSeq.current;
+    try {
+      const result = await api<PromotionList<PromotionRedemption>>(
+        '/promotion/mall/redemptions?page=1&status=PENDING,APPROVED,PROCESSING',
+      );
+      if (seq === activeCountSeq.current) {
+        setActiveRedemptionCount(result.total);
+      }
+    } catch {
+      // Badge count is supplemental; keep existing count on transient failure.
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    api<PromotionSummary>(`/promotion?page=${page}`)
-      .then((result) => {
-        if (active) setSummary(result);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(messageOf(error));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [page, revision]);
+    void fetchSummary(summaryPage, ledgerFilter);
+  }, [fetchSummary, summaryPage, ledgerFilter]);
 
-  function load(nextPage: number) {
-    setLoadError('');
-    setLoading(true);
-    if (page === nextPage) setRevision((value) => value + 1);
-    else setPage(nextPage);
+  useEffect(() => {
+    void fetchMall(mallPage);
+  }, [fetchMall, mallPage]);
+
+  useEffect(() => {
+    void fetchActiveRedemptionCount();
+  }, [fetchActiveRedemptionCount]);
+
+  useEffect(() => {
+    if (!rulesOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (rulesWrapRef.current && !rulesWrapRef.current.contains(event.target as Node)) {
+        setRulesOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setRulesOpen(false);
+        rulesBtnRef.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [rulesOpen]);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        fetchSummary(summaryPage, ledgerFilter),
+        fetchMall(mallPage),
+        fetchActiveRedemptionCount(),
+      ]);
+      if (view === '我的兑换') {
+        setHistoryRevision((value) => value + 1);
+      }
+    } finally {
+      setRefreshing(false);
+    }
   }
 
-  async function generate() {
+  async function generatePoster() {
     setRendering(true);
     setPosterError('');
-    setNotice('');
     try {
       setPoster(await api<PromotionPoster>('/promotion/poster', 'POST'));
-    } catch (error) {
+    } catch (error: unknown) {
       setPosterError(messageOf(error));
     } finally {
       setRendering(false);
     }
   }
 
-  async function copyLink() {
-    if (!poster) return;
-    try {
-      await navigator.clipboard.writeText(poster.url);
-      setNotice('推广链接已复制');
-    } catch {
-      link.current?.focus();
-      link.current?.select();
-      setNotice('已选中推广链接，可手动复制');
+  function switchView(nextView: PromotionView) {
+    setView(nextView);
+    setSubmitted(false);
+    setRulesOpen(false);
+    if (nextView === '推广概览') {
+      void fetchSummary(summaryPage, ledgerFilter);
+    } else if (nextView === '积分商城') {
+      void fetchMall(mallPage);
     }
   }
 
+  function handleLedgerFilterChange(nextFilter: LedgerFilterKey) {
+    if (nextFilter === ledgerFilter) {
+      void fetchSummary(1, nextFilter);
+    } else {
+      setLedgerFilter(nextFilter);
+      setSummaryPage(1);
+    }
+  }
+
+  function handleSummaryPageChange(nextPage: number) {
+    if (nextPage === summaryPage) {
+      void fetchSummary(nextPage, ledgerFilter);
+    } else {
+      setSummaryPage(nextPage);
+    }
+  }
+
+  function handleMallPageChange(nextPage: number) {
+    if (nextPage === mallPage) {
+      void fetchMall(nextPage);
+    } else {
+      setMallPage(nextPage);
+    }
+  }
+
+  function handleRedeemed() {
+    setView('我的兑换');
+    setSubmitted(true);
+    setLedgerFilter('ALL');
+    setSummaryPage(1);
+    setHistoryRevision((value) => value + 1);
+    void fetchSummary(1, 'ALL');
+    void fetchMall(mallPage);
+    void fetchActiveRedemptionCount();
+  }
+
+  const balanceUnits = summary ? parseCreditTotal(summary.balance) : 0n;
+  const isNegativeBalance = balanceUnits < 0n;
+
   return (
-    <div className="promo-center">
-      <header className="promo-heading">
-        <h1>推广中心</h1>
-        <p>分享专属海报。通过你的链接注册的新用户购买套餐后，你可以获得推广积分。</p>
-      </header>
-      <nav className="promo-nav" aria-label="推广中心导航">
-        {views.map((label) => (
+    <section className="promo-center">
+      <header className="pr-header">
+        <div className="pr-header-copy">
+          <div className="pr-title-row">
+            <h1>推广中心</h1>
+            {summary && (
+              <span className={`pr-status-tag${summary.enabled ? ' is-active' : ''}`}>
+                <i className="pr-dot" aria-hidden="true" />
+                {summary.enabled ? '活动进行中' : '暂未开放'}
+              </span>
+            )}
+          </div>
+          <p className="pr-subtitle">
+            分享专属海报或链接邀请新用户注册并开通套餐即可获得推广积分，已到账积分永久有效，可在积分商城兑换支付宝现金。
+          </p>
+        </div>
+
+        <div className="pr-header-actions" ref={rulesWrapRef}>
           <button
-            key={label}
+            ref={rulesBtnRef}
             type="button"
-            aria-pressed={view === label}
-            onClick={() => {
-              setView(label);
-              setSubmitted(false);
-              load(page);
-            }}
+            className="pr-outline-btn"
+            aria-expanded={rulesOpen}
+            aria-controls="promo-rules-popover"
+            onClick={() => setRulesOpen((open) => !open)}
           >
-            {label}
+            <Icon name="info" size={15} />
+            推广规则
           </button>
-        ))}
-      </nav>
-      {loadError && <ErrorNotice message={loadError} retry={() => load(page)} />}
-      {!summary && loading && <Skeleton />}
-      {view === '积分商城' && summary && (
-        <PromotionMall
-          balance={summary.balance}
-          onRedeemed={() => {
-            setView('我的兑换');
-            setSubmitted(true);
-            load(1);
-          }}
+          <button
+            type="button"
+            className="pr-outline-btn"
+            disabled={refreshing}
+            onClick={() => void handleRefresh()}
+          >
+            <Icon name="refresh" size={14} />
+            {refreshing ? '刷新中…' : '刷新'}
+          </button>
+
+          {rulesOpen && (
+            <div
+              id="promo-rules-popover"
+              className="pr-rules-popover"
+              role="region"
+              aria-label="推广与提现规则"
+            >
+              <div className="pr-rules-popover-head">
+                <strong>推广与提现规则</strong>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="关闭推广规则"
+                  onClick={() => {
+                    setRulesOpen(false);
+                    rulesBtnRef.current?.focus();
+                  }}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+              <div className="pr-rules-list">
+                <div>
+                  <strong>两级推广归因</strong>
+                  <span>
+                    {summary
+                      ? `当前一级直接奖励 ${formatBpsPercent(summary.rules.directBps)}、二级间接奖励 ${formatBpsPercent(summary.rules.indirectBps)}；`
+                      : ''}
+                    不限首单，好友后续续订与升级均按实付现金计奖（1 元 = 1 基础积分 × 对应比例）。
+                  </span>
+                </div>
+                <div>
+                  <strong>核算与待到账周期</strong>
+                  <span>
+                    订单支付并确认开通后进入待核对期（
+                    {summary ? formatHoldDuration(summary.rules.holdHours) : '按平台规则核验'}
+                    ），到期核验无退款后自动发放至可用余额。
+                  </span>
+                </div>
+                <div>
+                  <strong>永久有效与现金兑换</strong>
+                  <span>
+                    推广积分独立于套餐积分且永久有效；在积分商城填写支付宝收款账号即可申请兑换，审核拒绝或关闭将原路退回全部积分。
+                  </span>
+                </div>
+                <div>
+                  <strong>退款冲正说明</strong>
+                  <span>
+                    若已结算订单发生退款，系统将按净实付冲正差额，余额允许为负，后续推广入账将自动优先抵扣。
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {loadError && (
+        <ErrorNotice
+          message={loadError}
+          retry={() => void fetchSummary(summaryPage, ledgerFilter)}
         />
       )}
-      {view === '我的兑换' && (
+
+      {!summary && summaryLoading && <Skeleton label="正在加载推广中心数据" />}
+
+      {summary && (
         <>
-          {submitted && (
-            <p className="promo-submitted" role="status">
-              兑换已提交，等待管理员审核。
-            </p>
+          {!summary.enabled && (
+            <div className="pr-banner is-info" role="status">
+              <Icon name="info" size={17} />
+              <div className="pr-banner-body">
+                <strong>推广活动暂未开放新邀请</strong>
+                <p>
+                  暂停生成新海报与绑定新注册归因；已锁规订单将继续核对结算，现有 {summary.balance}{' '}
+                  推广积分仍可前往积分商城兑换。
+                </p>
+              </div>
+              {balanceUnits > 0n && view !== '积分商城' && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => switchView('积分商城')}
+                >
+                  去兑换已有积分 →
+                </button>
+              )}
+            </div>
           )}
-          <PromotionRedemptionHistory />
-        </>
-      )}
-      {view === '推广概览' && summary && (
-        <>
-          <div className="promo-metrics">
-            <section>
-              <span>推广积分余额</span>
-              <strong>{summary.balance}</strong>
-              <small>已到账积分永久有效</small>
-            </section>
-            <section>
-              <span>待到账积分</span>
-              <strong>{summary.pending}</strong>
-              <small>到期核对后到账</small>
-            </section>
-            <section>
-              <span>直接推广</span>
-              <strong>{summary.direct.registered}</strong>
-              <small>已付费 {summary.direct.paid} 人</small>
-            </section>
-            <section>
-              <span>间接推广</span>
-              <strong>{summary.indirect.registered}</strong>
-              <small>已付费 {summary.indirect.paid} 人</small>
-            </section>
-          </div>
-          <div className="promo-workspace">
-            <section className="promo-card promo-share" aria-labelledby="promo-share-title">
-              <div className="promo-card-head">
-                <h2 id="promo-share-title">专属推广海报</h2>
-                <p>保存海报发给朋友，也可以直接分享注册链接。</p>
+
+          {isNegativeBalance && (
+            <div className="pr-banner is-warn" role="status">
+              <Icon name="info" size={17} />
+              <div className="pr-banner-body">
+                <strong>当前推广积分余额为负（{summary.balance}）</strong>
+                <p>
+                  因关联订单退款冲正或后台核对调整导致负余额。后续新的推广奖励到账后将自动优先抵扣，余额转正并满足商品门槛后即可重新发起兑换。
+                </p>
               </div>
-              {!summary.enabled ? (
-                <div className="promo-poster-placeholder">推广活动暂未开放</div>
-              ) : poster ? (
-                <>
-                  <Image
-                    className="promo-poster"
-                    src={poster.png}
-                    alt="含专属注册二维码的智宿AI推广海报"
-                    width={720}
-                    height={980}
-                    unoptimized
-                  />
-                  <div className="promo-actions">
-                    <a className="promo-primary" href={poster.png} download="智宿AI推广海报.png">
-                      保存海报
-                    </a>
-                    <button type="button" onClick={() => void copyLink()}>
-                      复制链接
-                    </button>
-                  </div>
-                  <input
-                    ref={link}
-                    className="promo-share-link"
-                    aria-label="推广链接"
-                    readOnly
-                    value={poster.url}
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                  {notice && (
-                    <p role="status" className="promo-notice">
-                      {notice}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <div className="promo-poster-placeholder">
-                  <Icon name="image" size={30} />
-                  <button
-                    className="promo-primary"
-                    disabled={rendering}
-                    onClick={() => void generate()}
-                  >
-                    {rendering ? '正在生成…' : '生成推广海报'}
-                  </button>
-                </div>
-              )}
-              {posterError && <ErrorNotice message={posterError} />}
-            </section>
-            <section
-              className="promo-card"
-              aria-labelledby="promo-records-title"
-              aria-busy={loading}
-            >
-              <div className="promo-card-head">
-                <h2 id="promo-records-title">积分明细</h2>
-                <p>推广积分可在积分商城兑换现金奖励。</p>
-              </div>
-              {summary.entries.length === 0 ? (
-                <p className="promo-empty">暂无推广积分记录</p>
-              ) : (
-                <ul className="promo-entries">
-                  {summary.entries.map((entry) => (
-                    <li key={entry.id}>
-                      <div>
-                        <b>
-                          {labels[entry.kind]}
-                          {entry.level ? ` · ${entry.level === 1 ? '直接推广' : '间接推广'}` : ''}
-                        </b>
-                        <span>{entry.reason}</span>
-                        {entry.orderRef && <span>关联订单尾号 {entry.orderRef}</span>}
-                        <time dateTime={entry.createdAt}>
-                          {timestamp.format(new Date(entry.createdAt))}
-                        </time>
-                      </div>
-                      <strong
-                        className={entry.delta.startsWith('-') ? 'promo-debit' : 'promo-credit'}
-                      >
-                        {entry.delta.startsWith('-') ? entry.delta : `+${entry.delta}`}
-                      </strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {summary.total > 20 && (
-                <nav className="promo-pages" aria-label="积分明细分页">
-                  <button
-                    type="button"
-                    disabled={loading || page <= 1}
-                    onClick={() => load(page - 1)}
-                  >
-                    上一页
-                  </button>
-                  <span>
-                    {page} / {Math.ceil(summary.total / 20)}
+            </div>
+          )}
+
+          <PromotionOverviewStrip
+            summary={summary}
+            products={mallProducts?.items ?? []}
+            activeView={view}
+            onGoMall={() => switchView('积分商城')}
+          />
+
+          <nav className="promo-nav" aria-label="推广中心导航">
+            {views.map((label) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={view === label}
+                onClick={() => switchView(label)}
+              >
+                {label}
+                {label === '积分商城' && mallProducts && (
+                  <span className="pr-nav-badge pr-num" aria-hidden="true">
+                    {mallProducts.total}
                   </span>
-                  <button
-                    type="button"
-                    disabled={loading || page * 20 >= summary.total}
-                    onClick={() => load(page + 1)}
-                  >
-                    下一页
-                  </button>
-                </nav>
+                )}
+                {label === '我的兑换' &&
+                  activeRedemptionCount !== null &&
+                  activeRedemptionCount > 0 && (
+                    <span className="pr-nav-badge is-blue pr-num" aria-hidden="true">
+                      {activeRedemptionCount} 进行中
+                    </span>
+                  )}
+              </button>
+            ))}
+          </nav>
+
+          {view === '推广概览' && (
+            <div className="promo-workspace">
+              <PosterStudio
+                enabled={summary.enabled}
+                shareUrl={summary.shareUrl}
+                poster={poster}
+                rendering={rendering}
+                posterError={posterError}
+                onGenerate={() => void generatePoster()}
+              />
+              <PromotionLedgerPanel
+                entries={summary.entries}
+                total={summary.total}
+                page={summaryPage}
+                loading={summaryLoading}
+                filter={ledgerFilter}
+                onFilterChange={handleLedgerFilterChange}
+                onPageChange={handleSummaryPageChange}
+              />
+            </div>
+          )}
+
+          {view === '积分商城' && (
+            <PromotionMall
+              balance={summary.balance}
+              products={mallProducts}
+              page={mallPage}
+              error={mallError}
+              loading={mallLoading}
+              onLoadPage={handleMallPageChange}
+              onRedeemed={handleRedeemed}
+            />
+          )}
+
+          {view === '我的兑换' && (
+            <div className="pr-history-wrap">
+              {submitted && (
+                <p className="promo-submitted" role="status">
+                  兑换已提交，等待管理员审核。
+                </p>
               )}
-            </section>
-          </div>
+              <PromotionRedemptionHistory
+                revision={historyRevision}
+                onDataLoaded={() => void fetchActiveRedemptionCount()}
+              />
+            </div>
+          )}
         </>
       )}
-    </div>
+    </section>
   );
 }

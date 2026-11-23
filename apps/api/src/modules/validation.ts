@@ -30,3 +30,21 @@ export function parse<T extends z.ZodType>(schema: T, value: unknown): z.infer<T
   return result.data;
 }
 export const uuid = (value: string) => parse(uuidSchema, value);
+
+export function commaEnumFilter<const T extends string>(
+  allowed: readonly T[],
+  errorMessage: string,
+) {
+  const valid = new Set<string>(allowed);
+  return z
+    .string()
+    .transform((value, ctx) => {
+      const parts = value.split(',').map((part) => part.trim());
+      if (parts.length === 0 || parts.some((part) => !valid.has(part))) {
+        ctx.addIssue({ code: 'custom', message: errorMessage });
+        return z.NEVER;
+      }
+      return [...new Set(parts)] as T[];
+    })
+    .optional();
+}

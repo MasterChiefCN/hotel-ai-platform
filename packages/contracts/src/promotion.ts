@@ -1,3 +1,28 @@
+export const PROMOTION_ENTRY_KINDS = [
+  'GRANT',
+  'REFUND',
+  'ADJUST',
+  'REDEEM',
+  'REDEEM_BACK',
+] as const;
+
+export type PromotionEntryKind = (typeof PROMOTION_ENTRY_KINDS)[number];
+
+export const PROMOTION_REDEMPTION_STATUSES = [
+  'PENDING',
+  'APPROVED',
+  'PROCESSING',
+  'PAID',
+  'REJECTED',
+  'CLOSED',
+] as const;
+
+export interface PromotionPublicRules {
+  directBps: number;
+  indirectBps: number;
+  holdHours: number;
+}
+
 export interface PromotionRules {
   revision: number;
   enabled: boolean;
@@ -10,7 +35,7 @@ export interface PromotionRules {
 export interface PromotionEntry {
   id: string;
   delta: string;
-  kind: 'GRANT' | 'REFUND' | 'ADJUST' | 'REDEEM' | 'REDEEM_BACK';
+  kind: PromotionEntryKind;
   level: number | null;
   orderRef: string | null;
   reason: string;
@@ -19,6 +44,8 @@ export interface PromotionEntry {
 
 export interface PromotionSummary {
   enabled: boolean;
+  rules: PromotionPublicRules;
+  shareUrl: string | null;
   balance: string;
   pending: string;
   direct: { registered: number; paid: number };

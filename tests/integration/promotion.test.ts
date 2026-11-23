@@ -351,4 +351,73 @@ describe('推广中心', () => {
       await f.database.promotionReferral.findUnique({ where: { buyerId: created.id } }),
     ).toMatchObject({ directId: alice.id });
   });
+
+  it('汇总接口返回公开规则、免海报分享链接及流水筛选，关闭活动与后台查账不生成新推广码', async () => {
+    async function registerVerified(username: string, email: string) {
+      const client = agent();
+      const proof = (await write(client, '/auth/register-code', { email }, 200)).body;
+      const res = await write(client, '/auth/register', {
+        username,
+        password: fixturePassword,
+        email,
+        verificationToken: proof.verificationToken,
+        code: f.code(email),
+      });
+      return { id: res.body.user.id as string, client };
+    }
+
+    const fresh = await registerVerified('promo_summary_user', 'promo-summary@example.test');
+    const summaryRes = await fresh.client.get('/api/v1/promotion').expect(200);
+    expect(summaryRes.body.enabled).toBe(true);
+    expect(summaryRes.body.rules).toEqual({
+      directBps: 900,
+      indirectBps: 200,
+      holdHours: 0,
+    });
+    expect(summaryRes.body.shareUrl).toMatch(/\/api\/v1\/promotion\/r\/[A-Za-z0-9_-]{43}$/);
+    const generated = await write(fresh.client, '/promotion/poster', {}, 200);
+    expect(generated.body.url).toBe(summaryRes.body.shareUrl);
+
+    const chenSession = agent();
+    await write(
+      chenSession,
+      '/auth/login',
+      { identifier: 'promoter_chen', password: fixturePassword },
+      200,
+    );
+    const allEntries = await chenSession.get('/api/v1/promotion').expect(200);
+    const grantsOnly = await chenSession.get('/api/v1/promotion?kind=GRANT').expect(200);
+    const adjustments = await chenSession.get('/api/v1/promotion?kind=REFUND,ADJUST').expect(200);
+    expect(grantsOnly.body.total).toBeGreaterThan(0);
+    expect(grantsOnly.body.entries.every((entry: { kind: string }) => entry.kind === 'GRANT')).toBe(
+      true,
+    );
+    expect(adjustments.body.total).toBeGreaterThan(0);
+    expect(
+      adjustments.body.entries.every(
+        (entry: { kind: string }) => entry.kind === 'REFUND' || entry.kind === 'ADJUST',
+      ),
+    ).toBe(true);
+    expect(grantsOnly.body.total + adjustments.body.total).toBe(allEntries.body.total);
+    await chenSession.get('/api/v1/promotion?kind=INVALID').expect(400);
+
+    const untouched = await registerVerified(
+      'promo_untouched_user',
+      'promo-untouched@example.test',
+    );
+    const adminAccount = await admin
+      .get('/api/v1/admin/promotion/account')
+      .query({ username: 'promo_untouched_user' })
+      .expect(200);
+    expect(adminAccount.body.shareUrl).toBeNull();
+    expect(
+      await f.database.promotionCode.findUnique({ where: { userId: untouched.id } }),
+    ).toBeNull();
+
+    await rules({ enabled: false });
+    const disabledSummary = await fresh.client.get('/api/v1/promotion').expect(200);
+    expect(disabledSummary.body.enabled).toBe(false);
+    expect(disabledSummary.body.shareUrl).toBeNull();
+    await rules({ enabled: true });
+  });
 });

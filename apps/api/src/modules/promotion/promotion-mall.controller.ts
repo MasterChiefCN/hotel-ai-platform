@@ -42,8 +42,8 @@ export class PromotionMallController {
   }
 
   @Get('redemptions')
-  history(@Req() req: AuthRequest, @Query('page') page: unknown) {
-    return this.mall.history(req.identity.user.id, page);
+  history(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.mall.history(req.identity.user.id, query);
   }
 
   @Post('redemptions')

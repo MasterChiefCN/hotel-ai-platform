@@ -1,278 +1,224 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError, messageOf } from '../../../../../packages/client/src';
+import { useMemo, useState } from 'react';
 import { parseCredits } from '../../../../../packages/contracts/src/credits';
-import {
-  redemptionStatusLabels,
-  type PromotionList,
-  type PromotionProduct,
-  type PromotionRedemption,
+import type {
+  PromotionList,
+  PromotionProduct,
 } from '../../../../../packages/contracts/src/promotion';
-import { ErrorNotice, Skeleton } from '../../ui';
+import { ErrorNotice, Icon, Skeleton } from '../../ui';
+import { productProgress } from './format';
+import { RedeemModal } from './redeem-modal';
 
-const dateTime = new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Asia/Shanghai',
-});
-
-function useList<T>(url: string) {
-  const [list, setList] = useState<PromotionList<T>>();
-  const [page, setPage] = useState(1);
-  const [revision, reload] = useState(0);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    api<PromotionList<T>>(url + '?page=' + page)
-      .then((result) => {
-        if (active) setList(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(messageOf(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [page, revision, url]);
-
-  function load(nextPage: number) {
-    setLoading(true);
-    setError('');
-    if (nextPage !== page) setPage(nextPage);
-    else reload((value) => value + 1);
-  }
-  return { list, page, error, loading, load };
-}
-
-function ListPages({
-  page,
-  total,
-  loading,
-  load,
-}: {
-  page: number;
-  total: number;
-  loading: boolean;
-  load: (page: number) => void;
-}) {
-  if (total <= 20) return null;
-  return (
-    <nav className="promo-pages" aria-label="兑换分页">
-      <button type="button" disabled={loading || page === 1} onClick={() => load(page - 1)}>
-        上一页
-      </button>
-      <span>
-        {page} / {Math.ceil(total / 20)}
-      </span>
-      <button type="button" disabled={loading || page * 20 >= total} onClick={() => load(page + 1)}>
-        下一页
-      </button>
-    </nav>
-  );
-}
+const PAGE_SIZE = 20;
 
 export function PromotionMall({
   balance,
+  products,
+  page,
+  error,
+  loading,
+  onLoadPage,
   onRedeemed,
 }: {
   balance: string;
+  products?: PromotionList<PromotionProduct>;
+  page: number;
+  error: string;
+  loading: boolean;
+  onLoadPage: (nextPage: number) => void;
   onRedeemed: () => void;
 }) {
-  const { list, page, error, loading, load } = useList<PromotionProduct>(
-    '/promotion/mall/products',
-  );
   const [selected, setSelected] = useState<PromotionProduct>();
-  const [account, setAccount] = useState('');
-  const [formError, setFormError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const inFlight = useRef(false);
-  const request = useRef<{ fingerprint: string; id: string }>(null);
-  const accountInput = useRef<HTMLInputElement>(null);
+  const [onlyAffordable, setOnlyAffordable] = useState(false);
+  const [sortAsc, setSortAsc] = useState(false);
 
-  useEffect(() => {
-    if (selected) accountInput.current?.focus();
-  }, [selected]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (inFlight.current || !selected) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFormError('');
-    const alipayAccount = account.trim();
-    const fingerprint = JSON.stringify([selected.id, selected.revision, alipayAccount]);
-    if (request.current?.fingerprint !== fingerprint) {
-      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
-      request.current = { fingerprint, id };
+  const visibleItems = useMemo(() => {
+    if (!products) return [];
+    let list = [...products.items];
+    if (onlyAffordable) {
+      list = list.filter((product) => productProgress(balance, product.pointCost).canRedeem);
     }
-    try {
-      await api<PromotionRedemption>('/promotion/mall/redemptions', 'POST', {
-        alipayAccount,
-        productId: selected.id,
-        productRevision: selected.revision,
-        requestId: request.current.id,
+    if (sortAsc) {
+      list.sort((a, b) => {
+        const diff = parseCredits(a.pointCost) - parseCredits(b.pointCost);
+        return diff < 0n ? -1 : diff > 0n ? 1 : 0;
       });
-      request.current = null;
-      onRedeemed();
-    } catch (cause) {
-      setFormError(messageOf(cause));
-      if (cause instanceof ApiError && cause.status === 409) load(page);
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
     }
-  }
+    return list;
+  }, [products, onlyAffordable, sortAsc, balance]);
+
+  const pageCount = products ? Math.max(1, Math.ceil(products.total / PAGE_SIZE)) : 1;
 
   return (
-    <section className="promo-card" aria-labelledby="promo-mall-title" aria-busy={loading}>
-      <div className="promo-card-head">
-        <h2 id="promo-mall-title">积分商城</h2>
-        <p>推广积分余额 {balance}，现金奖励通过支付宝发放。</p>
+    <section className="pr-mall-section" aria-labelledby="promo-mall-title" aria-busy={loading}>
+      <div className="pr-panel pr-mall-toolbar">
+        <div className="pr-mall-toolbar-meta">
+          <h2 id="promo-mall-title">积分商城</h2>
+          <p>
+            可用余额 <strong className="pr-num">{balance}</strong> 推广积分 ·
+            现金奖励由管理员审核后通过支付宝发放
+          </p>
+        </div>
+        <div className="pr-mall-controls">
+          <label className="pr-check-pill">
+            <input
+              type="checkbox"
+              checked={onlyAffordable}
+              onChange={(event) => setOnlyAffordable(event.target.checked)}
+            />
+            <span>只看当前可兑换</span>
+          </label>
+          <button
+            type="button"
+            className={`pr-outline-btn${sortAsc ? ' is-active' : ''}`}
+            aria-pressed={sortAsc}
+            onClick={() => setSortAsc((prev) => !prev)}
+          >
+            {sortAsc ? '按积分低→高 ✓' : '按积分排序'}
+          </button>
+        </div>
       </div>
-      {error && <ErrorNotice message={error} retry={() => load(page)} />}
-      {loading && !list && <Skeleton />}
-      {list?.items.length === 0 && <p className="promo-empty">暂无上架商品</p>}
-      {list && (
+
+      {error && <ErrorNotice message={error} retry={() => onLoadPage(page)} />}
+      {loading && !products && (
+        <div className="pr-panel pr-mall-loading">
+          <Skeleton label="正在加载积分商城商品" />
+        </div>
+      )}
+
+      {products && products.items.length === 0 && (
+        <div className="pr-panel pr-empty-box">
+          <Icon name="card" size={28} />
+          <h3>暂无上架商品</h3>
+          <p>管理员上架现金奖励商品后，你可以在这里用已到账推广积分发起兑换。</p>
+        </div>
+      )}
+
+      {products && products.items.length > 0 && visibleItems.length === 0 && (
+        <div className="pr-panel pr-empty-box">
+          <Icon name="search" size={26} />
+          <h3>当前暂无满足余额条件的商品</h3>
+          <p>取消勾选“只看当前可兑换”即可浏览全部奖励目标。</p>
+          <button type="button" className="pr-outline-btn" onClick={() => setOnlyAffordable(false)}>
+            查看全部商品
+          </button>
+        </div>
+      )}
+
+      {products && visibleItems.length > 0 && (
         <>
           <ul className="promo-products">
-            {list.items.map((product) => {
-              const canRedeem =
-                !balance.startsWith('-') &&
-                parseCredits(balance) >= parseCredits(product.pointCost);
+            {visibleItems.map((product) => {
+              const status = productProgress(balance, product.pointCost);
               return (
-                <li key={product.id}>
-                  <Image
-                    className="promo-product-image"
-                    src={
-                      '/api/v1/promotion/mall/products/' +
-                      product.id +
-                      '/image?v=' +
-                      product.revision
-                    }
-                    alt=""
-                    width={480}
-                    height={360}
-                    unoptimized
-                  />
+                <li key={product.id} className="pr-panel pr-product-card">
+                  <div className="pr-product-media">
+                    <Image
+                      className="promo-product-image"
+                      src={
+                        '/api/v1/promotion/mall/products/' +
+                        product.id +
+                        '/image?v=' +
+                        product.revision
+                      }
+                      alt=""
+                      width={480}
+                      height={360}
+                      unoptimized
+                    />
+                    <span
+                      className={`pr-product-badge pr-num ${status.canRedeem ? 'is-ready' : ''}`}
+                    >
+                      {status.canRedeem ? '可兑换' : `${status.percent}%`}
+                    </span>
+                  </div>
+
                   <div className="promo-product-body">
-                    <h3>{product.name}</h3>
-                    <strong>¥{product.cashAmount}</strong>
-                    <span>{product.pointCost} 推广积分</span>
+                    <div className="pr-product-copy">
+                      <h3>{product.name}</h3>
+                      <div className="pr-product-cash pr-num">
+                        <strong>¥{product.cashAmount}</strong>
+                        <span>支付宝现金</span>
+                      </div>
+                      <div className="pr-product-cost">
+                        <span>所需推广积分</span>
+                        <strong className="pr-num">{product.pointCost}</strong>
+                      </div>
+                      <div className="pr-track pr-track-thin" aria-hidden="true">
+                        <div
+                          className={`pr-track-fill${status.canRedeem ? ' is-green' : ''}`}
+                          style={{ width: `${status.percent}%` }}
+                        />
+                      </div>
+                    </div>
+
                     <button
                       type="button"
-                      className="promo-primary"
-                      disabled={!canRedeem || busy}
-                      onClick={() => {
-                        setSelected(product);
-                        setFormError('');
-                      }}
+                      className={
+                        status.canRedeem
+                          ? 'pr-primary-btn pr-full-btn'
+                          : 'pr-disabled-btn pr-full-btn'
+                      }
+                      disabled={!status.canRedeem}
+                      onClick={() => setSelected(product)}
                     >
-                      {canRedeem ? '兑换' : '积分不足'}
+                      {status.canRedeem
+                        ? '兑换'
+                        : status.isNegative
+                          ? '余额为负暂不可兑'
+                          : `还差 ${status.shortfall} 积分`}
                     </button>
                   </div>
                 </li>
               );
             })}
           </ul>
-          <ListPages page={page} total={list.total} loading={loading} load={load} />
-        </>
-      )}
-      {selected && (
-        <form className="promo-redeem-form" onSubmit={(event) => void submit(event)}>
-          <h3>兑换 {selected.name}</h3>
-          <p>
-            提交后扣除 {selected.pointCost} 推广积分。审核通过后发放 ¥{selected.cashAmount}。
-          </p>
-          <label htmlFor="promotion-alipay-account">支付宝收款账号</label>
-          <input
-            id="promotion-alipay-account"
-            ref={accountInput}
-            value={account}
-            onChange={(event) => setAccount(event.target.value)}
-            autoComplete="off"
-            enterKeyHint="done"
-            spellCheck={false}
-            disabled={busy}
-            required
-            minLength={3}
-            maxLength={128}
-          />
-          <p>请核对收款账号。提交后账号随兑换单保存。</p>
-          {formError && <ErrorNotice message={formError} />}
-          <div className="promo-actions">
-            <button className="promo-primary" type="submit" disabled={busy}>
-              {busy ? '提交中…' : '提交兑换'}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setSelected(undefined);
-                setAccount('');
-              }}
-            >
-              取消
-            </button>
-          </div>
-        </form>
-      )}
-    </section>
-  );
-}
 
-export function PromotionRedemptionHistory() {
-  const { list, page, error, loading, load } = useList<PromotionRedemption>(
-    '/promotion/mall/redemptions',
-  );
-  return (
-    <section className="promo-card" aria-labelledby="promo-history-title" aria-busy={loading}>
-      <div className="promo-card-head">
-        <h2 id="promo-history-title">我的兑换</h2>
-        <button type="button" onClick={() => load(page)} disabled={loading}>
-          刷新进度
-        </button>
-      </div>
-      {error && <ErrorNotice message={error} retry={() => load(page)} />}
-      {loading && !list && <Skeleton />}
-      {list?.items.length === 0 && <p className="promo-empty">暂无兑换记录</p>}
-      {list && (
-        <>
-          <ul className="promo-entries">
-            {list.items.map((item) => (
-              <li key={item.id}>
-                <div>
-                  <b>{item.productName}</b>
-                  <span>
-                    ¥{item.cashAmount} · {item.pointCost} 推广积分
-                  </span>
-                  <span>支付宝 {item.maskedAccount}</span>
-                  <time dateTime={item.createdAt}>
-                    申请于 {dateTime.format(new Date(item.createdAt))}
-                  </time>
-                  {item.paidAt && (
-                    <time dateTime={item.paidAt}>
-                      打款于 {dateTime.format(new Date(item.paidAt))}
-                    </time>
-                  )}
-                  {item.reason && <span>{item.reason} · 已退回积分</span>}
-                </div>
-                <strong className={item.status === 'PAID' ? 'promo-credit' : undefined}>
-                  {redemptionStatusLabels[item.status]}
-                </strong>
-              </li>
-            ))}
-          </ul>
-          <ListPages page={page} total={list.total} loading={loading} load={load} />
+          {products.total > PAGE_SIZE && (
+            <nav className="pr-panel pr-pagination pr-mall-pagination" aria-label="商城商品分页">
+              <small>共 {products.total} 款商品</small>
+              <div className="pr-pagination-controls">
+                <button
+                  type="button"
+                  aria-label="上一页"
+                  disabled={loading || page <= 1}
+                  onClick={() => onLoadPage(page - 1)}
+                >
+                  ‹
+                </button>
+                <span className="pr-num" aria-label={`第 ${page} 页，共 ${pageCount} 页`}>
+                  {page} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  aria-label="下一页"
+                  disabled={loading || page * PAGE_SIZE >= products.total}
+                  onClick={() => onLoadPage(page + 1)}
+                >
+                  ›
+                </button>
+              </div>
+            </nav>
+          )}
         </>
+      )}
+
+      {selected && (
+        <RedeemModal
+          product={selected}
+          balance={balance}
+          onClose={() => setSelected(undefined)}
+          onProductConflict={() => {
+            setSelected(undefined);
+            onLoadPage(page);
+          }}
+          onRedeemed={() => {
+            setSelected(undefined);
+            onRedeemed();
+          }}
+        />
       )}
     </section>
   );

@@ -10,6 +10,7 @@ import {
   parseCredits,
 } from '../../../../../packages/contracts/src/credits';
 import {
+  PROMOTION_REDEMPTION_STATUSES,
   redemptionStatusLabels,
   type AdminPromotionRedemption,
   type PromotionProduct,
@@ -23,10 +24,14 @@ import {
 } from '../../../../../packages/promotion/src/ledger';
 import { decryptSecret, encryptSecret } from '../../../../../packages/security/src';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
-import { parse } from '../validation';
+import { commaEnumFilter, parse } from '../validation';
 
 const pageSize = 20;
 const pageInput = z.coerce.number().int().min(1).max(100000).default(1);
+const historyQuerySchema = z.object({
+  page: pageInput,
+  status: commaEnumFilter(PROMOTION_REDEMPTION_STATUSES, '兑换状态参数无效'),
+});
 const revision = z.number().int().min(1).max(2147483647);
 const decimal = z.string().trim().regex(CREDIT_PATTERN, '请输入最多两位小数的正数');
 const reason = z.string().trim().min(2).max(500);
@@ -345,9 +350,12 @@ export class PromotionMallService {
   }
 
   async history(userId: string, input: unknown) {
-    const page = parse(pageInput, input);
+    const raw = typeof input === 'object' && input !== null ? input : { page: input };
+    const { page, status } = parse(historyQuerySchema, raw);
     const db = this.infra.database;
-    const where = { userId };
+    const where: Prisma.PromotionRedemptionWhereInput = status
+      ? { userId, status: { in: status } }
+      : { userId };
     const [rows, total] = await db.$transaction(
       [
         db.promotionRedemption.findMany({
