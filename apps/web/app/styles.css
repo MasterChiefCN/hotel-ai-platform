@@ -582,58 +582,94 @@ strong {
   margin-top: auto;
 }
 .pricing-rules {
-  border-top: 1px solid var(--line);
-  padding: 23px 0;
+  max-width: 880px;
+  margin: 0 auto 32px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  overflow: hidden;
 }
-.pricing-rules h2 {
-  font-size: 20px;
-  margin-bottom: 18px;
+.pricing-rules-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 24px;
+  background: #f6f6f3;
+  border-bottom: 1px solid var(--line);
+}
+.pricing-rules-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.pricing-rules-note {
+  font-size: 12px;
+  color: var(--muted);
 }
 .rule-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 28px;
 }
 .rule {
   display: flex;
-  gap: 16px;
-  padding-right: 22px;
+  flex-direction: column;
+  gap: 9px;
+  padding: 20px 24px;
   border-right: 1px solid var(--line);
 }
 .rule:last-child {
-  border: 0;
+  border-right: 0;
 }
-.rule > span {
+.rule-head {
   display: flex;
-  width: 31px;
-  height: 31px;
-  border: 1px solid #b9b9b4;
-  border-radius: 50%;
+  align-items: center;
+  gap: 10px;
+}
+.rule-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--ink);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: var(--muted);
-  font-size: 13px;
+}
+.rule h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
 }
 .rule p {
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.8;
+  line-height: 1.7;
 }
 .pricing-faq {
+  max-width: 880px;
+  margin: 0 auto;
   border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 20px 0 28px;
-  gap: 40px;
+  padding: 28px 0 48px;
+  gap: 36px;
 }
 .pricing-faq h3 {
   font-size: 14px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 .pricing-faq p {
   font-size: 13px;
   color: var(--muted);
+  line-height: 1.7;
 }
 input {
   width: 100%;
@@ -1759,14 +1795,16 @@ td small {
     font-size: 14px;
   }
   .rule-grid {
-    gap: 20px;
+    grid-template-columns: 1fr;
   }
   .rule {
-    padding-right: 12px;
-    gap: 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 16px 20px;
+    gap: 7px;
   }
-  .rule p {
-    font-size: 12px;
+  .rule:last-child {
+    border-bottom: 0;
   }
   .pricing-heading h1 {
     font-size: 36px;
@@ -1981,27 +2019,20 @@ td small {
     font-size: 13px;
   }
   .pricing-rules {
-    padding: 23px 0;
+    margin-bottom: 24px;
   }
-  .pricing-rules h2 {
-    font-size: 18px;
-  }
-  .rule-grid {
-    grid-template-columns: 1fr;
-    gap: 20px;
+  .pricing-rules-head {
+    padding: 12px 18px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
   }
   .rule {
-    border: 0;
-    padding-right: 0;
-    gap: 14px;
-  }
-  .rule p {
-    font-size: 12px;
+    padding: 16px 18px;
   }
   .pricing-faq {
     grid-template-columns: 1fr;
     gap: 20px;
-    padding: 20px 0 30px;
+    padding: 24px 0 36px;
   }
   .page-heading {
     margin-bottom: 23px;

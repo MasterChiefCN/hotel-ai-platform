@@ -7,6 +7,24 @@ import { ErrorNotice, Icon, number, Skeleton } from '../ui';
 import { rememberPlan } from '../subscription-intent';
 import { PlanBenefits } from '../plan-benefits';
 
+const PRICING_RULES = [
+  {
+    icon: 'clock',
+    title: '30 天滚动有效',
+    description: '成功开通起生效，按 720 小时精确计算，不随自然月清零。',
+  },
+  {
+    icon: 'up',
+    title: '升级保留旧积分',
+    description: '旧积分保留至原到期时间并优先使用，新积分开通起有效 30 天。',
+  },
+  {
+    icon: 'shield',
+    title: '线下确认，不自动扣费',
+    description: '提交订阅申请后，由管理员确认线下收款并开通，到期不续扣。',
+  },
+] as const;
+
 export default function Pricing() {
   const router = useRouter();
   const [plans, setPlans] = useState<PlanView[]>();
@@ -113,20 +131,24 @@ export default function Pricing() {
           );
         })}
       </div>
-      <section className="pricing-rules">
-        <h2>订阅前，请先了解</h2>
-        <div className="rule-grid">
-          {[
-            '成功开通起有效 30 天（720 小时）。',
-            '升级时旧积分保留至原到期时间并优先使用，新积分从开通起有效 30 天。',
-            '提交订阅申请，由管理员确认线下收款；不自动扣费。',
-          ].map((text, i) => (
-            <div className="rule" key={text}>
-              <span>{i + 1}</span>
-              <p>{text}</p>
-            </div>
-          ))}
+      <section className="pricing-rules" aria-labelledby="pricing-rules-title">
+        <div className="pricing-rules-head">
+          <h2 id="pricing-rules-title">订阅须知</h2>
+          <span className="pricing-rules-note">按期计费 · 规则透明</span>
         </div>
+        <ul className="rule-grid">
+          {PRICING_RULES.map((rule) => (
+            <li className="rule" key={rule.title}>
+              <div className="rule-head">
+                <span className="rule-icon" aria-hidden="true">
+                  <Icon name={rule.icon} size={15} />
+                </span>
+                <h3>{rule.title}</h3>
+              </div>
+              <p>{rule.description}</p>
+            </li>
+          ))}
+        </ul>
       </section>
       <section className="pricing-faq">
         <div>
