@@ -157,6 +157,13 @@ export class AdminVisualFactoryController {
   @Patch(':id') settings(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
     return this.service.admin(req, uuid(id), 'settings', body);
   }
+  @Patch(':id/disclaimer') disclaimer(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.admin(req, uuid(id), 'disclaimer', body);
+  }
   @Post(':id/reorder') reorder(
     @Req() req: AuthRequest,
     @Param('id') id: string,

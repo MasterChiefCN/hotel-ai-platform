@@ -25,6 +25,7 @@ describe('全新安装基线', () => {
       '202611190001_ota_listing_copy',
       '202611220001_agent_starter_cards',
       '202611220001_material_folders',
+      '202611230001_visual_card_disclaimers',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
@@ -80,8 +81,17 @@ describe('全新安装基线', () => {
     expect(new Set(templates.map((t) => t.scene))).toEqual(
       new Set(['room', 'food', 'promo', 'free']),
     );
-    for (const t of templates)
+    for (const t of templates) {
       expect(visualConfigSchema.safeParse(t.currentVersion?.config).success).toBe(true);
+      expect(t.disclaimerEnabled).toBe(false);
+      expect(t.disclaimerText).toBe('');
+    }
+    await expect(
+      fixture.database.visualTemplate.update({
+        where: { id: templates[0]!.id },
+        data: { disclaimerEnabled: true, disclaimerText: ' \t\n ' },
+      }),
+    ).rejects.toThrow(/visual_template_disclaimer_text_required/);
     const version = templates[0]!.currentVersion!;
     await expect(
       fixture.database.visualTemplateVersion.update({

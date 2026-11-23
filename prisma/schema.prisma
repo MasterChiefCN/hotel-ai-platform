@@ -573,18 +573,20 @@ model VisualBatchItem {
 }
 
 model VisualTemplate {
-  id               String                  @id @default(uuid()) @db.Uuid
-  key              String                  @unique @db.VarChar(40)
-  scene            String                  @db.VarChar(10)
-  enabled          Boolean                 @default(true)
-  sort             Int                     @default(0)
-  revision         Int                     @default(1)
-  draft            Json?
-  coverBeforeKey   String?                 @db.VarChar(200)
-  coverAfterKey    String?                 @db.VarChar(200)
-  currentVersionId String?                 @unique @db.Uuid
-  currentVersion   VisualTemplateVersion?  @relation("PublishedTemplate", fields: [currentVersionId, id], references: [id, templateId], onDelete: Restrict)
-  versions         VisualTemplateVersion[] @relation("TemplateVersions")
+  id                String                  @id @default(uuid()) @db.Uuid
+  key               String                  @unique @db.VarChar(40)
+  scene             String                  @db.VarChar(10)
+  enabled           Boolean                 @default(true)
+  sort              Int                     @default(0)
+  revision          Int                     @default(1)
+  draft             Json?
+  coverBeforeKey    String?                 @db.VarChar(200)
+  coverAfterKey     String?                 @db.VarChar(200)
+  disclaimerEnabled Boolean                 @default(false)
+  disclaimerText    String                  @default("") @db.VarChar(4000)
+  currentVersionId  String?                 @unique @db.Uuid
+  currentVersion    VisualTemplateVersion?  @relation("PublishedTemplate", fields: [currentVersionId, id], references: [id, templateId], onDelete: Restrict)
+  versions          VisualTemplateVersion[] @relation("TemplateVersions")
 
   @@unique([currentVersionId, id])
 }

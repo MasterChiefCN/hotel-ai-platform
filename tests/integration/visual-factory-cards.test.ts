@@ -3,6 +3,8 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { testApplication, fixturePassword } from '../support/application';
+import { visualDisclaimerMaxLength } from '../../packages/contracts/src/visual-factory';
+import { serializeVisualDisclaimer } from '../../packages/contracts/src/visual-disclaimer';
 import type {
   AdminVisualTemplate,
   VisualCatalog,
@@ -162,6 +164,70 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
       .send({})
       .expect(409);
     await write(admin, '/admin/visual-factory/templates', body, 409);
+  });
+  it('管理员独立保存声明，开启必须有正文，关闭保留正文且从目录移除', async () => {
+    const path = `/admin/visual-factory/templates/${createdId}`;
+    const adminCard = async () => (await templates()).find((t) => t.id === createdId)!;
+    const catalog = async () =>
+      (await user.get('/api/v1/visual-factory/templates').expect(200)).body as VisualCatalog;
+    const before = await adminCard();
+    expect(before.disclaimer).toEqual({ enabled: false, text: '' });
+    expect((await catalog()).templates.find((t) => t.id === createdId)).not.toHaveProperty(
+      'disclaimer',
+    );
+    await write(admin, path + '/versions', { revision: before.revision, config });
+    const withDraft = await adminCard();
+    const disclaimer = {
+      enabled: true,
+      text: serializeVisualDisclaimer([
+        { text: '重要提醒', bold: true },
+        { text: '\n\n请检查画面细节。' },
+      ]),
+    };
+    const revision = withDraft.revision;
+    await write(user, path + '/disclaimer', { revision, disclaimer }, 403, 'patch');
+    for (const text of [' \t\n　 ', '字'.repeat(visualDisclaimerMaxLength + 1)]) {
+      await write(
+        admin,
+        path + '/disclaimer',
+        { revision, disclaimer: { enabled: true, text } },
+        400,
+        'patch',
+      );
+    }
+    await write(admin, path + '/disclaimer', { revision, disclaimer }, 200, 'patch');
+    const updated = await adminCard();
+    expect(updated).toMatchObject({
+      disclaimer,
+      draft: withDraft.draft,
+      versions: withDraft.versions,
+      currentVersionId: withDraft.currentVersionId,
+      revision: revision + 1,
+    });
+    const emptyBody = await write(
+      admin,
+      path + '/disclaimer',
+      { revision: updated.revision, disclaimer: { enabled: true, text: '' } },
+      400,
+      'patch',
+    );
+    expect(emptyBody.message).toBe('启用免责说明时，请填写声明正文');
+    const active = await catalog();
+    expect(active.templates.find((t) => t.id === createdId)?.disclaimer).toBe(disclaimer.text);
+    expect(active.templates.find((t) => t.key === 'room-bedding')).not.toHaveProperty('disclaimer');
+    const disabled = { enabled: false, text: '' };
+    await write(admin, path + '/disclaimer', { revision, disclaimer: disabled }, 409, 'patch');
+    await write(
+      admin,
+      path + '/disclaimer',
+      { revision: updated.revision, disclaimer: disabled },
+      200,
+      'patch',
+    );
+    expect((await adminCard()).disclaimer).toEqual({ ...disclaimer, enabled: false });
+    expect((await catalog()).templates.find((t) => t.id === createdId)).not.toHaveProperty(
+      'disclaimer',
+    );
   });
   it('私有卡片加密保存且不带参考图片，其他用户与管理员看不到，也不会触发生图或收费', async () => {
     const cards = (await write(user, '/visual-factory/cards', {

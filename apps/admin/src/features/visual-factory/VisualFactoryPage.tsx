@@ -17,11 +17,13 @@ import { api, getCsrfToken, messageOf } from '../../../../../packages/client/src
 import type { PlatformModelView } from '../../../../../packages/contracts/src/channels';
 import {
   visualCategoryName,
+  visualDisclaimerMaxLength,
   visualDisplayConfig,
   visualPlatformScenes,
   type AdminVisualTemplate,
   type VisualConfig,
   type VisualCoverSlot,
+  type VisualDisclaimer,
   type VisualOption,
   type VisualScene,
 } from '../../../../../packages/contracts/src/visual-factory';
@@ -33,6 +35,7 @@ import { Icon } from '../../design-system/icons';
 import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { FreeCreationPricing } from './FreeCreationPricing';
+import { DisclaimerEditor } from './DisclaimerEditor';
 
 function editableConfigOf(template: AdminVisualTemplate): VisualConfig {
   const base =
@@ -126,6 +129,12 @@ export function VisualFactoryPage() {
   const [baselineSerialized, setBaselineSerialized] = useState('');
   const [comparePosition, setComparePosition] = useState(50);
   const [previewPrompt, setPreviewPrompt] = useState('');
+  const [disclaimer, setDisclaimer] = useState<VisualDisclaimer | null>(null);
+  const [disclaimerError, setDisclaimerError] = useState('');
+  const disclaimerTooLong = Boolean(
+    disclaimer?.enabled && disclaimer.text.length > visualDisclaimerMaxLength,
+  );
+  const disclaimerNeedsText = Boolean(disclaimer?.enabled && !disclaimer.text.trim());
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createScene, setCreateScene] = useState<Exclude<VisualScene, 'free'>>('room');
@@ -369,6 +378,29 @@ export function VisualFactoryPage() {
       syncSelection(next, selected.id);
     } catch (e) {
       setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDisclaimer() {
+    if (!selected || !disclaimer || busy || disclaimerTooLong || disclaimerNeedsText) return;
+    setBusy(true);
+    setDisclaimerError('');
+    try {
+      const next = await api<AdminVisualTemplate[]>(
+        `/admin/visual-factory/templates/${selected.id}/disclaimer`,
+        'PATCH',
+        {
+          revision: selected.revision,
+          disclaimer: disclaimer.enabled ? disclaimer : { enabled: false },
+        },
+      );
+      setTemplates(next);
+      setDisclaimer(null);
+      toast.success(disclaimer.enabled ? '免责说明已保存' : '免责说明已关闭');
+    } catch (e) {
+      setDisclaimerError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -686,6 +718,16 @@ export function VisualFactoryPage() {
                         }
                       >
                         下移
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={busy}
+                        onClick={() => {
+                          setDisclaimerError('');
+                          setDisclaimer(selected.disclaimer);
+                        }}
+                      >
+                        免责说明
                       </Button>
                       <Switch
                         aria-label="启用此卡片"
@@ -1005,6 +1047,65 @@ export function VisualFactoryPage() {
           </Space>
         </div>
       )}
+
+      <Modal
+        title="免责说明"
+        open={disclaimer !== null}
+        onCancel={() => {
+          if (!busy) setDisclaimer(null);
+        }}
+        onOk={() => void saveDisclaimer()}
+        okText="保存"
+        confirmLoading={busy}
+        okButtonProps={{ disabled: disclaimerTooLong || disclaimerNeedsText }}
+        cancelButtonProps={{ disabled: busy }}
+      >
+        {disclaimerError && (
+          <Alert type="error" showIcon message={disclaimerError} style={{ marginBottom: 12 }} />
+        )}
+        {disclaimer && (
+          <Form layout="vertical" component="div">
+            <Form.Item label="启用声明" htmlFor="vf-disclaimer-enabled">
+              <Switch
+                id="vf-disclaimer-enabled"
+                checked={disclaimer.enabled}
+                disabled={busy}
+                onChange={(enabled) =>
+                  setDisclaimer((current) => current && { ...current, enabled })
+                }
+              />
+            </Form.Item>
+            {disclaimer.enabled && (
+              <Form.Item
+                label="声明正文"
+                required
+                help={
+                  disclaimerNeedsText
+                    ? '启用时须填写正文。要隐藏声明，请关闭「启用声明」后保存。'
+                    : undefined
+                }
+                validateStatus={disclaimerNeedsText ? 'warning' : undefined}
+              >
+                <DisclaimerEditor
+                  disabled={busy}
+                  value={disclaimer.text}
+                  onChange={(text) => setDisclaimer((current) => current && { ...current, text })}
+                />
+              </Form.Item>
+            )}
+            {disclaimerTooLong && (
+              <Alert type="error" showIcon message="声明正文过长，请缩短文字或减少加粗片段。" />
+            )}
+            {!disclaimerNeedsText && (
+              <p className="settings-note">
+                {disclaimer.enabled
+                  ? '保存后，用户刷新创作页面即可看到最新设置。'
+                  : '保存后会隐藏声明，并保留上次保存的正文。'}
+              </p>
+            )}
+          </Form>
+        )}
+      </Modal>
 
       <Modal
         title="新建动作卡片"
