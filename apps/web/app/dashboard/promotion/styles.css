@@ -849,42 +849,6 @@
   text-decoration: underline;
 }
 
-.pr-script-card {
-  padding: 12px 14px;
-  border: 1px solid var(--pr-line);
-  border-radius: 9px;
-  background: var(--pr-bg);
-  display: grid;
-  gap: 6px;
-}
-
-.pr-script-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.pr-script-head span {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--pr-ink);
-}
-
-.pr-script-head .text-button {
-  min-height: 26px;
-  padding: 2px 6px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.pr-script-card p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--pr-muted);
-}
-
 .promo-notice {
   margin: 0;
   font-size: 12px;

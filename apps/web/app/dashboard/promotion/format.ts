@@ -165,7 +165,3 @@ export function productProgress(
     percent,
   };
 }
-
-export function buildInviteScript(url: string): string {
-  return `同行朋友推荐一款专门做酒店运营的 AI 工作台「智宿AI」：支持一键修客房图、写 OTA 卖点与差评申诉，效率高很多。通过我的专属链接注册即可体验：${url}`;
-}

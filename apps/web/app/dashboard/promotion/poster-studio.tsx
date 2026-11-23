@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { PromotionPoster } from '../../../../../packages/contracts/src/promotion';
 import Modal from '../../modal';
 import { ErrorNotice, Icon } from '../../ui';
-import { buildInviteScript } from './format';
 
 export function PosterStudio({
   enabled,
@@ -24,16 +23,13 @@ export function PosterStudio({
 }) {
   const [notice, setNotice] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedScript, setCopiedScript] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const linkRef = useRef<HTMLInputElement>(null);
   const linkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scriptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (linkTimer.current) clearTimeout(linkTimer.current);
-      if (scriptTimer.current) clearTimeout(scriptTimer.current);
     };
   }, []);
 
@@ -55,28 +51,12 @@ export function PosterStudio({
     }
   }
 
-  async function copyScript() {
-    if (!effectiveUrl) return;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
-      await navigator.clipboard.writeText(buildInviteScript(effectiveUrl));
-      setCopiedScript(true);
-      setNotice('酒店同行邀请话术（含专属链接）已复制');
-      if (scriptTimer.current) clearTimeout(scriptTimer.current);
-      scriptTimer.current = setTimeout(() => setCopiedScript(false), 1800);
-    } catch {
-      linkRef.current?.focus();
-      linkRef.current?.select();
-      setNotice('浏览器未开放自动剪贴板，已为你选中推广链接');
-    }
-  }
-
   return (
     <section className="pr-panel pr-studio" aria-labelledby="promo-share-title">
       <div className="pr-studio-head">
         <div>
-          <h2 id="promo-share-title">专属推广工坊</h2>
-          <p>保存海报发给朋友，或直接复制专属注册链接与推荐话术。</p>
+          <h2 id="promo-share-title">专属推广链接</h2>
+          <p>保存海报发给朋友，或直接复制专属注册链接。</p>
         </div>
         {enabled && poster && (
           <button
@@ -182,38 +162,19 @@ export function PosterStudio({
           )}
 
           {effectiveUrl && (
-            <>
-              <div className="pr-link-box">
-                <input
-                  ref={linkRef}
-                  className="promo-share-link"
-                  aria-label="推广链接"
-                  readOnly
-                  value={effectiveUrl}
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className="pr-link-copy-inline"
-                  onClick={() => void copyLink()}
-                >
-                  {copiedLink ? '已复制' : '复制'}
-                </button>
-              </div>
-
-              <div className="pr-script-card">
-                <div className="pr-script-head">
-                  <span>酒店同行快捷邀请话术</span>
-                  <button type="button" className="text-button" onClick={() => void copyScript()}>
-                    {copiedScript ? '✓ 已复制话术' : '一键复制话术'}
-                  </button>
-                </div>
-                <p>
-                  “同行朋友推荐一款专门做酒店运营的 AI 工作台「智宿AI」：支持一键修客房图、写 OTA
-                  卖点与差评申诉，效率高很多。通过我的专属链接注册即可体验：…”
-                </p>
-              </div>
-            </>
+            <div className="pr-link-box">
+              <input
+                ref={linkRef}
+                className="promo-share-link"
+                aria-label="推广链接"
+                readOnly
+                value={effectiveUrl}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <button type="button" className="pr-link-copy-inline" onClick={() => void copyLink()}>
+                {copiedLink ? '已复制' : '复制'}
+              </button>
+            </div>
           )}
 
           {notice && (
