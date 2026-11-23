@@ -63,7 +63,7 @@ export async function createOrder(
     include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
   });
   if (!plan.enabled || plan.versions[0]?.id !== version.id)
-    throw new BillingError(409, '套餐已下架或价格已变化，请刷新后重试');
+    throw new BillingError(409, '套餐已下架或内容已更新，请刷新后重试');
   const pending = await tx.order.findFirst({ where: { userId, status: 'PENDING' } });
   if (pending) {
     if (pending.planVersionId !== version.id)

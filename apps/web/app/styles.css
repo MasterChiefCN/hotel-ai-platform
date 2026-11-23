@@ -558,11 +558,24 @@ strong {
 }
 .plan-benefits li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
+  overflow-wrap: anywhere;
 }
 .plan-benefits svg {
   color: var(--ink);
+  flex: none;
+  margin-top: 1px;
+}
+.plan-benefits.compact {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  gap: 6px;
+  font-size: 13px;
+}
+.plan-benefits.compact li {
+  gap: 8px;
 }
 .pricing-card button {
   width: 100%;
@@ -1517,6 +1530,13 @@ td small {
   display: block;
   font-size: 11px;
   margin-top: 2px;
+}
+.confirmation-benefits {
+  margin-bottom: 20px;
+}
+.confirmation-benefits h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
 }
 .billing-policy {
   padding: 13px 15px;

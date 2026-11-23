@@ -12,6 +12,7 @@ import {
 import { isUpgrade, periodEnd } from '../../../../packages/contracts/src/subscription-policy';
 import { creditsString } from '../../../../packages/contracts/src/credits';
 import Modal from '../modal';
+import { PlanBenefits } from '../plan-benefits';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
 import { availableGrantCredits } from './overview/helpers';
@@ -148,6 +149,10 @@ export default function Subscription({
               </dd>
             </div>
           </dl>
+          <div className="confirmation-benefits">
+            <h3>套餐权益</h3>
+            <PlanBenefits benefits={version.benefits} compact />
+          </div>
           <div className="billing-policy">
             {upgrading
               ? '按新套餐全价支付。旧积分按原到期时间保留并优先扣除。新套餐的完整积分自开通起有效 30 天。'

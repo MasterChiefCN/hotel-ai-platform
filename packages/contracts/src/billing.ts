@@ -1,3 +1,11 @@
+export const DEFAULT_PLAN_BENEFITS = [
+  '个人独立积分账户',
+  '用量与积分明细',
+  '30 天有效，到期不结转',
+] as const;
+export const MAX_PLAN_BENEFITS = 8;
+export const MAX_PLAN_BENEFIT_LENGTH = 60;
+
 export interface PlanVersionView {
   id: string;
   version: number;
@@ -6,6 +14,7 @@ export interface PlanVersionView {
   priceMinor: string;
   currency: string;
   createdAt: string;
+  benefits: string[];
 }
 export interface PlanView {
   id: string;
@@ -13,6 +22,9 @@ export interface PlanView {
   name: string;
   enabled: boolean;
   versions: PlanVersionView[];
+}
+export interface AdminPlanView extends PlanView {
+  versions: (PlanVersionView & { customBenefits: string[] | null })[];
 }
 export interface OrderView {
   id: string;

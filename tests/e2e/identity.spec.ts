@@ -12,7 +12,7 @@ import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
-import type { BillingSummary } from '../../packages/contracts/src/billing';
+import { DEFAULT_PLAN_BENEFITS, type BillingSummary } from '../../packages/contracts/src/billing';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -1305,6 +1305,72 @@ test('升级保留旧积分及原到期时间，已付下期顺延且有效期�
       .click();
     await expect(subscriber.getByRole('dialog')).toContainText('降级请等待套餐到期');
     await expect(subscriber.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
+  } finally {
+    await context.close();
+  }
+});
+
+test('管理员编辑套餐权益，三个用户入口展示自定义内容并支持恢复默认', async ({ page, browser }) => {
+  await page.context().addCookies(billingAdminState!.cookies);
+  await page.goto(admin);
+  await page.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
+  const planName = '浏览器进阶套餐';
+  const edit = page
+    .getByRole('article', { name: planName, exact: true })
+    .getByRole('button', { name: '编辑版本', exact: true });
+  const editor = page.getByRole('dialog', { name: `编辑套餐 · ${planName}` });
+  const preview = editor.getByRole('group', { name: '权益预览' }).getByRole('listitem');
+  const save = editor.getByRole('button', { name: '保存套餐', exact: true });
+  const custom = ['专属使用指南', '酒店场景模板库'];
+  await edit.click();
+  await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS]);
+  await editor.getByRole('button', { name: '自定义权益', exact: true }).click();
+  await editor.getByLabel('权益 1', { exact: true }).fill(custom[1]!);
+  await editor.getByRole('button', { name: '复制默认权益', exact: true }).click();
+  await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS, custom[1]!]);
+  for (const index of [3, 2, 1]) {
+    await editor.getByRole('button', { name: `删除权益 ${index}`, exact: true }).click();
+  }
+  await editor.getByRole('button', { name: '添加权益', exact: true }).click();
+  await editor.getByLabel('权益 2', { exact: true }).fill(custom[0]!);
+  await editor.getByRole('button', { name: '上移权益 2', exact: true }).click();
+  await expect(preview).toHaveText(custom);
+  await save.click();
+  await expect(editor).toBeHidden();
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const subscriber = await context.newPage();
+  const benefits = (container: Locator) =>
+    container.getByRole('list', { name: '套餐权益', exact: true }).getByRole('listitem');
+  try {
+    await subscriber.goto(`${web}/pricing`);
+    const publicCard = subscriber.getByRole('article', { name: planName, exact: true });
+    const defaultCard = subscriber.getByRole('article', { name: '浏览器入门套餐', exact: true });
+    await expect(benefits(publicCard)).toHaveText(custom);
+    await expect(benefits(defaultCard)).toHaveText([...DEFAULT_PLAN_BENEFITS]);
+    expect(await subscriber.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await register(subscriber, 'benefits_browser_user');
+    await subscriber.goto(`${web}/dashboard/billing`);
+    await subscriber.getByRole('button', { name: '选择套餐', exact: false }).click();
+    const drawer = subscriber.getByRole('dialog', { name: '套餐与升级' });
+    const drawerCard = drawer.getByRole('article', { name: planName, exact: true });
+    await expect(benefits(drawerCard)).toHaveText(custom);
+    await drawerCard.getByRole('button', { name: '选择此套餐' }).click();
+    const confirmation = subscriber.getByRole('dialog', { name: '确认订阅', exact: true });
+    await expect(benefits(confirmation)).toHaveText(custom);
+    await expect(confirmation.getByRole('checkbox')).toHaveAccessibleName(
+      '我已了解 30 天有效期、升级积分保留及到期作废规则',
+    );
+
+    await edit.click();
+    await expect(preview).toHaveText(custom);
+    await editor.getByRole('button', { name: '恢复默认', exact: true }).click();
+    await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS]);
+    await save.click();
+    await expect(editor).toBeHidden();
+    await subscriber.goto(`${web}/pricing`);
+    await expect(benefits(publicCard)).toHaveText([...DEFAULT_PLAN_BENEFITS]);
   } finally {
     await context.close();
   }

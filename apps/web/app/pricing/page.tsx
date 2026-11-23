@@ -5,6 +5,7 @@ import { api, ApiError, messageOf } from '../../../../packages/client/src';
 import { yuan, type PlanView } from '../../../../packages/contracts/src/billing';
 import { ErrorNotice, Icon, number, Skeleton } from '../ui';
 import { rememberPlan } from '../subscription-intent';
+import { PlanBenefits } from '../plan-benefits';
 
 export default function Pricing() {
   const router = useRouter();
@@ -99,14 +100,7 @@ export default function Pricing() {
               <p className="plan-credits">
                 <strong>{number(version.periodCredits)}</strong> 积分 / 30 天
               </p>
-              <ul className="plan-benefits">
-                {['个人独立积分账户', '用量与积分明细', '30 天有效，到期不结转'].map((text) => (
-                  <li key={text}>
-                    <Icon name="check" size={19} />
-                    {text}
-                  </li>
-                ))}
-              </ul>
+              <PlanBenefits benefits={version.benefits} />
               <button
                 className={index === 1 ? '' : 'outline'}
                 disabled={Boolean(busy)}

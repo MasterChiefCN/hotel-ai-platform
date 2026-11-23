@@ -6,11 +6,11 @@ import {
   ledgerKindLabel,
   orderStatusLabel,
   yuan,
+  type AdminPlanView,
   type BillingPageResult,
   type BillingSummary,
   type LedgerView,
   type OrderView,
-  type PlanView,
 } from '../../../../../packages/contracts/src/billing';
 import type { UserView } from '../../../../../packages/contracts/src/identity';
 import { CopyableId } from '../../design-system/components/CopyableId';
@@ -19,6 +19,7 @@ import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { Icon } from '../../design-system/icons';
 import { formatBeijingTime, formatInteger, formatPriceYuan } from '../../shared/format';
 import { toast } from '../../shared/toast';
+import { PlanBenefitsEditor, type PlanBenefitDraft } from './PlanBenefitsEditor';
 
 function yuanToMinor(input: string): string {
   const cleaned = input.trim();
@@ -44,7 +45,7 @@ export function BillingPage({
 }) {
   const activeTab: BillingSubTab = subTab === 'orders' || subTab === 'accounts' ? subTab : 'plans';
 
-  const [plans, setPlans] = useState<PlanView[]>([]);
+  const [plans, setPlans] = useState<AdminPlanView[]>([]);
   const [ordersPage, setOrdersPage] = useState<BillingPageResult<OrderView>>({
     items: [],
     total: 0,
@@ -58,12 +59,13 @@ export function BillingPage({
   const [error, setError] = useState('');
 
   const [planModalOpen, setPlanModalOpen] = useState(false);
-  const [editingPlan, setEditingPlan] = useState<PlanView | null>(null);
+  const [editingPlan, setEditingPlan] = useState<AdminPlanView | null>(null);
   const [planCode, setPlanCode] = useState('');
   const [planName, setPlanName] = useState('');
   const [planPriceYuan, setPlanPriceYuan] = useState('99.00');
   const [planCredits, setPlanCredits] = useState('1000.00');
   const [planEnabled, setPlanEnabled] = useState(false);
+  const [planBenefits, setPlanBenefits] = useState<PlanBenefitDraft[] | null>(null);
   const [planError, setPlanError] = useState('');
 
   const [paymentAction, setPaymentAction] = useState<{
@@ -81,7 +83,7 @@ export function BillingPage({
   const [ledgerPage, setLedgerPage] = useState(1);
 
   const loadPlans = useCallback(async () => {
-    setPlans(await api<PlanView[]>('/admin/billing/plans'));
+    setPlans(await api<AdminPlanView[]>('/admin/billing/plans'));
   }, []);
 
   const loadOrders = useCallback(
@@ -142,11 +144,12 @@ export function BillingPage({
     setPlanPriceYuan('99.00');
     setPlanCredits('1000.00');
     setPlanEnabled(false);
+    setPlanBenefits(null);
     setPlanError('');
     setPlanModalOpen(true);
   }
 
-  function openEditPlan(plan: PlanView) {
+  function openEditPlan(plan: AdminPlanView) {
     const current = plan.versions[0];
     setEditingPlan(plan);
     setPlanCode(plan.code);
@@ -154,6 +157,9 @@ export function BillingPage({
     setPlanPriceYuan(current ? yuan(current.priceMinor) : '99.00');
     setPlanCredits(current?.periodCredits ?? '1000.00');
     setPlanEnabled(plan.enabled);
+    setPlanBenefits(
+      current?.customBenefits?.map((text, index) => ({ id: index + 1, text })) ?? null,
+    );
     setPlanError('');
     setPlanModalOpen(true);
   }
@@ -166,24 +172,28 @@ export function BillingPage({
       if (!/^\d+(\.\d{1,2})?$/.test(creditsText)) {
         throw new Error('请输入非负积分，最多两位小数');
       }
-      const priceMinor = yuanToMinor(planPriceYuan);
+      const fields = {
+        name: planName.trim(),
+        enabled: planEnabled,
+        periodCredits: creditsText,
+        priceMinor: yuanToMinor(planPriceYuan),
+        customBenefits: planBenefits?.map((benefit) => benefit.text) ?? null,
+      };
       if (editingPlan) {
-        const updated = await api<PlanView[]>(`/admin/billing/plans/${editingPlan.id}`, 'PATCH', {
-          name: planName.trim(),
-          enabled: planEnabled,
-          periodCredits: creditsText,
-          priceMinor,
-          expectedVersion: editingPlan.versions[0]?.version,
-        });
+        const updated = await api<AdminPlanView[]>(
+          `/admin/billing/plans/${editingPlan.id}`,
+          'PATCH',
+          {
+            ...fields,
+            expectedVersion: editingPlan.versions[0]?.version,
+          },
+        );
         setPlans(updated);
         toast.success(`已更新套餐「${planName.trim()}」`);
       } else {
-        const created = await api<PlanView[]>('/admin/billing/plans', 'POST', {
+        const created = await api<AdminPlanView[]>('/admin/billing/plans', 'POST', {
           code: planCode.trim(),
-          name: planName.trim(),
-          enabled: planEnabled,
-          periodCredits: creditsText,
-          priceMinor,
+          ...fields,
         });
         setPlans(created);
         toast.success(`已创建套餐「${planName.trim()}」`);
@@ -628,7 +638,7 @@ export function BillingPage({
               />
             </Form.Item>
           </div>
-          <Form.Item label="上架状态" htmlFor="billing-plan-enabled" style={{ marginBottom: 0 }}>
+          <Form.Item label="上架状态" htmlFor="billing-plan-enabled">
             <Select
               id="billing-plan-enabled"
               value={planEnabled}
@@ -640,6 +650,7 @@ export function BillingPage({
               onChange={setPlanEnabled}
             />
           </Form.Item>
+          <PlanBenefitsEditor value={planBenefits} onChange={setPlanBenefits} disabled={busy} />
         </Form>
       </Modal>
 

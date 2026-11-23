@@ -10,6 +10,7 @@ import type {
 } from '../../../../../packages/contracts/src/billing';
 import { isUpgrade } from '../../../../../packages/contracts/src/subscription-policy';
 import Modal from '../../modal';
+import { PlanBenefits } from '../../plan-benefits';
 import { ErrorNotice, Icon, number, Skeleton } from '../../ui';
 import { creditDiff, shortYuan, yuanPerHundredCredits } from './format';
 
@@ -125,7 +126,7 @@ export default function PlanDrawer({
               .join(' ');
 
             return (
-              <article key={plan.id} className={cardClass}>
+              <article key={plan.id} className={cardClass} aria-label={plan.name}>
                 <div className="plan-drawer-card-head">
                   <div className="plan-title">
                     <h3>{plan.name}</h3>
@@ -149,6 +150,8 @@ export default function PlanDrawer({
                     <span className="plan-drawer-unit">折合 ¥{unitPrice} / 百积分</span>
                   )}
                 </div>
+
+                <PlanBenefits benefits={version.benefits} compact />
 
                 {upgradable && (
                   <p className="plan-drawer-hint">

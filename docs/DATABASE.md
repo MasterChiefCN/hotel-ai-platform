@@ -85,7 +85,7 @@ User 是业务数据和计费归属边界。每个用户一个 CreditAccount，S
 - 缓存 Token 是输入 Token 子集，不能重复计算；缺失实际用量或成本保留 NULL。
 - 流水、审计、支付事件、套餐和价格版本只追加。SQL 触发器阻止 UPDATE/DELETE；订单金额/用户/版本/幂等键/周期快照禁止改写。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
 - 套餐仅 CNY，周期固定 720 小时；SubscriptionPeriod.planVersionId 固定该期权益，续订采用新版本不会改变本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
-- 模型能力和价格 JSON 通过共享 Zod 校验；套餐当前仅月度积分和价格，entitlements.schemaVersion=1，其他模型权限以后接入。生成网关已实现锁定价格版本、实际用量计价和单次执行。
+- 模型能力和价格 JSON 通过共享 Zod 校验。套餐可在现有 `PlanVersion.entitlements` JSON 中保存 `schemaVersion: 1` 和有序的 `displayBenefits` 文案。历史版本和默认版本缺少 `displayBenefits` 时回退到系统默认清单。生成网关已实现锁定价格版本、实际用量计价和单次执行。
 
 ## 全新安装基线
 

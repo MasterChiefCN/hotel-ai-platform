@@ -12,7 +12,10 @@ import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
 import {
   BILLING_PAGE_SIZES,
+  DEFAULT_PLAN_BENEFITS,
   LEDGER_KINDS,
+  MAX_PLAN_BENEFIT_LENGTH,
+  MAX_PLAN_BENEFITS,
   type LedgerKind,
 } from '../../../../../packages/contracts/src/billing';
 import { positiveCreditsSchema } from '../../../../../packages/contracts/src/credit-schemas';
@@ -30,12 +33,33 @@ import {
 
 type Tx = Prisma.TransactionClient;
 const positive = z.string().regex(/^[1-9][0-9]{0,14}$/, '请输入不超过 15 位的正整数');
+const planBenefitsSchema = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1, '权益文案不能为空')
+      .max(MAX_PLAN_BENEFIT_LENGTH, `每条权益最多 ${MAX_PLAN_BENEFIT_LENGTH} 字`)
+      .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, '权益文案须为单行文本'),
+  )
+  .min(1, '自定义权益至少需要一条')
+  .max(MAX_PLAN_BENEFITS, `最多添加 ${MAX_PLAN_BENEFITS} 条自定义权益`)
+  .refine(
+    (benefits) =>
+      new Set(benefits.map((benefit) => benefit.toLowerCase())).size === benefits.length,
+    '权益文案不能重复',
+  );
+const planEntitlementsSchema = z.object({
+  schemaVersion: z.literal(1),
+  displayBenefits: planBenefitsSchema.optional(),
+});
 const planSchema = z.object({
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
   periodCredits: positiveCreditsSchema,
   priceMinor: positive,
   expectedVersion: z.number().int().positive().optional(),
+  customBenefits: planBenefitsSchema.nullable().optional(),
 });
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -68,6 +92,12 @@ const orderInclude = {
   planVersion: { include: { plan: true } },
 } as const;
 type OrderWithView = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
+
+function readCustomPlanBenefits(entitlements: Prisma.JsonValue): string[] | null {
+  const result = planEntitlementsSchema.safeParse(entitlements);
+  return result.success ? (result.data.displayBenefits ?? null) : null;
+}
+
 function orderView(o: OrderWithView) {
   return {
     id: o.id,
@@ -134,15 +164,20 @@ export class BillingService {
     });
     return plans.map((p) => ({
       ...p,
-      versions: p.versions.map((v) => ({
-        id: v.id,
-        version: v.version,
-        periodCredits: creditsString(v.periodCredits),
-        billingDays: v.billingDays,
-        priceMinor: v.priceMinor.toString(),
-        currency: v.currency,
-        createdAt: v.createdAt,
-      })),
+      versions: p.versions.map((v) => {
+        const customBenefits = readCustomPlanBenefits(v.entitlements);
+        return {
+          id: v.id,
+          version: v.version,
+          periodCredits: creditsString(v.periodCredits),
+          billingDays: v.billingDays,
+          priceMinor: v.priceMinor.toString(),
+          currency: v.currency,
+          createdAt: v.createdAt,
+          benefits: customBenefits ?? [...DEFAULT_PLAN_BENEFITS],
+          ...(admin ? { customBenefits } : {}),
+        };
+      }),
     }));
   }
   async savePlan(req: AuthRequest, id: string | null, body: unknown) {
@@ -175,20 +210,32 @@ export class BillingService {
         };
       }
       const current = plan.versions[0];
+      const previousBenefits = current ? readCustomPlanBenefits(current.entitlements) : null;
+      const customBenefits =
+        data.customBenefits === undefined ? previousBenefits : data.customBenefits;
+      const benefitsChanged =
+        customBenefits?.length !== previousBenefits?.length ||
+        customBenefits?.some((benefit, index) => benefit !== previousBenefits?.[index]);
+      const periodCredits = parseCredits(data.periodCredits);
+      const priceMinor = BigInt(data.priceMinor);
       if (
         !current ||
-        current.periodCredits !== parseCredits(data.periodCredits) ||
-        current.priceMinor !== BigInt(data.priceMinor)
+        current.periodCredits !== periodCredits ||
+        current.priceMinor !== priceMinor ||
+        benefitsChanged
       )
         await tx.planVersion.create({
           data: {
             planId: plan.id,
             version: (current?.version ?? 0) + 1,
-            periodCredits: parseCredits(data.periodCredits),
-            priceMinor: BigInt(data.priceMinor),
-            billingDays: 30,
-            concurrency: 2,
-            entitlements: { schemaVersion: 1 },
+            periodCredits,
+            priceMinor,
+            billingDays: current?.billingDays ?? 30,
+            concurrency: current?.concurrency ?? 2,
+            entitlements: {
+              schemaVersion: 1,
+              ...(customBenefits ? { displayBenefits: customBenefits } : {}),
+            },
           },
         });
       await tx.plan.update({
@@ -205,6 +252,7 @@ export class BillingService {
             enabled: data.enabled,
             periodCredits: data.periodCredits,
             priceMinor: data.priceMinor,
+            ...(benefitsChanged ? { previousBenefits, customBenefits } : {}),
           },
         },
       });

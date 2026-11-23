@@ -6,6 +6,11 @@ import type { AuthRequest } from '../../apps/api/src/modules/identity/security.s
 import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
 import { fixturePassword, testApplication } from '../support/application';
 import { Credits, lockAccount } from '../../packages/billing/src/credits';
+import {
+  DEFAULT_PLAN_BENEFITS,
+  type AdminPlanView,
+  type PlanView,
+} from '../../packages/contracts/src/billing';
 import { periodEnd } from '../../packages/contracts/src/subscription-policy';
 import {
   confirmOrder,
@@ -115,6 +120,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'versions',
     ]);
     expect(Object.keys(response.body[0].versions[0]).sort()).toEqual([
+      'benefits',
       'billingDays',
       'createdAt',
       'currency',
@@ -123,6 +129,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'priceMinor',
       'version',
     ]);
+    expect(response.body[0].versions[0].benefits).toEqual(DEFAULT_PLAN_BENEFITS);
     for (const path of [
       '/billing/summary',
       '/billing/orders',
@@ -1066,6 +1073,143 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         .get(`/api/v1/billing/ledger?page=1&pageSize=10&kind=${encodeURIComponent(invalid)}`)
         .expect(400);
     }
+  });
+  it('套餐权益独立配置、按版本锁定，恢复默认后保留历史订单快照', async () => {
+    const code = 'custom_benefits';
+    const fields = {
+      name: '自定义权益套餐',
+      enabled: true,
+      periodCredits: '6500.00',
+      priceMinor: '19900',
+    };
+    const initialBenefits = ['酒店场景模板库', '专属使用指南'];
+    const buyer = agent();
+    await mutate(buyer, '/auth/register', {
+      username: 'benefits_buyer',
+      password: fixturePassword,
+    });
+    const adminPlan = (body: AdminPlanView[]) => body.find((plan) => plan.code === code)!;
+    const created = await mutate(admin, '/admin/billing/plans', {
+      ...fields,
+      code,
+      customBenefits: [' 酒店场景模板库 ', '专属使用指南'],
+    });
+    const plan = adminPlan(created.body);
+    const original = plan.versions[0]!;
+    expect(original).toMatchObject({
+      version: 1,
+      benefits: initialBenefits,
+      customBenefits: initialBenefits,
+    });
+    const path = `/admin/billing/plans/${plan.id}`;
+    const update = (data: object, status = 200) =>
+      mutate(admin, path, { ...fields, ...data }, status, 'patch');
+    await mutate(
+      buyer,
+      path,
+      { ...fields, expectedVersion: 1, customBenefits: null },
+      403,
+      'patch',
+    );
+    for (const invalid of [
+      [],
+      [' '],
+      ['Guide', ' guide '],
+      ['跨行\n文本'],
+      ['字'.repeat(61)],
+      Array.from({ length: 9 }, (_, index) => `权益 ${index}`),
+    ]) {
+      await update({ expectedVersion: 1, customBenefits: invalid }, 400);
+    }
+    const readPlans = async (client: Agent, endpoint: string) =>
+      ((await client.get(`/api/v1/${endpoint}/plans`).expect(200)).body as PlanView[]).find(
+        (item) => item.code === code,
+      )!;
+    for (const catalog of [
+      await readPlans(agent(), 'public/billing'),
+      await readPlans(buyer, 'billing'),
+    ]) {
+      expect(catalog.versions).toHaveLength(1);
+      expect(catalog.versions[0]!.benefits).toEqual(initialBenefits);
+      expect(catalog.versions[0]).not.toHaveProperty('customBenefits');
+      expect(catalog.versions[0]).not.toHaveProperty('entitlements');
+    }
+    const ordered = await mutate(buyer, '/billing/orders', {
+      planVersionId: original.id,
+      idempotencyKey: 'before_benefits_edit',
+      acceptBillingRules: true,
+    });
+    expect(
+      adminPlan((await update({ expectedVersion: 1, customBenefits: initialBenefits })).body)
+        .versions,
+    ).toHaveLength(1);
+
+    const reordered = [...initialBenefits].reverse();
+    const changed = adminPlan(
+      (await update({ expectedVersion: 1, customBenefits: reordered })).body,
+    );
+    expect(changed.versions[0]).toMatchObject({
+      version: 2,
+      priceMinor: fields.priceMinor,
+      periodCredits: fields.periodCredits,
+      benefits: reordered,
+    });
+    expect(changed.versions[1]).toEqual(original);
+    await update({ expectedVersion: 1, customBenefits: null }, 409);
+    expect((await readPlans(agent(), 'public/billing')).versions[0]!.benefits).toEqual(reordered);
+    await mutate(
+      buyer,
+      '/billing/orders',
+      {
+        planVersionId: original.id,
+        idempotencyKey: 'stale_benefits_version',
+        acceptBillingRules: true,
+      },
+      409,
+    );
+    const confirmed = await mutate(
+      admin,
+      `/admin/billing/orders/${ordered.body.id}/confirm`,
+      manual(fields.priceMinor),
+    );
+    expect(confirmed.body).toMatchObject({ status: 'PAID', planVersionId: original.id });
+    const period = await f.database.subscriptionPeriod.findFirstOrThrow({
+      where: { order: { id: ordered.body.id } },
+      include: { planVersion: true },
+    });
+    expect(period.planVersion.entitlements).toEqual({
+      schemaVersion: 1,
+      displayBenefits: initialBenefits,
+    });
+
+    const legacyEdit = adminPlan((await update({ expectedVersion: 2, priceMinor: '20900' })).body);
+    expect(legacyEdit.versions[0]).toMatchObject({ version: 3, benefits: reordered });
+    const restored = adminPlan(
+      (
+        await update({
+          expectedVersion: 3,
+          priceMinor: '20900',
+          customBenefits: null,
+        })
+      ).body,
+    );
+    expect(restored.versions[0]).toMatchObject({
+      version: 4,
+      customBenefits: null,
+      benefits: DEFAULT_PLAN_BENEFITS,
+    });
+    expect((await readPlans(agent(), 'public/billing')).versions[0]!.benefits).toEqual(
+      DEFAULT_PLAN_BENEFITS,
+    );
+    expect(
+      await f.database.auditLog.findMany({
+        where: { targetId: plan.id, action: 'billing.plan-update' },
+      }),
+    ).toContainEqual(
+      expect.objectContaining({
+        detail: expect.objectContaining({ previousBenefits: reordered, customBenefits: null }),
+      }),
+    );
   });
   it('请求守卫之后被撤销的管理员不能提交账务变更，事务内复核会话', async () => {
     const actor = await f.database.user.findUniqueOrThrow({ where: { id: adminId } });

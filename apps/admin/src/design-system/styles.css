@@ -1300,6 +1300,48 @@
   gap: 16px;
 }
 
+.plan-benefits-editor {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.plan-benefits-editor legend {
+  width: auto;
+  margin: 0;
+  padding: 0 4px;
+  font-weight: 600;
+}
+.plan-benefits-description {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+.plan-benefit-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.plan-benefit-row > .ant-input {
+  flex: 1 1 150px;
+}
+.plan-benefits-preview {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+}
+.plan-benefits-preview ul {
+  margin: 6px 0 0;
+  padding-inline-start: 20px;
+}
+.plan-benefits-preview p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
 .plan-card {
   padding: 20px;
   border: 1px solid var(--line);
