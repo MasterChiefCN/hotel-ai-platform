@@ -128,8 +128,16 @@ test('文件夹请求失败仍能浏览素材，恢复后确认拍照才上传',
   await expect(page.getByRole('button', { name: '客房', exact: true })).toBeVisible();
   await expect(grid).toHaveCSS('grid-template-columns', /^(\d+(?:\.\d+)?px ){3}\d+(?:\.\d+)?px$/);
   const title = await page.getByRole('heading', { name: '素材库', exact: true }).boundingBox();
+  const capacityBox = await page
+    .getByRole('button', { name: '展开存储空间明细', exact: true })
+    .boundingBox();
+  const uploadLabelBox = await page.locator('.mat-upload-split .mat-upload-btn').boundingBox();
   const upload = await page.getByRole('button', { name: '拍照上传', exact: true }).boundingBox();
   expect(upload!.x).toBeGreaterThan(title!.x + 650);
+  expect(Math.round(capacityBox!.height)).toBeGreaterThanOrEqual(38);
+  expect(Math.round(capacityBox!.height)).toBeLessThanOrEqual(42);
+  expect(Math.abs(uploadLabelBox!.height - capacityBox!.height)).toBeLessThanOrEqual(2);
+  expect(Math.abs(upload!.height - uploadLabelBox!.height)).toBeLessThanOrEqual(2);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(grid).toHaveCSS('grid-template-columns', /^\d+(?:\.\d+)?px \d+(?:\.\d+)?px$/);
@@ -147,11 +155,24 @@ test('文件夹请求失败仍能浏览素材，恢复后确认拍照才上传',
   await page.getByRole('button', { name: '拍照上传', exact: true }).click();
 
   await expect(page.getByText('后置摄像头', { exact: true })).toBeVisible();
+  await expect(page.getByText('存入：客房', { exact: true })).toBeVisible();
+  const video = page.getByLabel('摄像头预览');
+  await expect(video).toHaveJSProperty('disablePictureInPicture', true);
+  const gridToggle = page.getByRole('button', { name: '构图辅助线', exact: true });
+  await expect(gridToggle).toHaveAttribute('aria-pressed', 'false');
+  await gridToggle.click();
+  await expect(gridToggle).toHaveAttribute('aria-pressed', 'true');
+  const mirrorToggle = page.getByRole('button', { name: '镜像预览', exact: true });
+  await expect(mirrorToggle).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: '切换镜头' }).click();
   await expect(page.getByText('前置摄像头', { exact: true })).toBeVisible();
+  await expect(mirrorToggle).toHaveAttribute('aria-pressed', 'true');
+  await mirrorToggle.click();
+  await expect(mirrorToggle).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: '拍摄照片' }).click();
   const preview = page.getByRole('dialog', { name: '确认照片' });
   await expect(preview.getByRole('img', { name: '拍摄照片预览' })).toBeVisible();
+  await expect(preview.getByText(/320 × 240 · /u)).toBeVisible();
   expect(uploads).toEqual([]);
   await preview.getByRole('button', { name: '重新拍摄' }).click();
   await expect(page.getByText('前置摄像头', { exact: true })).toBeVisible();
@@ -176,4 +197,52 @@ test('文件夹请求失败仍能浏览素材，恢复后确认拍照才上传',
   expect(camera.modes[0]).toBe('environment');
   expect(camera.modes.slice(-2)).toEqual(['user', 'user']);
   expect(camera.states.every((state) => state === 'ended')).toBe(true);
+});
+
+test('摄像头权限被拒绝时提供重试和改用本地上传', async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const fixtures: Record<string, unknown> = {
+      '/api/v1/auth/me': { id: 'denied-user', username: 'denied_user', platformRole: 'USER' },
+      '/api/v1/billing/summary': {
+        available: '0.00',
+        periodUsed: '0.00',
+        held: '0.00',
+        subscription: null,
+        grants: [],
+      },
+      '/api/v1/materials/folders': [room],
+      '/api/v1/materials/summary': {
+        quotaBytes: '1073741824',
+        usedBytes: '0',
+        reservedBytes: '0',
+        availableBytes: '1073741824',
+        uploadBytes: '0',
+        generatedBytes: '0',
+        count: 0,
+        revision: 1,
+        quotaOverride: null,
+      },
+      '/api/v1/materials': { items: [], total: 0, page: 1, pageSize: 20 },
+    };
+    const json = fixtures[url.pathname];
+    await route.fulfill({ status: json ? 200 : 404, json: json ?? {} });
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        throw new DOMException('Permission denied', 'NotAllowedError');
+      },
+    });
+  });
+
+  await page.goto(web + '/dashboard/materials');
+  await page.getByRole('button', { name: '拍照上传', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '拍照上传' });
+  const alert = dialog.getByRole('alert');
+  await expect(alert).toContainText('请在浏览器中允许使用摄像头，然后重试。');
+  await expect(alert.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  await expect(alert.getByRole('button', { name: '改用本地上传', exact: true })).toBeVisible();
+  await alert.getByRole('button', { name: '改用本地上传', exact: true }).click();
+  await expect(dialog).toBeHidden();
 });

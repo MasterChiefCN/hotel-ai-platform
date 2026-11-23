@@ -72,6 +72,7 @@ export default function MaterialsPage() {
   const sequence = useRef(0);
   const uploadLock = useRef(false);
   const dragDepth = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
     // 上传或删除完成后，回调可能仍指向切换前的文件夹。
@@ -234,6 +235,10 @@ export default function MaterialsPage() {
   const isFull = summary ? BigInt(summary.availableBytes) === 0n : false;
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize));
   const totalDisplay = data?.total ?? summary?.countsBySource?.all ?? summary?.count;
+  const uploadFolderLabel =
+    folder && folder !== UNFILED_MATERIALS
+      ? (folders?.find((f) => f.id === folder)?.name ?? '当前文件夹')
+      : '未分类';
 
   function toggleSelect(m: MaterialView) {
     if (m.state === 'DELETING') return;
@@ -300,10 +305,12 @@ export default function MaterialsPage() {
 
         <div className="mat-header-controls">
           {summary && <CapacityCapsule summary={summary} />}
-          <div className="mat-upload-actions">
-            <label className="primary mat-upload-btn">
-              <span aria-hidden="true">＋</span> 上传图片
+          <div className="mat-upload-split" role="group" aria-label="添加图片">
+            <label className="mat-upload-btn mat-upload-primary">
+              <Icon name="upload" size={15} />
+              <span>上传图片</span>
               <input
+                ref={fileInputRef}
                 aria-label="上传素材图片"
                 type="file"
                 multiple
@@ -316,15 +323,18 @@ export default function MaterialsPage() {
               />
             </label>
             <button
-              className="outline mat-camera-btn"
+              className="mat-camera-btn"
               type="button"
+              aria-label="拍照上传"
+              title="使用摄像头拍照上传"
               disabled={busy || isFull}
               onClick={() => {
                 setCameraUploadError('');
                 setCameraOpen(true);
               }}
             >
-              <Icon name="camera" size={17} /> 拍照上传
+              <Icon name="camera" size={15} />
+              <span>拍照</span>
             </button>
           </div>
         </div>
@@ -721,9 +731,14 @@ export default function MaterialsPage() {
           busy={busy}
           error={cameraUploadError}
           progress={uploadProgress}
+          folderName={uploadFolderLabel}
           onClose={() => setCameraOpen(false)}
           onRetake={() => setCameraUploadError('')}
           onConfirm={(file) => void upload([file], true)}
+          onFallbackUpload={() => {
+            setCameraOpen(false);
+            requestAnimationFrame(() => fileInputRef.current?.click());
+          }}
         />
       )}
     </div>
