@@ -4,7 +4,9 @@ import { createPortal } from 'react-dom';
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import type { MaterialUploadProgress } from '../../../../packages/client/src/materials';
 import {
+  MATERIAL_NAME_MAX,
   storageSize,
+  type MaterialFolderView,
   type MaterialPage,
   type MaterialSortField,
   type MaterialSummary,
@@ -14,6 +16,7 @@ import Modal from '../modal';
 import UploadProgress from '../upload-progress';
 import { BrandMark, Icon } from '../ui';
 import MaterialGallery from './materials/gallery';
+import { MaterialFolderOptions } from './materials/folders';
 
 const SOURCES = [
   ['', '全部'],
@@ -34,12 +37,15 @@ export default function MaterialPickerModal({
   library,
   draft,
   source,
+  folders,
+  folder,
   search,
   query,
   sort,
   page,
   fileInput,
   onSourceChange,
+  onFolderChange,
   onSearchChange,
   onSearchSubmit,
   onClearSearch,
@@ -66,12 +72,15 @@ export default function MaterialPickerModal({
   library?: MaterialPage;
   draft: SelectedReference[];
   source: string;
+  folders?: MaterialFolderView[];
+  folder: string;
   search: string;
   query: string;
   sort: MaterialSortField;
   page: number;
   fileInput: ReactNode;
   onSourceChange(source: string): void;
+  onFolderChange(folder: string): void;
   onSearchChange(search: string): void;
   onSearchSubmit(): void;
   onClearSearch(): void;
@@ -94,7 +103,7 @@ export default function MaterialPickerModal({
   const isSingleReplace = replaceSingle && maximum === 1;
   const pageSize = library?.pageSize ?? 20;
   const totalPages = library ? Math.max(1, Math.ceil(library.total / pageSize)) : 1;
-  const hasFilter = Boolean(source || query.trim());
+  const hasFilter = Boolean(source || folder || query.trim());
 
   const counts = summary?.countsBySource;
   const countFor = (key: string) => {
@@ -240,6 +249,7 @@ export default function MaterialPickerModal({
                 type="search"
                 aria-label="搜索参考素材"
                 placeholder="搜索素材名称"
+                maxLength={MATERIAL_NAME_MAX}
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
               />
@@ -254,6 +264,19 @@ export default function MaterialPickerModal({
                 </button>
               )}
             </form>
+
+            {folders && (
+              <select
+                className="mp-sort-select mp-folder-select"
+                aria-label="素材文件夹"
+                value={folder}
+                disabled={uploading}
+                onChange={(e) => onFolderChange(e.target.value)}
+              >
+                <option value="">全部图片</option>
+                <MaterialFolderOptions folders={folders} />
+              </select>
+            )}
 
             <select
               className="mp-sort-select"
@@ -315,7 +338,7 @@ export default function MaterialPickerModal({
               </p>
               <p className="mp-empty-desc">
                 {hasFilter
-                  ? '试试调整搜索关键词，或切换回「全部」来源查看所有素材。'
+                  ? '试试调整搜索关键词、来源或文件夹。'
                   : '上传图片后将保存到素材库中，可在全平台各个工具直接选用。'}
               </p>
               {hasFilter ? (

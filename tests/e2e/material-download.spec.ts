@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import sharp from 'sharp';
 
-const web = 'http://127.0.0.1:3000';
+const web = process.env.MATERIAL_TEST_WEB_ORIGIN ?? 'http://127.0.0.1:3000';
 const images = new Map<string, { bytes: Buffer; type: string }>();
 const scripts = new Map<string, string>();
 const requests: { url: string; cookie?: string; origin?: string; referer?: string }[] = [];
@@ -120,6 +120,9 @@ async function openMaterial(page: Page, format: string) {
       case '/api/v1/materials':
         json = { items: [material], total: 1, page: 1 };
         break;
+      case '/api/v1/materials/folders':
+        json = [];
+        break;
       case '/api/v1/materials/summary':
         json = {
           quotaBytes: '1073741824',
@@ -200,7 +203,7 @@ test('CDN错误、空图片和CORS失败不跳转，显示错误后可以重试�
 
 test('先预览的无CORS头缓存不影响同一原图地址下载', async ({ page, context }) => {
   // Do not install Playwright routes: request interception disables the browser HTTP cache.
-  await page.goto(web + '/login');
+  await page.goto(web + '/');
   const path = '/original.png?download=1&cached=1&signature=keep%2Bunchanged';
   const imageUrl = cdn + path;
   const before = requests.length;
@@ -235,6 +238,6 @@ test('先预览的无CORS头缓存不影响同一原图地址下载', async ({ p
       referer: undefined,
     });
   }
-  await expect(page).toHaveURL(web + '/login');
+  await expect(page).toHaveURL(web + '/');
   expect(context.pages()).toHaveLength(pageCount);
 });

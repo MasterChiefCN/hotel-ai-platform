@@ -41,24 +41,26 @@ export function MaterialSkeleton() {
 export function MaterialEmpty({
   query,
   source,
+  folder,
   busy,
   onClearFilters,
   onUploadFiles,
 }: {
   query: string;
   source: string;
+  folder: string;
   busy: boolean;
   onClearFilters(): void;
   onUploadFiles(files: FileList): void;
 }) {
-  const hasFilter = Boolean(query || source);
+  const hasFilter = Boolean(query || source || folder);
   return (
     <div className="mat-empty">
       <BrandMark size={52} className="mat-empty-mark" />
-      <h2>{query ? '没有匹配的素材' : '素材库还没有图片'}</h2>
+      <h2>{hasFilter ? '没有匹配的素材' : '素材库还没有图片'}</h2>
       <p>
         {hasFilter
-          ? '试试调整搜索关键词，或切换回「全部」来源查看所有素材。'
+          ? '试试调整搜索关键词、来源或文件夹。'
           : '点击下方按钮或直接把图片拖进页面，在视图工厂、智能助手与 OTA 工具中生成的图片也会自动归档于此。'}
       </p>
       <div className="mat-empty-actions">

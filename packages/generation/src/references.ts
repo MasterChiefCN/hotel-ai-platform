@@ -5,8 +5,8 @@ import { Materials, materialReferenceView } from '../../materials/src/service';
 // 旧参考图端点仅作兼容入口；配额、归属、下载和删除全部由素材服务负责。
 export class ReferenceImages {
   constructor(readonly materials: Materials) {}
-  async upload(userId: string, sessionId: string, bytes: Buffer) {
-    const material = await this.materials.upload(userId, sessionId, bytes);
+  async upload(userId: string, sessionId: string, bytes: Buffer, originalName?: string) {
+    const material = await this.materials.upload(userId, sessionId, bytes, { originalName });
     return materialReferenceView(
       await this.materials.db.material.findUniqueOrThrow({
         where: { id: material.id },

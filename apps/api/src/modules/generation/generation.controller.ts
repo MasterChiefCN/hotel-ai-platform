@@ -49,9 +49,12 @@ export class GenerationController {
       limits: { fileSize: REFERENCE_MAX_BYTES, files: 1, fields: 0, parts: 1 },
     }),
   )
-  upload(@Req() req: AuthRequest, @UploadedFile() file?: { buffer: Buffer }) {
+  upload(
+    @Req() req: AuthRequest,
+    @UploadedFile() file?: { buffer: Buffer; originalname?: string },
+  ) {
     if (!file?.buffer) throw new BadRequestException('请选择参考图');
-    return this.service.upload(req, file.buffer);
+    return this.service.upload(req, file.buffer, file.originalname);
   }
   @Get('references') references(@Req() req: AuthRequest) {
     return this.service.engine.references.list(req.identity.user.id);

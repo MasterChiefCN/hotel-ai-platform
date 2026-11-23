@@ -8,6 +8,7 @@ import {
 } from '../../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import {
+  UNFILED_MATERIALS,
   storageSize,
   type MaterialPage,
   type MaterialSortField,
@@ -16,6 +17,7 @@ import {
 } from '../../../../packages/contracts/src/materials';
 import UploadProgress from '../upload-progress';
 import { BrandMark, Icon } from '../ui';
+import { useMaterialFolders } from './materials/folders';
 import MaterialPickerModal from './material-picker-modal';
 
 export default function ReferencePicker({
@@ -43,6 +45,8 @@ export default function ReferencePicker({
   const [draft, setDraft] = useState<SelectedReference[]>([]);
   const [library, setLibrary] = useState<MaterialPage>();
   const [summary, setSummary] = useState<MaterialSummary>();
+  const { folders, folderError } = useMaterialFolders(open);
+  const [folder, setFolder] = useState('');
   const [source, setSource] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -85,6 +89,7 @@ export default function ReferencePicker({
       sort,
       order: 'desc',
       ...(source ? { source } : {}),
+      ...(folder ? { folder } : {}),
     });
     try {
       const [data, usage] = await Promise.all([
@@ -96,13 +101,28 @@ export default function ReferencePicker({
         setSummary(usage);
       }
     } catch (e) {
-      if (alive.current) setError(messageOf(e));
+      if (alive.current && version === serial.current) setError(messageOf(e));
     }
   }
 
   useEffect(() => {
     if (open) void reload();
-  }, [open, page, source, query, sort]);
+  }, [open, page, source, query, sort, folder]);
+
+  useEffect(() => {
+    if (
+      folder &&
+      ((!folders && folderError) ||
+        (folders && folder !== UNFILED_MATERIALS && !folders.some(({ id }) => id === folder)))
+    ) {
+      selectFolder('');
+    }
+  }, [folder, folderError, folders]);
+
+  function selectFolder(id: string) {
+    setFolder(id);
+    setPage(1);
+  }
 
   async function upload(files: FileList) {
     if (disabled || lock.current || !files.length) return;
@@ -125,9 +145,13 @@ export default function ReferencePicker({
           total: queue.length,
           percent: 0,
         });
-        const m = await uploadMaterial(file, (percent) => {
-          if (alive.current) setUploadProgress((current) => current && { ...current, percent });
-        });
+        const m = await uploadMaterial(
+          file,
+          (percent) => {
+            if (alive.current) setUploadProgress((current) => current && { ...current, percent });
+          },
+          { folderId: open && folder && folder !== UNFILED_MATERIALS ? folder : undefined },
+        );
         if (!alive.current) return;
         next.push({ ...asReference(m), previewUrl: m.thumbnailUrl ?? '' });
         if (open) setDraft([...next]);
@@ -466,6 +490,8 @@ export default function ReferencePicker({
           library={library}
           draft={draft}
           source={source}
+          folders={folders}
+          folder={folder}
           search={search}
           query={query}
           sort={sort}
@@ -475,6 +501,7 @@ export default function ReferencePicker({
             setSource(next);
             setPage(1);
           }}
+          onFolderChange={selectFolder}
           onSearchChange={setSearch}
           onSearchSubmit={() => {
             setQuery(search);
@@ -489,7 +516,7 @@ export default function ReferencePicker({
             setSource('');
             setSearch('');
             setQuery('');
-            setPage(1);
+            selectFolder('');
           }}
           onSortChange={(next) => {
             setSort(next);

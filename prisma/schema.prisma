@@ -66,6 +66,7 @@ model User {
   account            CreditAccount?
   assets             Asset[]
   materials          Material[]
+  materialFolders    MaterialFolder[]
   storageAccount     StorageAccount?
   referenceImages    ReferenceImage[]
   orders             Order[]
@@ -1234,13 +1235,14 @@ model AgentOtaLink {
 }
 
 model StorageAccount {
-  userId        String   @id @db.Uuid
-  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
-  usedBytes     BigInt   @default(0)
-  reservedBytes BigInt   @default(0)
-  quotaOverride BigInt?
-  revision      Int      @default(1)
-  checkedAt     DateTime @default(now()) @db.Timestamptz(3)
+  defaultFoldersCreated Boolean  @default(false)
+  userId                String   @id @db.Uuid
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  usedBytes             BigInt   @default(0)
+  reservedBytes         BigInt   @default(0)
+  quotaOverride         BigInt?
+  revision              Int      @default(1)
+  checkedAt             DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([checkedAt])
 }
@@ -1249,8 +1251,10 @@ model Material {
   id                     String            @id @default(uuid()) @db.Uuid
   userId                 String            @db.Uuid
   user                   User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  folderId               String?           @db.Uuid
+  folder                 MaterialFolder?   @relation(fields: [folderId, userId], references: [id, userId], onDelete: Restrict)
   source                 String            @db.VarChar(10)
-  name                   String            @db.VarChar(120)
+  name                   String            @db.VarChar(255)
   state                  String            @default("UPLOADING") @db.VarChar(20)
   width                  Int?
   height                 Int?
@@ -1273,7 +1277,21 @@ model Material {
 
   @@unique([id, userId])
   @@index([userId, createdAt, id])
+  @@index([userId, folderId, createdAt, id])
   @@index([state, leaseUntil])
+}
+
+model MaterialFolder {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @db.Uuid
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name      String     @db.VarChar(60)
+  position  Int        @default(3)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  materials Material[]
+
+  @@unique([id, userId])
+  @@unique([userId, name])
 }
 
 model MaterialFile {

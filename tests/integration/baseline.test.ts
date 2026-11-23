@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及Agent追加迁移创建88张表，保留独立文案领域清理结果', async () => {
+  it('安装基线及追加迁移创建89张表，保留独立文案领域清理结果', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -23,10 +23,12 @@ describe('全新安装基线', () => {
       '202611170007_agent_skill_lifecycle',
       '202611180001_agent_task_feedback',
       '202611190001_ota_listing_copy',
+      '202611220001_material_folders',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(88);
+    expect(tables).toHaveLength(89);
+    expect(tables.some((t) => t.tablename === 'MaterialFolder')).toBe(true);
     expect(tables.some((t) => t.tablename === 'AgentExperience')).toBe(false);
     expect(tables.some((t) => t.tablename === 'UserAgentSkill')).toBe(true);
     expect(await fixture.database.agentSkill.count()).toBe(0);
