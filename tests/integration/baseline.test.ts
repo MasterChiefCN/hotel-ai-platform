@@ -28,6 +28,7 @@ describe('全新安装基线', () => {
       '202611230001_visual_card_disclaimers',
       '202611230002_promotion_center',
       '202611230003_promotion_mall',
+      '202611230004_retain_upgrade_credits',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
