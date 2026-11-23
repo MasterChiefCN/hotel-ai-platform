@@ -311,6 +311,7 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
     await expect(
       sharePage.locator('.promo-metrics section').filter({ hasText: '直接推广' }),
     ).toContainText('1');
+    await personalPost(sharePage, '/auth/logout', {});
   } finally {
     await buyer.close();
     await promoter.close();
