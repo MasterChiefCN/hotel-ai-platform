@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AgentMemoryView } from '../../contracts/src/agent';
+import { canUseAgentMemory, type AgentMemoryView } from '../../contracts/src/agent';
 import { BillingError } from '../../billing/src/calendar';
 import {
   hotelProfileSchema,
@@ -12,9 +12,10 @@ import {
 export const storedProfileSchema = z
   .object({
     schemaVersion: z.literal(2),
-    hotelProfile: hotelProfileSchema,
+    hotelProfile: hotelProfileSchema.nullable(),
     creativePreferences: creativePreferencesSchema,
     confirmed: z.boolean(),
+    onboardingSkipped: z.boolean().optional(),
     legacyFacts: z.string(),
     legacyPreferences: z.array(z.string()),
   })
@@ -22,17 +23,18 @@ export const storedProfileSchema = z
 export class AgentProfileIncompleteError extends BillingError {
   readonly code = 'AGENT_PROFILE_INCOMPLETE';
   constructor(public readonly missingFields: MemoryRequiredField[]) {
-    super(409, '请先完善并保存酒店资料与偏好，再使用智能助手');
+    super(409, '请完成基础设置或点击「跳过」，再使用智能助手');
   }
 }
 export function requireAgentMemory(m: AgentMemoryView) {
-  if (m.readiness !== 'READY') throw new AgentProfileIncompleteError(m.missingFields);
+  if (!canUseAgentMemory(m)) throw new AgentProfileIncompleteError(m.missingFields);
 }
 export function agentMemoryContext(m: AgentMemoryView) {
+  const confirmed = m.readiness === 'READY';
   return {
-    facts: m.facts,
-    preferences: m.preferences,
-    logoMaterialId: m.logoMaterialId,
+    facts: confirmed ? m.facts : '',
+    preferences: confirmed ? m.preferences : [],
+    logoMaterialId: confirmed ? m.logoMaterialId : null,
     revision: m.revision,
     profileRevision: m.profileRevision,
   };

@@ -7,7 +7,7 @@ export interface AdminRoute {
 
 const VALID_SUBS: Partial<Record<AdminModuleKey, readonly string[]>> = {
   channels: ['channels', 'models', 'generation', 'reconciliation'],
-  agent: ['settings', 'search', 'skills', 'runs', 'feedback'],
+  agent: ['settings', 'starters', 'search', 'skills', 'runs', 'feedback'],
   ota: ['information', 'rules', 'templates', 'layouts', 'runs'],
   billing: ['plans', 'orders', 'accounts'],
   payments: ['configuration', 'reconciliation'],

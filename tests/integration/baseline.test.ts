@@ -23,6 +23,7 @@ describe('全新安装基线', () => {
       '202611170007_agent_skill_lifecycle',
       '202611180001_agent_task_feedback',
       '202611190001_ota_listing_copy',
+      '202611220001_agent_starter_cards',
       '202611220001_material_folders',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`

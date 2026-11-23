@@ -86,6 +86,7 @@ export const memorySchema = z
     revision: z.number().int().min(0),
     profileRevision: z.number().int().min(0),
     onboardingDismissed: z.boolean(),
+    onboardingSkipped: z.boolean().optional(),
     schemaVersion: z.literal(2).nullable().optional(),
     hotelProfile: hotelProfileSchema.nullable().optional(),
     creativePreferences: creativePreferencesSchema.optional(),

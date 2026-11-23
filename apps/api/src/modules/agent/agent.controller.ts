@@ -59,12 +59,24 @@ export class AgentController {
   @Get('catalog') catalog() {
     return this.service.platform.catalog();
   }
+  @Get('starters') async starters() {
+    const { cards } = await this.service.platform.starterSettings();
+    return cards;
+  }
   @Get('memory') memory(@Req() req: AuthRequest) {
     return this.service.platform.memory(req.identity.user.id);
   }
   @Patch('memory') async saveMemory(@Req() req: AuthRequest, @Body() body: unknown) {
     await this.service.limit(req);
     return this.service.platform.saveMemory(req.identity.user.id, req.identity.session.id, body);
+  }
+  @Post('memory/skip') async skipMemoryOnboarding(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.skipMemoryOnboarding(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+    );
   }
   @Get('tasks') list(@Req() req: AuthRequest, @Query() q: unknown) {
     const query = parse(
@@ -309,6 +321,17 @@ export class AdminAgentController {
   }
   @Get('settings') settings() {
     return this.service.platform.admin();
+  }
+  @Get('starters') starters() {
+    return this.service.platform.starterSettings();
+  }
+  @Patch('starters') async saveStarters(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.service.limit(req);
+    return this.service.platform.saveStarterSettings(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+    );
   }
   @Get('search/settings') searchSettings() {
     return this.service.platform.search.settings();

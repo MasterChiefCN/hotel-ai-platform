@@ -1,0 +1,36 @@
+.agent-starter-icon-picker.ant-radio-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.agent-starter-icon-picker .ant-radio-button-wrapper {
+  display: grid;
+  place-items: center;
+  height: auto;
+  min-height: 62px;
+  padding: 6px 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+
+.agent-starter-icon-picker .ant-radio-button-wrapper:not(:first-child)::before {
+  display: none;
+}
+
+.agent-starter-icon-picker
+  .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+  border-color: var(--accent);
+  background: #eff5ff;
+  color: var(--accent);
+}
+
+.agent-starter-icon-option {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.25;
+}

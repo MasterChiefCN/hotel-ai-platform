@@ -5,12 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { testApplication, fixturePassword } from '../support/application';
 import { readyMemory } from '../support/agent-memory';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
-import { AgentProfileIncompleteError } from '../../packages/agent/src/memory';
+import { AgentProfileIncompleteError, agentMemoryContext } from '../../packages/agent/src/memory';
 import { encryptSecret } from '../../packages/security/src';
 import type { AgentMemoryView } from '../../packages/contracts/src/agent';
 import type { HotelProfile } from '../../packages/contracts/src/agent-memory';
 
-describe('Agent 基础资料必须完成并保存', () => {
+describe('Agent 基础资料与首次引导', () => {
   let f: Awaited<ReturnType<typeof testApplication>>,
     user: ReturnType<typeof request.agent>,
     uid: string;
@@ -44,8 +44,10 @@ describe('Agent 基础资料必须完成并保存', () => {
   it('旧跳过标记不能解锁，未完成请求不创建任务或模型请求', async () => {
     const m = await memory();
     expect(m.readiness).toBe('NEEDS_SETUP');
-    const n = (await patch({ ...m, onboardingDismissed: true })).body as AgentMemoryView;
+    const n = (await patch({ ...m, onboardingDismissed: true, onboardingSkipped: true }))
+      .body as AgentMemoryView;
     expect(n.readiness).toBe('NEEDS_SETUP');
+    expect(n.onboardingSkipped).toBe(false);
     const csrf = (await user.get('/api/v1/auth/csrf')).body.csrfToken;
     for (const path of [
       '/agent/tasks',
@@ -71,6 +73,62 @@ describe('Agent 基础资料必须完成并保存', () => {
     ).rejects.toBeInstanceOf(AgentProfileIncompleteError);
     expect(await f.database.agentTask.count({ where: { userId: uid } })).toBe(0);
     expect(await f.database.aiRequest.count({ where: { userId: uid } })).toBe(0);
+  });
+  it('主动跳过按账号保存，保留草稿并可补填或清除资料', async () => {
+    const client = request.agent(f.app.getHttpServer());
+    async function write(path: string, data: object, status: number, method = 'post') {
+      const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+      return (method === 'patch' ? client.patch(path) : client.post(path))
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .send(data)
+        .expect(status);
+    }
+    const account = await write(
+      '/api/v1/auth/register',
+      { username: 'onboarding_skip_user', password: fixturePassword },
+      201,
+    );
+    const initial = (await client.get('/api/v1/agent/memory').expect(200)).body as AgentMemoryView;
+    const draft = (
+      await write(
+        '/api/v1/agent/memory',
+        { ...readyMemory(initial, { name: '未确认的酒店' }), saveMode: 'draft' },
+        200,
+        'patch',
+      )
+    ).body as AgentMemoryView;
+    await write('/api/v1/agent/memory/skip', { revision: initial.revision }, 409);
+    const skipped = (await write('/api/v1/agent/memory/skip', { revision: draft.revision }, 201))
+      .body as AgentMemoryView;
+    expect(skipped).toMatchObject({
+      onboardingSkipped: true,
+      readiness: 'DRAFT',
+      hotelProfile: draft.hotelProfile,
+      profileRevision: draft.profileRevision,
+    });
+    expect(agentMemoryContext(skipped)).toMatchObject({
+      facts: '',
+      preferences: [],
+      logoMaterialId: null,
+    });
+    expect(
+      (await write('/api/v1/agent/memory/skip', { revision: draft.revision }, 201)).body,
+    ).toEqual(skipped);
+    expect((await memory()).onboardingSkipped).toBe(false);
+    const saved = (await write('/api/v1/agent/memory', readyMemory(skipped), 200, 'patch')).body;
+    expect(saved).toMatchObject({ readiness: 'READY', onboardingSkipped: true });
+    const cleared = (
+      await write('/api/v1/agent/memory', { ...saved, saveMode: 'clear' }, 200, 'patch')
+    ).body;
+    expect(cleared).toMatchObject({
+      readiness: 'NEEDS_SETUP',
+      onboardingSkipped: true,
+      hotelProfile: null,
+      facts: '',
+    });
+    expect((await client.get('/api/v1/agent/memory').expect(200)).body).toEqual(cleared);
+    expect(await f.database.aiRequest.count({ where: { userId: account.body.user.id } })).toBe(0);
   });
   it('草稿即使完整也不解锁；最终保存才就绪，不要求套餐', async () => {
     let m = await memory();

@@ -1,37 +1,28 @@
 import Link from 'next/link';
 import { displayCredits } from '../../../packages/contracts/src/credits';
 import type { ReactNode } from 'react';
+import { agentStarterIconPaths } from '../../../packages/contracts/src/agent-starter-icons';
 
 const paths = {
+  ...agentStarterIconPaths,
   plus: 'M12 5v14M5 12h14',
   up: 'M12 20V4m-6 6 6-6 6 6',
   down: 'M12 4v16m-6-6 6 6 6-6',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   panel: 'M3 4h18v16H3zM15 4v16',
-  globe: 'M3 12h18M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0c5 5 5 13 0 18-5-5-5-13 0-18Z',
   copy: 'M8 8h13v13H8zM16 8V3H3v13h5',
   stop: 'M6 6h12v12H6z',
-  edit: 'm4 16-1 5 5-1L21 7l-5-5L4 16Zm10-12 5 5',
-  users:
-    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M16 3a4 4 0 0 1 0 8',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   external: 'M6 18 18 6M6 6h12v12',
   chart: 'M5 20V10m7 10V4m7 16v-7',
-  document:
-    'M8 8h8M8 12h8M8 16h5M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
-  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  card: 'M3 8h18M7 16h4M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   settings:
     'M9.85 4.5 10.61 2.1h2.78l.76 2.4 1.63.68 2.24-1.17 1.97 1.97-1.17 2.24.68 1.63 2.4.76v2.78l-2.4.76-.68 1.63 1.17 2.24-1.97 1.97-2.24-1.17-1.63.68-.76 2.4h-2.78l-.76-2.4-1.63-.68-2.24 1.17-1.97-1.97 1.17-2.24-.68-1.63-2.4-.76v-2.78l2.4-.76.68-1.63-1.17-2.24 1.97-1.97 2.24 1.17Z M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',
-  speaker: 'M4 9h4l9-5v16l-9-5H4V9Zm4 6 2 6h3l-2-5M21 8a8 8 0 0 1 0 8',
-  image: 'M3 3h18v18H3zM3 17l6-7 12 11M17 7h.01',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
   folderPlus:
     'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10v7m-3.5-3.5h7',
   trash: 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',
   flipCamera: 'M20 7a9 9 0 0 0-15-1L3 9m0-5v5h5M4 17a9 9 0 0 0 15 1l2-3m0 5v-5h-5',
-  bulb: 'M9 18h6m-5 3h4M8 14a7 7 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z',
   check: 'm5 12 4 4L19 6',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'm6 6 12 12M6 18 18 6',

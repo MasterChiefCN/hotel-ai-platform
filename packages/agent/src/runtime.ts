@@ -18,7 +18,7 @@ import {
   enabledAgentTools,
 } from './config';
 import { declinesImage, requestsImage } from './image-intent';
-import type { AgentConfig, AgentToolName } from '../../contracts/src/agent';
+import { canUseAgentMemory, type AgentConfig, type AgentToolName } from '../../contracts/src/agent';
 import type { AgentConversation } from '../../providers/src/agent-protocol';
 import { lockAccount } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
@@ -574,7 +574,7 @@ export class AgentRunner {
     } else if (name === 'generate_image' || name === 'revise_image') {
       if (!config.imageModelId) fail('图片生成服务暂不可用', 409);
       const catalog = await this.p.visual.catalog(),
-        memory = await this.p.memory(userId);
+        memory = agentMemoryContext(await this.p.memory(userId));
       let body: unknown, creationId: string | undefined;
       let referenceGuidance: string;
       if (name === 'generate_image') {
@@ -1261,7 +1261,7 @@ export class AgentRunner {
         await agent.prompt(q.message);
       }
       if (
-        (await this.p.memory(run.userId)).readiness !== 'READY' &&
+        !canUseAgentMemory(await this.p.memory(run.userId)) &&
         (await this.p.db.agentStep.count({
           where: {
             runId: id,

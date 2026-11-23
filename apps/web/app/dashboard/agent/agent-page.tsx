@@ -11,6 +11,7 @@ import type { SelectedReference } from '../../../../../packages/client/src/refer
 import { generationFailureMessage } from '../../../../../packages/contracts/src/generation';
 import {
   agentStates,
+  canUseAgentMemory,
   type AgentCatalog,
   type AgentMemoryView,
   type AgentRunAttachmentView,
@@ -27,6 +28,7 @@ import RichText from './rich-text';
 import ActionProposal from './action-proposal';
 import { TaskFeedback, TaskOutcomeSummary, TaskProgress } from './capabilities';
 import { SkillSelector } from './skills';
+import { AgentStarterCards } from './starter-cards';
 import {
   capabilityLabels,
   type SkillMode,
@@ -365,14 +367,14 @@ export default function AgentWorkspace() {
     total: deliverableCount,
   } = summarizeTaskDeliverables(task);
   const selectedTarget = task?.artifacts.find((a) => a.id === target);
+  const assistantAvailable = canUseAgentMemory(memory);
+  const hasHotelLogo = memory?.readiness === 'READY' && !!memory.logoMaterialId;
   const imageSlots =
     catalog?.imageReferenceLimit == null
       ? 9
       : Math.max(
           0,
-          catalog.imageReferenceLimit -
-            (memory?.logoMaterialId ? 1 : 0) -
-            (selectedTarget?.visual ? 1 : 0),
+          catalog.imageReferenceLimit - (hasHotelLogo ? 1 : 0) - (selectedTarget?.visual ? 1 : 0),
         );
   // Copy tasks retain the planner's full image capability, independently of the image tool.
   const referenceLimit = Math.min(REFERENCE_MAX_FILES, catalog?.plannerReferenceLimit ?? 0);
@@ -603,8 +605,8 @@ export default function AgentWorkspace() {
     }
   }, [task?.id, run?.status]);
   useEffect(() => {
-    if (memory && memory.readiness !== 'READY' && !readOnlyHistory.current) setEditor(true);
-  }, [memory?.revision, memory?.readiness]);
+    if (memory && !assistantAvailable && !readOnlyHistory.current) setEditor(true);
+  }, [memory?.revision, assistantAvailable]);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
       if (follow.current && scroller.current)
@@ -636,7 +638,7 @@ export default function AgentWorkspace() {
   }, [notice]);
 
   async function submit() {
-    if (memory?.readiness !== 'READY') {
+    if (!assistantAvailable) {
       if (memory) setEditor(true);
       return;
     }
@@ -779,7 +781,7 @@ export default function AgentWorkspace() {
     }
   }
   async function retryRun(r: Run) {
-    if (memory?.readiness !== 'READY') {
+    if (!assistantAvailable) {
       if (memory) setEditor(true);
       return;
     }
@@ -1606,7 +1608,7 @@ export default function AgentWorkspace() {
                           !message.trim() ||
                           !catalog?.ready ||
                           !canUseSkills ||
-                          memory?.readiness !== 'READY' ||
+                          !assistantAvailable ||
                           !!(taskId && !task)
                         }
                         onClick={() => void submit()}
@@ -1618,7 +1620,7 @@ export default function AgentWorkspace() {
                 </div>
               </div>
             </div>
-            {(memory?.logoMaterialId || selectedTarget?.visual) && (
+            {(hasHotelLogo || selectedTarget?.visual) && (
               <p className="agent-reference-limit muted">
                 图片创作最多可用 {imageSlots} 张其他参考图。酒店
                 Logo、调整基准图各占一个参考图位置。
@@ -1631,74 +1633,22 @@ export default function AgentWorkspace() {
                     <Icon name="check" size={13} />
                     酒店资料与创作偏好已启用
                   </>
+                ) : assistantAvailable ? (
+                  '可随时补充酒店资料与创作偏好'
                 ) : (
-                  '请先完善并保存酒店资料与偏好，再使用智能助手'
+                  '请完成基础设置或点击「跳过」'
                 )}
               </span>
               <span>Enter 发送 · Shift + Enter 换行</span>
             </div>
             {!taskId && (
               <>
-                <div className="agent-starters agent-stagger-item agent-stagger-5">
-                  {[
-                    [
-                      '活动策划',
-                      '全案策划',
-                      '把营销想法变成可执行推广方案',
-                      '设计一套酒店周末推广内容',
-                      '帮我设计一套酒店周末推广内容。',
-                      'plan',
-                    ],
-                    [
-                      '内容改写',
-                      '社媒润色',
-                      '适配小红书、社群与短视频',
-                      '把现有文案润色得更自然',
-                      '帮我把下面的文案改得更自然：',
-                      'rewrite',
-                    ],
-                    [
-                      '图片创作',
-                      '实景生图',
-                      '结合酒店实景与 Logo 出图',
-                      '制作结合客房照片的宣传图',
-                      '帮我结合客房照片制作一张宣传图片。',
-                      'visual',
-                    ],
-                  ].map(([name, tag, description, previewText, prompt, kind]) => (
-                    <button
-                      type="button"
-                      className="agent-starter"
-                      data-kind={kind}
-                      key={name}
-                      onClick={() => {
-                        setMessage(prompt!);
-                        triggerComposerPulse();
-                        input.current?.focus();
-                      }}
-                    >
-                      <div className="agent-starter-top">
-                        <span className="agent-starter-icon" aria-hidden="true">
-                          <Icon
-                            name={
-                              kind === 'visual' ? 'image' : kind === 'rewrite' ? 'edit' : 'bulb'
-                            }
-                            size={17}
-                          />
-                        </span>
-                        <span className="agent-starter-tag" aria-hidden="true">
-                          {tag}
-                        </span>
-                      </div>
-                      <strong>{name}</strong>
-                      <small>{description}</small>
-                      <span className="agent-starter-footer" aria-hidden="true">
-                        <span>{previewText}</span>
-                        <Icon name="arrow" size={14} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                <AgentStarterCards
+                  onSelect={(prompt) => {
+                    setMessage(prompt);
+                    input.current?.focus();
+                  }}
+                />
                 <div className="agent-home-dock agent-stagger-item agent-stagger-5">
                   <section className="agent-dock-card agent-recent-card" aria-label="近期对话">
                     <div className="agent-dock-head">
@@ -1837,15 +1787,22 @@ export default function AgentWorkspace() {
             setEditor(true);
           }}
           running={!!running}
-          onSaved={(v) => {
+          onSaved={(v, intent) => {
             readOnlyHistory.current = false;
             setMemory(v);
-            if (v.readiness !== 'READY') setEditorVersion((n) => n + 1);
-            setEditor(v.readiness !== 'READY');
+            const available = canUseAgentMemory(v);
+            if (!available) setEditorVersion((n) => n + 1);
+            setEditor(!available);
             setNotice(
               v.readiness === 'READY'
                 ? '酒店资料与创作偏好已保存并启用'
-                : '资料已保存，请完成基础设置后使用助手',
+                : intent === 'skip'
+                  ? '已跳过基础设置，可以直接发送消息'
+                  : intent === 'clear'
+                    ? '酒店资料已清空'
+                    : available
+                      ? '酒店资料已保存为草稿'
+                      : '资料已保存，请完成基础设置或点击「跳过」',
             );
           }}
         />
