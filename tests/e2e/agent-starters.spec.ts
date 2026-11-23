@@ -83,13 +83,19 @@ test('后台可维护快捷卡片，用户端随机三张，换一批后点击�
     const shown = cards.locator('strong');
     const switchBatch = region.getByRole('button', { name: '换一批' });
     await expect(cards).toHaveCount(3);
-    const lastCardBounds = (await cards.last().boundingBox())!;
-    const switchBounds = (await switchBatch.boundingBox())!;
-    expect(switchBounds.y).toBeGreaterThanOrEqual(lastCardBounds.y + lastCardBounds.height);
-    expect(switchBounds.x + switchBounds.width).toBeCloseTo(
-      lastCardBounds.x + lastCardBounds.width,
-      0,
-    );
+    // Measure both elements in the same frame while the section animates into view.
+    const bounds = await region.evaluate((section) => {
+      const lastCard = section.querySelector('.agent-starter:last-child')!.getBoundingClientRect();
+      const switchButton = section.querySelector('footer button')!.getBoundingClientRect();
+      return {
+        cardBottom: lastCard.bottom,
+        cardRight: lastCard.right,
+        switchTop: switchButton.top,
+        switchRight: switchButton.right,
+      };
+    });
+    expect(bounds.switchTop).toBeGreaterThanOrEqual(bounds.cardBottom);
+    expect(bounds.switchRight).toBeCloseTo(bounds.cardRight, 0);
     const first = await shown.allTextContents();
     expect(new Set(first).size).toBe(3);
     await switchBatch.click();
