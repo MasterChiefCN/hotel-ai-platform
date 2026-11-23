@@ -7,16 +7,20 @@ TAG=${IMAGE_TAG:?Set the locally built image tag}
 PREFIX=${IMAGE_PREFIX:?Set the image prefix}
 INSTALL="$TEST_ROOT/install"
 CONFLICT="$TEST_ROOT/conflict"
-RESTORE_VOLUME="hotel-ai-storage-restore-${GITHUB_RUN_ID:-$$}"
+TEST_PROJECT="hotel-ai-ci-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}"
+INSTALL_PROJECT="$TEST_PROJECT-installer"
+CONFLICT_PROJECT="$TEST_PROJECT-port-check"
+CONFLICT_CONTAINER="$TEST_PROJECT-port-conflict"
+RESTORE_VOLUME="$TEST_PROJECT-restore"
 mkdir -p "$INSTALL" "$CONFLICT"
 cp "$SOURCE_ROOT/deploy.sh" "$INSTALL/deploy.sh"
 cp "$SOURCE_ROOT/deploy.sh" "$CONFLICT/deploy.sh"
 deploy() { bash "$INSTALL/deploy.sh" "$@" --dir "$INSTALL" --non-interactive --skip-pull; }
-dc() { docker compose --env-file "$INSTALL/.env" -p hotel-ai-installer -f "$INSTALL/compose.yaml" "$@"; }
+dc() { docker compose --env-file "$INSTALL/.env" -p "$INSTALL_PROJECT" -f "$INSTALL/compose.yaml" "$@"; }
 cleanup() {
   docker volume rm "$RESTORE_VOLUME" >/dev/null 2>&1 || true
-  docker rm -f hotel-ai-port-conflict >/dev/null 2>&1 || true
-  if [[ -f $CONFLICT/compose.yaml ]]; then docker compose --env-file "$CONFLICT/.env" -p hotel-ai-port-check -f "$CONFLICT/compose.yaml" down --remove-orphans; fi
+  docker rm -f "$CONFLICT_CONTAINER" >/dev/null 2>&1 || true
+  if [[ -f $CONFLICT/compose.yaml ]]; then docker compose --env-file "$CONFLICT/.env" -p "$CONFLICT_PROJECT" -f "$CONFLICT/compose.yaml" down --volumes --remove-orphans; fi
 }
 on_error() {
   local code=$?
@@ -28,7 +32,7 @@ trap 'on_error "$LINENO"' ERR
 
 # Only deploy.sh is present. Secrets, template and all state must be generated.
 [[ $(find "$INSTALL" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]]
-deploy --tag "$TAG" --project-name hotel-ai-installer 2>&1 | tee "$TEST_ROOT/initial.log"
+deploy --tag "$TAG" --project-name "$INSTALL_PROJECT" 2>&1 | tee "$TEST_ROOT/initial.log"
 [[ -f $INSTALL/deployed-version && $(stat -c '%a' "$INSTALL/.env") == 600 ]]
 if grep -Eq '^(STORAGE_DRIVER|COS_[A-Z_]+)=' "$INSTALL/.env"; then echo 'Installer must not configure COS' >&2; exit 1; fi
 ORIGINAL_CONFIG=$(sha256sum "$INSTALL/.env")
@@ -127,9 +131,9 @@ if deploy configure --web-origin 'https://hotel.example/path' > "$TEST_ROOT/inva
 deploy configure --web-origin http://localhost:3000 --admin-origin http://localhost:3001
 
 # Verify a foreign listener is rejected rather than replaced.
-docker run -d --name hotel-ai-port-conflict -p 127.0.0.1:3100:3000 "$PREFIX-web:$TAG"
+docker run -d --name "$CONFLICT_CONTAINER" -p 127.0.0.1:3100:3000 "$PREFIX-web:$TAG"
 
-if WEB_PORT=3100 ADMIN_PORT=3101 API_PUBLISH_PORT=4100 bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --project-name hotel-ai-port-check --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/port-conflict.log" 2>&1; then echo 'Expected occupied port rejection' >&2; exit 1; fi
+if WEB_PORT=3100 ADMIN_PORT=3101 API_PUBLISH_PORT=4100 bash "$CONFLICT/deploy.sh" --dir "$CONFLICT" --project-name "$CONFLICT_PROJECT" --tag "$TAG" --non-interactive --skip-pull > "$TEST_ROOT/port-conflict.log" 2>&1; then echo 'Expected occupied port rejection' >&2; exit 1; fi
 [[ ! -f $CONFLICT/deployed-version ]]
 curl -fsS --output /dev/null http://127.0.0.1:4000/api/v1/health/ready
 echo 'Installer lifecycle, backup/restore, failed migration/recovery, credential and port guards passed.'
