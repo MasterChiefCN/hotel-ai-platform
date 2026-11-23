@@ -8,9 +8,17 @@ import type {
   PromotionSummary,
 } from '../../../../../packages/contracts/src/promotion';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
+import { PromotionMall, PromotionRedemptionHistory } from './mall';
 import './styles.css';
 
-const labels = { GRANT: '奖励到账', REFUND: '退款冲正', ADJUST: '后台扣减' };
+const labels = {
+  GRANT: '奖励到账',
+  REFUND: '退款冲正',
+  ADJUST: '后台扣减',
+  REDEEM: '商城兑换',
+  REDEEM_BACK: '兑换退回',
+};
+const views = ['推广概览', '积分商城', '我的兑换'] as const;
 const timestamp = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -27,6 +35,8 @@ export default function PromotionCenter() {
   const [rendering, setRendering] = useState(false);
   const [posterError, setPosterError] = useState('');
   const [notice, setNotice] = useState('');
+  const [view, setView] = useState<(typeof views)[number]>('推广概览');
+  const [submitted, setSubmitted] = useState(false);
   const link = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -84,9 +94,45 @@ export default function PromotionCenter() {
         <h1>推广中心</h1>
         <p>分享专属海报。通过你的链接注册的新用户购买套餐后，你可以获得推广积分。</p>
       </header>
+      <nav className="promo-nav" aria-label="推广中心导航">
+        {views.map((label) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={view === label}
+            onClick={() => {
+              setView(label);
+              setSubmitted(false);
+              load(page);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
       {loadError && <ErrorNotice message={loadError} retry={() => load(page)} />}
       {!summary && loading && <Skeleton />}
-      {summary && (
+      {view === '积分商城' && summary && (
+        <PromotionMall
+          balance={summary.balance}
+          onRedeemed={() => {
+            setView('我的兑换');
+            setSubmitted(true);
+            load(1);
+          }}
+        />
+      )}
+      {view === '我的兑换' && (
+        <>
+          {submitted && (
+            <p className="promo-submitted" role="status">
+              兑换已提交，等待管理员审核。
+            </p>
+          )}
+          <PromotionRedemptionHistory />
+        </>
+      )}
+      {view === '推广概览' && summary && (
         <>
           <div className="promo-metrics">
             <section>
@@ -171,7 +217,7 @@ export default function PromotionCenter() {
             >
               <div className="promo-card-head">
                 <h2 id="promo-records-title">积分明细</h2>
-                <p>推广积分可累积，推广商城上线后可用于兑换。</p>
+                <p>推广积分可在积分商城兑换现金奖励。</p>
               </div>
               {summary.entries.length === 0 ? (
                 <p className="promo-empty">暂无推广积分记录</p>

@@ -158,6 +158,101 @@
   color: #993d36;
 }
 
+.promo-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  border-bottom: 1px solid #e6e5e0;
+}
+.promo-center .promo-nav button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 10px 2px;
+  color: #696963;
+}
+.promo-center .promo-nav button[aria-pressed='true'] {
+  border-bottom-color: #202823;
+  color: #202823;
+  font-weight: 600;
+}
+.promo-products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr));
+  gap: 14px;
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+.promo-products li {
+  overflow: hidden;
+  border: 1px solid #e6e5e0;
+  border-radius: 8px;
+}
+.promo-product-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #f7f7f3;
+}
+.promo-product-body,
+.promo-redeem-form {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+.promo-product-body h3,
+.promo-redeem-form h3 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.promo-product-body strong {
+  font-size: 22px;
+}
+.promo-product-body span,
+.promo-redeem-form p {
+  margin: 0;
+  color: #696963;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.promo-product-body button {
+  justify-self: start;
+}
+.promo-redeem-form {
+  margin-top: 16px;
+  max-width: 480px;
+  border-radius: 8px;
+  border: 1px solid #e6e5e0;
+  background: #f7f7f3;
+}
+.promo-redeem-form input {
+  min-width: 0;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #d6d6cf;
+  border-radius: 7px;
+}
+.promo-card-head:has(> button) {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.promo-submitted {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid #c5dfd0;
+  border-radius: 7px;
+  background: #f1f8f3;
+  color: #25624a;
+}
+
 @media (max-width: 880px) {
   .promo-workspace {
     grid-template-columns: 1fr;

@@ -893,26 +893,88 @@ model PromotionRefund {
 }
 
 model PromotionAccount {
-  userId  String            @id @db.Uuid
-  balance BigInt            @default(0)
-  user    User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  ledger  PromotionLedger[]
+  userId      String                @id @db.Uuid
+  balance     BigInt                @default(0)
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ledger      PromotionLedger[]
+  redemptions PromotionRedemption[]
 }
 
 model PromotionLedger {
-  id           String           @id @default(uuid()) @db.Uuid
-  userId       String           @db.Uuid
-  orderId      String?          @db.Uuid
+  id           String               @id @default(uuid()) @db.Uuid
+  userId       String               @db.Uuid
+  orderId      String?              @db.Uuid
   level        Int?
-  kind         String           @db.VarChar(12)
-  operationKey String           @unique @db.VarChar(200)
+  redemptionId String?              @db.Uuid
+  kind         String               @db.VarChar(12)
+  operationKey String               @unique @db.VarChar(200)
   delta        BigInt
-  reason       String           @db.VarChar(500)
-  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
-  account      PromotionAccount @relation(fields: [userId], references: [userId], onDelete: Restrict)
-  reward       PromotionReward? @relation(fields: [orderId, level, userId], references: [orderId, level, userId], onDelete: Restrict)
+  reason       String               @db.VarChar(500)
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  account      PromotionAccount     @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  reward       PromotionReward?     @relation(fields: [orderId, level, userId], references: [orderId, level, userId], onDelete: Restrict)
+  redemption   PromotionRedemption? @relation(fields: [redemptionId, userId], references: [id, userId], onDelete: Restrict)
 
+  @@unique([redemptionId, kind])
   @@index([userId, createdAt, id])
+}
+
+model PromotionProduct {
+  id          String                @id @db.Uuid
+  name        String                @db.VarChar(100)
+  pointCost   BigInt
+  cashMinor   Int
+  image       Bytes
+  active      Boolean               @default(false)
+  revision    Int                   @default(1)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+  redemptions PromotionRedemption[]
+
+  @@index([active, createdAt, id])
+}
+
+enum PromotionRedemptionStatus {
+  PENDING
+  APPROVED
+  PROCESSING
+  PAID
+  REJECTED
+  CLOSED
+}
+
+model PromotionRedemption {
+  id               String                    @id @default(uuid()) @db.Uuid
+  userId           String                    @db.Uuid
+  productId        String                    @db.Uuid
+  productRevision  Int
+  productName      String                    @db.VarChar(100)
+  pointCost        BigInt
+  cashMinor        Int
+  requestId        String                    @db.VarChar(32)
+  encryptedAccount String
+  maskedAccount    String                    @db.VarChar(32)
+  status           PromotionRedemptionStatus @default(PENDING)
+  revision         Int                       @default(1)
+  reviewedBy       String?                   @db.Uuid
+  reviewedAt       DateTime?                 @db.Timestamptz(3)
+  claimedBy        String?                   @db.Uuid
+  claimedAt        DateTime?                 @db.Timestamptz(3)
+  paidBy           String?                   @db.Uuid
+  paidAt           DateTime?                 @db.Timestamptz(3)
+  transactionNo    String?                   @unique @db.VarChar(64)
+  reason           String?                   @db.VarChar(500)
+  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                  @updatedAt @db.Timestamptz(3)
+  account          PromotionAccount          @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  product          PromotionProduct          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  ledger           PromotionLedger[]
+
+  @@unique([id, userId])
+  @@unique([userId, requestId])
+  @@index([userId, createdAt, id])
+  @@index([status, createdAt, id])
+  @@index([createdAt, id])
 }
 
 model WechatSettings {

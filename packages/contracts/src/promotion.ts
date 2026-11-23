@@ -10,7 +10,7 @@ export interface PromotionRules {
 export interface PromotionEntry {
   id: string;
   delta: string;
-  kind: 'GRANT' | 'REFUND' | 'ADJUST';
+  kind: 'GRANT' | 'REFUND' | 'ADJUST' | 'REDEEM' | 'REDEEM_BACK';
   level: number | null;
   orderRef: string | null;
   reason: string;
@@ -45,4 +45,57 @@ export interface AdminPromotionOrder {
   reviewReason: string | null;
   paused: boolean;
   rewards: { userId: string; username: string; level: number; rateBps: number; credited: string }[];
+}
+
+export interface PromotionProduct {
+  id: string;
+  name: string;
+  pointCost: string;
+  cashAmount: string;
+  active: boolean;
+  revision: number;
+}
+
+export const redemptionStatusLabels = {
+  PENDING: '待审核',
+  APPROVED: '待打款',
+  PROCESSING: '打款处理中',
+  PAID: '已打款',
+  REJECTED: '已拒绝',
+  CLOSED: '已关闭',
+} as const;
+
+export type RedemptionStatus = keyof typeof redemptionStatusLabels;
+
+export interface PromotionRedemption {
+  id: string;
+  productName: string;
+  pointCost: string;
+  cashAmount: string;
+  maskedAccount: string;
+  status: RedemptionStatus;
+  reason: string | null;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+export interface AdminPromotionRedemption extends PromotionRedemption {
+  username: string;
+  balance: string;
+  revision: number;
+  claimedAt: string | null;
+  canProcess: boolean;
+  canReveal: boolean;
+  transactionNo: string | null;
+}
+
+export type RedemptionAction = { revision: number } & (
+  | { action: 'approve' | 'claim' }
+  | { action: 'reject' | 'release' | 'close'; reason: string }
+  | { action: 'confirm'; transactionNo: string; paidAmount: string }
+);
+
+export interface PromotionList<T> {
+  items: T[];
+  total: number;
 }

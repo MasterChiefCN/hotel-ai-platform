@@ -82,17 +82,25 @@ export async function flagPromotionRefund(tx: Tx, orderId: string) {
 
 type Entry = {
   userId: string;
-  orderId?: string;
-  level?: number;
-  kind: 'GRANT' | 'REFUND' | 'ADJUST';
   operationKey: string;
   delta: bigint;
   reason: string;
-};
+} & (
+  | { kind: 'GRANT' | 'REFUND'; orderId: string; level: number }
+  | { kind: 'ADJUST' }
+  | { kind: 'REDEEM' | 'REDEEM_BACK'; redemptionId: string }
+);
+
+export async function lockPromotionAccount(tx: Tx, userId: string) {
+  await tx.promotionAccount.createMany({ data: { userId }, skipDuplicates: true });
+  const [account] = await tx.$queryRaw<{ balance: bigint }[]>`
+    SELECT balance FROM "PromotionAccount" WHERE "userId" = ${userId}::uuid FOR NO KEY UPDATE`;
+  return account!;
+}
 
 export async function postPromotionEntry(tx: Tx, entry: Entry) {
   if (!entry.delta) return false;
-  await tx.promotionAccount.createMany({ data: { userId: entry.userId }, skipDuplicates: true });
+  await lockPromotionAccount(tx, entry.userId);
   const inserted = await tx.promotionLedger.createMany({ data: entry, skipDuplicates: true });
   if (!inserted.count) return false;
   await tx.promotionAccount.update({

@@ -23,6 +23,7 @@ import type {
 import { PageShell } from '../../design-system/components/PageShell';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
+import { MallProducts, MallRedemptions } from './MallManagement';
 
 const states = { WECHAT_REFUND: '微信退款待核对', PAYMENT_AMOUNT: '实付金额待核对' };
 const asYuan = (minor: string | null) =>
@@ -217,7 +218,7 @@ export default function PromotionPage() {
   );
 
   return (
-    <PageShell title="推广管理" description="设置推广奖励比例，核对推广订单和积分流水。">
+    <PageShell title="推广管理" description="管理推广奖励、积分商城和兑换打款。">
       {error && (
         <Alert type="error" showIcon message={error} closable onClose={() => setError('')} />
       )}
@@ -413,6 +414,8 @@ export default function PromotionPage() {
               </Card>
             ),
           },
+          { key: 'products', label: '商城商品', children: <MallProducts /> },
+          { key: 'redemptions', label: '兑换审核', children: <MallRedemptions /> },
         ]}
       />
       {selected && (

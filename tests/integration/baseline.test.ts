@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建97张表，初始化关闭的推广规则并保留文案领域清理结果', async () => {
+  it('安装基线及追加迁移创建99张表，初始化关闭的推广规则并保留文案领域清理结果', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -27,10 +27,11 @@ describe('全新安装基线', () => {
       '202611220001_material_folders',
       '202611230001_visual_card_disclaimers',
       '202611230002_promotion_center',
+      '202611230003_promotion_mall',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(97);
+    expect(tables).toHaveLength(99);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -41,6 +42,8 @@ describe('全新安装基线', () => {
         'PromotionRefund',
         'PromotionAccount',
         'PromotionLedger',
+        'PromotionProduct',
+        'PromotionRedemption',
       ]),
     );
     expect(

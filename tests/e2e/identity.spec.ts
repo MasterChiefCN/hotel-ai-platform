@@ -318,6 +318,154 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
   }
 });
 
+test('积分商城上架、手机兑换、审核及支付宝手工打款确认', async ({ page, browser }) => {
+  expect(adminState).toBeDefined();
+  await page.context().addCookies(adminState!.cookies);
+  await page.goto(admin);
+  await page.getByRole('menuitem', { name: '推广管理', exact: true }).click();
+  await page.getByRole('tab', { name: '商城商品' }).click();
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const editor = page.getByRole('dialog', { name: '新增商城商品' });
+  await editor.getByLabel('商品名').fill('浏览器现金奖励');
+  await editor.getByLabel('所需积分').fill('7.50');
+  await editor.getByLabel('现金金额（元）').fill('1.25');
+  await editor.getByLabel('商品图', { exact: true }).setInputFiles({
+    name: 'cash-reward.png',
+    mimeType: 'image/png',
+    buffer: await sharp({
+      create: { width: 200, height: 160, channels: 3, background: '#6a8273' },
+    })
+      .png()
+      .toBuffer(),
+  });
+  await editor.getByRole('switch', { name: '上架' }).check();
+  await editor.getByRole('button', { name: '保存商品' }).click();
+  await expect(page.getByRole('row', { name: /浏览器现金奖励/ })).toContainText('已上架');
+
+  async function adminWrite(path: string, data: object, method = 'POST') {
+    const csrf = (await (await readApi(page.request, admin + '/api/v1/auth/csrf')).json())
+      .csrfToken;
+    const response = await page.request.fetch(admin + '/api/v1' + path, {
+      method,
+      data,
+      headers: { Origin: admin, 'x-csrf-token': csrf },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+
+  const { revision, enabled, directBps, indirectBps, manualEnabled, holdHours } = await (
+    await readApi(page.request, admin + '/api/v1/admin/promotion')
+  ).json();
+  const previousRules = { revision, enabled, directBps, indirectBps, manualEnabled, holdHours };
+  const activeRules = await adminWrite(
+    '/admin/promotion',
+    {
+      ...previousRules,
+      enabled: true,
+      directBps: 1000,
+      indirectBps: 0,
+      holdHours: 0,
+      manualEnabled: true,
+    },
+    'PATCH',
+  );
+  const billing = {
+    name: '商城积分测试套餐',
+    priceMinor: '10000',
+    periodCredits: '100.00',
+    enabled: true,
+  };
+  const plans = await adminWrite('/admin/billing/plans', { ...billing, code: 'mall_browser_plan' });
+  const plan = plans.find((item: { code: string }) => item.code === 'mall_browser_plan');
+  const customer = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const referred = await browser.newContext();
+  try {
+    const userPage = await customer.newPage();
+    await register(userPage, 'mall_browser_user');
+    const poster = await (await personalPost(userPage, '/promotion/poster', {})).json();
+    const buyerPage = await referred.newPage();
+    await buyerPage.goto(poster.url);
+    await register(buyerPage, 'mall_browser_buyer');
+    const order = await (
+      await personalPost(buyerPage, '/billing/orders', {
+        planVersionId: plan.versions[0].id,
+        idempotencyKey: 'mall_browser_order',
+        acceptBillingRules: true,
+      })
+    ).json();
+    await adminWrite('/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '10000',
+      reason: '隔离测试确认收款',
+    });
+    await expect
+      .poll(
+        async () =>
+          (await (await readApi(userPage.request, web + '/api/v1/promotion')).json()).balance,
+      )
+      .toBe('10.00');
+
+    await userPage.goto(web + '/dashboard/promotion');
+    await userPage.getByRole('button', { name: '积分商城', exact: true }).click();
+    const item = userPage.getByRole('listitem').filter({ hasText: '浏览器现金奖励' });
+    await expect(item.getByText('¥1.25')).toBeVisible();
+    await expect
+      .poll(async () => item.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await item.getByRole('button', { name: '兑换', exact: true }).click();
+    const account = 'browser-reward@example.test';
+    await userPage.getByLabel('支付宝收款账号').fill(account);
+    await userPage.getByRole('button', { name: '提交兑换' }).click();
+    await expect(userPage.getByText('兑换已提交，等待管理员审核。')).toBeVisible();
+    await expect(userPage.getByText('待审核', { exact: true })).toBeVisible();
+    await expect(userPage.getByText(account, { exact: true })).toHaveCount(0);
+
+    await page.getByRole('tab', { name: '兑换审核' }).click();
+    await page
+      .getByRole('row', { name: /mall_browser_user/ })
+      .getByRole('button', { name: '详情' })
+      .click();
+    const drawer = page.getByRole('dialog', { name: '兑换详情' });
+    await expect(drawer.getByText(account, { exact: true })).toHaveCount(0);
+    await drawer.getByRole('button', { name: '审核通过', exact: true }).click();
+    await drawer.getByRole('button', { name: '领取打款', exact: true }).click();
+    await drawer.getByRole('button', { name: '查看完整账号' }).click();
+    await expect(drawer.getByText(account, { exact: true })).toBeVisible();
+    await drawer.getByLabel('支付宝交易流水号').fill('2026112311223344');
+    await drawer.getByLabel('实付金额（元）').fill('1.25');
+    await drawer.getByRole('button', { name: '确认已打款' }).click();
+    await expect(drawer.getByText('已打款', { exact: true })).toBeVisible();
+    await expect(drawer.getByText(account, { exact: true })).toHaveCount(0);
+
+    await userPage.getByRole('button', { name: '刷新进度' }).click();
+    await expect(userPage.getByText('已打款', { exact: true })).toBeVisible();
+    await expect(userPage.getByText('支付宝 ••••est')).toBeVisible();
+    expect(
+      await userPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await userPage.getByRole('button', { name: '推广概览' }).click();
+    await expect(userPage.getByText('2.50', { exact: true })).toBeVisible();
+    await expect(userPage.getByText('商城兑换', { exact: true })).toBeVisible();
+  } finally {
+    await customer.close();
+    await referred.close();
+    await adminWrite(
+      '/admin/promotion',
+      { ...previousRules, revision: activeRules.revision },
+      'PATCH',
+    );
+    await adminWrite(
+      '/admin/billing/plans/' + plan.id,
+      {
+        ...billing,
+        enabled: false,
+        expectedVersion: plan.versions[0].version,
+      },
+      'PATCH',
+    );
+  }
+});
+
 test('系统公告从后台发布到控制台，首页按钮和概览卡片随状态更新', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });

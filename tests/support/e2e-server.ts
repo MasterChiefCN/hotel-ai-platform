@@ -10,6 +10,7 @@ import { testSearch } from './search';
 import { Ota } from '../../packages/ota/src/service';
 import { VisualFactoryService } from '../../apps/api/src/modules/visual-factory/visual-factory.service';
 import { OtaRenderer } from '../../packages/ota/src/renderer';
+import { settleDuePromotions } from '../../packages/promotion/src/ledger';
 
 // 仅由 Playwright 启动，使用独立数据库 schema 和本机 SMTP 收件箱。
 async function main() {
@@ -60,6 +61,7 @@ async function main() {
         }),
       )
       .then(() => payments.reconciler.tick())
+      .then(() => settleDuePromotions(fixture.database))
       .then(() =>
         otaRenderer.tick(async (id) => {
           const task = otaRenderer.process(id);

@@ -71,11 +71,18 @@ import {
   PromotionController,
 } from './modules/promotion/promotion.controller';
 import { PromotionService } from './modules/promotion/promotion.service';
+import {
+  AdminPromotionMallController,
+  PromotionMallController,
+} from './modules/promotion/promotion-mall.controller';
+import { PromotionMallService } from './modules/promotion/promotion-mall.service';
 
 @Module({
   controllers: [
     PromotionController,
     AdminPromotionController,
+    PromotionMallController,
+    AdminPromotionMallController,
     DashboardController,
     OtaController,
     AdminOtaController,
@@ -106,6 +113,7 @@ import { PromotionService } from './modules/promotion/promotion.service';
   ],
   providers: [
     PromotionService,
+    PromotionMallService,
     DashboardService,
     OtaService,
     DeepSeekSearchTransport,
