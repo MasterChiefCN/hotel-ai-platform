@@ -2468,7 +2468,7 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       )
       .toBe(0);
     await subscriber.getByRole('button', { name: '刷新素材', exact: true }).click();
-    await expect(subscriber.getByRole('heading', { name: '素材库还没有图片' })).toBeVisible();
+    await expect(subscriber.getByRole('heading', { name: '没有匹配的素材' })).toBeVisible();
     await page.getByRole('menuitem', { name: '素材库管理', exact: true }).click();
     await page
       .getByRole('searchbox', { name: '搜索用户素材容量', exact: true })

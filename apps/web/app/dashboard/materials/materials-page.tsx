@@ -68,11 +68,14 @@ export default function MaterialsPage() {
   const [renameValue, setRenameValue] = useState('');
   const [sheetItem, setSheetItem] = useState<MaterialView>();
   const [pendingDelete, setPendingDelete] = useState<MaterialView[]>();
+  const activeFolder = useRef(folder);
   const sequence = useRef(0);
   const uploadLock = useRef(false);
   const dragDepth = useRef(0);
 
   const reload = useCallback(async () => {
+    // 上传或删除完成后，回调可能仍指向切换前的文件夹。
+    if (folder !== activeFolder.current) return;
     const version = ++sequence.current;
     const params = new URLSearchParams({
       page: String(page),
@@ -242,6 +245,17 @@ export default function MaterialsPage() {
   }
 
   function selectFolder(id: string) {
+    if (id !== activeFolder.current) {
+      activeFolder.current = id;
+      sequence.current++;
+      setData(undefined);
+      setLoadError('');
+      setPreviewId(undefined);
+      setRenaming(undefined);
+      setSheetItem(undefined);
+      setPendingDelete(undefined);
+      setFolderDialog((dialog) => (dialog?.mode === 'move' ? undefined : dialog));
+    }
     setFolder(id);
     setPage(1);
     setSelected([]);
