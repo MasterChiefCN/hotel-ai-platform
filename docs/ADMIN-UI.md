@@ -11,7 +11,7 @@
 `apps/admin/src/` 采用按职责分层与按业务域拆分的模块化结构：
 
 - `app/`：`App.tsx` 懒加载各业务页与会话路由，`AppShell.tsx`、`navigation.ts`、`router.ts`、`CommandPalette.tsx`、`LoginScreen.tsx`。
-- `design-system/`：`tokens.css` 样式变量、`theme.ts` Ant Design Token、`styles.css` 布局与响应式样式、`icons.tsx` 原生线性 SVG 图标，以及可复用组件 `components/`（`Brand`、`PageShell`、`FilterBar`、`WorkDrawer`、`SetupStepper`、`StickySaveBar`、`CopyableId`、`MediaDropzone`、`VersionDiffView`、`StatusBadge`）。
+- `design-system/`：`tokens.css` 样式变量、`theme.ts` Ant Design Token、`styles.css` 布局与响应式样式、`icons.tsx` 原生线性 SVG 图标，以及可复用组件 `components/`（`Brand`、`PageShell`、`FilterBar`、`WorkDrawer`、`SetupStepper`、`StickySaveBar`、`CopyableId`、`MediaDropzone`、`StatusBadge`）。
 - `shared/`：`format.ts`（北京时间与 BigInt 金额/整数格式化）、`toast.tsx`（右下角单槽通知 `ToastViewport`）、`use-generation-limits.ts`。
 - `features/`：按业务模块拆分并按需分包懒加载（`overview`、`channels`、`visual-factory`、`agent`、`ota`、`users`、`billing`、`payments`、`materials`、`announcements`、`integrations`）。
 
@@ -39,6 +39,8 @@
 - 文本、密码、多行及数字输入聚焦时使用灰色边框，不显示蓝色外框或光晕；按钮、链接、复选框保留可见键盘焦点，提供“跳至主内容”，尊重系统减少动画设置（`prefers-reduced-motion: reduce`）。
 
 ## 各模块
+
+「助手设置」「创作模板」和「OTA 运营 → 提示词模板」维护当前配置与草稿，管理员可保存草稿后发布。页面移除发布编号、历史对照和版本列表。
 
 - **用户管理（`#users`）**：支持角色/停用状态筛选、搜索、分页。点击用户名或「档案」打开 `User360Drawer`，可调整角色和启用状态，查看当前订阅、可用与冻结积分、近 10 条流水和素材容量。「订阅与最近流水」提供赠送订阅表单，显示接收账号、套餐、北京时间起止和积分。赠送记录与待生效赠送的撤销在「套餐与积分 → 赠送记录」（`#billing/gifts`）办理。
 - **渠道与模型（`#channels`）**：顶部 4 步配置链路导览条（上游渠道 → 平台模型 → 全平台模型 → 超时核对）联动下划线页签；上游渠道采用左侧渠道列表 + 右侧模型详情双栏，模型同步拉取采用 `ModelImportDialog`（支持跨页搜索、累加全选、取消全选）。「路由与价格」抽屉可配置上游路由，积分价格页签使用「保存价格」覆盖当前费率；全平台超时核对位于“超时核对”页签（`#channels/reconciliation`）。

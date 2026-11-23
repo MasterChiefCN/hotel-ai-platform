@@ -737,7 +737,7 @@ export class Ota {
   async adminTemplates(): Promise<AdminOtaTemplate[]> {
     const rows = await this.db.otaTemplate.findMany({
       where: { scene: { in: otaSceneSchema.options } },
-      include: { versions: { orderBy: { version: 'desc' } } },
+      include: { currentVersion: { select: { config: true } } },
       orderBy: { scene: 'asc' },
     });
     return rows.map((t) => ({
@@ -746,12 +746,7 @@ export class Ota {
       enabled: t.enabled,
       revision: t.revision,
       draft: t.draft ? otaConfigSchema.parse(t.draft) : null,
-      versions: t.versions.map((v) => ({
-        id: v.id,
-        version: v.version,
-        config: otaConfigSchema.parse(v.config),
-        createdAt: v.createdAt.toISOString(),
-      })),
+      published: t.currentVersion ? otaConfigSchema.parse(t.currentVersion.config) : null,
     }));
   }
   async templateWrite(

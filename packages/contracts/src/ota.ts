@@ -219,7 +219,7 @@ export interface AdminOtaTemplate {
   enabled: boolean;
   revision: number;
   draft: OtaConfig | null;
-  versions: { id: string; version: number; config: OtaConfig; createdAt: string }[];
+  published: OtaConfig | null;
 }
 export interface OtaRuleView {
   id: string;

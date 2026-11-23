@@ -532,14 +532,20 @@ export class AgentPlatform {
   }
   async admin() {
     const s = await this.settings();
+    const [published, models] = await Promise.all([
+      s?.currentVersionId
+        ? this.db.agentConfigVersion.findUnique({
+            where: { id: s.currentVersionId },
+            select: { config: true },
+          })
+        : null,
+      this.engine.models(),
+    ]);
     return {
       revision: s?.revision ?? 0,
       draft: s ? configSchema.parse(s.draft) : defaultConfig,
-      currentVersionId: s?.currentVersionId ?? null,
-      versions: (
-        await this.db.agentConfigVersion.findMany({ orderBy: { version: 'desc' }, take: 20 })
-      ).map((v) => ({ ...v, config: configSchema.parse(v.config) })),
-      models: await this.engine.models(),
+      published: published ? configSchema.parse(published.config) : null,
+      models,
     };
   }
   async saveSettings(userId: string, sessionId: string, body: unknown, publish = false) {

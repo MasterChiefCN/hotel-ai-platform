@@ -154,18 +154,9 @@ export interface VisualDisclaimer {
   text: string;
 }
 
-/** 列表、分组和排序使用生效配置；未发布时才回退草稿和最新历史版本。 */
-export function visualDisplayConfig<C>(template: {
-  currentVersionId: string | null;
-  draft: C | null;
-  versions: { id: string; config: C }[];
-}) {
-  return (
-    template.versions.find((v) => v.id === template.currentVersionId)?.config ??
-    template.draft ??
-    template.versions[0]?.config ??
-    null
-  );
+/** 后台列表优先使用已发布配置，未发布的卡片使用草稿。 */
+export function visualDisplayConfig(template: Pick<AdminVisualTemplate, 'published' | 'draft'>) {
+  return template.published ?? template.draft;
 }
 export interface AdminVisualTemplate {
   id: string;
@@ -175,11 +166,10 @@ export interface AdminVisualTemplate {
   sort: number;
   revision: number;
   draft: VisualConfig | null;
-  currentVersionId: string | null;
+  published: VisualConfig | null;
   /** 卡面图当前用的是后台上传的还是内置默认图；换图即时生效，不进版本。 */
   covers: Record<VisualCoverSlot, string | null>;
   disclaimer: VisualDisclaimer;
-  versions: { id: string; version: number; config: VisualConfig; createdAt: string }[];
 }
 
 export interface VisualSavedCard {

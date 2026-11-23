@@ -1,18 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Collapse,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  Select,
-  Space,
-  Spin,
-  Switch,
-} from 'antd';
+import { Alert, Button, Card, Empty, Form, Input, Modal, Select, Space, Spin, Switch } from 'antd';
 import { api, getCsrfToken, messageOf } from '../../../../../packages/client/src';
 import type { PlatformModelView } from '../../../../../packages/contracts/src/channels';
 import {
@@ -30,18 +17,13 @@ import {
 import { MediaDropzone } from '../../design-system/components/MediaDropzone';
 import { PageShell } from '../../design-system/components/PageShell';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
-import { VersionDiffView } from '../../design-system/components/VersionDiffView';
 import { Icon } from '../../design-system/icons';
-import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { FreeCreationPricing } from './FreeCreationPricing';
 import { DisclaimerEditor } from './DisclaimerEditor';
 
 function editableConfigOf(template: AdminVisualTemplate): VisualConfig {
-  const base =
-    template.draft ??
-    template.versions.find((v) => v.id === template.currentVersionId)?.config ??
-    template.versions[0]?.config;
+  const base = template.draft ?? template.published;
   if (!base) {
     return {
       name: '',
@@ -355,7 +337,7 @@ export function VisualFactoryPage() {
         'POST',
         { revision: selected.revision },
       );
-      toast.success('新版本已发布');
+      toast.success('卡片配置已发布');
       syncSelection(next, selected.id);
     } catch (e) {
       setError(messageOf(e));
@@ -569,7 +551,7 @@ export function VisualFactoryPage() {
   return (
     <PageShell
       title="创作模板"
-      description="配置视图工厂动作卡片、修前后示例对照图、可选要求、积分单价与版本历史。"
+      description="配置视图工厂动作卡片、修前后示例对照图、可选要求和积分单价。"
       actions={
         <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={openCreateModal}>
           新建卡片
@@ -1019,29 +1001,9 @@ export function VisualFactoryPage() {
                     </div>
                   )}
                 </Card>
-
-                <Card
-                  size="small"
-                  title={`已发布版本历史与差异对照（${selected.versions.length}）`}
-                >
-                  {selected.versions.length === 0 ? (
-                    <p className="settings-note">当前卡片尚未发布任何正式版本，用户端暂不可见。</p>
-                  ) : (
-                    <Collapse
-                      size="small"
-                      items={selected.versions.map((ver, index) => ({
-                        key: ver.id,
-                        label: `V${ver.version} · ${ver.config.name} · ${formatBeijingTime(ver.createdAt)}${ver.id === selected.currentVersionId ? '（当前生效）' : ''}`,
-                        children: (
-                          <VersionDiffView
-                            config={ver.config}
-                            previousConfig={selected.versions[index + 1]?.config ?? null}
-                          />
-                        ),
-                      }))}
-                    />
-                  )}
-                </Card>
+                {!selected.published && (
+                  <p className="settings-note">卡片尚未发布，用户端暂不可见。</p>
+                )}
               </>
             )}
           </Space>

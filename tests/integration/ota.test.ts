@@ -181,15 +181,21 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     const templates = (await admin.get('/api/v1/admin/ota/templates').expect(200))
       .body as AdminOtaTemplate[];
     expect(templates.map((t) => t.scene).sort()).toEqual(['incident', 'listing', 'review']);
+    expect(templates.every((t) => !('versions' in t))).toBe(true);
     const review = templates.find((t) => t.scene === 'review')!;
     expect(catalog.templates.find((t) => t.scene === 'review')!.version).toBe(2);
-    expect(review.versions[0]!.config.prompt).toBe(defaultPrompts.review);
-    expect(review.versions[1]!.config.prompt).toContain('待核实');
+    expect(review.published?.prompt).toBe(defaultPrompts.review);
     const listing = templates.find((t) => t.scene === 'listing')!;
-    expect(listing.versions.find((version) => version.version === 1)!.config.prompt).toContain(
-      '未提供内容的模块不新增',
-    );
-    expect(listing.versions[0]!.config.prompt).toBe(defaultPrompts.listing);
+    expect(listing.published?.prompt).toBe(defaultPrompts.listing);
+    for (const [template, phrase] of [
+      [review, '待核实'],
+      [listing, '未提供内容的模块不新增'],
+    ] as const) {
+      const snapshot = await f.database.otaTemplateVersion.findFirstOrThrow({
+        where: { templateId: template.id, version: 1 },
+      });
+      expect(snapshot.config).toMatchObject({ prompt: expect.stringContaining(phrase) });
+    }
     const rules = (await admin.get('/api/v1/admin/ota/rules').expect(200)).body as OtaRuleView[];
     expect(rules).toHaveLength(6);
     expect(rules.every((r) => r.enabled && r.currentVersionId)).toBe(true);
@@ -1164,9 +1170,11 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     let t = ((await admin.get('/api/v1/admin/ota/templates')).body as AdminOtaTemplate[]).find(
       (t) => t.scene === 'review',
     )!;
-    const old = t.versions[0]!.id,
-      versionCount = t.versions.length;
-    const config = { ...t.versions[0]!.config, name: '差评处理' };
+    const old = (await f.database.otaTemplate.findUniqueOrThrow({ where: { id: t.id } }))
+      .currentVersionId!;
+    const versionCount = await f.database.otaTemplateVersion.count({ where: { templateId: t.id } });
+    const published = t.published;
+    const config = { ...published!, name: '差评处理' };
     const rows = (
       await write(admin, '/admin/ota/templates/' + t.id + '/versions', {
         revision: t.revision,
@@ -1180,7 +1188,13 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
       409,
     );
     t = rows.find((v) => v.id === t.id)!;
-    await write(admin, '/admin/ota/templates/' + t.id + '/publish', { revision: t.revision });
+    const updated = (
+      (await write(admin, '/admin/ota/templates/' + t.id + '/publish', { revision: t.revision }))
+        .body as AdminOtaTemplate[]
+    ).find((v) => v.id === t.id);
+    expect(t).toMatchObject({ draft: config, published });
+    expect(updated).toMatchObject({ draft: null, published: config });
+    expect(updated).not.toHaveProperty('versions');
     expect(await f.database.otaTemplateVersion.count({ where: { templateId: t.id } })).toBe(
       versionCount + 1,
     );

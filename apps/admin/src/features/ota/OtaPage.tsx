@@ -327,11 +327,11 @@ export function OtaPage({
   }
 
   function openEditTemplate(t: AdminOtaTemplate) {
-    const latest = t.draft ?? t.versions[0]?.config;
+    const config = t.draft ?? t.published;
     setEditingTpl(t);
     setTplConfig(
-      latest
-        ? { ...latest }
+      config
+        ? { ...config }
         : {
             name: otaScenes.find((s) => s.id === t.scene)?.name ?? t.scene,
             description: '',
@@ -549,7 +549,7 @@ export function OtaPage({
             key: 'templates',
             label: '提示词模板',
             children: (
-              <Card title="工具配置与不可变发布版本">
+              <Card title="工具配置">
                 <Table<AdminOtaTemplate>
                   rowKey="id"
                   loading={loading}
@@ -559,13 +559,12 @@ export function OtaPage({
                     {
                       title: '业务场景',
                       key: 'scene',
-                      render: (_, t) => otaScenes.find((s) => s.id === t.scene)?.name ?? t.scene,
-                    },
-                    {
-                      title: '当前版本',
-                      key: 'version',
-                      width: 120,
-                      render: (_, t) => (t.versions[0] ? `V${t.versions[0].version}` : '未发布'),
+                      render: (_, t) => (
+                        <Space>
+                          {otaScenes.find((s) => s.id === t.scene)?.name ?? t.scene}
+                          {!t.published && <StatusBadge tone="neutral">未发布</StatusBadge>}
+                        </Space>
+                      ),
                     },
                     {
                       title: '启用',
@@ -1050,8 +1049,9 @@ export function OtaPage({
         )}
         {editingTpl && tplConfig && (
           <Form layout="vertical" component="div">
-            <Form.Item label="模板名称" required>
+            <Form.Item label="模板名称" htmlFor="ota-tpl-name" required>
               <Input
+                id="ota-tpl-name"
                 value={tplConfig.name}
                 maxLength={40}
                 disabled={busy}

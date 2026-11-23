@@ -86,7 +86,7 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
       (await write(admin, '/admin/visual-factory/templates', body)) as AdminVisualTemplate[]
     ).find((t) => t.id === createdId)!;
     expect(created.enabled).toBe(false);
-    expect(created.currentVersionId).toBeNull();
+    expect(created.published).toBeNull();
     const expectedConfig = { ...config };
     delete expectedConfig.styles;
     delete expectedConfig.defaultStyle;
@@ -200,8 +200,7 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     expect(updated).toMatchObject({
       disclaimer,
       draft: withDraft.draft,
-      versions: withDraft.versions,
-      currentVersionId: withDraft.currentVersionId,
+      published: withDraft.published,
       revision: revision + 1,
     });
     const emptyBody = await write(
@@ -255,13 +254,15 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     await expect(
       f.database.visualSavedCard.update({ where: { id: savedId }, data: { userId: otherId } }),
     ).rejects.toThrow();
-    const room = (await templates()).find((t) => t.key === 'room-daylight')!;
+    const catalog = (await user.get('/api/v1/visual-factory/templates').expect(200))
+      .body as VisualCatalog;
+    const room = catalog.templates.find((t) => t.key === 'room-daylight')!;
     await expect(
       f.database.visualSavedCard.create({
         data: {
           id: randomUUID(),
           userId: ownerId,
-          templateVersionId: room.currentVersionId!,
+          templateVersionId: room.versionId,
           name: '非法卡片',
           encryptedForm: 'test',
         },
@@ -276,7 +277,7 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     await write(
       user,
       '/visual-factory/cards',
-      { name: '错误用途', form: { ...form, templateVersionId: room.currentVersionId } },
+      { name: '错误用途', form: { ...form, templateVersionId: room.versionId } },
       409,
     );
   });

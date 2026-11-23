@@ -86,7 +86,7 @@ it('快捷卡片由管理员维护，普通用户读取最新版，清空列表�
   await user.get(publicPath).expect(200, [saved]);
 
   const settingsPath = '/api/v1/admin/agent/settings';
-  const { revision, draft, currentVersionId } = (await admin.get(settingsPath).expect(200)).body;
+  const { revision, draft, published } = (await admin.get(settingsPath).expect(200)).body;
   const config = { ...draft, instructions: '按酒店给出的事实写文案。' };
   expect((await write(admin, 'patch', settingsPath, { revision, config })).status).toBe(200);
   await user.get(publicPath).expect(200, [saved]);
@@ -96,7 +96,8 @@ it('快捷卡片由管理员维护，普通用户读取最新版，清空列表�
   expect(edited.status).toBe(200);
   await user.get(publicPath).expect(200, [changed]);
   const after = (await admin.get(settingsPath).expect(200)).body;
-  expect(after).toMatchObject({ revision: revision + 1, draft: config, currentVersionId });
+  expect(after).toMatchObject({ revision: revision + 1, draft: config, published });
+  expect(after).not.toHaveProperty('versions');
   await expect(
     fixture.database.agentSettings.update({ where: { id: 'default' }, data: { starterCards: {} } }),
   ).rejects.toThrow();

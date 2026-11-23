@@ -359,10 +359,11 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       (await admin.get('/api/v1/admin/visual-factory/templates').expect(200))
         .body as AdminVisualTemplate[]
     ).find((t) => t.key === 'room-daylight')!;
-    // 后台列表的名字和表单读的都是这个指针；指针不在版本列表里就等于给用户显示另一张卡。
-    expect(t.versions.map((v) => v.id)).toContain(t.currentVersionId);
+    const published = t.published!;
+    expect(published.name).toBe(catalog.templates.find((v) => v.id === t.id)!.name);
+    expect(t).not.toHaveProperty('versions');
     const count = upstream.state.calls.length,
-      config = { ...t.versions[0]!.config, prompt: '新的客房模板', defaultModelId: modelId };
+      config = { ...published, prompt: '新的客房模板', defaultModelId: modelId };
     const preview = await write(admin, '/admin/visual-factory/templates/preview', {
       scene: t.scene,
       config,
@@ -378,6 +379,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         })
       ).body as AdminVisualTemplate[]
     ).find((v) => v.id === t.id)!;
+    expect(t).toMatchObject({ draft: config, published });
     await write(
       admin,
       '/admin/visual-factory/templates/' + t.id + '/publish',
@@ -391,8 +393,8 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         })
       ).body as AdminVisualTemplate[]
     ).find((v) => v.id === t.id)!;
-    expect(updated.versions.map((v) => v.version)).toEqual([2, 1]);
-    expect(updated.currentVersionId).toBe(updated.versions[0]!.id);
+    expect(updated).toMatchObject({ draft: null, published: config });
+    expect(updated).not.toHaveProperty('versions');
     await write(user, '/visual-factory/creations', input(), 409);
     expect((await write(user, '/visual-factory/creations', firstBody)).body.creationId).toBe(
       first.creationId,
@@ -738,9 +740,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     const original = catalog.templates.find((t) => t.key === 'food-plate')!;
     expect(original.referenceMode).toBe('tableware');
     const ordinary = (await factory.adminTemplates()).find((t) => t.key === 'food-background')!;
-    const ordinaryConfig = ordinary.versions.find(
-      (v) => v.id === ordinary.currentVersionId,
-    )!.config;
+    const ordinaryConfig = ordinary.published!;
     await write(
       admin,
       '/admin/visual-factory/templates/' + ordinary.id + '/versions',
@@ -805,7 +805,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
       await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
         revision: t.revision,
         config: {
-          ...t.versions.find((v) => v.id === t.currentVersionId)!.config,
+          ...t.published!,
           allowBatch: true,
           creditsPerImage: '2.00',
         },
@@ -816,10 +816,13 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         revision: t.revision,
       })
     ).body.find((row: AdminVisualTemplate) => row.id === t.id);
+    const templateVersionId = (await factory.catalog()).templates.find(
+      (row) => row.id === t.id,
+    )!.versionId;
     const batchBody = {
       ...body,
       idempotencyKey: randomUUID(),
-      form: { ...body.form, templateVersionId: t.currentVersionId, materialIds: dishes },
+      form: { ...body.form, templateVersionId, materialIds: dishes },
     };
     await f.database.providerModel.update({
       where: { id: providerModelId },
@@ -854,7 +857,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
           id: randomUUID(),
           userId,
           sessionId: randomUUID(),
-          templateVersionId: t.currentVersionId!,
+          templateVersionId,
           creditEpoch: 0,
           idempotencyKey: randomUUID(),
           payloadHash: '0'.repeat(64),
@@ -870,7 +873,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     const car = randomUUID(),
       tree = randomUUID();
     const config = {
-      ...t.versions.find((v) => v.id === t.currentVersionId)!.config,
+      ...t.published!,
       description: '只展示在首页的功能描述',
       prompt: '后台批量专用提示词',
       allowBatch: true,
@@ -978,13 +981,14 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
         revision: t.revision,
       })
     ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+    const current = (await factory.catalog()).templates.find((r) => r.id === t.id)!;
     await write(
       user,
       '/visual-factory/batches',
       {
         ...body,
         idempotencyKey: randomUUID(),
-        form: { ...body.form, templateVersionId: t.currentVersionId },
+        form: { ...body.form, templateVersionId: current.versionId },
       },
       400,
     );
@@ -1168,7 +1172,7 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
   it('卡片收费封顶后零余额仍能使用免费批量，失败项不自动重调且免收', async () => {
     const { batches, factory } = f.app.get(VisualFactoryService);
     let t = (await factory.adminTemplates()).find((t) => t.key === 'room-bedding')!;
-    const base = t.versions.find((v) => v.id === t.currentVersionId)!.config;
+    const base = t.published!;
     async function publish(creditsPerImage: string, allowBatch: boolean) {
       t = (
         await write(admin, '/admin/visual-factory/templates/' + t.id + '/versions', {
@@ -1181,24 +1185,25 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
           revision: t.revision,
         })
       ).body.find((r: AdminVisualTemplate) => r.id === t.id);
+      return (await factory.catalog()).templates.find((r) => r.id === t.id)!.versionId;
     }
-    await publish('99999.00', false);
+    const paidVersionId = await publish('99999.00', false);
     const paid = (
       await write(user, '/visual-factory/creations', {
         ...input('room-bedding'),
-        form: { ...input('room-bedding').form, templateVersionId: t.currentVersionId },
+        form: { ...input('room-bedding').form, templateVersionId: paidVersionId },
       })
     ).body;
     await engine.execute(paid.generation.id);
     expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0.00');
     const source = (await factory.detail(userId, paid.creationId)).revisions[0]!.generation
       .assets[0]!.id;
-    await publish('0.00', true);
+    const freeVersionId = await publish('0.00', true);
     const batch = (
       await write(user, '/visual-factory/batches', {
         form: {
           ...input('room-bedding').form,
-          templateVersionId: t.currentVersionId,
+          templateVersionId: freeVersionId,
           materialIds: [materialId, source],
         },
         idempotencyKey: randomUUID(),

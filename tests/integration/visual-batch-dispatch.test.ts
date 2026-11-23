@@ -141,7 +141,7 @@ describe('批量调度：跨用户轮转与生成限制快照', () => {
     const { factory } = f.app.get(VisualFactoryService);
     let t = (await factory.adminTemplates()).find((t) => t.key === 'room-daylight')!;
     const config = {
-      ...t.versions.find((v) => v.id === t.currentVersionId)!.config,
+      ...t.published!,
       allowBatch: true,
       creditsPerImage: '0.00',
     };

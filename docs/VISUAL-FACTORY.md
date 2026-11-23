@@ -111,11 +111,11 @@
 
 #visual-factory“创作模板”管理固定用途：名称、功能描述、卡片提示词、板块、单张价格、批量开关、可选要求、排序和启停。可保存草稿、预览组装提示词、发布已保存草稿。预览不调用模型、不扣费。
 
-列表名称、板块分组和排序统一使用生效配置，未发布时回退草稿/最新版本；编辑表单优先草稿。相邻卡片上下移动在单事务内完成，重号也可调整，过期 revision 整体拒绝。上传、启停、排序不会清空尚未保存的表单。
+列表名称、板块分组和排序统一使用当前已发布配置，未发布时使用草稿。编辑表单优先载入草稿，其次载入当前已发布配置。相邻卡片上下移动在单事务内完成，重号也可调整，过期 revision 整体拒绝。上传、启停、排序不会清空尚未保存的表单。
 
 卡面修前/修后可分别上传或恢复内置图：静态 JPEG/PNG/WebP，最多10 MiB、最长边8192像素、总像素不超过16777216，按方向纠正并居中裁切为700×500 WebP。卡面放在共享本地持久卷，独立于个人素材 COS 配置，不计个人容量、不创建模板版本；每次上传新键，复核管理员会话与模板 revision 后切换指针，再删除旧图。失败或冲突清理自己的新对象，不动现用图；签名失败目录仍返回卡片并回退内置图。已打开的卡片墙重新加载目录后取得新图。
 
-发布版本只追加，revision 防覆盖；发布校验默认模型有效路由/价格及图片输入能力。发布/停用与新提交共用模板行锁。历史/排队请求固定旧快照；再次提交需使用当前可用版本，原请求幂等重试仍返回原结果。
+发布时更新当前配置，revision 防覆盖，并校验默认模型有效路由、价格及图片输入能力。发布/停用与新提交共用模板行锁。已提交的请求固定使用内部快照，再次提交需使用当前可用配置，原请求幂等重试仍返回原结果。
 
 实景/菜品保留规则由服务端附加，宣传按用户原文加入文字，不自动编造价格/日期。公共目录不返回系统提示词或草稿。后台只用管理员会话，保留角色、CSRF、版本和审计，无重复密码/纯确认弹窗；默认不开放他人图片和提示词。
 
@@ -152,7 +152,7 @@ packages/visual-factory 管理产品逻辑；通用 GenerationEngine 通过仅�
 | PATCH /visual-factory/creations/:id                     | 修改本人作品 title                      |
 | DELETE /visual-factory/creations/:id                    | 删除本人创作入口，保留素材和账务        |
 | POST /visual-factory/creations/:id/revisions            | form、parentId、idempotencyKey          |
-| GET /admin/visual-factory/templates                     | 模板、草稿和历史版本                    |
+| GET /admin/visual-factory/templates                     | 模板草稿与当前已发布配置                |
 | POST /admin/visual-factory/templates/preview            | scene、config，纯文本组装               |
 | POST /admin/visual-factory/templates/:id/versions       | config、revision 保存草稿               |
 | POST /admin/visual-factory/templates/:id/publish        | revision，发布已存草稿                  |

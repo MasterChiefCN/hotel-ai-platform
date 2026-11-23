@@ -262,7 +262,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       manager.getByText('草稿已保存，发布后对新创作生效', { exact: true }),
     ).toBeVisible();
     await manager.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
-    await expect(manager.getByText('新版本已发布', { exact: true })).toBeVisible();
+    await expect(manager.getByText('卡片配置已发布', { exact: true })).toBeVisible();
     await manager.getByRole('switch', { name: '启用此卡片' }).click();
     await expect(manager.getByRole('switch', { name: '启用此卡片' })).toHaveAttribute(
       'aria-checked',

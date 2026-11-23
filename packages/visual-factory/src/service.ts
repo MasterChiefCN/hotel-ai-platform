@@ -14,7 +14,6 @@ import {
   visualCategoryName,
   visualDisclaimerMaxLength,
   visualPlatformScenes,
-  visualDisplayConfig,
   visualReferenceMinimum,
   type AdminVisualTemplate,
   type VisualCatalog,
@@ -851,7 +850,7 @@ export class VisualFactory {
   async adminTemplates(): Promise<AdminVisualTemplate[]> {
     const rows = await this.db.visualTemplate.findMany({
       where: { key: { notIn: retiredVisualTemplateKeys }, scene: { not: 'free' } },
-      include: { versions: { orderBy: { version: 'desc' } } },
+      include: { currentVersion: { select: { config: true } } },
       orderBy: [{ sort: 'asc' }, { key: 'asc' }],
     });
     const cover = await this.coverSigner(rows);
@@ -863,15 +862,9 @@ export class VisualFactory {
       sort: t.sort,
       revision: t.revision,
       draft: t.draft ? adminConfig(t.draft) : null,
-      currentVersionId: t.currentVersionId,
+      published: t.currentVersion ? adminConfig(t.currentVersion.config) : null,
       covers: cover(t),
       disclaimer: { enabled: t.disclaimerEnabled, text: t.disclaimerText },
-      versions: t.versions.map((v) => ({
-        id: v.id,
-        version: v.version,
-        config: adminConfig(v.config),
-        createdAt: v.createdAt.toISOString(),
-      })),
     }));
   }
   async adminWrite(
@@ -1055,7 +1048,7 @@ export class VisualFactory {
         await tx.$queryRaw`SELECT id FROM "VisualTemplate" WHERE scene=${head.scene} ORDER BY id FOR UPDATE`;
         const rows = await tx.visualTemplate.findMany({
           where: { scene: head.scene, key: { notIn: retiredVisualTemplateKeys } },
-          include: { versions: { orderBy: { version: 'desc' } } },
+          include: { currentVersion: { select: { config: true } } },
           orderBy: [{ sort: 'asc' }, { key: 'asc' }],
         });
         const from = rows.findIndex((t) => t.id === id),
@@ -1066,7 +1059,7 @@ export class VisualFactory {
         const category = (t: (typeof rows)[number]) =>
           visualCategoryName(
             sceneSchema.parse(t.scene),
-            visualConfigSchema.parse(visualDisplayConfig(t)).category,
+            visualConfigSchema.parse(t.currentVersion?.config ?? t.draft).category,
           );
         const group = category(rows[from]!);
         if (

@@ -126,12 +126,15 @@ describe('视图工厂：卡面修前／修后图即时换图，不进版本序�
   it('上传修前图：用户墙立刻拿到签名地址，图片按卡片比例居中裁成 700×500', async () => {
     const before = await card(),
       wide = await png(1600, 300, 220);
+    const currentVersionId = (await wall()).versionId;
+    const versionCount = await f.database.visualTemplateVersion.count({
+      where: { templateId: id },
+    });
     const response = await upload('before', wide);
     expect(response.body.message).toBeUndefined();
     const fresh = await card();
     // 换图只动头行的两个键，版本序列、生效版本与草稿都不该跟着变。
-    expect(fresh.versions.map((v) => v.id)).toEqual(before.versions.map((v) => v.id));
-    expect(fresh.currentVersionId).toBe(before.currentVersionId);
+    expect(fresh.published).toEqual(before.published);
     expect(fresh.draft).toEqual(before.draft);
     expect(fresh.revision).toBe(before.revision + 1);
     const url = fresh.covers.before!;
@@ -139,6 +142,10 @@ describe('视图工厂：卡面修前／修后图即时换图，不进版本序�
     expect(signedKey(url)).toBe(await key('before'));
     expect(fresh.covers.after).toBeNull();
     const shown = await wall();
+    expect(shown.versionId).toBe(currentVersionId);
+    expect(await f.database.visualTemplateVersion.count({ where: { templateId: id } })).toBe(
+      versionCount,
+    );
     expect(signedKey(shown.coverBeforeUrl)).toBe(await key('before'));
     expect(shown.coverAfterUrl).toBeNull();
     const bytes = await stored('before'),
@@ -261,7 +268,7 @@ describe('视图工厂：卡面修前／修后图即时换图，不进版本序�
     await write(admin, '/admin/visual-factory/templates/' + first.id + '/versions', {
       revision: first.revision,
       config: {
-        ...first.versions.find((v) => v.id === first.currentVersionId)!.config,
+        ...first.published!,
         category: '外立面',
         name: '未发布的新名称',
       },

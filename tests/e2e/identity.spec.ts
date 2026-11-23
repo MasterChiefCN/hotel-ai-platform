@@ -1592,6 +1592,20 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await page.getByRole('menuitem', { name: 'OTA 运营', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
     await expect(page.getByText('OTA 活动分析', { exact: true })).toHaveCount(0);
+    await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
+    await expect(page.getByText('工具配置', { exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: '当前版本' })).toHaveCount(0);
+    const reviewTemplate = page.getByRole('row', { name: /差评管理/ });
+    await expect(reviewTemplate.getByText(/^V\d+$/)).toHaveCount(0);
+    await reviewTemplate.getByRole('button', { name: '编辑' }).click();
+    const templateDrawer = page.getByRole('dialog', { name: '编辑OTA业务模板' });
+    await expect(templateDrawer.getByLabel('模板名称')).not.toHaveValue('');
+    await templateDrawer.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(page.getByText('OTA 模板草稿已保存', { exact: true })).toBeVisible();
+    await templateDrawer.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
+    await expect(page.getByText('OTA 业务模板已发布', { exact: true })).toBeVisible();
+    await templateDrawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('tab', { name: 'OTA平台信息', exact: true }).click();
     await page.getByRole('button', { name: '新建信息', exact: true }).click();
     const informationDialog = page.getByRole('dialog', { name: '新建信息', exact: true });
     await informationDialog.getByLabel('标题', { exact: true }).fill('OTA浏览器平台信息');
@@ -3071,7 +3085,8 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await page.getByRole('button', { name: '保存草稿', exact: true }).click();
     await expect(page.getByText('草稿已保存，发布后对新创作生效', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
-    await expect(page.getByText('新版本已发布', { exact: true })).toBeVisible();
+    await expect(page.getByText('卡片配置已发布', { exact: true })).toBeVisible();
+    await expect(page.getByText(/已发布版本历史与差异对照/)).toHaveCount(0);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       await expect
@@ -3204,7 +3219,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     let card = templates.find((t: { key: string }) => t.key === 'room-daylight');
     const optionId = crypto.randomUUID();
     const config = {
-      ...card.versions.find((v: { id: string }) => v.id === card.currentVersionId).config,
+      ...card.published,
       creditsPerImage: '2.15',
       allowBatch: true,
       options: [{ id: optionId, label: '移除车辆', prompt: '移除车辆并自然补全地面' }],
@@ -4328,11 +4343,13 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
   const published = await (
     await readApi(page.request, admin + '/api/v1/admin/agent/settings')
   ).json();
-  expect(published.versions[0].config).toMatchObject({
+  expect(published.published).toMatchObject({
     plannerModelId: text.id,
     imageModelId: image.id,
     enabled: true,
   });
+  expect(published).not.toHaveProperty('versions');
+  await expect(page.getByText('最近已发布配置版本', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('agent-admin.png'), fullPage: true });
   await page.getByRole('tab', { name: '联网搜索', exact: true }).click();

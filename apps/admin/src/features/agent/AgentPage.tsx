@@ -14,9 +14,7 @@ import {
 } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
 import { agentTools, type AgentConfig } from '../../../../../packages/contracts/src/agent';
-import type { GenerationModel } from '../../../../../packages/contracts/src/generation';
 import { PageShell } from '../../design-system/components/PageShell';
-import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { AgentFeedbackTab } from './AgentFeedbackTab';
 import { AgentRunsTab } from './AgentRunsTab';
@@ -27,9 +25,6 @@ import { AgentStartersTab } from './AgentStartersTab';
 interface AdminAgentSettingsResponse {
   revision: number;
   draft: AgentConfig;
-  currentVersionId: string | null;
-  versions: { id: string; version: number; config: AgentConfig; createdAt: string }[];
-  models: GenerationModel[];
 }
 
 const TOOL_LABELS: Record<(typeof agentTools)[number], string> = {
@@ -270,20 +265,6 @@ export function AgentPage({
                           />
                         </Form.Item>
                       </Form>
-                    </Card>
-                  )}
-
-                  {data && data.versions.length > 0 && (
-                    <Card size="small" title="最近已发布配置版本">
-                      <Space direction="vertical" size={6} className="module-stack">
-                        {data.versions.slice(0, 5).map((ver) => (
-                          <div key={ver.id} className="settings-note">
-                            V{ver.version} · {ver.config.enabled ? '已开启' : '未开启'} ·{' '}
-                            {formatBeijingTime(ver.createdAt)}
-                            {ver.id === data.currentVersionId ? '（当前生效）' : ''}
-                          </div>
-                        ))}
-                      </Space>
                     </Card>
                   )}
                 </Space>
