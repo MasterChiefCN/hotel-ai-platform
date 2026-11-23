@@ -51,6 +51,7 @@ const links = [
   { href: '/dashboard/ota', label: 'OTA 运营', icon: 'document' as const },
   { href: '/dashboard/materials', label: '素材库', icon: 'image' as const },
   { href: '/dashboard/billing', label: '订阅与积分', icon: 'card' as const },
+  { href: '/dashboard/promotion', label: '推广中心', icon: 'speaker' as const },
 ];
 export default function DashboardShell({
   children,

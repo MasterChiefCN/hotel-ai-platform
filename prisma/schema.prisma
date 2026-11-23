@@ -44,16 +44,16 @@ enum LedgerKind {
 }
 
 model User {
-  id                 String             @id @default(uuid()) @db.Uuid
-  username           String             @unique @db.VarChar(32)
-  email              String?            @unique @db.VarChar(254)
+  id                 String              @id @default(uuid()) @db.Uuid
+  username           String              @unique @db.VarChar(32)
+  email              String?             @unique @db.VarChar(254)
   passwordHash       String
-  displayName        String?            @db.VarChar(100)
-  status             UserStatus         @default(ACTIVE)
-  platformRole       String             @default("USER") @db.VarChar(30)
-  emailVerifiedAt    DateTime?          @db.Timestamptz(3)
-  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime           @updatedAt @db.Timestamptz(3)
+  displayName        String?             @db.VarChar(100)
+  status             UserStatus          @default(ACTIVE)
+  platformRole       String              @default("USER") @db.VarChar(30)
+  emailVerifiedAt    DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
   sessions           Session[]
   requests           AiRequest[]
   visualCreations    VisualCreation[]
@@ -71,6 +71,12 @@ model User {
   referenceImages    ReferenceImage[]
   orders             Order[]
   externalIdentities ExternalIdentity[]
+  promotionCode      PromotionCode?
+  promotionReferral  PromotionReferral?  @relation("PromotionBuyer")
+  directReferrals    PromotionReferral[] @relation("PromotionDirect")
+  indirectReferrals  PromotionReferral[] @relation("PromotionIndirect")
+  promotionAccount   PromotionAccount?
+  promotionRewards   PromotionReward[]
 }
 
 model Session {
@@ -804,11 +810,109 @@ model Order {
   planVersion     PlanVersion         @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   events          PaymentEvent[]
   wechatPayment   WechatPayment?
+  promotion       PromotionOrder?
 
   @@unique([userId, idempotencyKey])
   @@unique([periodId, userId])
   @@index([status, expiresAt])
   @@index([userId, createdAt])
+}
+
+model PromotionCode {
+  userId String @id @db.Uuid
+  code   String @unique @db.VarChar(43)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+model PromotionReferral {
+  buyerId    String   @id @db.Uuid
+  directId   String   @db.Uuid
+  indirectId String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  buyer      User     @relation("PromotionBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
+  direct     User     @relation("PromotionDirect", fields: [directId], references: [id], onDelete: Restrict)
+  indirect   User?    @relation("PromotionIndirect", fields: [indirectId], references: [id], onDelete: Restrict)
+
+  @@index([directId, createdAt])
+  @@index([indirectId, createdAt])
+}
+
+model PromotionRule {
+  revision      Int              @id
+  enabled       Boolean
+  directBps     Int
+  indirectBps   Int
+  manualEnabled Boolean
+  holdHours     Int
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  orders        PromotionOrder[]
+}
+
+model PromotionOrder {
+  orderId       String            @id @db.Uuid
+  ruleRevision  Int
+  channel       String?           @db.VarChar(10)
+  paidMinor     BigInt?
+  refundedMinor BigInt            @default(0)
+  settleAfter   DateTime?         @db.Timestamptz(3)
+  settledAt     DateTime?         @db.Timestamptz(3)
+  nextCheckAt   DateTime?         @db.Timestamptz(3)
+  reviewReason  String?           @db.VarChar(30)
+  paused        Boolean           @default(false)
+  order         Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  rule          PromotionRule     @relation(fields: [ruleRevision], references: [revision], onDelete: Restrict)
+  rewards       PromotionReward[]
+  refunds       PromotionRefund[]
+
+  @@index([settledAt, settleAfter])
+  @@index([nextCheckAt])
+}
+
+model PromotionReward {
+  orderId  String            @db.Uuid
+  level    Int
+  userId   String            @db.Uuid
+  rateBps  Int
+  credited BigInt            @default(0)
+  order    PromotionOrder    @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  user     User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ledger   PromotionLedger[]
+
+  @@id([orderId, level])
+  @@unique([orderId, userId])
+  @@unique([orderId, level, userId])
+  @@index([userId, orderId])
+}
+
+model PromotionRefund {
+  key         String         @id @db.VarChar(110)
+  orderId     String         @db.Uuid
+  amountMinor BigInt
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  order       PromotionOrder @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+}
+
+model PromotionAccount {
+  userId  String            @id @db.Uuid
+  balance BigInt            @default(0)
+  user    User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ledger  PromotionLedger[]
+}
+
+model PromotionLedger {
+  id           String           @id @default(uuid()) @db.Uuid
+  userId       String           @db.Uuid
+  orderId      String?          @db.Uuid
+  level        Int?
+  kind         String           @db.VarChar(12)
+  operationKey String           @unique @db.VarChar(200)
+  delta        BigInt
+  reason       String           @db.VarChar(500)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  account      PromotionAccount @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  reward       PromotionReward? @relation(fields: [orderId, level, userId], references: [orderId, level, userId], onDelete: Restrict)
+
+  @@index([userId, createdAt, id])
 }
 
 model WechatSettings {

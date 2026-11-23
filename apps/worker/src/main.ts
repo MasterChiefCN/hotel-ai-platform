@@ -4,6 +4,7 @@ import { loadEnvironment } from '../../../packages/config/src';
 import { QUEUES, type MaintenanceJob } from '../../../packages/contracts/src';
 import { createDatabase } from '../../../packages/database/src';
 import { maintainBilling } from '../../../packages/billing/src/subscriptions';
+import { settleDuePromotions } from '../../../packages/promotion/src/ledger';
 import { GenerationEngine } from '../../../packages/generation/src/engine';
 import { StorageManager } from '../../../packages/storage/src/manager';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
@@ -47,7 +48,12 @@ async function processPayments() {
   if (paymentProcessing) return;
   paymentProcessing = true;
   try {
-    const results = await Promise.allSettled([payments.tick(), reconciler.tick()]);
+    const results = await Promise.allSettled([
+      payments.tick(),
+      reconciler.tick(),
+      payments.checkDuePromotions(),
+      settleDuePromotions(database),
+    ]);
     if (results.some((result) => result.status === 'rejected'))
       throw new Error('payment task failed');
   } catch {

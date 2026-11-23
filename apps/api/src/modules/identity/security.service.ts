@@ -12,6 +12,7 @@ import type { Session, User } from '@prisma/client';
 import { randomInt } from 'node:crypto';
 import { InfrastructureService } from '../../infrastructure.service';
 import { keyedHash, randomToken, safeEqual, tokenHash } from '../../../../../packages/security/src';
+import { PROMOTION_COOKIE } from '../../../../../packages/promotion/src/referral';
 
 export type AuthRequest = Request & { identity: { user: User; session: Session } };
 export const SESSION_COOKIE = 'hotel_session';
@@ -62,6 +63,7 @@ export class SecurityService {
   setSession(req: Request, res: Response, token: string, expires: Date) {
     res.cookie(SESSION_COOKIE, token, { ...this.cookieOptions(req), expires });
     res.clearCookie(CSRF_COOKIE, this.cookieOptions(req));
+    if (cookie(req, PROMOTION_COOKIE)) res.clearCookie(PROMOTION_COOKIE, this.cookieOptions(req));
   }
   clearSession(req: Request, res: Response) {
     res.clearCookie(SESSION_COOKIE, this.cookieOptions(req));

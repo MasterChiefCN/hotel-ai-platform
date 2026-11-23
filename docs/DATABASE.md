@@ -16,19 +16,22 @@
 
 `202611220001_agent_starter_cards` 为 `AgentSettings` 追加快捷卡片数组和独立修订号。未设置时读取内置卡片，已保存的空数组表示隐藏卡片。总表数仍为 89。
 
+`202611230002_promotion_center` 增加 8 张推广相关业务表，总表数增至 97。推广归因、计奖规则、退款凭据和积分流水保留历史。账户余额使用有符号 BigInt，单位为百分之一积分，允许负余额。详见[推广中心](PROMOTION.md)。
+
 ## 实体
 
-| 领域       | 表                                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------- |
-| 用户账号   | User、Session                                                                                  |
-| 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit              |
-| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                          |
-| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                            |
-| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger             |
-| 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                        |
-| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement、AnnouncementAsset、AnnouncementImage |
-| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation                       |
-| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                                 |
+| 领域       | 表                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 用户账号   | User、Session                                                                                                                        |
+| 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit                                                    |
+| 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                                                                |
+| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                                                                  |
+| 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger                                                   |
+| 推广       | PromotionCode、PromotionReferral、PromotionRule、PromotionOrder、PromotionReward、PromotionRefund、PromotionAccount、PromotionLedger |
+| 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                                                              |
+| 交易与治理 | Order、PaymentEvent、AuditLog、OutboxEvent、Announcement、AnnouncementAsset、AnnouncementImage                                       |
+| 微信支付   | WechatSettings、WechatConfiguration、WechatPayment、WechatReconciliation                                                             |
+| 联网搜索   | SearchSettings、SearchConfigVersion、SearchRequest、SearchPage                                                                       |
 
 ```mermaid
 erDiagram
@@ -61,7 +64,7 @@ erDiagram
 
 ## 用户数据边界
 
-User 是业务数据和计费归属边界。当前共 77 张业务表。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
+User 是业务数据和计费归属边界。每个用户一个 CreditAccount，Subscription、Order、AiRequest、Asset 直接归属用户；周期、发放、冻结分摊、账本、上游尝试和用量通过含 userId 的复合外键保证同一用户。WechatPayment 经 Order 归属用户，个人接口仍需校验 Order.userId。
 
 个人接口须从当前会话取得 userId，拒绝其他用户的数据。平台渠道、模型和套餐是共享配置，由 ADMIN 管理。尚未启用 RLS；历史账目关联使用 Restrict，不能级联删除资金记录。审计记录保存 actorId，不依赖组织实体。
 

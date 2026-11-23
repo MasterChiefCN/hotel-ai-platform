@@ -232,6 +232,66 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await expect(page.getByRole('button', { name: '发送重置验证码' })).toBeDisabled();
 });
 
+test('推广中心在手机上生成海报并无感进入原注册页', async ({ page, browser }) => {
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '推广管理', exact: true }).click();
+  await page.getByRole('switch', { name: '开放推广中心' }).check();
+  await page.getByLabel('一级奖励比例').fill('10');
+  await page.getByRole('button', { name: '发布规则' }).click();
+  await expect(page.getByText('推广规则已发布，将用于新订单')).toBeVisible();
+  await page.getByRole('tab', { name: '积分账户' }).click();
+  await page.getByLabel('用户名', { exact: true }).fill('regular_user');
+  await page.getByLabel('扣减积分', { exact: true }).fill('2.50');
+  await page.getByLabel('扣减原因', { exact: true }).fill('核对推广测试积分');
+  await page.getByRole('button', { name: '扣减积分', exact: true }).click();
+  await expect(page.getByText('regular_user 的推广积分已扣减，当前余额 -2.50')).toBeVisible();
+
+  const promoter = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const buyer = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  try {
+    const sharePage = await promoter.newPage();
+    await login(sharePage, 'regular_user');
+    await expect(sharePage.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
+    await sharePage.goto(`${web}/dashboard/promotion`);
+    await expect(sharePage.getByText('-2.50', { exact: true }).first()).toBeVisible();
+    await sharePage.getByRole('button', { name: '生成推广海报' }).click();
+    await expect(sharePage.getByRole('img', { name: /推广海报/ })).toBeVisible();
+    await expect(sharePage.getByRole('link', { name: '保存海报' })).toHaveAttribute(
+      'download',
+      /png$/,
+    );
+    expect(
+      await sharePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    const url = await sharePage.getByRole('textbox', { name: '推广链接' }).inputValue();
+    const newPage = await buyer.newPage();
+    await newPage.goto(url);
+    await expect(newPage).toHaveURL(`${web}/register`);
+    await expect(newPage.getByRole('heading', { name: '创建你的账号' })).toBeVisible();
+    await expect(newPage.getByText(/邀请码|推广人/)).toHaveCount(0);
+    const submit = newPage.getByRole('button', { name: '注册并进入控制台' });
+    await expect(async () => {
+      const retry = newPage.getByRole('button', { name: '重试', exact: true });
+      if (await retry.isVisible()) await retry.click();
+      await expect(submit).toBeEnabled({ timeout: 1000 });
+    }).toPass({ timeout: 12000 });
+    await newPage.getByLabel('用户名', { exact: true }).fill('promotion_browser');
+    await newPage.getByLabel('密码', { exact: true }).fill(fixturePassword);
+    await submit.click();
+    await expect(newPage.getByRole('heading', { name: '你好，promotion_browser' })).toBeVisible();
+    await sharePage.reload();
+    await expect(
+      sharePage.locator('.promo-metrics section').filter({ hasText: '直接推广' }),
+    ).toContainText('1');
+  } finally {
+    await buyer.close();
+    await promoter.close();
+  }
+});
+
 test('管理员权限与状态调整直接执行，无重复密码输入或确认弹窗', async ({ page }) => {
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
@@ -4224,8 +4284,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
           };
         }),
       );
-    const commonNavigation = await navigationGeometry();
-    expect(commonNavigation.map((x) => x.text)).toEqual([
+    const workspaceLinks = [
       '概览',
       '智能助手',
       '系统公告',
@@ -4233,8 +4292,10 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
       'OTA 运营',
       '素材库',
       '订阅与积分',
-      '账号设置',
-    ]);
+      '推广中心',
+    ];
+    const commonNavigation = await navigationGeometry();
+    expect(commonNavigation.map((x) => x.text)).toEqual([...workspaceLinks, '账号设置']);
     await expect(user.locator('.console-header')).toBeVisible();
     await user.getByLabel('创作需求', { exact: true }).fill('切换页面后仍保留的未发送草稿');
     await user.getByRole('checkbox', { name: '联网搜索', exact: true }).uncheck();
@@ -4242,6 +4303,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
       ['概览', ''],
       ['视图工厂', '/visual-factory'],
       ['素材库', '/materials'],
+      ['推广中心', '/promotion'],
     ]) {
       await user.locator('.sidebar').getByRole('link', { name, exact: true }).click();
       await expect(user).toHaveURL(web + '/dashboard' + path);
@@ -4412,15 +4474,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await user.setViewportSize({ width: 390, height: 800 });
     await user.getByRole('button', { name: '打开导航', exact: true }).click();
     const navigation = user.getByRole('dialog', { name: '控制台导航', exact: true });
-    await expect(navigation.getByRole('navigation').getByRole('link')).toHaveText([
-      '概览',
-      '智能助手',
-      '系统公告',
-      '视图工厂',
-      'OTA 运营',
-      '素材库',
-      '订阅与积分',
-    ]);
+    await expect(navigation.getByRole('navigation').getByRole('link')).toHaveText(workspaceLinks);
     await expect(navigation.getByRole('button', { name: '新建对话', exact: true })).toHaveCount(0);
     await expect(navigation.getByRole('link', { name: '账号设置', exact: true })).toBeVisible();
     await navigation.getByRole('button', { name: '关闭窗口', exact: true }).click();

@@ -16,7 +16,14 @@ import { InfrastructureService } from '../../infrastructure.service';
 import { userSelect, uuid } from '../validation';
 import { IdentityService } from './identity.service';
 import { RecoveryService } from './recovery.service';
-import { CsrfGuard, SecurityService, SessionGuard, type AuthRequest } from './security.service';
+import {
+  CsrfGuard,
+  SecurityService,
+  SessionGuard,
+  cookie,
+  type AuthRequest,
+} from './security.service';
+import { PROMOTION_COOKIE } from '../../../../../packages/promotion/src/referral';
 
 @Controller('auth')
 @UseGuards(CsrfGuard)
@@ -63,7 +70,12 @@ export class IdentityController {
     return this.respond(
       req,
       res,
-      await this.identity.register(body, req.ip ?? '', req.get('user-agent')),
+      await this.identity.register(
+        body,
+        req.ip ?? '',
+        req.get('user-agent'),
+        cookie(req, PROMOTION_COOKIE),
+      ),
     );
   }
   @Post('login') @HttpCode(200) async login(

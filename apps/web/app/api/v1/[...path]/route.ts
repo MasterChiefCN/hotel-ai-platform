@@ -95,6 +95,15 @@ async function proxy(request: Request) {
       outgoing.set('Location', location);
       outgoing.set('Referrer-Policy', 'no-referrer');
     }
+    if (incoming.pathname.startsWith('/api/v1/promotion/r/') && request.method === 'GET') {
+      if (response.status !== 303 || response.headers.get('location') !== '/register')
+        return new Response(null, {
+          status: 303,
+          headers: { Location: '/register', 'Cache-Control': 'no-store' },
+        });
+      outgoing.set('Location', '/register');
+      outgoing.set('Referrer-Policy', 'no-referrer');
+    }
     // 保留私有素材的下载约束，防止用户内容作为同源 HTML/SVG 被执行。
     for (const name of ['content-disposition', 'x-content-type-options', 'x-accel-buffering']) {
       const value = response.headers.get(name);
@@ -103,6 +112,11 @@ async function proxy(request: Request) {
     for (const cookie of response.headers.getSetCookie()) outgoing.append('Set-Cookie', cookie);
     return new Response(response.body, { status: response.status, headers: outgoing });
   } catch {
+    if (incoming.pathname.startsWith('/api/v1/promotion/r/') && request.method === 'GET')
+      return new Response(null, {
+        status: 303,
+        headers: { Location: '/register', 'Cache-Control': 'no-store' },
+      });
     return Response.json({ message: '账号服务暂不可用，请稍后重试' }, { status: 502 });
   }
 }

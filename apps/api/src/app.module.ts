@@ -66,9 +66,16 @@ import {
 } from './modules/generation/generation.controller';
 import { DashboardController } from './modules/dashboard/dashboard.controller';
 import { DashboardService } from './modules/dashboard/dashboard.service';
+import {
+  AdminPromotionController,
+  PromotionController,
+} from './modules/promotion/promotion.controller';
+import { PromotionService } from './modules/promotion/promotion.service';
 
 @Module({
   controllers: [
+    PromotionController,
+    AdminPromotionController,
     DashboardController,
     OtaController,
     AdminOtaController,
@@ -98,6 +105,7 @@ import { DashboardService } from './modules/dashboard/dashboard.service';
     AdminAnnouncementsController,
   ],
   providers: [
+    PromotionService,
     DashboardService,
     OtaService,
     DeepSeekSearchTransport,

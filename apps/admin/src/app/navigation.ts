@@ -9,6 +9,7 @@ export type AdminModuleKey =
   | 'users'
   | 'billing'
   | 'payments'
+  | 'promotion'
   | 'materials'
   | 'announcements'
   | 'storage'
@@ -94,6 +95,13 @@ export const ADMIN_MODULES: readonly AdminModuleMeta[] = [
     icon: 'wallet',
     keywords: 'payment wechat native reconciliation 微信 支付 扫码 收款 对账',
     defaultSub: 'configuration',
+  },
+  {
+    key: 'promotion',
+    label: '推广管理',
+    group: '用户与商业化',
+    icon: 'speaker',
+    keywords: 'promotion referral poster 推广 海报 奖励 积分 冲正',
   },
   {
     key: 'materials',

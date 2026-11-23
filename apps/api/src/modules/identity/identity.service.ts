@@ -18,6 +18,7 @@ import {
 import { emailSchema, parse, passwordSchema, usernameSchema, userSelect } from '../validation';
 import { SecurityService, type AuthRequest } from './security.service';
 import { VerificationService } from './verification.service';
+import { bindPromotion, readPromotionCode } from '../../../../../packages/promotion/src/referral';
 
 const credentialsSchema = z.object({ username: usernameSchema, password: passwordSchema });
 const registrationSchema = credentialsSchema
@@ -73,6 +74,7 @@ export class IdentityService {
     passwordHash: string,
     email: string | null,
     administrator = false,
+    referral?: string,
   ) {
     const user = await tx.user.create({
       data: {
@@ -84,6 +86,12 @@ export class IdentityService {
       },
     });
     await tx.creditAccount.create({ data: { userId: user.id } });
+    if (!administrator && referral)
+      await bindPromotion(
+        tx,
+        user.id,
+        readPromotionCode(referral, this.infra.env.CHANNEL_ENCRYPTION_KEY),
+      );
     await tx.auditLog.create({
       data: {
         actorId: user.id,
@@ -163,7 +171,7 @@ export class IdentityService {
     });
     return this.verification.issue(email, 'REGISTER', policy.authPolicyVersion);
   }
-  async register(input: unknown, ip: string, userAgent?: string) {
+  async register(input: unknown, ip: string, userAgent?: string, referral?: string) {
     const data = parse(registrationSchema, input);
     await this.security.limit('register-ip', ip, 20, 3600);
     const options = await this.options();
@@ -181,7 +189,14 @@ export class IdentityService {
         throw new ConflictException('注册方式已变化，请刷新后重试');
       if (policy.emailRequired)
         await this.verification.consume(tx, proof!.id, policy.authPolicyVersion);
-      const user = await this.createUser(tx, data.username, passwordHash, proof?.email ?? null);
+      const user = await this.createUser(
+        tx,
+        data.username,
+        passwordHash,
+        proof?.email ?? null,
+        false,
+        referral,
+      );
       return this.createSession(
         tx,
         user,

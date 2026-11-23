@@ -14,6 +14,7 @@ const Smtp = lazy(() => import('../features/integrations/SmtpPage'));
 const Channels = lazy(() => import('../features/channels/ChannelsPage'));
 const Billing = lazy(() => import('../features/billing/BillingPage'));
 const Payments = lazy(() => import('../features/payments/PaymentsPage'));
+const Promotion = lazy(() => import('../features/promotion/PromotionPage'));
 const Storage = lazy(() => import('../features/integrations/StoragePage'));
 const Announcements = lazy(() => import('../features/announcements/AnnouncementsPage'));
 const SocialLogin = lazy(() => import('../features/integrations/SocialLoginPage'));
@@ -139,6 +140,8 @@ export function App() {
           <Announcements />
         ) : route.module === 'payments' ? (
           <Payments subTab={route.sub} onSubTabChange={(sub) => navigate('payments', sub)} />
+        ) : route.module === 'promotion' ? (
+          <Promotion />
         ) : (
           <Billing
             subTab={route.sub}

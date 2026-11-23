@@ -12,6 +12,7 @@ import type { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import { PROMOTION_COOKIE } from '../../../../../packages/promotion/src/referral';
 import { InfrastructureService } from '../../infrastructure.service';
 import {
   decryptSecret,
@@ -739,7 +740,14 @@ export class SocialLoginService {
       )
         throw new BadRequestException(unavailable);
       if (mail) await this.verification.consume(tx, mail.id, current.policy.authPolicyVersion);
-      const user = await this.identity.createUser(tx, data.username, hashed, mail?.email ?? null);
+      const user = await this.identity.createUser(
+        tx,
+        data.username,
+        hashed,
+        mail?.email ?? null,
+        false,
+        cookie(req, PROMOTION_COOKIE),
+      );
       return this.complete(
         tx,
         req,

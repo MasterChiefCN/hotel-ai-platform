@@ -6,6 +6,7 @@ import type { Environment } from '../../config/src';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
 import { confirmOrder, synchronize } from '../../billing/src/subscriptions';
+import { flagPromotionRefund, recordPromotionPayment } from '../../promotion/src/ledger';
 import { encryptSecret, decryptSecret } from '../../security/src';
 import { WechatClient, WechatError, WechatTransport, transactionSchema } from './wechat';
 
@@ -228,6 +229,8 @@ export class WechatEngine {
     if (!parsed.success) throw new WechatError('INVALID_TRANSACTION');
     const result = parsed.data;
     const total = result.amount?.total;
+    const payerAmountMinor =
+      result.amount?.payer_total === undefined ? undefined : BigInt(result.amount.payer_total);
     const target = await this.db.wechatPayment.findUniqueOrThrow({
       where: { id: paymentId },
       include: { configuration: true, order: true },
@@ -260,6 +263,7 @@ export class WechatEngine {
         await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR SHARE`;
         await lockAccount(tx, target.order.userId);
         const current = await tx.wechatPayment.findUniqueOrThrow({ where: { id: paymentId } });
+        const checkedAt = new Date();
         const refunded = current.status === 'REFUND' || result.trade_state === 'REFUND';
         if (current.transactionId && result.transaction_id !== current.transactionId)
           throw new WechatError('TRANSACTION_MISMATCH');
@@ -268,7 +272,7 @@ export class WechatEngine {
           where: { id: paymentId },
           data: {
             status: current.status === 'REFUND' ? 'REFUND' : result.trade_state,
-            lastCheckedAt: new Date(),
+            lastCheckedAt: checkedAt,
             lastError: null,
             nextCheckAt: delay(paid ? 86400000 : 60000),
             ...(paid
@@ -300,6 +304,17 @@ export class WechatEngine {
             },
           });
         if (current.fulfillment === 'FULFILLED') {
+          if (!refunded || current.status !== 'REFUND') {
+            await recordPromotionPayment(
+              tx,
+              current.orderId,
+              checkedAt,
+              'WECHAT',
+              payerAmountMinor ?? null,
+              source === 'QUERY',
+            );
+            if (refunded) await flagPromotionRefund(tx, current.orderId);
+          }
           if (refunded)
             await tx.wechatPayment.update({
               where: { id: paymentId },
@@ -316,9 +331,11 @@ export class WechatEngine {
         }
         try {
           // confirmOrder 的全部业务拒绝发生在发放之前；收款凭据与正常开通同事务。
-          await confirmOrder(tx, current.orderId, null, '微信 Native 已验签收款', new Date(), {
+          await confirmOrder(tx, current.orderId, null, '微信 Native 已验签收款', checkedAt, {
             transactionId: result.transaction_id!,
             paidAt: successAt!,
+            payerAmountMinor,
+            queried: source === 'QUERY',
           });
           await tx.wechatPayment.update({
             where: { id: paymentId },
@@ -478,5 +495,21 @@ export class WechatEngine {
     });
     for (const p of payments) await this.refresh(p.id);
     return payments.length;
+  }
+  async checkDuePromotions(now = new Date(), limit = 20) {
+    const due = await this.db.promotionOrder.findMany({
+      where: { nextCheckAt: { lte: now } },
+      orderBy: [{ nextCheckAt: 'asc' }, { orderId: 'asc' }],
+      take: limit,
+      select: { orderId: true, order: { select: { wechatPayment: { select: { id: true } } } } },
+    });
+    for (const item of due) {
+      if (!item.order.wechatPayment) continue;
+      const claimed = await this.db.promotionOrder.updateMany({
+        where: { orderId: item.orderId, nextCheckAt: { lte: now } },
+        data: { nextCheckAt: new Date(now.getTime() + 300000) },
+      });
+      if (claimed.count) await this.refresh(item.order.wechatPayment.id);
+    }
   }
 }

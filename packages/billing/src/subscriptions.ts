@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
 import { isUpgrade, periodEnd } from '../../contracts/src/subscription-policy';
 import { expireCredits, lockAccount } from './credits';
+import {
+  recordPromotionPayment,
+  recordPromotionRefund,
+  snapshotPromotion,
+} from '../../promotion/src/ledger';
 type Tx = Prisma.TransactionClient;
 
 export async function synchronize(tx: Tx, userId: string, now: Date) {
@@ -82,7 +87,7 @@ export async function createOrder(
       kind = 'UPGRADE';
     }
   }
-  return tx.order.create({
+  const order = await tx.order.create({
     data: {
       userId,
       planVersionId,
@@ -100,6 +105,8 @@ export async function createOrder(
       createdAt: now,
     },
   });
+  await snapshotPromotion(tx, order.id, userId);
+  return order;
 }
 
 export async function confirmOrder(
@@ -108,7 +115,7 @@ export async function confirmOrder(
   actorId: string | null,
   reason: string,
   now: Date,
-  receipt?: { transactionId: string; paidAt: Date },
+  receipt?: { transactionId: string; paidAt: Date; payerAmountMinor?: bigint; queried?: boolean },
 ) {
   const target = await tx.order.findUnique({ where: { id: orderId } });
   if (!target) throw new BillingError(404, '订单不存在');
@@ -274,7 +281,7 @@ export async function confirmOrder(
       },
     },
   });
-  return tx.order.update({
+  const confirmed = await tx.order.update({
     where: { id: order.id },
     data: {
       status: 'PAID',
@@ -284,6 +291,15 @@ export async function confirmOrder(
       periodId: period.id,
     },
   });
+  await recordPromotionPayment(
+    tx,
+    orderId,
+    now,
+    receipt ? 'WECHAT' : 'MANUAL',
+    receipt ? (receipt.payerAmountMinor ?? null) : confirmed.amountMinor,
+    receipt?.queried,
+  );
+  return confirmed;
 }
 
 // 仅登记管理员已在线下完成的全额退款；不调用支付渠道，不允许退已使用/冻结的积分。
@@ -360,6 +376,11 @@ export async function refundOrder(
       targetId: order.id,
       detail: { reason, userId: order.userId, amountMinor: order.amountMinor.toString() },
     },
+  });
+  await recordPromotionRefund(tx, orderId, {
+    key: `manual:${orderId}`,
+    amountMinor: order.amountMinor,
+    paidMinor: order.amountMinor,
   });
   return tx.order.update({ where: { id: orderId }, data: { status: 'REFUNDED', refundedAt: now } });
 }

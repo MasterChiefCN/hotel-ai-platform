@@ -51,6 +51,7 @@ export function testWechat() {
     queryHook: undefined as (() => Promise<void>) | undefined,
   };
   const orders = new Map<string, WechatTransaction>();
+  const refunds = new Map<string, unknown>();
   function headers(body: Buffer) {
     const timestamp = Math.floor(Date.now() / 1000 - (state.oldTimestamp ? 600 : 0)).toString();
     const nonce = randomBytes(16).toString('hex');
@@ -96,6 +97,10 @@ export function testWechat() {
       )
         return response(401, { code: 'SIGN_ERROR' });
       if (state.networkError) throw new Error('simulated network outage');
+      if (input.path.startsWith('/v3/refund/domestic/refunds/')) {
+        const refund = refunds.get(decodeURIComponent(input.path.split('/').at(-1)!));
+        return refund ? response(200, refund) : response(404, { code: 'RESOURCE_NOT_EXISTS' });
+      }
       if (
         input.path.startsWith('/v3/billdownload/') ||
         input.path.startsWith('/v3/bill/downloadurl')
@@ -188,7 +193,7 @@ export function testWechat() {
     );
     return { body: body.toString(), headers: headers(body) };
   }
-  return { fields, credentials, state, orders, transport, paid, notification, headers };
+  return { fields, credentials, state, orders, refunds, transport, paid, notification, headers };
 }
 export function tradeBill(
   rows: {
