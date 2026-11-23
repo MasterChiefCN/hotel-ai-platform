@@ -9,8 +9,10 @@ import { creditAmountSchema } from '../../contracts/src/credit-schemas';
 import { creditsString, parseCredits } from '../../contracts/src/credits';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
+import { visualDisclaimerParts } from '../../contracts/src/visual-disclaimer';
 import {
   visualCategoryName,
+  visualDisclaimerMaxLength,
   visualPlatformScenes,
   visualDisplayConfig,
   visualReferenceMinimum,
@@ -158,6 +160,7 @@ export class VisualFactory {
     return {
       templates: rows.map((t) => ({
         ...templateView(t, t.currentVersion!, cover(t)),
+        ...(t.disclaimerEnabled ? { disclaimer: t.disclaimerText } : {}),
         ...(t.scene === 'free'
           ? {
               freePriceVersionId: freePrice?.id ?? null,
@@ -862,6 +865,7 @@ export class VisualFactory {
       draft: t.draft ? adminConfig(t.draft) : null,
       currentVersionId: t.currentVersionId,
       covers: cover(t),
+      disclaimer: { enabled: t.disclaimerEnabled, text: t.disclaimerText },
       versions: t.versions.map((v) => ({
         id: v.id,
         version: v.version,
@@ -874,22 +878,47 @@ export class VisualFactory {
     userId: string,
     sessionId: string,
     id: string,
-    action: 'draft' | 'publish' | 'settings' | 'reorder',
+    action: 'draft' | 'publish' | 'settings' | 'reorder' | 'disclaimer',
     body: unknown,
   ) {
     if (action === 'reorder') return this.adminReorder(userId, sessionId, id, body);
     const revision = z.number().int().positive();
-    const q =
+    const draft =
       action === 'draft'
         ? read(z.object({ revision, config: visualConfigSchema }).strict(), body)
-        : action === 'settings'
-          ? read(
-              z
-                .object({ revision, enabled: z.boolean(), sort: z.number().int().min(0).max(1000) })
-                .strict(),
-              body,
-            )
-          : read(z.object({ revision }).strict(), body);
+        : null;
+    const settings =
+      action === 'settings'
+        ? read(
+            z
+              .object({ revision, enabled: z.boolean(), sort: z.number().int().min(0).max(1000) })
+              .strict(),
+            body,
+          )
+        : null;
+    const disclaimer =
+      action === 'disclaimer'
+        ? read(
+            z
+              .object({
+                revision,
+                disclaimer: z
+                  .object({
+                    enabled: z.boolean(),
+                    text: z.string().trim().max(visualDisclaimerMaxLength),
+                  })
+                  .strict(),
+              })
+              .strict(),
+            body,
+          )
+        : null;
+    const expectedRevision = (
+      draft ??
+      settings ??
+      disclaimer ??
+      read(z.object({ revision }).strict(), body)
+    ).revision;
     await this.db.$transaction(
       async (tx) => {
         await this.engine.authorize(tx, userId, sessionId, true);
@@ -897,7 +926,7 @@ export class VisualFactory {
         const head = await tx.visualTemplate.findUnique({ where: { id } });
         if (!head || head.scene === 'free' || retiredVisualTemplateKeys.includes(head.key))
           fail('模板不存在', 404);
-        if (head.revision !== q.revision) fail('模板已变化，请刷新', 409);
+        if (head.revision !== expectedRevision) fail('模板已变化，请刷新', 409);
         const validateGlobal = async (value: unknown) => {
           const config = visualConfigSchema.parse(value);
           if ((config.referenceMode === 'tableware') !== (head.key === 'food-plate'))
@@ -911,28 +940,19 @@ export class VisualFactory {
           )
             fail('全平台图片模型不可用或参考图上限不足，请先调整全平台配置', 409);
         };
-        if (action === 'draft' && 'config' in q) {
-          if (
-            (visualConfigSchema.parse(q.config).referenceMode === 'tableware') !==
-            (head.key === 'food-plate')
-          )
+        if (draft) {
+          if ((draft.config.referenceMode === 'tableware') !== (head.key === 'food-plate'))
             fail('双上传仅用于更换盘子餐具卡片，其他卡片请选择普通参考图方式');
           checkChars(
-            visualConfigSchema.parse(q.config).prompt,
+            draft.config.prompt,
             (await generationPolicy(tx)).limits.templatePromptChars,
             '模板提示词',
           );
           await tx.visualTemplate.update({
             where: { id },
-            data: { draft: q.config as Prisma.InputJsonValue, revision: { increment: 1 } },
+            data: { draft: draft.config as Prisma.InputJsonValue, revision: { increment: 1 } },
           });
-        } else if (action === 'settings' && 'enabled' in q) {
-          const settings = read(
-            z
-              .object({ revision, enabled: z.boolean(), sort: z.number().int().min(0).max(1000) })
-              .strict(),
-            body,
-          );
+        } else if (settings) {
           if (
             settings.enabled &&
             head.key.startsWith('custom-') &&
@@ -948,6 +968,21 @@ export class VisualFactory {
           await tx.visualTemplate.update({
             where: { id },
             data: { enabled: settings.enabled, sort: settings.sort, revision: { increment: 1 } },
+          });
+        } else if (disclaimer) {
+          const { enabled, text } = disclaimer.disclaimer;
+          const plainText = visualDisclaimerParts(text)
+            .map((part) => part.text)
+            .join('');
+          if (enabled && !plainText.trim()) fail('启用免责说明时，请填写声明正文');
+          if (plainText.includes('\0')) fail('声明正文包含无效字符');
+          await tx.visualTemplate.update({
+            where: { id },
+            data: {
+              disclaimerEnabled: enabled,
+              disclaimerText: text,
+              revision: { increment: 1 },
+            },
           });
         } else {
           if (!head.draft) fail('请先保存模板草稿', 409);
@@ -983,7 +1018,10 @@ export class VisualFactory {
             action: 'visual.template.' + action,
             targetType: 'VisualTemplate',
             targetId: id,
-            detail: { revision: q.revision },
+            detail: {
+              revision: expectedRevision,
+              ...(disclaimer ? { enabled: disclaimer.disclaimer.enabled } : {}),
+            },
           },
         });
       },

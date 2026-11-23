@@ -8,6 +8,7 @@ import { api, messageOf } from '../../../../../packages/client/src';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import { asReference } from '../../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
+import { visualDisclaimerParts } from '../../../../../packages/contracts/src/visual-disclaimer';
 import {
   visualScenes,
   retiredVisualTemplateKeys,
@@ -863,6 +864,16 @@ export default function FactoryPage() {
                   <h2>{refining ? '继续调整' : '创作设置'}</h2>
                   {readonly && <span className="vf-readonly-pill">版本快照</span>}
                 </div>
+                {!readonly && template?.disclaimer && (
+                  <details className="vf-disclaimer" key={template.id}>
+                    <summary>声明</summary>
+                    <p>
+                      {visualDisclaimerParts(template.disclaimer).map((part, index) =>
+                        part.bold ? <strong key={index}>{part.text}</strong> : part.text,
+                      )}
+                    </p>
+                  </details>
+                )}
                 {readonly && <p className="muted vf-readonly-note">以下为本版提交时的设置。</p>}
                 {newCard && (
                   <div className="vf-save-card">

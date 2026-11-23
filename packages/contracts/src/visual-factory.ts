@@ -77,6 +77,8 @@ export interface VisualTemplateView {
   version: number;
   name: string;
   description: string;
+  /** 当前卡片启用的用户声明，仅在模板目录中返回。 */
+  disclaimer?: string;
   /** Legacy snapshots only; no longer displayed or sent to the model. */
   styles?: string[];
   defaultStyle?: string;
@@ -146,6 +148,11 @@ export interface VisualCreationPage {
 }
 export const visualCoverSlots = ['before', 'after'] as const;
 export type VisualCoverSlot = (typeof visualCoverSlots)[number];
+export const visualDisclaimerMaxLength = 4000;
+export interface VisualDisclaimer {
+  enabled: boolean;
+  text: string;
+}
 
 /** 列表、分组和排序使用生效配置；未发布时才回退草稿和最新历史版本。 */
 export function visualDisplayConfig<C>(template: {
@@ -171,6 +178,7 @@ export interface AdminVisualTemplate {
   currentVersionId: string | null;
   /** 卡面图当前用的是后台上传的还是内置默认图；换图即时生效，不进版本。 */
   covers: Record<VisualCoverSlot, string | null>;
+  disclaimer: VisualDisclaimer;
   versions: { id: string; version: number; config: VisualConfig; createdAt: string }[];
 }
 

@@ -1,11 +1,25 @@
 import { describe, it, expect } from 'vitest';
 import { visualReferenceMinimum } from '../../packages/contracts/src/visual-factory';
 import {
+  serializeVisualDisclaimer,
+  visualDisclaimerParts,
+} from '../../packages/contracts/src/visual-disclaimer';
+import {
   compileVisualPrompt,
   visualConfigSchema,
   visualFormSchema,
   visualMaterialIds,
 } from '../../packages/visual-factory/src/templates';
+describe('卡片免责说明', () => {
+  it('保留已有纯文本，并往返保存选中片段的加粗和原文换行', () => {
+    const existing = '原文写法 **重要提醒**\n请检查 <画面> 细节。';
+    expect(visualDisclaimerParts(existing)).toEqual([{ text: existing }]);
+    expect(serializeVisualDisclaimer([{ text: existing }])).toBe(existing);
+    const parts = [{ text: '重要提醒', bold: true as const }, { text: '\n\n请检查 *画面* 细节。' }];
+    expect(visualDisclaimerParts(serializeVisualDisclaimer(parts))).toEqual(parts);
+  });
+});
+
 const config = {
   name: '客房',
   description: '自然实景',

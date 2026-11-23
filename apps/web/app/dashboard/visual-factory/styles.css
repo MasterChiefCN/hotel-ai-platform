@@ -1,3 +1,10 @@
+@font-face {
+  font-family: 'Disclaimer Warning';
+  src: local('Segoe UI Emoji'), local('Apple Color Emoji'), local('Noto Color Emoji');
+  font-weight: 100 900;
+  unicode-range: U+26A0;
+}
+
 .vf-page {
   --vf-mat: #f4f4f1;
   --vf-mat-dot: #dadad2;
@@ -675,6 +682,33 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+}
+.vf-disclaimer {
+  margin-bottom: 16px;
+  background: #faf8f4;
+  border: 1px solid #e8e2d8;
+  border-radius: var(--vf-radius-sm);
+  font-size: 14px;
+}
+.vf-disclaimer summary {
+  padding: 10px 12px;
+  border-radius: inherit;
+  color: #674126;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vf-disclaimer summary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.vf-disclaimer p {
+  margin: 0;
+  padding: 0 12px 12px;
+  color: #674126;
+  font-family: 'Disclaimer Warning', Arial, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .vf-readonly-pill {
   padding: 3px 9px;

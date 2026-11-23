@@ -76,6 +76,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       const response = await route.fetch({
         url: api + original.pathname + original.search,
         headers,
+        maxRetries: route.request().method() === 'GET' ? 2 : 0,
       });
       await route.fulfill({ response });
     });
@@ -269,6 +270,35 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       'true',
     );
     await expect(manager.getByText('模板已启用', { exact: true })).toBeVisible();
+    const disclaimerButton = manager.getByRole('button', { name: '免责说明', exact: true });
+    const disclaimerModal = manager.getByRole('dialog', { name: '免责说明' });
+    const disclaimerSwitch = disclaimerModal.getByRole('switch', { name: '启用声明' });
+    const disclaimerInput = disclaimerModal.getByRole('textbox', { name: '声明正文', exact: true });
+    const disclaimerBold = disclaimerModal.getByRole('button', { name: '加粗', exact: true });
+    const disclaimerSave = disclaimerModal.getByRole('button', { name: '保存', exact: true });
+    const disclaimerHeading = '重要提醒';
+    const disclaimerFirstLine = disclaimerHeading + '：请核对生成效果。';
+    const disclaimerReminder = '⚠ 请检查画面细节。';
+    const disclaimerText = disclaimerFirstLine + '\n\n' + disclaimerReminder;
+    await disclaimerButton.click();
+    await expect(disclaimerSwitch).not.toBeChecked();
+    await expect(disclaimerInput).toHaveCount(0);
+    await disclaimerSwitch.click();
+    await expect(disclaimerSave).toBeDisabled();
+    await expect(disclaimerInput).toHaveCSS('font-family', /Disclaimer Warning/);
+    await disclaimerInput.fill(disclaimerFirstLine);
+    await disclaimerInput.press('End');
+    await disclaimerInput.press('Enter');
+    await disclaimerInput.press('Enter');
+    await manager.keyboard.insertText(disclaimerReminder);
+    await disclaimerInput.press('Control+Home');
+    for (let index = 0; index < disclaimerHeading.length; index++) {
+      await disclaimerInput.press('Shift+ArrowRight');
+    }
+    await disclaimerBold.click();
+    await expect(disclaimerInput.locator('strong')).toHaveText(disclaimerHeading);
+    await disclaimerSave.click();
+    await expect(disclaimerModal).toBeHidden();
     await user.goto(web + '/dashboard/visual-factory?board=food');
     await expect(user.locator('.vf-action-grid .vf-scene-card')).toHaveCount(10);
     await expectBuiltInCovers(user, 'food');
@@ -295,12 +325,52 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await user.getByRole('button', { name: /床品铺平/ }).click();
     await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await expect(user).toHaveURL(/template=room-bedding/);
+    await expect(user.locator('details.vf-disclaimer')).toHaveCount(0);
     await user.reload();
     await expect(user.getByLabel('图片用途')).toHaveCount(0);
     await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await user.screenshot({ path: info.outputPath('card-form-1440.png'), fullPage: true });
     await user.goto(web + '/dashboard/visual-factory?board=room');
     await user.getByRole('button', { name: /浏览器新建动作/ }).click();
+    const disclaimerBlock = user.locator('details.vf-disclaimer');
+    const disclaimerSummary = disclaimerBlock.locator('summary');
+    const disclaimerBody = disclaimerBlock.locator('p');
+    await expect(disclaimerSummary).toHaveText('声明');
+    await expect(disclaimerBody).toBeHidden();
+    await disclaimerSummary.press('Enter');
+    await expect(disclaimerBody).toBeVisible();
+    expect(await disclaimerBody.textContent()).toBe(disclaimerText);
+    await expect(disclaimerBody.locator('strong')).toHaveText(disclaimerHeading);
+    await expect(disclaimerBody).toHaveCSS('font-family', /Disclaimer Warning/);
+    await expect(disclaimerBody).toHaveCSS('white-space', 'pre-wrap');
+    await user.setViewportSize({ width: 390, height: 1000 });
+    await expect(disclaimerBody).toBeVisible();
+    await expect
+      .poll(() => user.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await user.setViewportSize({ width: 1440, height: 1000 });
+    await user.reload();
+    await expect(disclaimerSummary).toBeVisible();
+    await expect(disclaimerBody).toBeHidden();
+    await disclaimerButton.click();
+    await expect(disclaimerInput).toContainText(disclaimerReminder);
+    await expect(disclaimerInput.locator('strong')).toHaveText(disclaimerHeading);
+    await disclaimerInput.press('ControlOrMeta+a');
+    await manager.keyboard.press('Backspace');
+    await expect(disclaimerSave).toBeDisabled();
+    await expect(
+      disclaimerModal.getByText('启用时须填写正文。要隐藏声明，请关闭「启用声明」后保存。'),
+    ).toBeVisible();
+    await user.reload();
+    await expect(disclaimerSummary).toBeVisible();
+    expect(await disclaimerBody.textContent()).toBe(disclaimerText);
+    await disclaimerSwitch.click();
+    await disclaimerSave.click();
+    await expect(disclaimerModal).toBeHidden();
+    await expect(manager.getByText('免责说明已关闭', { exact: true })).toBeVisible();
+    await user.reload();
+    await expect(user.getByRole('switch', { name: '移除车辆', exact: true })).toBeVisible();
+    await expect(disclaimerBlock).toHaveCount(0);
     await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await expect(user.getByRole('switch', { name: '移除车辆', exact: true })).toHaveAttribute(
       'aria-checked',

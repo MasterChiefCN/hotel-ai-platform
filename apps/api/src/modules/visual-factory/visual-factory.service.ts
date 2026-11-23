@@ -22,7 +22,7 @@ export class VisualFactoryService {
   async admin(
     req: AuthRequest,
     id: string,
-    action: 'draft' | 'publish' | 'settings' | 'reorder',
+    action: Parameters<VisualFactory['adminWrite']>[3],
     body: unknown,
   ) {
     await this.security.limit('visual-config', req.identity.user.id, 60, 3600);
