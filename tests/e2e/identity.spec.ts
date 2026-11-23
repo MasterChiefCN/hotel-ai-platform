@@ -57,6 +57,7 @@ async function createText(page: Page, prompt: string, materialIds: string[] = []
   await personalPost(page, '/generations/' + created.id + '/stream', {});
   return (await readApi(page.request, web + '/api/v1/generations/' + created.id)).json();
 }
+let adminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 let billingAdminState: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 async function expectTextFocus(field: Locator) {
   await field.focus();
@@ -232,11 +233,35 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await expect(page.getByRole('button', { name: '发送重置验证码' })).toBeDisabled();
 });
 
-test('推广中心在手机上生成海报并无感进入原注册页', async ({ page, browser }) => {
+test('管理员权限与状态调整直接执行，无重复密码输入或确认弹窗', async ({ page }) => {
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await expectTextFocus(page.getByLabel('用户名或邮箱'));
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await expectTextFocus(page.getByLabel('密码', { exact: true }));
   await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('heading', { name: '运营总览', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: '用户管理', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'regular_user' });
+  for (const [button, result] of [
+    ['设为平台管理员', '撤销平台管理员'],
+    ['撤销平台管理员', '设为平台管理员'],
+    ['停用', '启用'],
+    ['启用', '停用'],
+  ]) {
+    await row.getByRole('button', { name: button, exact: true }).click();
+    await expect(row.getByRole('button', { name: result, exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('input[autocomplete="current-password"]')).toHaveCount(0);
+  }
+  adminState = await page.context().storageState();
+});
+
+test('推广中心在手机上生成海报并无感进入原注册页', async ({ page, browser }) => {
+  // 复用已验证的管理员会话，给后续密码找回用例保留真实登录配额。
+  expect(adminState).toBeDefined();
+  await page.context().addCookies(adminState!.cookies);
+  await page.goto(admin);
   await page.getByRole('menuitem', { name: '推广管理', exact: true }).click();
   await page.getByRole('switch', { name: '开放推广中心' }).check();
   await page.getByLabel('一级奖励比例').fill('10');
@@ -289,29 +314,6 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
   } finally {
     await buyer.close();
     await promoter.close();
-  }
-});
-
-test('管理员权限与状态调整直接执行，无重复密码输入或确认弹窗', async ({ page }) => {
-  await page.goto(admin);
-  await page.getByLabel('用户名或邮箱').fill('platform_admin');
-  await expectTextFocus(page.getByLabel('用户名或邮箱'));
-  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-  await expectTextFocus(page.getByLabel('密码', { exact: true }));
-  await page.getByRole('button', { name: '登录后台' }).click();
-  await expect(page.getByRole('heading', { name: '运营总览', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: '用户管理', exact: true }).click();
-  const row = page.getByRole('row').filter({ hasText: 'regular_user' });
-  for (const [button, result] of [
-    ['设为平台管理员', '撤销平台管理员'],
-    ['撤销平台管理员', '设为平台管理员'],
-    ['停用', '启用'],
-    ['启用', '停用'],
-  ]) {
-    await row.getByRole('button', { name: button, exact: true }).click();
-    await expect(row.getByRole('button', { name: result, exact: true })).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.locator('input[autocomplete="current-password"]')).toHaveCount(0);
   }
 });
 
@@ -4652,7 +4654,14 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await page.getByRole('button', { name: '返回登录' }).click();
     await page.getByLabel('用户名或邮箱').fill('platform_admin');
     await page.getByLabel('密码', { exact: true }).fill('Admin-2026!');
-    await page.getByRole('button', { name: '登录后台' }).click();
+    const [adminLogin] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === `${admin}/api/v1/auth/login` && response.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: '登录后台' }).click(),
+    ]);
+    expect(adminLogin.status()).toBe(200);
     await expect(page.getByLabel('邮件验证码')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '运营总览' })).toBeVisible();
   } finally {
