@@ -371,6 +371,18 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await user.reload();
     await expect(user.getByRole('switch', { name: '移除车辆', exact: true })).toBeVisible();
     await expect(disclaimerBlock).toHaveCount(0);
+    await disclaimerButton.click();
+    await expect(disclaimerSwitch).not.toBeChecked();
+    await disclaimerSwitch.click();
+    await expect(disclaimerInput).toContainText(disclaimerReminder);
+    await expect(disclaimerInput.locator('strong')).toHaveText(disclaimerHeading);
+    await disclaimerSave.click();
+    await expect(disclaimerModal).toBeHidden();
+    await user.reload();
+    await expect(disclaimerSummary).toBeVisible();
+    await disclaimerSummary.press('Enter');
+    await expect(disclaimerBody).toBeVisible();
+    expect(await disclaimerBody.textContent()).toBe(disclaimerText);
     await expect(user.getByLabel('补充要求')).toHaveCount(0);
     await expect(user.getByRole('switch', { name: '移除车辆', exact: true })).toHaveAttribute(
       'aria-checked',

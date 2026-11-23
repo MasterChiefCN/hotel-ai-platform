@@ -902,12 +902,15 @@ export class VisualFactory {
             z
               .object({
                 revision,
-                disclaimer: z
-                  .object({
-                    enabled: z.boolean(),
-                    text: z.string().trim().max(visualDisclaimerMaxLength),
-                  })
-                  .strict(),
+                disclaimer: z.discriminatedUnion('enabled', [
+                  z
+                    .object({
+                      enabled: z.literal(true),
+                      text: z.string().trim().max(visualDisclaimerMaxLength),
+                    })
+                    .strict(),
+                  z.object({ enabled: z.literal(false), text: z.string().optional() }).strict(),
+                ]),
               })
               .strict(),
             body,
@@ -970,17 +973,19 @@ export class VisualFactory {
             data: { enabled: settings.enabled, sort: settings.sort, revision: { increment: 1 } },
           });
         } else if (disclaimer) {
-          const { enabled, text } = disclaimer.disclaimer;
-          const plainText = visualDisclaimerParts(text)
-            .map((part) => part.text)
-            .join('');
-          if (enabled && !plainText.trim()) fail('启用免责说明时，请填写声明正文');
-          if (plainText.includes('\0')) fail('声明正文包含无效字符');
+          const change = disclaimer.disclaimer;
+          if (change.enabled) {
+            const plainText = visualDisclaimerParts(change.text)
+              .map((part) => part.text)
+              .join('');
+            if (!plainText.trim()) fail('启用免责说明时，请填写声明正文');
+            if (plainText.includes('\0')) fail('声明正文包含无效字符');
+          }
           await tx.visualTemplate.update({
             where: { id },
             data: {
-              disclaimerEnabled: enabled,
-              disclaimerText: text,
+              disclaimerEnabled: change.enabled,
+              ...(change.enabled ? { disclaimerText: change.text } : {}),
               revision: { increment: 1 },
             },
           });

@@ -215,7 +215,7 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     const active = await catalog();
     expect(active.templates.find((t) => t.id === createdId)?.disclaimer).toBe(disclaimer.text);
     expect(active.templates.find((t) => t.key === 'room-bedding')).not.toHaveProperty('disclaimer');
-    const disabled = { ...disclaimer, enabled: false };
+    const disabled = { enabled: false, text: '' };
     await write(admin, path + '/disclaimer', { revision, disclaimer: disabled }, 409, 'patch');
     await write(
       admin,
@@ -224,7 +224,7 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
       200,
       'patch',
     );
-    expect((await adminCard()).disclaimer).toEqual(disabled);
+    expect((await adminCard()).disclaimer).toEqual({ ...disclaimer, enabled: false });
     expect((await catalog()).templates.find((t) => t.id === createdId)).not.toHaveProperty(
       'disclaimer',
     );

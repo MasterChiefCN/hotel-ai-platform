@@ -131,7 +131,9 @@ export function VisualFactoryPage() {
   const [previewPrompt, setPreviewPrompt] = useState('');
   const [disclaimer, setDisclaimer] = useState<VisualDisclaimer | null>(null);
   const [disclaimerError, setDisclaimerError] = useState('');
-  const disclaimerTooLong = (disclaimer?.text.length ?? 0) > visualDisclaimerMaxLength;
+  const disclaimerTooLong = Boolean(
+    disclaimer?.enabled && disclaimer.text.length > visualDisclaimerMaxLength,
+  );
   const disclaimerNeedsText = Boolean(disclaimer?.enabled && !disclaimer.text.trim());
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -389,7 +391,10 @@ export function VisualFactoryPage() {
       const next = await api<AdminVisualTemplate[]>(
         `/admin/visual-factory/templates/${selected.id}/disclaimer`,
         'PATCH',
-        { revision: selected.revision, disclaimer },
+        {
+          revision: selected.revision,
+          disclaimer: disclaimer.enabled ? disclaimer : { enabled: false },
+        },
       );
       setTemplates(next);
       setDisclaimer(null);
@@ -1095,7 +1100,7 @@ export function VisualFactoryPage() {
               <p className="settings-note">
                 {disclaimer.enabled
                   ? '保存后，用户刷新创作页面即可看到最新设置。'
-                  : '保存后，用户刷新创作页面就会隐藏声明。'}
+                  : '保存后会隐藏声明，并保留上次保存的正文。'}
               </p>
             )}
           </Form>
