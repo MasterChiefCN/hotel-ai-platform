@@ -1,8 +1,8 @@
 'use client';
-import { parseCredits } from '../../../../../packages/contracts/src/credits';
+import { creditsString } from '../../../../../packages/contracts/src/credits';
 import type { BillingSummary, OrderView } from '../../../../../packages/contracts/src/billing';
-import { Icon, number } from '../../ui';
-import { creditUsageStats } from '../overview/helpers';
+import { date, Icon, number } from '../../ui';
+import { availableGrantCredits, creditUsageStats } from '../overview/helpers';
 import { compactDate, cycleProgress, dailyAverageCredits, shortYuan } from './format';
 
 export default function BillingOverview({
@@ -18,6 +18,9 @@ export default function BillingOverview({
 }) {
   const subscription = summary.subscription;
   const stats = creditUsageStats(summary);
+  const carried = summary.grants.some(
+    (grant) => !grant.currentPeriod && grant.planName && availableGrantCredits(grant) > 0n,
+  );
   const cycle = subscription ? cycleProgress(subscription.startsAt, subscription.endsAt) : null;
   const dailyAvg = subscription
     ? dailyAverageCredits(summary.periodUsed, subscription.startsAt)
@@ -32,7 +35,9 @@ export default function BillingOverview({
       <div className="panel billing-credits-card balance-metrics">
         <div className="bl-credits-body">
           <div className="billing-card-top">
-            <span className="billing-card-eyebrow">本期可用积分</span>
+            <span className="billing-card-eyebrow">
+              {!subscription && carried ? '留存积分' : '可用积分'}
+            </span>
             {subscription && cycle ? (
               <div className="bl-pill-group">
                 <span className={`bl-pill bl-num ${warnTone ? 'bl-pill-amber' : 'bl-pill-blue'}`}>
@@ -47,13 +52,34 @@ export default function BillingOverview({
 
           <div className="bl-credits-hero bl-num">
             <strong data-testid="available-credits">{number(summary.available)}</strong>
-            <span>/ {number(subscription?.periodCredits ?? '0')} 积分</span>
+            <span>{carried ? '积分' : `/ ${number(subscription?.periodCredits ?? '0')} 积分`}</span>
           </div>
+
+          {carried && (
+            <dl className="bl-credit-batches" aria-label="积分余额和到期时间">
+              {summary.grants
+                .filter((grant) => grant.currentPeriod || availableGrantCredits(grant) > 0n)
+                .map((grant) => (
+                  <div key={grant.id}>
+                    <dt>{grant.planName ?? '套餐积分'}</dt>
+                    <dd>
+                      <strong className="bl-num">
+                        {number(creditsString(availableGrantCredits(grant)))} 积分
+                      </strong>
+                      <span>
+                        <time dateTime={grant.expiresAt}>{date(grant.expiresAt)}</time> 到期
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          )}
+          {!subscription && carried && <small className="bl-muted">开通订阅后可使用。</small>}
 
           <div className="bl-tracks">
             <div className="bl-track-block">
               <div className="bl-track-meta">
-                <span>积分消耗进度</span>
+                <span>当前套餐消耗进度</span>
                 <span className="bl-num">
                   已用 {number(summary.periodUsed)}（{stats.usedPercent}%）
                   {heldPositive && (
@@ -116,11 +142,7 @@ export default function BillingOverview({
           </div>
           <div className="bl-sub-metric">
             <span>任务冻结中</span>
-            <strong
-              className={`bl-num ${
-                parseCredits(summary.held) > 0n ? 'bl-metric-amber' : 'bl-metric-muted'
-              }`}
-            >
+            <strong className={`bl-num ${heldPositive ? 'bl-metric-amber' : 'bl-metric-muted'}`}>
               {number(summary.held)}
             </strong>
           </div>

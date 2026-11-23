@@ -333,7 +333,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       vi.useRealTimers();
     }
   });
-  it('微信升级与已付下期顺延同事务幂等落库，余额与本期用量重新开始', async () => {
+  it('微信升级幂等保留旧余额并发放新额度，已付下期顺延', async () => {
     const u = await newUser();
     async function pay(o: { id: string }) {
       await native(u.client, o.id);
@@ -368,7 +368,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await pay(upgrade);
     const summary = (await u.client.get('/api/v1/billing/summary')).body;
     expect(summary).toMatchObject({
-      available: '1000.00',
+      available: '1100.00',
       periodUsed: '0.00',
       subscription: {
         planName: '微信高档',

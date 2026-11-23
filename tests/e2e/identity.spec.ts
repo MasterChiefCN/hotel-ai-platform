@@ -1073,7 +1073,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
     ]);
     await expect(confirmation.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
     await subscriber
-      .getByRole('checkbox', { name: '我已了解 30 天有效期、升级积分替换及到期作废规则' })
+      .getByRole('checkbox', { name: '我已了解 30 天有效期、升级积分保留及到期作废规则' })
       .check();
     await confirmation.getByRole('button', { name: '提交订阅申请', exact: true }).click();
     await expect(subscriber).toHaveURL(`${web}/dashboard/billing`);
@@ -1198,7 +1198,10 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   }
 });
 
-test('升级替换积分、保留已付下期顺延及有效期内禁止降级', async ({ page, browser }, testInfo) => {
+test('升级保留旧积分及原到期时间，已付下期顺延且有效期内禁止降级', async ({
+  page,
+  browser,
+}, testInfo) => {
   test.setTimeout(60000);
   // 复用上一项会话，新增业务场景不额外消耗整套测试共用账号的登录限额。
   expect(billingAdminState).toBeTruthy();
@@ -1232,6 +1235,9 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
         reason: '浏览器升级前已付套餐',
       });
     }
+    const original = (await (
+      await readApi(subscriber.request, `${web}/api/v1/billing/summary`)
+    ).json()) as BillingSummary;
     await subscriber.goto(`${web}/pricing`);
     await subscriber
       .getByRole('article', { name: '浏览器进阶套餐' })
@@ -1239,7 +1245,11 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
       .click();
     const dialog = subscriber.getByRole('dialog', { name: '确认升级' });
     await expect(dialog).toContainText('¥30.00');
-    await expect(dialog).toContainText('旧套餐剩余积分作废');
+    await expect(dialog).toContainText('旧积分按原到期时间保留并优先扣除');
+    await expect(dialog.locator('.billing-policy').getByRole('listitem')).toContainText(
+      '浏览器入门套餐 · 100.00 积分',
+    );
+    await expect(dialog.locator('time')).toHaveAttribute('datetime', original.subscription!.endsAt);
     await expect(dialog).toContainText('已付下期「浏览器入门套餐」保留');
     await subscriber.setViewportSize({ width: 390, height: 844 });
     await expect(dialog).toBeVisible();
@@ -1262,7 +1272,12 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
       reason: '浏览器升级实际收款',
     });
     await subscriber.getByRole('button', { name: '刷新积分', exact: true }).click();
-    await expect(subscriber.getByTestId('available-credits')).toHaveText('1,000.00');
+    await expect(subscriber.getByTestId('available-credits')).toHaveText('1,100.00');
+    const batches = subscriber.locator('.bl-credit-batches');
+    await expect(batches).toContainText('浏览器入门套餐');
+    await expect(batches).toContainText('100.00 积分');
+    await expect(batches).toContainText('浏览器进阶套餐');
+    await expect(batches).toContainText('1,000.00 积分');
     await expect(subscriber.locator('.next-period')).toContainText('浏览器入门套餐');
     await expect(subscriber.getByRole('button', { name: '下期已续订' })).toBeDisabled();
     const summary = await (
@@ -1270,6 +1285,14 @@ test('升级替换积分、保留已付下期顺延及有效期内禁止降级',
     ).json();
     expect(summary.subscription.nextPeriod.startsAt).toBe(summary.subscription.endsAt);
     expect(summary.periodUsed).toBe('0.00');
+    await expect(batches.locator('time').first()).toHaveAttribute(
+      'datetime',
+      original.subscription!.endsAt,
+    );
+    await expect(batches.locator('time').last()).toHaveAttribute(
+      'datetime',
+      summary.subscription.endsAt,
+    );
     await subscriber.setViewportSize({ width: 1440, height: 1000 });
     await subscriber.screenshot({
       path: testInfo.outputPath('upgraded-with-prepaid.png'),

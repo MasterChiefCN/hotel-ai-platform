@@ -10,9 +10,11 @@ import {
   type PageResult,
 } from '../../../../packages/contracts/src/billing';
 import { isUpgrade, periodEnd } from '../../../../packages/contracts/src/subscription-policy';
+import { creditsString } from '../../../../packages/contracts/src/credits';
 import Modal from '../modal';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
+import { availableGrantCredits } from './overview/helpers';
 
 export default function Subscription({
   planId,
@@ -64,6 +66,8 @@ export default function Subscription({
   const upgrading = Boolean(
     subscription && subscription.planId !== planId && version && isUpgrade(subscription, version),
   );
+  const retainedPreview =
+    summary?.grants.filter((grant) => availableGrantCredits(grant) > 0n) ?? [];
   const blocked = pending
     ? '你已有待确认收款的申请，请先处理现有订单。'
     : subscription && subscription.planId !== planId && !upgrading
@@ -146,10 +150,24 @@ export default function Subscription({
           </dl>
           <div className="billing-policy">
             {upgrading
-              ? '按新套餐全价支付。成功开通后，旧套餐剩余积分作废，重新获得新套餐完整积分及 30 天有效期。'
+              ? '按新套餐全价支付。旧积分按原到期时间保留并优先扣除。新套餐的完整积分自开通起有效 30 天。'
               : subscription
                 ? '下期积分于本期结束时生效，不提前计入本期可用。'
                 : '确认到账并成功开通后发放完整积分，有效期固定为 30 天（720 小时）。'}
+            {upgrading && retainedPreview.length > 0 && (
+              <>
+                <p>预计保留的积分以确认到账时的余额为准。</p>
+                <ul>
+                  {retainedPreview.map((grant) => (
+                    <li key={grant.id}>
+                      {grant.planName ?? '套餐积分'} ·{' '}
+                      {number(creditsString(availableGrantCredits(grant)))} 积分 ·{' '}
+                      <time dateTime={grant.expiresAt}>{date(grant.expiresAt)}</time> 到期
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {upgrading && subscription?.nextPeriod && (
               <p>
                 已付下期「{subscription.nextPeriod.planName}
@@ -174,7 +192,7 @@ export default function Subscription({
                 checked={accepted}
                 onChange={(event) => setAccepted(event.target.checked)}
               />
-              我已了解 30 天有效期、升级积分替换及到期作废规则
+              我已了解 30 天有效期、升级积分保留及到期作废规则
             </label>
           )}
           <div className="confirmation-payment">

@@ -256,6 +256,33 @@
   white-space: nowrap;
 }
 
+.bl-credit-batches {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.bl-credit-batches > div,
+.bl-credit-batches dd {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+
+.bl-credit-batches > div {
+  justify-content: space-between;
+}
+
+.bl-credit-batches dd {
+  margin: 0;
+}
+
+.bl-credit-batches dd span {
+  color: var(--bl-muted);
+}
+
 /* Dual Progress Tracks */
 .bl-tracks {
   display: grid;

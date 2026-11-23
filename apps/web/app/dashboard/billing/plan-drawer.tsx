@@ -152,8 +152,8 @@ export default function PlanDrawer({
 
                 {upgradable && (
                   <p className="plan-drawer-hint">
-                    升级按新套餐全价支付，成功开通后作废旧余量、立即发放{' '}
-                    {number(version.periodCredits)} 积分并重算 30 天
+                    升级按新套餐全价支付。旧积分按原期限保留并优先使用，新发放{' '}
+                    {number(version.periodCredits)} 积分自开通起有效 30 天
                     {subscription?.nextPeriod ? '（已付下期顺延）' : ''}。
                   </p>
                 )}

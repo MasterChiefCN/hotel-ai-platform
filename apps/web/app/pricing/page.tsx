@@ -124,7 +124,7 @@ export default function Pricing() {
         <div className="rule-grid">
           {[
             '成功开通起有效 30 天（720 小时）。',
-            '每期发放完整积分，到期作废；升级替换积分并重新计算 30 天。',
+            '升级时旧积分保留至原到期时间并优先使用，新积分从开通起有效 30 天。',
             '提交订阅申请，由管理员确认线下收款；不自动扣费。',
           ].map((text, i) => (
             <div className="rule" key={text}>

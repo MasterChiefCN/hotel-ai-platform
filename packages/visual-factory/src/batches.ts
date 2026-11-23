@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { BillingError } from '../../billing/src/calendar';
-import { lockAccount, requireActiveSubscription } from '../../billing/src/credits';
+import { lockAccount, requireActiveSubscription, spendableGrants } from '../../billing/src/credits';
 import { parseCredits } from '../../contracts/src/credits';
 import type {
   VisualBatchView,
@@ -120,17 +120,8 @@ export class VisualBatches {
         if (model.rates.kind !== 'image-generation') fail('图片服务配置无效', 409);
         const price = config.creditsPerImage ?? model.rates.creditsPerImage;
         if (parseCredits(price) > 0n) {
-          const now = new Date();
-          const grants = await tx.creditGrant.findMany({
-            where: {
-              userId,
-              creditEpoch,
-              revokedAt: null,
-              validFrom: { lte: now },
-              expiresAt: { gt: now },
-            },
-          });
-          if (!grants.some((g) => g.remaining > g.held)) fail('可用积分不足', 402);
+          const grants = await spendableGrants(tx, userId, creditEpoch, new Date());
+          if (!grants.length) fail('可用积分不足', 402);
         }
         // Same material lock used by deletion; queued originals cannot disappear unnoticed.
         await this.engine.materials.lock(tx, userId);

@@ -160,27 +160,7 @@ export async function confirmOrder(
       })
     ).creditEpoch;
     await tx.subscriptionPeriod.update({ where: { id: current.id }, data: { terminatedAt: now } });
-    const grants = await tx.creditGrant.findMany({ where: { periodId: current.id } });
-    for (const grant of grants) {
-      const removed = grant.remaining - grant.held;
-      await tx.creditGrant.update({
-        where: { id: grant.id },
-        data: { remaining: grant.held, revokedAt: now },
-      });
-      if (removed > 0n)
-        await tx.creditLedger.create({
-          data: {
-            userId: user.id,
-            grantId: grant.id,
-            kind: 'ADJUST',
-            deltaRemaining: -removed,
-            deltaHeld: 0n,
-            actorId,
-            operationKey: `upgrade:${order.id}:${grant.id}`,
-            reason: '套餐升级，旧套餐剩余积分作废',
-          },
-        });
-    }
+    // The original grant keeps its balance, expiry and issuance epoch.
     if (next) {
       await tx.subscriptionPeriod.update({
         where: { id: next.id },
@@ -278,6 +258,9 @@ export async function confirmOrder(
         userId: user.id,
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
+        ...(current && order.kind === 'UPGRADE'
+          ? { retainedPeriodId: current.id, retainedCreditsExpireAt: current.endsAt.toISOString() }
+          : {}),
       },
     },
   });

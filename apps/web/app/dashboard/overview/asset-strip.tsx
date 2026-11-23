@@ -5,7 +5,7 @@ import type { DashboardOverview } from '../../../../../packages/contracts/src/da
 import { storageSize } from '../../../../../packages/contracts/src/materials';
 import { ErrorNotice, Icon, number } from '../../ui';
 import { compactDate } from '../billing/format';
-import { creditUsageStats, materialUsageStats } from './helpers';
+import { availableGrantCredits, creditUsageStats, materialUsageStats } from './helpers';
 
 export default function AssetStrip({
   summary,
@@ -22,6 +22,9 @@ export default function AssetStrip({
   const subscriptionHref = subscription ? '/dashboard/billing' : '/pricing';
   const subscriptionAction = subscription ? '管理订阅' : '查看套餐';
   const creditStats = creditUsageStats(summary);
+  const firstToExpire = summary.grants.find((grant) => availableGrantCredits(grant) > 0n);
+  const carried = Boolean(firstToExpire?.planName && !firstToExpire.currentPeriod);
+  const creditExpiry = firstToExpire?.expiresAt ?? summary.periodEndsAt;
   const matStats = overview ? materialUsageStats(overview.materials) : null;
 
   return (
@@ -31,7 +34,9 @@ export default function AssetStrip({
         <article className="ov-card ov-credits-card">
           <div>
             <div className="ov-card-head ov-credits-head">
-              <span className="ov-eyebrow">本期可用积分</span>
+              <span className="ov-eyebrow">
+                {!subscription && carried ? '留存积分' : '可用积分'}
+              </span>
               <span
                 className={`ov-pill ov-num ${creditStats.isLowCredits ? 'ov-pill-amber' : 'ov-pill-blue'}`}
               >
@@ -43,7 +48,7 @@ export default function AssetStrip({
                 {number(summary.available)}
               </strong>
               <span className="ov-credits-total ov-num">
-                / {number(subscription?.periodCredits ?? '0')}
+                {carried ? '积分' : `/ ${number(subscription?.periodCredits ?? '0')}`}
               </span>
             </div>
             <div
@@ -74,8 +79,8 @@ export default function AssetStrip({
             </span>
             <div className="ov-credits-foot-right">
               <span>
-                {summary.periodEndsAt
-                  ? `${compactDate(summary.periodEndsAt)} 到期`
+                {creditExpiry
+                  ? `${carried ? '最早 ' : ''}${compactDate(creditExpiry)} 到期`
                   : '开通后积分有效 30 天'}
               </span>
               <Link href="/dashboard/billing" className="text-link">

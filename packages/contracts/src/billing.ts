@@ -71,6 +71,8 @@ export interface BillingSummary {
     held: string;
     validFrom: string;
     expiresAt: string;
+    planName: string | null;
+    currentPeriod: boolean;
   }[];
 }
 export interface PageResult<T> {

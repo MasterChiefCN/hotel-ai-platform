@@ -3,6 +3,7 @@ import {
   creditsString,
   displayCredits,
   MAX_CREDIT_UNITS,
+  parseCreditTotal,
   parseCredits,
 } from '../../packages/contracts/src/credits';
 import {
@@ -35,6 +36,9 @@ describe('百分之一积分、免费及舍入规则', () => {
     expect(parseCredits('0.1') + parseCredits('0.2')).toBe(parseCredits('0.30'));
     expect(displayCredits('12345678901234.56')).toBe('12,345,678,901,234.56');
     expect(displayCredits('-0.01')).toBe('-0.01');
+    const combined = creditsString(MAX_CREDIT_UNITS + MAX_CREDIT_UNITS);
+    expect(parseCreditTotal(combined)).toBe(18446744073709551614n);
+    expect(displayCredits(combined)).toBe('184,467,440,737,095,516.14');
   });
   it('非负配置规范化；拒绝负数、第三位小数、指数、空值和溢出，不截断', () => {
     expect(creditAmountSchema.parse(' 1.5 ')).toBe('1.50');

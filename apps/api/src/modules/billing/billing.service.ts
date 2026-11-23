@@ -229,7 +229,8 @@ export class BillingService {
       await synchronize(tx, userId, now);
       const grants = await tx.creditGrant.findMany({
         where: { userId, revokedAt: null, validFrom: { lte: now }, expiresAt: { gt: now } },
-        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+        include: { period: { include: { planVersion: { include: { plan: true } } } } },
+        orderBy: [{ expiresAt: 'asc' }, { creditEpoch: 'asc' }, { id: 'asc' }],
       });
       const subscription = await tx.subscription.findFirst({
         where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { gt: now } },
@@ -248,9 +249,11 @@ export class BillingService {
       });
       const current = subscription?.periods.find((p) => p.startsAt <= now);
       const next = subscription?.periods.find((p) => p.startsAt > now);
-      const frozen = await tx.creditGrant.aggregate({ where: { userId }, _sum: { held: true } });
-      const [settled] = await tx.$queryRaw<{ used: bigint }[]>`
-        SELECT (-COALESCE(SUM(l."deltaRemaining"),0))::bigint AS used
+      const [frozen] = await tx.$queryRaw<{ held: string }[]>`
+        SELECT COALESCE(SUM("held"), 0)::text AS held
+        FROM "CreditGrant" WHERE "userId"=${userId}::uuid`;
+      const [settled] = await tx.$queryRaw<{ used: string }[]>`
+        SELECT (-COALESCE(SUM(l."deltaRemaining"),0))::text AS used
         FROM "CreditLedger" l JOIN "CreditGrant" g ON g.id=l."grantId"
         LEFT JOIN "AiRequest" r ON r.id=l."requestId"
         WHERE l."userId"=${userId}::uuid AND l.kind='SETTLE'
@@ -259,8 +262,8 @@ export class BillingService {
           AND r."failureHandledAt" IS NULL`;
       return {
         available: creditsString(grants.reduce((sum, g) => sum + g.remaining - g.held, 0n)),
-        periodUsed: creditsString(settled?.used ?? 0n),
-        held: creditsString(frozen._sum.held ?? 0n),
+        periodUsed: creditsString(BigInt(settled?.used ?? '0')),
+        held: creditsString(BigInt(frozen?.held ?? '0')),
         periodEndsAt: current?.endsAt ?? null,
         subscription:
           subscription && current
@@ -290,6 +293,8 @@ export class BillingService {
           held: creditsString(g.held),
           validFrom: g.validFrom,
           expiresAt: g.expiresAt,
+          planName: g.period?.planVersion.plan.name ?? null,
+          currentPeriod: current?.id === g.periodId,
         })),
       };
     });

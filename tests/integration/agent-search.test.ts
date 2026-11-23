@@ -599,7 +599,11 @@ describe('智能助手联网搜索与按次积分', () => {
       }),
     ).rejects.toThrow();
   });
-  it('在途搜索跨升级不扣新额度，升级后的新搜索正常扣费', async () => {
+  it('在途搜索跨升级只扣旧额度，新搜索优先扣完旧余额', async () => {
+    const original = await f.database.creditGrant.findFirstOrThrow({
+      where: { userId, creditEpoch: 0 },
+    });
+    await f.database.creditGrant.update({ where: { id: original.id }, data: { remaining: 300n } });
     const t = await submit(),
       { run, lease, config } = await claim(t);
     const before = search.state.calls.length;
@@ -646,14 +650,20 @@ describe('智能助手联网搜索与按次积分', () => {
           .digest('hex'),
       },
     });
-    expect(r).toMatchObject({ creditEpoch: 0, amount: 200n, settled: 0n, status: 'SUCCEEDED' });
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('2000.00');
+    expect(r).toMatchObject({ creditEpoch: 0, amount: 200n, settled: 200n, status: 'SUCCEEDED' });
+    expect((await user.get('/api/v1/billing/summary')).body).toMatchObject({
+      available: '2001.00',
+      periodUsed: '0.00',
+    });
     await a.runner.tool(run, lease, config, 'upgrade-new', 'web_search', { query: '升级后新搜索' });
     const fresh = await f.database.searchRequest.findFirstOrThrow({
       where: { runId: run.id, creditEpoch: 1 },
     });
     expect(fresh.settled).toBe(200n);
-    expect((await user.get('/api/v1/billing/summary')).body.available).toBe('1998.00');
+    expect((await user.get('/api/v1/billing/summary')).body).toMatchObject({
+      available: '1999.00',
+      periodUsed: '1.00',
+    });
   });
   it('搜索小数单价精确封顶，扣完余额仍可阅读原搜索来源', async () => {
     await settings({ ...defaultSearchConfig, enabled: true, creditsPerSearch: '0.25' });

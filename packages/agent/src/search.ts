@@ -2,7 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { creditsString, parseCredits } from '../../contracts/src/credits';
 import type { AgentRun, AgentStep, Prisma } from '@prisma/client';
 import type { SearchConfig, SearchSettingsView, SearchSource } from '../../contracts/src/agent';
-import { Credits, lockAccount, requireActiveSubscription } from '../../billing/src/credits';
+import {
+  Credits,
+  lockAccount,
+  requireActiveSubscription,
+  spendableGrants,
+} from '../../billing/src/credits';
 import { UpstreamError } from '../../providers/src/transport';
 import type { AgentPlatform } from './service';
 import { fail, parse } from './service';
@@ -226,20 +231,6 @@ export class AgentSearch {
       sources: sources.map((s, i) => ({ ...s, content: content[i]!.content })),
     };
   }
-  private async available(tx: Tx, userId: string) {
-    const now = new Date();
-    const grants = await tx.creditGrant.findMany({
-      where: {
-        userId,
-        revokedAt: null,
-        validFrom: { lte: now },
-        expiresAt: { gt: now },
-        remaining: { gt: 0 },
-      },
-    });
-    if (grants.reduce((sum, g) => sum + g.remaining - g.held, 0n) <= 0n)
-      fail('可用积分已用完', 402);
-  }
   async search(run: AgentRun, lease: string, step: AgentStep, args: WebSearchInput) {
     const query = buildSearchQuery(args, run.createdAt);
     const hash = createHash('sha256')
@@ -273,7 +264,12 @@ export class AgentSearch {
       if ((await tx.searchRequest.count({ where: { runId: run.id } })) >= policy.config.maxSearches)
         fail('已达到本批次搜索次数上限', 429);
       const creditEpoch = await lockAccount(tx, run.userId);
-      if (parseCredits(policy.config.creditsPerSearch) > 0n) await this.available(tx, run.userId);
+      const unitCredits = parseCredits(policy.config.creditsPerSearch);
+      if (
+        unitCredits > 0n &&
+        !(await spendableGrants(tx, run.userId, creditEpoch, new Date())).length
+      )
+        fail('可用积分已用完', 402);
       const sourceStart =
         5 *
         (await tx.searchRequest.count({
@@ -288,7 +284,7 @@ export class AgentSearch {
           configVersionId: policy.id,
           queryHash: hash,
           sourceStart,
-          unitCredits: parseCredits(policy.config.creditsPerSearch),
+          unitCredits,
         },
       });
       await this.p.touch(tx, run.taskId);

@@ -1,6 +1,6 @@
 import { agentStates } from '../../../../../packages/contracts/src/agent';
 import type { BillingSummary } from '../../../../../packages/contracts/src/billing';
-import { parseCredits } from '../../../../../packages/contracts/src/credits';
+import { parseCredits, parseCreditTotal } from '../../../../../packages/contracts/src/credits';
 import type {
   DashboardRecentItem,
   DashboardRecentModule,
@@ -31,18 +31,25 @@ export interface MaterialUsageStats {
   isNearlyFull: boolean;
 }
 
+export function availableGrantCredits(grant: BillingSummary['grants'][number]) {
+  return parseCredits(grant.remaining) - parseCredits(grant.held);
+}
+
 export function creditUsageStats(summary: BillingSummary): CreditUsageStats {
   const quota = parseCredits(summary.subscription?.periodCredits ?? '0');
-  const used = parseCredits(summary.periodUsed);
-  const held = parseCredits(summary.held);
-  const available = parseCredits(summary.available);
+  const used = parseCreditTotal(summary.periodUsed);
+  const held = parseCreditTotal(summary.held);
+  const available = parseCreditTotal(summary.available);
+  const currentGrant = summary.grants.find((grant) => grant.currentPeriod);
+  const periodHeld = currentGrant ? parseCredits(currentGrant.held) : held;
+  const periodAvailable = currentGrant ? availableGrantCredits(currentGrant) : available;
   const usedPercent = quota > 0n ? Math.min(100, Number((used * 10000n) / quota) / 100) : 0;
   const heldPercent =
     quota > 0n
-      ? Math.min(Math.max(0, 100 - usedPercent), Number((held * 10000n) / quota) / 100)
+      ? Math.min(Math.max(0, 100 - usedPercent), Number((periodHeld * 10000n) / quota) / 100)
       : 0;
   const remainingPercent =
-    quota > 0n ? Math.min(100, Math.max(0, Number((available * 10000n) / quota) / 100)) : 0;
+    quota > 0n ? Math.min(100, Math.max(0, Number((periodAvailable * 10000n) / quota) / 100)) : 0;
   const endsMs = summary.periodEndsAt ? new Date(summary.periodEndsAt).getTime() : NaN;
   const daysUntilExpiry = Number.isFinite(endsMs)
     ? Math.max(0, Math.ceil((endsMs - Date.now()) / 86400000))

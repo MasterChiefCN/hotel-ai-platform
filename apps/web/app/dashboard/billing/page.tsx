@@ -258,7 +258,8 @@ export default function Billing() {
                 <div>
                   <strong>续订与升级</strong>
                   <span>
-                    已付下期于本期结束后生效；有效期内升级立即置换积分并重算 30 天（已付下期顺延）。
+                    升级保留旧积分至原到期时间，扣费时先用最早到期的积分。新额度从开通起算 30
+                    天，已付下期顺延。
                   </span>
                 </div>
                 <div>

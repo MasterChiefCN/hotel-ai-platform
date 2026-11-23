@@ -373,7 +373,7 @@ describe('零单价和两位小数积分的完整账务链', () => {
     expect(await engine.view(r.id, userId)).toMatchObject({ charged: '0.25' });
     expect(await summary(client)).toMatchObject({ available: '0.25', periodUsed: '0.25' });
   });
-  it('小数额度升级全量替换，已付下期保留原小数额度，禁止有效期内降级', async () => {
+  it('升级保留小数余额，模型费用优先扣旧批次，已付下期顺延且暂不可用', async () => {
     const { client } = await account('1.50');
     const current = (await summary(client)).subscription!;
     const plans = (await client.get('/api/v1/billing/plans')).body as PlanView[];
@@ -386,10 +386,28 @@ describe('零单价和两位小数积分的完整账务链', () => {
     await buy(client, high);
     const upgraded = await summary(client);
     expect(upgraded).toMatchObject({
-      available: '2.01',
+      available: '3.26',
       subscription: { periodCredits: '2.01', nextPeriod: { periodCredits: '1.50' } },
+      grants: [
+        { currentPeriod: false, remaining: '1.25', expiresAt: current.endsAt },
+        { currentPeriod: true, remaining: '2.01', expiresAt: upgraded.subscription!.endsAt },
+      ],
     });
     expect(upgraded.subscription!.nextPeriod!.startsAt).toBe(upgraded.subscription!.endsAt);
+    const expensive = await model({
+      schemaVersion: 2,
+      kind: 'image-generation',
+      creditsPerImage: '1.50',
+    });
+    await engine.execute((await create(client, expensive.id)).id);
+    expect(await summary(client)).toMatchObject({
+      available: '1.76',
+      periodUsed: '0.25',
+      grants: [
+        { currentPeriod: false, remaining: '0.00' },
+        { currentPeriod: true, remaining: '1.76' },
+      ],
+    });
     await post(
       client,
       '/billing/orders',

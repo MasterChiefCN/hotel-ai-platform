@@ -9,6 +9,7 @@ import {
   expireCredits,
   lockAccount,
   requireActiveSubscription,
+  spendableGrants,
 } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { decryptSecret, encryptSecret } from '../../security/src';
@@ -155,21 +156,11 @@ export class GenerationEngine {
     )
       invalid('账号状态或会话已变化，请重新登录', 403);
   }
-  private async available(tx: Tx, userId: string, at: Date, creditEpoch?: number) {
-    await expireCredits(tx, userId, new Date());
-    const grants = await tx.creditGrant.findMany({
-      where: {
-        userId,
-        creditEpoch:
-          creditEpoch ??
-          (await tx.creditAccount.findUniqueOrThrow({ where: { userId } })).creditEpoch,
-        revokedAt: null,
-        validFrom: { lte: at },
-        expiresAt: { gt: new Date() },
-        remaining: { gt: 0 },
-      },
-    });
-    if (!grants.some((grant) => grant.remaining > grant.held)) invalid('可用积分不足', 402);
+  private async available(tx: Tx, userId: string, at: Date, creditEpoch: number) {
+    const now = new Date();
+    await expireCredits(tx, userId, now);
+    const grants = await spendableGrants(tx, userId, creditEpoch, at, now);
+    if (!grants.length) invalid('可用积分不足', 402);
   }
   private async model(tx: Tx | PrismaClient, id: string) {
     const model = await tx.platformModel.findFirst({
@@ -412,7 +403,7 @@ export class GenerationEngine {
                 creditsPerImage: creditAmountSchema.parse(extension.imagePrice.creditsPerImage),
               }
             : modelRates;
-        if (!isFree(rates, input)) await this.available(tx, userId, now);
+        if (!isFree(rates, input)) await this.available(tx, userId, now, creditEpoch);
         if (extension && model.kind !== extension.kind) invalid('创作服务与当前用途不匹配');
         this.referenceCapability(route.providerModel, input);
         await this.references.check(tx, userId, input.referenceIds);

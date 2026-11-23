@@ -25,6 +25,28 @@ export async function requireActiveSubscription(tx: Tx, userId: string, now = ne
   if (!period) throw new BillingError(402, '请先开通订阅套餐');
   return period;
 }
+
+// A request can use grants already issued at submission, including retained grants from earlier upgrades.
+export function spendableGrants(
+  tx: Tx,
+  userId: string,
+  creditEpoch: number,
+  submittedAt: Date,
+  now = submittedAt,
+) {
+  return tx.creditGrant.findMany({
+    where: {
+      userId,
+      creditEpoch: { lte: creditEpoch },
+      revokedAt: null,
+      validFrom: { lte: submittedAt },
+      expiresAt: { gt: now },
+      remaining: { gt: tx.creditGrant.fields.held },
+    },
+    orderBy: [{ expiresAt: 'asc' }, { creditEpoch: 'asc' }, { id: 'asc' }],
+  });
+}
+
 export async function expireCredits(tx: Tx, userId: string, now: Date) {
   const grants = await tx.creditGrant.findMany({
     where: {
@@ -171,17 +193,7 @@ export class Credits {
     key: string,
     reason: string,
   ) {
-    const grants = await tx.creditGrant.findMany({
-      where: {
-        userId,
-        creditEpoch,
-        revokedAt: null,
-        validFrom: { lte: createdAt },
-        expiresAt: { gt: new Date() },
-        remaining: { gt: 0 },
-      },
-      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
-    });
+    const grants = await spendableGrants(tx, userId, creditEpoch, createdAt, new Date());
     const available = grants.reduce((sum, grant) => sum + grant.remaining - grant.held, 0n);
     const charged = actual < available ? actual : available;
     let needed = charged;
@@ -229,17 +241,7 @@ export class Credits {
         return existing;
       }
       await expireCredits(tx, userId, now);
-      const grants = await tx.creditGrant.findMany({
-        where: {
-          userId,
-          creditEpoch: request.creditEpoch,
-          revokedAt: null,
-          validFrom: { lte: now },
-          expiresAt: { gt: now },
-          remaining: { gt: 0 },
-        },
-        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
-      });
+      const grants = await spendableGrants(tx, userId, request.creditEpoch, now);
       if (grants.reduce((sum, g) => sum + g.remaining - g.held, 0n) < amount)
         throw new BillingError(402, '可用积分不足');
       const reservation = await tx.creditReservation.create({
@@ -307,7 +309,11 @@ export class Credits {
         include: {
           allocations: {
             include: { grant: true },
-            orderBy: [{ grant: { expiresAt: 'asc' } }, { grantId: 'asc' }],
+            orderBy: [
+              { grant: { expiresAt: 'asc' } },
+              { grant: { creditEpoch: 'asc' } },
+              { grantId: 'asc' },
+            ],
           },
         },
       });
