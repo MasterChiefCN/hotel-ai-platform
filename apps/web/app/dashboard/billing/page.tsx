@@ -7,6 +7,7 @@ import type {
   LedgerView,
   OrderView,
   BillingPageResult,
+  SubscriptionGiftView,
 } from '../../../../../packages/contracts/src/billing';
 import type { PaymentCapability } from '../../../../../packages/contracts/src/payments';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
@@ -15,7 +16,7 @@ import { useDashboard } from '../shell';
 import { compactDate, cycleProgress, LEDGER_FILTER_OPTIONS, type LedgerFilterKey } from './format';
 import BillingOverview from './overview';
 import PlanDrawer from './plan-drawer';
-import BillingRecords from './records';
+import BillingRecords, { type BillingRecordsTab } from './records';
 import DailyCheckInCard from './daily-check-in-card';
 import './styles.css';
 
@@ -23,20 +24,25 @@ export default function Billing() {
   const router = useRouter();
   const { summary, summaryError, refresh, revision, openSubscription, openPayment } =
     useDashboard();
-  const [tab, setTab] = useState<'ledger' | 'orders'>('ledger');
+  const [tab, setTab] = useState<BillingRecordsTab>('ledger');
   const [orders, setOrders] = useState<BillingPageResult<OrderView>>();
   const [ledger, setLedger] = useState<BillingPageResult<LedgerView>>();
+  const [gifts, setGifts] = useState<BillingPageResult<SubscriptionGiftView>>();
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterKey>('ALL');
   const [orderPage, setOrderPage] = useState(1);
   const [ledgerPage, setLedgerPage] = useState(1);
+  const [giftPage, setGiftPage] = useState(1);
   const [orderPageSize, setOrderPageSize] = useState(10);
   const [ledgerPageSize, setLedgerPageSize] = useState(10);
+  const [giftPageSize, setGiftPageSize] = useState(10);
   const [error, setError] = useState('');
+  const [giftError, setGiftError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [giftsLoading, setGiftsLoading] = useState(true);
   const [capability, setCapability] = useState<PaymentCapability>();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
@@ -136,6 +142,30 @@ export default function Billing() {
     };
   }, [revision, ledgerPage, ledgerPageSize, ledgerFilter, router]);
 
+  useEffect(() => {
+    if (tab !== 'gifts') return;
+    let active = true;
+    setGiftsLoading(true);
+    setGiftError('');
+    api<BillingPageResult<SubscriptionGiftView>>(
+      `/billing/gifts?page=${giftPage}&pageSize=${giftPageSize}`,
+    )
+      .then((value) => {
+        if (active) setGifts(value);
+      })
+      .catch((cause) => {
+        if (!active) return;
+        if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+        else setGiftError(messageOf(cause));
+      })
+      .finally(() => {
+        if (active) setGiftsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, revision, giftPage, giftPageSize, router]);
+
   async function cancel(order: OrderView) {
     setBusy(true);
     setNotice('');
@@ -180,16 +210,20 @@ export default function Billing() {
 
   function changePage(page: number) {
     if (tab === 'ledger') setLedgerPage(page);
-    else setOrderPage(page);
+    else if (tab === 'orders') setOrderPage(page);
+    else setGiftPage(page);
   }
 
   function changePageSize(pageSize: number) {
     if (tab === 'ledger') {
       setLedgerPageSize(pageSize);
       setLedgerPage(1);
-    } else {
+    } else if (tab === 'orders') {
       setOrderPageSize(pageSize);
       setOrderPage(1);
+    } else {
+      setGiftPageSize(pageSize);
+      setGiftPage(1);
     }
   }
 
@@ -260,7 +294,7 @@ export default function Billing() {
                   <strong>续订与升级</strong>
                   <span>
                     升级保留旧积分至原到期时间，扣费时先用最早到期的积分。新额度从开通起算 30
-                    天，已付下期顺延。
+                    天，已安排的下期顺延。
                   </span>
                 </div>
                 <div>
@@ -283,6 +317,9 @@ export default function Billing() {
 
       {summaryError && <ErrorNotice message={summaryError} retry={() => void refresh()} />}
       {error && <ErrorNotice message={error} retry={() => void refresh()} />}
+      {tab === 'gifts' && giftError && (
+        <ErrorNotice message={giftError} retry={() => void refresh()} />
+      )}
       {notice && (
         <p className="success-notice" role="status">
           {notice}
@@ -350,14 +387,16 @@ export default function Billing() {
         onTabChange={setTab}
         ledger={ledger}
         orders={orders}
+        gifts={gifts}
         ledgerFilter={ledgerFilter}
         onLedgerFilterChange={changeLedgerFilter}
         ledgerPage={ledgerPage}
         orderPage={orderPage}
+        giftPage={giftPage}
         onPageChange={changePage}
-        pageSize={tab === 'ledger' ? ledgerPageSize : orderPageSize}
+        pageSize={{ ledger: ledgerPageSize, orders: orderPageSize, gifts: giftPageSize }[tab]}
         onPageSizeChange={changePageSize}
-        loading={tab === 'ledger' ? ledgerLoading : ordersLoading}
+        loading={{ ledger: ledgerLoading, orders: ordersLoading, gifts: giftsLoading }[tab]}
         busy={busy}
         wechatEnabled={Boolean(capability?.wechat.enabled)}
         onOpenPayment={openPayment}

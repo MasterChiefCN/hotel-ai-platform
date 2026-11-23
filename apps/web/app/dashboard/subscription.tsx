@@ -75,7 +75,9 @@ export default function Subscription({
     : subscription && subscription.planId !== planId && !upgrading
       ? '有效期内只能升级到价格更高且积分更多的套餐，降级请等待套餐到期。'
       : subscription?.nextPeriod && !upgrading
-        ? '你已续订下一期，无需重复申请。'
+        ? subscription.nextPeriod.source === 'GIFT'
+          ? '你已获赠下一期，无需重复申请。'
+          : '你已续订下一期，无需重复申请。'
         : '';
   const startsAt = subscription && !upgrading ? subscription.endsAt : undefined;
   const endsAt = startsAt ? periodEnd(new Date(startsAt)).toISOString() : undefined;
@@ -173,12 +175,19 @@ export default function Subscription({
                 </ul>
               </>
             )}
-            {upgrading && subscription?.nextPeriod && (
-              <p>
-                已付下期「{subscription.nextPeriod.planName}
-                」保留，顺延至新套餐到期后生效，再享有完整 30 天；不退款、不抵扣本次费用。
-              </p>
-            )}
+            {upgrading &&
+              subscription?.nextPeriod &&
+              (subscription.nextPeriod.source === 'GIFT' ? (
+                <p>
+                  获赠的下期「{subscription.nextPeriod.planName}」将顺延至新套餐到期后生效，保留完整
+                  30 天。
+                </p>
+              ) : (
+                <p>
+                  已付下期「{subscription.nextPeriod.planName}
+                  」保留，顺延至新套餐到期后生效，再享有完整 30 天；不退款、不抵扣本次费用。
+                </p>
+              ))}
             <br />
             每期未用完的积分到期作废，不结转，不自动扣费。
           </div>

@@ -26,6 +26,8 @@
 
 `202611230006_current_agent_skills` 将技能当前 Markdown 存入 `AgentSkill.config`，删除 `AgentSkillVersion` 和历史内容，总表数减至 100。旧批次的失效技能引用和私有执行缓存同步清理。用户选择、已交付消息和原计费记录保留。详见[技能管理与升级](AGENT-SKILLS.md)。
 
+`202611230007_subscription_gifts` 新增 `SubscriptionGift`，总表数增至 101。每个赠送周期最多一个赠送记录，通过含 `userId` 的复合外键关联周期，按用户及请求标识去重。授权及撤销记录保留，数据库禁止改写赠送原始字段和已登记撤销。周期排期和积分沿用已有约束。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |
@@ -33,7 +35,7 @@
 | 用户账号   | User、Session                                                                                                                        |
 | 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit                                                    |
 | 模型       | Provider、ProviderModel、PlatformModel、ModelRoute、ModelPriceVersion                                                                |
-| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod                                                                                  |
+| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod、SubscriptionGift                                                                |
 | 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger、DailyCheckInSettings、DailyCheckIn               |
 | 推广       | PromotionCode、PromotionReferral、PromotionRule、PromotionOrder、PromotionReward、PromotionRefund、PromotionAccount、PromotionLedger |
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                                                              |

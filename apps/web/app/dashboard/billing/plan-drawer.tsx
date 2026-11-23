@@ -113,7 +113,11 @@ export default function PlanDrawer({
             let buttonLabel = '选择此套餐';
             if (pending) buttonLabel = '已有待处理订单';
             else if (isCurrent)
-              buttonLabel = subscription?.nextPeriod ? '下期已续订' : '续订此套餐';
+              buttonLabel = subscription?.nextPeriod
+                ? subscription.nextPeriod.source === 'GIFT'
+                  ? '下期已获赠'
+                  : '下期已续订'
+                : '续订此套餐';
             else if (upgradable) buttonLabel = '升级到此套餐';
             else if (downgradeBlocked) buttonLabel = '暂不可切换';
 
@@ -157,7 +161,12 @@ export default function PlanDrawer({
                   <p className="plan-drawer-hint">
                     升级按新套餐全价支付。旧积分按原期限保留并优先使用，新发放{' '}
                     {number(version.periodCredits)} 积分自开通起有效 30 天
-                    {subscription?.nextPeriod ? '（已付下期顺延）' : ''}。
+                    {subscription?.nextPeriod
+                      ? subscription.nextPeriod.source === 'GIFT'
+                        ? '（获赠的下期顺延）'
+                        : '（已付下期顺延）'
+                      : ''}
+                    。
                   </p>
                 )}
                 {downgradeBlocked && (

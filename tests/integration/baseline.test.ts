@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建 100 张表，初始化推广和签到设置并保留文案领域清理结果', async () => {
+  it('安装基线及追加迁移创建 101 张表，初始化推广和签到设置并保留文案领域清理结果', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -31,10 +31,11 @@ describe('全新安装基线', () => {
       '202611230004_retain_upgrade_credits',
       '202611230005_daily_check_in',
       '202611230006_current_agent_skills',
+      '202611230007_subscription_gifts',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(100);
+    expect(tables).toHaveLength(101);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -49,6 +50,7 @@ describe('全新安装基线', () => {
         'PromotionRedemption',
         'DailyCheckIn',
         'DailyCheckInSettings',
+        'SubscriptionGift',
       ]),
     );
     expect(
@@ -84,6 +86,7 @@ describe('全新安装基线', () => {
       'visual_revision_immutable',
       'visual_revision_scope',
       'usage_immutable',
+      'subscription_gift_immutable',
     ])
       expect(names).toContain(name);
     const guards = await fixture.database.$queryRaw<{ name: string; definition: string }[]>`

@@ -45,6 +45,9 @@ export class BillingController {
   @Get('orders') orders(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.billing.orders(query, req.identity.user.id);
   }
+  @Get('gifts') gifts(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.billing.giftRecords(req.identity.user.id, query);
+  }
   @Get('check-in')
   @Header('Cache-Control', 'no-store')
   checkInStatus(@Req() req: AuthRequest) {
@@ -87,6 +90,26 @@ export class AdminBillingController {
   }
   @Get('orders') orders(@Query() query: unknown) {
     return this.billing.orders(query);
+  }
+  @Get('gifts') gifts(@Query() query: unknown) {
+    return this.billing.adminGiftRecords(query);
+  }
+  @Get('users/:id/gifts/options')
+  @Header('Cache-Control', 'no-store')
+  giftOptions(@Param('id') id: string) {
+    return this.billing.giftOptions(uuid(id));
+  }
+  @Post('users/:id/gifts') createGift(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.billing.createGift(req, uuid(id), body);
+  }
+  @Post('gifts/:id/revoke')
+  @HttpCode(200)
+  revokeGift(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.billing.revokeGift(req, uuid(id), body);
   }
   @Post('orders/:id/confirm') confirm(
     @Req() req: AuthRequest,

@@ -23,13 +23,13 @@ export async function synchronize(tx: Tx, userId: string, now: Date) {
   });
 }
 
-async function activeSubscription(tx: Tx, userId: string, now: Date) {
+export async function activeSubscription(tx: Tx, userId: string, now: Date) {
   const subscription = await tx.subscription.findFirst({
     where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { gt: now } },
     include: {
       periods: {
         where: { voidedAt: null, terminatedAt: null, endsAt: { gt: now } },
-        include: { planVersion: true },
+        include: { planVersion: true, gift: { select: { id: true } } },
         orderBy: { startsAt: 'asc' },
       },
     },
@@ -37,6 +37,73 @@ async function activeSubscription(tx: Tx, userId: string, now: Date) {
   const current = subscription?.periods.find((p) => p.startsAt <= now);
   const next = subscription?.periods.find((p) => p.startsAt > now);
   return { subscription, current, next };
+}
+
+export async function availablePlanVersion(tx: Tx, planVersionId: string) {
+  const version = await tx.planVersion.findUnique({ where: { id: planVersionId } });
+  if (!version) throw new BillingError(404, '套餐版本不存在');
+  await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${version.planId}::uuid FOR SHARE`;
+  const plan = await tx.plan.findUniqueOrThrow({
+    where: { id: version.planId },
+    include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
+  });
+  if (!plan.enabled || plan.versions[0]?.id !== version.id)
+    throw new BillingError(409, '套餐已下架或内容已更新，请刷新后重试');
+  return version;
+}
+
+export async function issueSubscriptionPeriod(
+  tx: Tx,
+  {
+    userId,
+    subscriptionId,
+    version,
+    startsAt,
+    creditEpoch,
+    actorId,
+    source,
+    reason,
+  }: {
+    userId: string;
+    subscriptionId: string;
+    version: { id: string; periodCredits: bigint };
+    startsAt: Date;
+    creditEpoch: number;
+    actorId: string | null;
+    source: string;
+    reason: string;
+  },
+) {
+  const endsAt = periodEnd(startsAt);
+  const period = await tx.subscriptionPeriod.create({
+    data: { userId, subscriptionId, planVersionId: version.id, startsAt, endsAt },
+  });
+  const grant = await tx.creditGrant.create({
+    data: {
+      userId,
+      periodId: period.id,
+      source,
+      sourceKey: `subscription:${period.id}`,
+      amount: version.periodCredits,
+      remaining: version.periodCredits,
+      validFrom: startsAt,
+      expiresAt: endsAt,
+      creditEpoch,
+    },
+  });
+  await tx.creditLedger.create({
+    data: {
+      userId,
+      grantId: grant.id,
+      kind: 'GRANT',
+      deltaRemaining: grant.amount,
+      deltaHeld: 0n,
+      operationKey: `grant:${period.id}`,
+      reason,
+      actorId,
+    },
+  });
+  return period;
 }
 
 export async function createOrder(
@@ -56,15 +123,7 @@ export async function createOrder(
       throw new BillingError(409, '同一申请标识的套餐不同');
     return duplicate;
   }
-  const version = await tx.planVersion.findUnique({ where: { id: planVersionId } });
-  if (!version) throw new BillingError(404, '套餐版本不存在');
-  await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${version.planId}::uuid FOR SHARE`;
-  const plan = await tx.plan.findUniqueOrThrow({
-    where: { id: version.planId },
-    include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
-  });
-  if (!plan.enabled || plan.versions[0]?.id !== version.id)
-    throw new BillingError(409, '套餐已下架或内容已更新，请刷新后重试');
+  const version = await availablePlanVersion(tx, planVersionId);
   const pending = await tx.order.findFirst({ where: { userId, status: 'PENDING' } });
   if (pending) {
     if (pending.planVersionId !== version.id)
@@ -76,7 +135,11 @@ export async function createOrder(
   let startsAt = now;
   if (current) {
     if (current.planVersion.planId === version.planId) {
-      if (next) throw new BillingError(409, '已续订下一期，请勿重复购买');
+      if (next)
+        throw new BillingError(
+          409,
+          next.gift ? '下期已获赠，请勿重复购买' : '已续订下一期，请勿重复购买',
+        );
       kind = 'RENEW';
       startsAt = current.endsAt;
     } else {
@@ -148,7 +211,10 @@ export async function confirmOrder(
   if (current && (order.kind === 'START' || current.id !== order.basePeriodId))
     throw new BillingError(409, '订阅状态已变化，请重新申请');
   if (current && order.kind === 'RENEW' && next)
-    throw new BillingError(409, '已续订下一期，请勿重复购买');
+    throw new BillingError(
+      409,
+      next.gift ? '下期已获赠，请勿重复购买' : '已续订下一期，请勿重复购买',
+    );
   if (current && order.kind === 'UPGRADE' && !isUpgrade(current.planVersion, order.planVersion))
     throw new BillingError(409, '当前套餐不能降级');
   const startsAt = current && order.kind === 'RENEW' ? current.endsAt : now;
@@ -195,39 +261,15 @@ export async function confirmOrder(
         paidThrough: endsAt,
       },
     });
-  const period = await tx.subscriptionPeriod.create({
-    data: {
-      userId: user.id,
-      subscriptionId: subscription.id,
-      planVersionId: order.planVersionId,
-      startsAt,
-      endsAt,
-    },
-  });
-  const grant = await tx.creditGrant.create({
-    data: {
-      userId: user.id,
-      periodId: period.id,
-      source: 'SUBSCRIPTION',
-      sourceKey: `subscription:${period.id}`,
-      amount: order.planVersion.periodCredits,
-      remaining: order.planVersion.periodCredits,
-      validFrom: startsAt,
-      expiresAt: endsAt,
-      creditEpoch,
-    },
-  });
-  await tx.creditLedger.create({
-    data: {
-      userId: user.id,
-      grantId: grant.id,
-      kind: 'GRANT',
-      deltaRemaining: grant.amount,
-      deltaHeld: 0n,
-      operationKey: `grant:${period.id}`,
-      reason: '30 天套餐积分',
-      actorId,
-    },
+  const period = await issueSubscriptionPeriod(tx, {
+    userId: user.id,
+    subscriptionId: subscription.id,
+    version: order.planVersion,
+    startsAt,
+    creditEpoch,
+    actorId,
+    source: 'SUBSCRIPTION',
+    reason: '30 天套餐积分',
   });
   await tx.subscription.update({
     where: { id: subscription.id },
@@ -317,8 +359,17 @@ export async function refundOrder(
   const subscription = await tx.subscription.findUniqueOrThrow({
     where: { id: order.subscriptionId },
   });
-  if (subscription.paidThrough.getTime() !== order.period!.endsAt.getTime())
-    throw new BillingError(409, '请先处理后续已付周期的退款');
+  if (subscription.paidThrough.getTime() !== order.period!.endsAt.getTime()) {
+    const gift = await tx.subscriptionGift.findFirst({
+      where: {
+        userId: order.userId,
+        revokedAt: null,
+        period: { subscriptionId: subscription.id, startsAt: { gt: now }, terminatedAt: null },
+      },
+      select: { id: true },
+    });
+    throw new BillingError(409, gift ? '请先撤销待生效的赠送' : '请先处理后续已付周期的退款');
+  }
   await revokeDailyCheckInGrants(tx, order.userId, grant.periodId!, actorId, now);
   await tx.creditGrant.update({ where: { id: grant.id }, data: { remaining: 0n } });
   await tx.subscriptionPeriod.update({ where: { id: grant.periodId! }, data: { voidedAt: now } });

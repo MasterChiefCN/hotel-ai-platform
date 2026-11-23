@@ -21,6 +21,7 @@ import { formatBeijingTime, formatInteger, formatPriceYuan } from '../../shared/
 import { toast } from '../../shared/toast';
 import { PlanBenefitsEditor, type PlanBenefitDraft } from './PlanBenefitsEditor';
 import { DailyCheckInSettings } from './DailyCheckInSettings';
+import { SubscriptionGiftRecords } from './SubscriptionGiftRecords';
 
 function yuanToMinor(input: string): string {
   const cleaned = input.trim();
@@ -33,7 +34,7 @@ function yuanToMinor(input: string): string {
   return minor.toString();
 }
 
-export type BillingSubTab = 'plans' | 'orders' | 'accounts' | 'check-in';
+export type BillingSubTab = 'plans' | 'orders' | 'accounts' | 'check-in' | 'gifts';
 
 export function BillingPage({
   subTab,
@@ -45,7 +46,9 @@ export function BillingPage({
   onNavigatePayments: () => void;
 }) {
   const activeTab: BillingSubTab =
-    subTab === 'orders' || subTab === 'accounts' || subTab === 'check-in' ? subTab : 'plans';
+    subTab === 'orders' || subTab === 'accounts' || subTab === 'check-in' || subTab === 'gifts'
+      ? subTab
+      : 'plans';
 
   const [plans, setPlans] = useState<AdminPlanView[]>([]);
   const [ordersPage, setOrdersPage] = useState<BillingPageResult<OrderView>>({
@@ -504,6 +507,11 @@ export function BillingPage({
                 />
               </div>
             ),
+          },
+          {
+            key: 'gifts',
+            label: '赠送记录',
+            children: activeTab === 'gifts' ? <SubscriptionGiftRecords /> : null,
           },
           {
             key: 'check-in',

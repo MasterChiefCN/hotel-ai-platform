@@ -78,6 +78,9 @@ model User {
   promotionAccount   PromotionAccount?
   promotionRewards   PromotionReward[]
   dailyCheckIns      DailyCheckIn[]
+  subscriptionGifts  SubscriptionGift[]  @relation("GiftRecipient")
+  giftsCreated       SubscriptionGift[]  @relation("GiftCreatedBy")
+  giftsRevoked       SubscriptionGift[]  @relation("GiftRevokedBy")
 }
 
 model Session {
@@ -396,22 +399,45 @@ model Subscription {
 }
 
 model SubscriptionPeriod {
-  id             String         @id @default(uuid()) @db.Uuid
-  userId         String         @db.Uuid
-  subscriptionId String         @db.Uuid
-  planVersionId  String         @db.Uuid
-  startsAt       DateTime       @db.Timestamptz(3)
-  endsAt         DateTime       @db.Timestamptz(3)
-  voidedAt       DateTime?      @db.Timestamptz(3)
-  terminatedAt   DateTime?      @db.Timestamptz(3)
-  subscription   Subscription   @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
-  planVersion    PlanVersion    @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @db.Uuid
+  subscriptionId String            @db.Uuid
+  planVersionId  String            @db.Uuid
+  startsAt       DateTime          @db.Timestamptz(3)
+  endsAt         DateTime          @db.Timestamptz(3)
+  voidedAt       DateTime?         @db.Timestamptz(3)
+  terminatedAt   DateTime?         @db.Timestamptz(3)
+  subscription   Subscription      @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
+  planVersion    PlanVersion       @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   order          Order?
+  gift           SubscriptionGift?
   grants         CreditGrant[]
   dailyCheckIns  DailyCheckIn[]
 
   @@unique([id, userId])
   @@index([subscriptionId, startsAt])
+}
+
+model SubscriptionGift {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @db.Uuid
+  periodId       String             @db.Uuid
+  createdById    String             @db.Uuid
+  revokedById    String?            @db.Uuid
+  idempotencyKey String             @db.VarChar(100)
+  reason         String             @db.VarChar(300)
+  revokeReason   String?            @db.VarChar(300)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  revokedAt      DateTime?          @db.Timestamptz(3)
+  user           User               @relation("GiftRecipient", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy      User               @relation("GiftCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  revokedBy      User?              @relation("GiftRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+  period         SubscriptionPeriod @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@unique([periodId, userId])
+  @@unique([userId, idempotencyKey])
+  @@index([createdAt, id])
+  @@index([userId, createdAt, id])
 }
 
 model CreditAccount {

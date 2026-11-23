@@ -17,6 +17,11 @@ import {
   LEDGER_KINDS,
   MAX_PLAN_BENEFIT_LENGTH,
   MAX_PLAN_BENEFITS,
+  SUBSCRIPTION_GIFT_SOURCE,
+  SUBSCRIPTION_GIFT_STATUSES,
+  type AdminSubscriptionGiftView,
+  type SubscriptionGiftStatus,
+  type SubscriptionGiftView,
   type LedgerKind,
   type AdminDailyCheckInRecord,
   type BillingPageResult,
@@ -31,6 +36,11 @@ import { SecurityService, type AuthRequest } from '../identity/security.service'
 import { parse, uuidSchema } from '../validation';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
+import {
+  createSubscriptionGift,
+  revokeSubscriptionGift,
+  subscriptionGiftOptions,
+} from '../../../../../packages/billing/src/subscription-gifts';
 import {
   claimDailyCheckIn,
   dailyCheckInGrantInclude,
@@ -106,6 +116,63 @@ const checkInRecordQuerySchema = pageSchema.extend({
     .optional(),
   businessDate: z.iso.date().optional(),
 });
+const giftReason = z.string().trim().min(2).max(300);
+const giftQuerySchema = pageSchema
+  .extend({
+    username: z
+      .string()
+      .trim()
+      .min(1)
+      .max(32)
+      .regex(/^[a-z0-9_]+$/i)
+      .optional(),
+    status: z.enum(SUBSCRIPTION_GIFT_STATUSES).optional(),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+  })
+  .refine(({ from, to }) => !from || !to || from <= to, '起始日期不能晚于截止日期');
+const giftInclude = {
+  period: { include: { planVersion: { include: { plan: true } } } },
+} as const;
+const adminGiftInclude = {
+  ...giftInclude,
+  user: { select: { username: true } },
+  createdBy: { select: { username: true } },
+  revokedBy: { select: { username: true } },
+} as const;
+type GiftRow = Prisma.SubscriptionGiftGetPayload<{ include: typeof giftInclude }>;
+type AdminGiftRow = Prisma.SubscriptionGiftGetPayload<{ include: typeof adminGiftInclude }>;
+
+function giftView(gift: GiftRow, now: Date): SubscriptionGiftView {
+  const { period } = gift;
+  let status: SubscriptionGiftStatus = 'ACTIVE';
+  if (gift.revokedAt) status = 'REVOKED';
+  else if (period.terminatedAt || period.endsAt <= now) status = 'ENDED';
+  else if (period.startsAt > now) status = 'SCHEDULED';
+  return {
+    id: gift.id,
+    planName: period.planVersion.plan.name,
+    periodCredits: creditsString(period.planVersion.periodCredits),
+    status,
+    startsAt: period.startsAt.toISOString(),
+    endsAt: period.endsAt.toISOString(),
+    terminatedAt: period.terminatedAt?.toISOString() ?? null,
+    createdAt: gift.createdAt.toISOString(),
+  };
+}
+
+function adminGiftView(gift: AdminGiftRow, now: Date): AdminSubscriptionGiftView {
+  return {
+    ...giftView(gift, now),
+    userId: gift.userId,
+    username: gift.user.username,
+    createdBy: gift.createdBy.username,
+    reason: gift.reason,
+    revokedAt: gift.revokedAt?.toISOString() ?? null,
+    revokedBy: gift.revokedBy?.username ?? null,
+    revokeReason: gift.revokeReason,
+  };
+}
 const ledgerQuerySchema = pageSchema.extend({
   kind: z
     .string()
@@ -321,9 +388,12 @@ export class BillingService {
               voidedAt: null,
               terminatedAt: null,
               endsAt: { gt: now },
-              order: { status: 'PAID' },
+              OR: [{ order: { status: 'PAID' } }, { gift: { is: { revokedAt: null } } }],
             },
-            include: { planVersion: { include: { plan: true } } },
+            include: {
+              planVersion: { include: { plan: true } },
+              gift: { select: { id: true } },
+            },
             orderBy: { startsAt: 'asc' },
           },
         },
@@ -357,12 +427,14 @@ export class BillingService {
                 priceMinor: current.planVersion.priceMinor.toString(),
                 startsAt: current.startsAt,
                 endsAt: current.endsAt,
+                source: current.gift ? 'GIFT' : 'PURCHASE',
                 nextPeriod: next
                   ? {
                       startsAt: next.startsAt,
                       endsAt: next.endsAt,
                       periodCredits: creditsString(next.planVersion.periodCredits),
                       planName: next.planVersion.plan.name,
+                      source: next.gift ? 'GIFT' : 'PURCHASE',
                     }
                   : null,
               }
@@ -430,11 +502,112 @@ export class BillingService {
         ...(l.kind === 'GRANT' && l.grant.source === DAILY_CHECK_IN_SOURCE
           ? { checkInExpiresAt: l.grant.expiresAt }
           : {}),
+        ...((l.kind === 'GRANT' || l.kind === 'ADJUST') &&
+        l.grant.source === SUBSCRIPTION_GIFT_SOURCE
+          ? { subscriptionGift: true as const }
+          : {}),
       })),
       total,
       page,
       pageSize,
     };
+  }
+  giftOptions(userId: string) {
+    return this.run((tx) => subscriptionGiftOptions(tx, userId));
+  }
+  async giftRecords(
+    userId: string,
+    query: unknown,
+  ): Promise<BillingPageResult<SubscriptionGiftView>> {
+    const { page, pageSize } = parse(pageSchema, query);
+    const where = { userId };
+    const now = new Date();
+    const [items, total] = await this.infra.database.$transaction([
+      this.infra.database.subscriptionGift.findMany({
+        where,
+        include: giftInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.infra.database.subscriptionGift.count({ where }),
+    ]);
+    return { items: items.map((gift) => giftView(gift, now)), total, page, pageSize };
+  }
+  async adminGiftRecords(query: unknown): Promise<BillingPageResult<AdminSubscriptionGiftView>> {
+    const { page, pageSize, username, status, from, to } = parse(giftQuerySchema, query);
+    const now = new Date();
+    const statusWhere: Record<SubscriptionGiftStatus, Prisma.SubscriptionGiftWhereInput> = {
+      REVOKED: { revokedAt: { not: null } },
+      SCHEDULED: { revokedAt: null, period: { startsAt: { gt: now }, terminatedAt: null } },
+      ACTIVE: {
+        revokedAt: null,
+        period: { startsAt: { lte: now }, endsAt: { gt: now }, terminatedAt: null },
+      },
+      ENDED: {
+        revokedAt: null,
+        period: { OR: [{ endsAt: { lte: now } }, { terminatedAt: { not: null } }] },
+      },
+    };
+    const where: Prisma.SubscriptionGiftWhereInput = {
+      ...(username ? { user: { username: username.toLowerCase() } } : {}),
+      ...(status ? statusWhere[status] : {}),
+      ...(from || to
+        ? {
+            createdAt: {
+              ...(from ? { gte: new Date(`${from}T00:00:00+08:00`) } : {}),
+              ...(to ? { lte: new Date(`${to}T23:59:59.999+08:00`) } : {}),
+            },
+          }
+        : {}),
+    };
+    const [items, total] = await this.infra.database.$transaction([
+      this.infra.database.subscriptionGift.findMany({
+        where,
+        include: adminGiftInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.infra.database.subscriptionGift.count({ where }),
+    ]);
+    return { items: items.map((gift) => adminGiftView(gift, now)), total, page, pageSize };
+  }
+  async createGift(req: AuthRequest, userId: string, body: unknown) {
+    const input = parse(
+      z
+        .object({
+          planVersionId: uuidSchema,
+          expectedCurrentPeriodId: uuidSchema.nullable(),
+          idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
+          reason: giftReason,
+        })
+        .strict(),
+      body,
+    );
+    await this.security.limit('billing-gift', req.identity.user.id, 20, 900);
+    return this.run(async (tx) => {
+      const actorId = await this.actor(tx, req, true);
+      const { id } = await createSubscriptionGift(tx, userId, actorId, input);
+      const gift = await tx.subscriptionGift.findUniqueOrThrow({
+        where: { id },
+        include: adminGiftInclude,
+      });
+      return adminGiftView(gift, new Date());
+    });
+  }
+  async revokeGift(req: AuthRequest, giftId: string, body: unknown) {
+    const { reason } = parse(z.object({ reason: giftReason }).strict(), body);
+    await this.security.limit('billing-gift', req.identity.user.id, 20, 900);
+    return this.run(async (tx) => {
+      const actorId = await this.actor(tx, req, true);
+      const { id } = await revokeSubscriptionGift(tx, giftId, actorId, reason);
+      const gift = await tx.subscriptionGift.findUniqueOrThrow({
+        where: { id },
+        include: adminGiftInclude,
+      });
+      return adminGiftView(gift, new Date());
+    });
   }
   checkInStatus(userId: string) {
     return this.run((tx) => dailyCheckInStatus(tx, userId));

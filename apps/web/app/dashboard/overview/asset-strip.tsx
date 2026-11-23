@@ -173,13 +173,16 @@ export default function AssetStrip({
           <strong>{subscription?.planName ?? '尚未订阅'}</strong>
           <small>
             {subscription
-              ? `¥${yuan(subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
+              ? subscription.source === 'GIFT'
+                ? '管理员赠送 / 30 天'
+                : `¥${yuan(subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
               : '开通后获得 30 天积分额度'}
           </small>
           {subscription?.nextPeriod && (
             <div className="ov-next-period">
-              下期已排期：{subscription.nextPeriod.planName}（
-              {compactDate(subscription.nextPeriod.startsAt)} 起）
+              {subscription.nextPeriod.source === 'GIFT' ? '下期已获赠' : '下期已排期'}：
+              {subscription.nextPeriod.planName}（{compactDate(subscription.nextPeriod.startsAt)}{' '}
+              起）
             </div>
           )}
         </div>

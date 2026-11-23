@@ -181,7 +181,11 @@ export default function BillingOverview({
               <div className="bl-plan-headline">
                 <h2 className="billing-plan-name">{subscription.planName}</h2>
                 <div className="bl-plan-price bl-num">
-                  <strong>{shortYuan(subscription.priceMinor)}</strong>
+                  <strong>
+                    {subscription.source === 'GIFT'
+                      ? '管理员赠送'
+                      : shortYuan(subscription.priceMinor)}
+                  </strong>
                   <span>/ 30 天</span>
                 </div>
               </div>
@@ -213,7 +217,7 @@ export default function BillingOverview({
             <div className="next-period">
               <span className="next-period-tag">
                 <i className="bl-dot" aria-hidden="true" />
-                下期已排期
+                {subscription.nextPeriod.source === 'GIFT' ? '下期已获赠' : '下期已排期'}
               </span>
               <strong>
                 {subscription.nextPeriod.planName} · {number(subscription.nextPeriod.periodCredits)}{' '}
@@ -234,7 +238,13 @@ export default function BillingOverview({
                 disabled={Boolean(subscription.nextPeriod) || Boolean(pending)}
                 onClick={() => onRenew(subscription.planId)}
               >
-                {subscription.nextPeriod ? '下期已续订' : pending ? '申请待确认' : '续订下一期'}
+                {subscription.nextPeriod
+                  ? subscription.nextPeriod.source === 'GIFT'
+                    ? '下期已获赠'
+                    : '下期已续订'
+                  : pending
+                    ? '申请待确认'
+                    : '续订下一期'}
               </button>
               <button type="button" className="outline" onClick={onOpenPlans}>
                 {subscription.nextPeriod ? '查看升级套餐' : '升级套餐'}

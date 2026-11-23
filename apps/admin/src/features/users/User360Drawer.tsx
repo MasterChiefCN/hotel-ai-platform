@@ -17,6 +17,7 @@ import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
 import { formatBeijingTime, formatPriceYuan } from '../../shared/format';
 import { toast } from '../../shared/toast';
+import { SubscriptionGiftForm } from '../billing/SubscriptionGiftForm';
 
 type MaterialUsageRow = MaterialUsagePage['items'][number];
 
@@ -38,6 +39,7 @@ export function User360Drawer({
   const [ledger, setLedger] = useState<BillingPageResult<LedgerView> | null>(null);
   const [material, setMaterial] = useState<MaterialUsageRow | null>(null);
   const [quotaGb, setQuotaGb] = useState('');
+  const [giftOpen, setGiftOpen] = useState(false);
 
   async function loadDetails(target: UserView) {
     setLoading(true);
@@ -69,6 +71,7 @@ export function User360Drawer({
   }
 
   useEffect(() => {
+    setGiftOpen(false);
     if (!user) return;
     setSummary(null);
     setLedger(null);
@@ -244,20 +247,35 @@ export function User360Drawer({
                           <div className="panel-surface">
                             <p style={{ margin: 0, fontWeight: 500 }}>
                               当前周期：{summary.subscription.planName}（
-                              {formatPriceYuan(summary.subscription.priceMinor)} / 30 天，额度{' '}
-                              {summary.subscription.periodCredits} 积分）
+                              {summary.subscription.source === 'GIFT'
+                                ? '管理员赠送 / 30 天'
+                                : `${formatPriceYuan(summary.subscription.priceMinor)} / 30 天`}
+                              ，额度 {summary.subscription.periodCredits} 积分）
                             </p>
                             <p className="settings-note" style={{ marginTop: 4 }}>
                               周期有效期：{formatBeijingTime(summary.subscription.startsAt, false)}{' '}
                               至 {formatBeijingTime(summary.subscription.endsAt, false)}
-                              {summary.subscription.nextPeriod
-                                ? ` · 已预购下期：${summary.subscription.nextPeriod.planName}`
-                                : ''}
                             </p>
+                            {summary.subscription.nextPeriod && (
+                              <p className="settings-note">
+                                {summary.subscription.nextPeriod.source === 'GIFT'
+                                  ? '下期已获赠'
+                                  : '已预购下期'}
+                                ：{summary.subscription.nextPeriod.planName} ·{' '}
+                                {formatBeijingTime(summary.subscription.nextPeriod.startsAt, false)}
+                                {' 至 '}
+                                {formatBeijingTime(summary.subscription.nextPeriod.endsAt, false)}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <p className="settings-note">当前没有进行中的月度订阅。</p>
                         )}
+                        <div>
+                          <Button disabled={busy} onClick={() => setGiftOpen(true)}>
+                            赠送订阅
+                          </Button>
+                        </div>
 
                         <Table<LedgerView>
                           rowKey="id"
@@ -362,6 +380,18 @@ export function User360Drawer({
             </>
           )}
         </Space>
+      )}
+      {user && giftOpen && (
+        <SubscriptionGiftForm
+          key={user.id}
+          userId={user.id}
+          username={user.username}
+          onClose={() => setGiftOpen(false)}
+          onApplied={() => {
+            setGiftOpen(false);
+            void loadDetails(user);
+          }}
+        />
       )}
     </WorkDrawer>
   );

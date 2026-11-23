@@ -16,11 +16,13 @@ const summary: BillingSummary = {
     priceMinor: '19900',
     startsAt: '2026-11-09T07:15:00Z',
     endsAt: '2026-12-09T07:15:00Z',
+    source: 'PURCHASE',
     nextPeriod: {
       planName: '进阶套餐',
       periodCredits: '6500.00',
       startsAt: '2026-12-09T07:15:00Z',
       endsAt: '2027-01-08T07:15:00Z',
+      source: 'PURCHASE',
     },
   },
   grants: [],

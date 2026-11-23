@@ -5,10 +5,12 @@ import {
   BILLING_PAGE_SIZES,
   ledgerEntryLabel,
   orderStatusLabel,
+  subscriptionGiftStatusLabel,
   yuan,
   type LedgerView,
   type OrderView,
   type BillingPageResult,
+  type SubscriptionGiftView,
 } from '../../../../../packages/contracts/src/billing';
 import { date, Icon, number, Skeleton } from '../../ui';
 import {
@@ -21,15 +23,20 @@ import {
   type LedgerFilterKey,
 } from './format';
 
+export type BillingRecordsTab = 'ledger' | 'orders' | 'gifts';
+const tabLabels = { ledger: '积分明细', orders: '订阅订单', gifts: '赠送记录' };
+
 export default function BillingRecords({
   tab,
   onTabChange,
   ledger,
   orders,
+  gifts,
   ledgerFilter,
   onLedgerFilterChange,
   ledgerPage,
   orderPage,
+  giftPage,
   onPageChange,
   pageSize,
   onPageSizeChange,
@@ -39,14 +46,16 @@ export default function BillingRecords({
   onOpenPayment,
   onCancelOrder,
 }: {
-  tab: 'ledger' | 'orders';
-  onTabChange(tab: 'ledger' | 'orders'): void;
+  tab: BillingRecordsTab;
+  onTabChange(tab: BillingRecordsTab): void;
   ledger?: BillingPageResult<LedgerView>;
   orders?: BillingPageResult<OrderView>;
+  gifts?: BillingPageResult<SubscriptionGiftView>;
   ledgerFilter: LedgerFilterKey;
   onLedgerFilterChange(filter: LedgerFilterKey): void;
   ledgerPage: number;
   orderPage: number;
+  giftPage: number;
   onPageChange(page: number): void;
   pageSize: number;
   onPageSizeChange(pageSize: number): void;
@@ -68,8 +77,8 @@ export default function BillingRecords({
     };
   }, []);
 
-  const activePage = tab === 'ledger' ? ledgerPage : orderPage;
-  const total = (tab === 'ledger' ? ledger?.total : orders?.total) ?? 0;
+  const activePage = { ledger: ledgerPage, orders: orderPage, gifts: giftPage }[tab];
+  const total = { ledger, orders, gifts }[tab]?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   useEffect(() => {
@@ -143,6 +152,15 @@ export default function BillingRecords({
               </span>
             )}
           </button>
+          <button
+            role="tab"
+            id="gifts-tab"
+            aria-selected={tab === 'gifts'}
+            aria-controls="gifts-panel"
+            onClick={() => onTabChange('gifts')}
+          >
+            赠送记录
+          </button>
         </div>
         <div className="billing-toolbar-actions">
           {tab === 'ledger' && (
@@ -174,7 +192,7 @@ export default function BillingRecords({
         <div
           className={`table-scroll billing-records-scroll${loading ? ' is-loading' : ''}`}
           role="region"
-          aria-label={tab === 'ledger' ? '积分明细列表' : '订阅订单列表'}
+          aria-label={`${tabLabels[tab]}列表`}
           tabIndex={0}
         >
           {loading && <Skeleton label="正在加载账务记录" />}
@@ -254,6 +272,35 @@ export default function BillingRecords({
                         </tr>
                       );
                     })}
+                  </tbody>
+                </>
+              ) : tab === 'gifts' ? (
+                <>
+                  <thead>
+                    <tr>
+                      <th>获得时间</th>
+                      <th>套餐 / 周期</th>
+                      <th className="bl-col-right">套餐积分</th>
+                      <th>状态</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gifts?.items.map((gift) => (
+                      <tr key={gift.id}>
+                        <td title={date(gift.createdAt)}>{compactLedgerTime(gift.createdAt)}</td>
+                        <td>
+                          <div className="order-plan-row">{gift.planName}</div>
+                          <small>
+                            {compactDate(gift.startsAt)} –{' '}
+                            {compactDate(gift.terminatedAt ?? gift.endsAt)}
+                          </small>
+                        </td>
+                        <td className="billing-numeric bl-col-right">
+                          {number(gift.periodCredits)}
+                        </td>
+                        <td>{subscriptionGiftStatusLabel[gift.status]}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </>
               ) : (
@@ -355,14 +402,18 @@ export default function BillingRecords({
                     ? '当前筛选下暂无流水记录'
                     : tab === 'ledger'
                       ? '暂无积分记录'
-                      : '暂无订阅订单'}
+                      : tab === 'gifts'
+                        ? '暂无赠送记录'
+                        : '暂无订阅订单'}
                 </h3>
                 <p>
                   {isFilteredEmpty
                     ? '可切换其他流水类型，或恢复查看全部积分变动记录。'
                     : tab === 'ledger'
                       ? '积分发放与使用记录将在这里显示。'
-                      : '你的订阅申请将在这里显示。'}
+                      : tab === 'gifts'
+                        ? '获赠的订阅将在这里显示。'
+                        : '你的订阅申请将在这里显示。'}
                 </p>
                 {isFilteredEmpty && (
                   <button

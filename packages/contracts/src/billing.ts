@@ -55,7 +55,45 @@ export interface LedgerView {
   reason: string;
   createdAt: string;
   checkInExpiresAt?: string;
+  subscriptionGift?: true;
 }
+export type SubscriptionPeriodSource = 'PURCHASE' | 'GIFT';
+export const SUBSCRIPTION_GIFT_STATUSES = ['SCHEDULED', 'ACTIVE', 'ENDED', 'REVOKED'] as const;
+export type SubscriptionGiftStatus = (typeof SUBSCRIPTION_GIFT_STATUSES)[number];
+export const subscriptionGiftStatusLabel: Record<SubscriptionGiftStatus, string> = {
+  SCHEDULED: '待生效',
+  ACTIVE: '生效中',
+  ENDED: '已结束',
+  REVOKED: '已撤销',
+};
+export interface SubscriptionGiftView {
+  id: string;
+  planName: string;
+  periodCredits: string;
+  status: SubscriptionGiftStatus;
+  startsAt: string;
+  endsAt: string;
+  terminatedAt: string | null;
+  createdAt: string;
+}
+export interface AdminSubscriptionGiftView extends SubscriptionGiftView {
+  userId: string;
+  username: string;
+  createdBy: string;
+  reason: string;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeReason: string | null;
+}
+export type SubscriptionGiftOptions =
+  | { blockedReason: string }
+  | {
+      blockedReason: null;
+      currentPeriodId: string | null;
+      startsAt: string;
+      endsAt: string;
+      plans: { planVersionId: string; planName: string; periodCredits: string }[];
+    };
 export interface BillingSummary {
   available: string;
   periodUsed: string;
@@ -70,11 +108,13 @@ export interface BillingSummary {
     priceMinor: string;
     startsAt: string;
     endsAt: string;
+    source: SubscriptionPeriodSource;
     nextPeriod: {
       startsAt: string;
       endsAt: string;
       periodCredits: string;
       planName: string;
+      source: SubscriptionPeriodSource;
     } | null;
   } | null;
   grants: {
@@ -99,6 +139,7 @@ export interface BillingPageResult<T> extends PageResult<T> {
   pageSize: number;
 }
 export const DAILY_CHECK_IN_SOURCE = 'DAILY_CHECK_IN';
+export const SUBSCRIPTION_GIFT_SOURCE = 'SUBSCRIPTION_GIFT';
 
 export interface DailyCheckInSettingsView {
   enabled: boolean;
@@ -147,6 +188,7 @@ export const ledgerKindLabel: Record<string, string> = {
   ADJUST: '账务调整',
 };
 export function ledgerEntryLabel(entry: LedgerView) {
+  if (entry.subscriptionGift) return '赠送订阅';
   return entry.checkInExpiresAt ? '每日签到' : (ledgerKindLabel[entry.kind] ?? entry.kind);
 }
 // 金额仅作十进制字符串格式化，不经过 Number 或浮点运算。
