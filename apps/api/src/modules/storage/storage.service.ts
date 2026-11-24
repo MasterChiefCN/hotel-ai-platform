@@ -15,7 +15,7 @@ import {
   cosFieldsSchema,
 } from '../../../../../packages/storage/src/settings';
 import { CosObjectStore, type CosConfig } from '../../../../../packages/storage/src';
-import { SecurityService, type AuthRequest } from '../identity/security.service';
+import type { AuthRequest } from '../identity/security.service';
 import { parse } from '../validation';
 
 type Identity = AuthRequest['identity'];
@@ -39,7 +39,6 @@ export class CosConnectionProbe {
 export class StorageService {
   constructor(
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
-    @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(CosConnectionProbe) private readonly probe: CosConnectionProbe,
   ) {}
   private async actor(tx: Prisma.TransactionClient, identity: Identity) {
@@ -98,7 +97,6 @@ export class StorageService {
   }
   async save(identity: Identity, input: unknown) {
     const data = parse(saveSchema, input);
-    await this.security.limit('storage-change', identity.user.id, 20, 3600);
     return this.infra.database.$transaction(async (tx) => {
       const old = await this.lock(tx, identity, data.revision);
       if (old.enabled && (data.configuration || data.credentials))
@@ -153,7 +151,6 @@ export class StorageService {
   }
   async test(identity: Identity, input: unknown) {
     const data = parse(proof, input);
-    await this.security.limit('storage-change', identity.user.id, 20, 3600);
     const settings = await this.infra.database.$transaction((tx) =>
       this.lock(tx, identity, data.revision),
     );

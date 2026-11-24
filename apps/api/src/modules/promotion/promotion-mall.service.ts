@@ -701,7 +701,6 @@ export class PromotionMallService {
 
   async reveal(req: AuthRequest, id: string) {
     const actorId = req.identity.user.id;
-    await this.security.limit('promotion-mall-reveal', actorId, 60, 60);
     return this.infra.database.$transaction(async (tx) => {
       await paymentActor(tx, req.identity, true);
       const row = await this.lockRedemption(tx, id);
@@ -720,7 +719,6 @@ export class PromotionMallService {
   async act(req: AuthRequest, id: string, input: unknown) {
     const action = parse(actionInput, input);
     const actorId = req.identity.user.id;
-    await this.security.limit('promotion-mall-review', actorId, 100, 60);
     const paidMinor =
       action.action === 'confirm' ? amount(action.paidAmount, '实付金额', 2147483647n) : null;
     try {

@@ -270,7 +270,7 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     expect(fixture.messages).toHaveLength(count);
     expect(await fixture.database.emailVerification.count()).toBe(proofs);
   });
-  it('后台绑定邮箱无需重复密码，仍校验管理员会话、CSRF 和一次性邮件凭证', async () => {
+  it('后台绑定邮箱免密码和发送限流，仍校验管理员会话、CSRF 和一次性邮件凭证', async () => {
     await post(member, '/admin/email/code', { email: 'blocked@example.test' }, 'post', 403);
     await post(agent(), '/admin/email/code', { email: 'blocked@example.test' }, 'post', 401);
     await owner
@@ -287,6 +287,9 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     fixture.rejectMail(true);
     await post(owner, '/admin/email/code', { email: 'fail@example.test' }, 'post', 503);
     fixture.rejectMail(false);
+    await fixture.fillRateLimit('bind-user', ownerId, 10);
+    await fixture.fillRateLimit('mail-cooldown', 'BIND:admin@example.test', 1);
+    await fixture.fillRateLimit('mail-hour', 'admin@example.test', 8);
     const proof = (
       await post(owner, '/admin/email/code', { email: 'admin@example.test' }, 'post', 200)
     ).body;
@@ -335,6 +338,13 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
         200,
       )
     ).body;
+    await post(
+      member,
+      '/auth/email/code',
+      { email: 'member@example.test', password: fixturePassword },
+      'post',
+      429,
+    );
     await post(
       member,
       '/auth/email/verify',

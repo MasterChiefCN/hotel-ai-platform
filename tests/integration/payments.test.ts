@@ -638,6 +638,9 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       where: { order: { userId: disabled.id }, fulfillment: 'REVIEW' },
     });
     await f.database.user.update({ where: { id: disabled.id }, data: { status: 'ACTIVE' } });
+    const adminId = (await admin.get('/api/v1/auth/me').expect(200)).body.id as string;
+    await f.fillRateLimit('payment-query', adminId, 300);
+    await mutate(admin, `/billing/orders/${review.orderId}/wechat/query`, {}, 429);
     await mutate(admin, `/admin/billing/payments/wechat/orders/${review.orderId}/query`, {}, 200);
     await mutate(admin, `/admin/billing/payments/wechat/orders/${review.orderId}/query`, {}, 200);
     expect(await f.database.creditGrant.count({ where: { userId: disabled.id } })).toBe(1);

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { GenerationService } from '../generation/generation.service';
-import { SecurityService, type AuthRequest } from '../identity/security.service';
+import type { AuthRequest } from '../identity/security.service';
 import { parse } from '../validation';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { materialQuotaJoin } from '../../../../../packages/materials/src/quota';
@@ -13,10 +13,7 @@ const bytes = z
 
 @Injectable()
 export class MaterialsService {
-  constructor(
-    @Inject(GenerationService) readonly generation: GenerationService,
-    @Inject(SecurityService) readonly security: SecurityService,
-  ) {}
+  constructor(@Inject(GenerationService) readonly generation: GenerationService) {}
   get materials() {
     return this.generation.engine.materials;
   }
@@ -31,7 +28,6 @@ export class MaterialsService {
       z.object({ defaultQuotaBytes: bytes, revision: z.number().int().positive() }).strict(),
       body,
     );
-    await this.security.limit('material-config', req.identity.user.id, 30, 3600);
     await this.materials.db.$transaction(async (tx) => {
       await this.generation.engine.authorize(
         tx,
@@ -63,7 +59,6 @@ export class MaterialsService {
       z.object({ quotaBytes: bytes.nullable(), revision: z.number().int().positive() }).strict(),
       body,
     );
-    await this.security.limit('material-config', req.identity.user.id, 30, 3600);
     await this.materials.db.$transaction(async (tx) => {
       await this.generation.engine.authorize(
         tx,

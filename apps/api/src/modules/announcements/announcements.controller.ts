@@ -17,7 +17,6 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ReferenceUploadGuard } from '../generation/generation.service';
 import {
   CsrfGuard,
   PlatformGuard,
@@ -54,7 +53,6 @@ export class AdminAnnouncementsController {
     return this.announcements.list(query, true);
   }
   @Post('assets')
-  @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },

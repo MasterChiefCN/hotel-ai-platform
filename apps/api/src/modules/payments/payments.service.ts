@@ -79,7 +79,6 @@ export class PaymentsService {
         .strict(),
       input,
     );
-    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
     if (Boolean(data.configuration) !== Boolean(data.credentials))
       throw new BadRequestException('修改配置时须同时提供完整商户字段和密钥');
     if (data.configuration && data.credentials) {
@@ -139,7 +138,6 @@ export class PaymentsService {
   }
   async test(req: AuthRequest, input: unknown) {
     const data = parse(revisionProof, input);
-    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
     const settings = await this.infra.database.$transaction(async (tx) => {
       const s = await this.lock(tx, req, data.revision);
       if (!s.configurationId) throw new BadRequestException('请先保存商户配置');
@@ -195,7 +193,7 @@ export class PaymentsService {
     return this.engine.start(req.identity, orderId);
   }
   async query(req: AuthRequest, orderId: string, admin = false) {
-    await this.security.limit('payment-query', req.identity.user.id, 300, 3600);
+    if (!admin) await this.security.limit('payment-query', req.identity.user.id, 300, 3600);
     return this.engine.query(req.identity, orderId, admin);
   }
   async createReconciliation(req: AuthRequest, input: unknown) {
@@ -209,7 +207,6 @@ export class PaymentsService {
         .strict(),
       input,
     );
-    await this.security.limit('payment-sensitive', req.identity.user.id, 20, 3600);
     try {
       billDateWindow(data.billDate);
     } catch {

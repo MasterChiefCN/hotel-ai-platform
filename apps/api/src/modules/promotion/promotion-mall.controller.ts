@@ -15,7 +15,6 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ReferenceUploadGuard } from '../generation/generation.service';
 import {
   CsrfGuard,
   PlatformGuard,
@@ -86,7 +85,6 @@ export class AdminPromotionMallController {
 
   @Post('products/save')
   @HttpCode(200)
-  @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 10 * 1024 * 1024, files: 1, fieldSize: 4096, fields: 1, parts: 3 },

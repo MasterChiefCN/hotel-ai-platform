@@ -51,10 +51,11 @@ describe('系统公告（真实数据库与身份保护）', () => {
     fixture = await testApplication();
     admin = request.agent(fixture.app.getHttpServer());
     user = request.agent(fixture.app.getHttpServer());
-    await write(admin, 'post', '/auth/setup', {
+    const setup = await write(admin, 'post', '/auth/setup', {
       username: 'announcement_admin',
       password: fixturePassword,
     });
+    await fixture.fillRateLimit('reference-upload', setup.body.user.id, 60);
     await write(user, 'post', '/auth/register', {
       username: 'announcement_user',
       password: fixturePassword,

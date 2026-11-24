@@ -20,7 +20,6 @@ import {
   PlatformGuard,
   type AuthRequest,
 } from '../identity/security.service';
-import { ReferenceUploadGuard } from '../generation/generation.service';
 import { uuid } from '../validation';
 import { OtaService } from './ota.service';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
@@ -91,12 +90,11 @@ export class AdminOtaController {
   @Get('templates') templates() {
     return this.service.ota.adminTemplates();
   }
-  @Post('templates/:id/versions') async draft(
+  @Post('templates/:id/versions') draft(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.templateWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -105,12 +103,11 @@ export class AdminOtaController {
       body,
     );
   }
-  @Post('templates/:id/publish') async publish(
+  @Post('templates/:id/publish') publish(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.templateWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -119,12 +116,11 @@ export class AdminOtaController {
       body,
     );
   }
-  @Patch('templates/:id') async settings(
+  @Patch('templates/:id') settings(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.templateWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -136,8 +132,7 @@ export class AdminOtaController {
   @Get('rules') rules() {
     return this.service.ota.adminRules();
   }
-  @Post('rules') async createRule(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Post('rules') createRule(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.ota.ruleWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -146,12 +141,11 @@ export class AdminOtaController {
       body,
     );
   }
-  @Post('rules/:id/versions') async draftRule(
+  @Post('rules/:id/versions') draftRule(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.ruleWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -160,12 +154,11 @@ export class AdminOtaController {
       body,
     );
   }
-  @Post('rules/:id/publish') async publishRule(
+  @Post('rules/:id/publish') publishRule(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.ruleWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -174,12 +167,11 @@ export class AdminOtaController {
       body,
     );
   }
-  @Post('rules/:id/withdraw') async withdrawRule(
+  @Post('rules/:id/withdraw') withdrawRule(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.ruleWrite(
       req.identity.user.id,
       req.identity.session.id,
@@ -188,12 +180,11 @@ export class AdminOtaController {
       body,
     );
   }
-  @Delete('rules/:id') async deleteRule(
+  @Delete('rules/:id') deleteRule(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.ota.deleteRule(
       req.identity.user.id,
       req.identity.session.id,
@@ -202,7 +193,6 @@ export class AdminOtaController {
     );
   }
   @Post('rule-assets')
-  @UseGuards(ReferenceUploadGuard)
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },

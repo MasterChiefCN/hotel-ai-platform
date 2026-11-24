@@ -19,18 +19,15 @@ export class VisualFactoryService {
     await this.security.limit('generation-create', req.identity.user.id, 60, 3600);
     return this.factory.submit(req.identity.user.id, req.identity.session.id, body, id);
   }
-  async admin(
+  admin(
     req: AuthRequest,
     id: string,
     action: Parameters<VisualFactory['adminWrite']>[3],
     body: unknown,
   ) {
-    await this.security.limit('visual-config', req.identity.user.id, 60, 3600);
     return this.factory.adminWrite(req.identity.user.id, req.identity.session.id, id, action, body);
   }
-  // 卡面图即时生效，和草稿/发布共用同一份限流与模板行锁。
-  async cover(req: AuthRequest, id: string, slot: VisualCoverSlot, body: unknown, bytes?: Buffer) {
-    await this.security.limit('visual-config', req.identity.user.id, 60, 3600);
+  cover(req: AuthRequest, id: string, slot: VisualCoverSlot, body: unknown, bytes?: Buffer) {
     return this.factory.adminCover(
       req.identity.user.id,
       req.identity.session.id,

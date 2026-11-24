@@ -26,7 +26,7 @@
 
 配置公开 CDN 后，公告图片可通过 CDN 域名及对象键公开访问。公告撤下后 API 会停止返回图片，已知的公开 CDN 链接仍按源文件状态和 CDN 缓存规则提供访问。
 
-- `POST /admin/announcements/assets`：ADMIN专用受限multipart，保留Origin/CSRF、解码前限流及存储前后的当前会话复核。
+- `POST /admin/announcements/assets`：ADMIN专用受限multipart，校验 Origin/CSRF、文件大小及格式，并在存储前后复核当前会话。
 - `GET /admin/announcements/assets/:assetId`：ADMIN编辑预览。
 - `GET /announcements/:id/images/:assetId`：登录用户读取；读文件前后检查SYSTEM或OTA文章发布状态、`[startsAt,endsAt)`窗口、图片就绪状态及文章引用。通过API返回文件，响应`private, no-store`，不暴露存储URL。
 

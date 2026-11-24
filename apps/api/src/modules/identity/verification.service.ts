@@ -17,11 +17,20 @@ export class VerificationService {
     email: string,
     purpose: 'REGISTER' | 'BIND' | 'WECHAT',
     policyVersion: number,
-    userId?: string,
-    credentialHash?: string,
+    {
+      userId,
+      credentialHash,
+      adminBinding,
+    }: {
+      userId?: string;
+      credentialHash?: string;
+      adminBinding?: boolean;
+    } = {},
   ) {
-    await this.security.limit('mail-cooldown', `${purpose}:${email}`, 1, 60);
-    await this.security.limit('mail-hour', email, 8, 3600);
+    if (!adminBinding) {
+      await this.security.limit('mail-cooldown', `${purpose}:${email}`, 1, 60);
+      await this.security.limit('mail-hour', email, 8, 3600);
+    }
     const token = randomToken();
     const id = tokenHash(token);
     const code = randomInt(100000, 1000000).toString();

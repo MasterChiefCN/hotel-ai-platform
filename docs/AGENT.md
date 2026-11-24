@@ -119,7 +119,7 @@ SearchRequest 是独立搜索结算凭据，成功结果、计价、实扣、免
 
 鉴权失败、供应商余额不足、抓取被拒绝/无正文、限流与超时返回脱敏原因。429、超时或5xx不自动重发，不在新工具调用ID下绕过失败记录；抓取失败可继续使用原摘要并注明。DeepSeek Search/Fetch 分别按成功请求收费，供应商抓取费由平台承担，不能增加用户阅读扣费。当前官方单价均为每1000次成功请求5元（2026-11-05核查），上线时以官方最新价格为准。
 
-接口新增 GET/PATCH /api/v1/admin/agent/search/settings、GET /api/v1/admin/agent/search/requests，沿用管理员会话、CSRF、限流、revision 与审计。用户沿用原任务/SSE 接口，catalog 提供 searchEnabled、提交增加 webSearch，detail 增加真实 sources。搜索配置与费用独立于模型渠道。
+接口新增 GET/PATCH /api/v1/admin/agent/search/settings、GET /api/v1/admin/agent/search/requests，沿用管理员会话、CSRF、revision 与审计。用户沿用原任务/SSE 接口，catalog 提供 searchEnabled、提交增加 webSearch，detail 增加真实 sources。搜索配置与费用独立于模型渠道。
 
 协议依据：[DeepSeek指南](https://api-docs.deepseek.com/zh-cn/guides/search/)、[Search](https://api-docs.deepseek.com/zh-cn/api/search/)、[Fetch](https://api-docs.deepseek.com/zh-cn/api/fetch/)。普通 CI 使用本机 HTTP 供应商夹具和真实 Pi 循环，不访问真实付费搜索。搜索表沿用 SearchSettings、SearchConfigVersion、SearchRequest、SearchPage，本次替换不增加数据库表、字段或迁移。按用户要求仅支持全新开发环境部署，不提供旧供应商配置/在途任务兼容；重建后执行新安装基线并同步更新服务端和两端，管理员填写真实DeepSeek Key后启用，默认搜索关闭。
 

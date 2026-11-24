@@ -94,7 +94,6 @@ export class GenerationService {
         .strict(),
       body,
     );
-    await this.security.limit('generation-sensitive', req.identity.user.id, 20, 3600);
     return this.engine.reconcile(
       req.identity.user.id,
       req.identity.session.id,

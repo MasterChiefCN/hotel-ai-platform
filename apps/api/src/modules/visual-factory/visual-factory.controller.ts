@@ -122,8 +122,7 @@ export class AdminVisualFactoryController {
   @Get('free-price') freePrice() {
     return this.service.factory.adminFreePrice();
   }
-  @Patch('free-price') async setFreePrice(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.security.limit('visual-config', req.identity.user.id, 60, 3600);
+  @Patch('free-price') setFreePrice(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.factory.adminSetFreePrice(
       req.identity.user.id,
       req.identity.session.id,
@@ -133,8 +132,7 @@ export class AdminVisualFactoryController {
   @Get() list() {
     return this.service.factory.adminTemplates();
   }
-  @Post() async create(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.security.limit('visual-config', req.identity.user.id, 60, 3600);
+  @Post() create(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.factory.adminCreate(req.identity.user.id, req.identity.session.id, body);
   }
   @Post('preview') preview(@Body() body: unknown) {

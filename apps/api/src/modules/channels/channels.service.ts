@@ -22,7 +22,6 @@ import {
   testModel,
 } from '../../../../../packages/providers/src/openai';
 import { parse, uuidSchema } from '../validation';
-import { SecurityService } from '../identity/security.service';
 import {
   creditRatesSchema,
   currentCreditRatesSchema,
@@ -107,7 +106,6 @@ const channelView = (p: Provider & { _count?: { models: number } }) => ({
 export class ChannelsService {
   constructor(
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
-    @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(OpenAiTransport) private readonly transport: OpenAiTransport,
   ) {}
   private generationEngine() {
@@ -390,7 +388,6 @@ export class ChannelsService {
       z.object({ configurationVersion: version }).strict(),
       input,
     );
-    await this.security.limit('channel-sync', actor.userId, 30, 900);
     const p = await this.infra.database.$transaction((tx) =>
       this.lock(tx, actor, id, configurationVersion),
     );
@@ -571,7 +568,6 @@ export class ChannelsService {
         .strict(),
       input,
     );
-    await this.security.limit('channel-test', actor.userId, 10, 3600);
     const { p, model, testId } = await this.infra.database.$transaction(async (tx) => {
       await this.actor(tx, actor);
       const p = await this.lock(tx, actor, id);

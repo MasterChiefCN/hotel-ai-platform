@@ -18,6 +18,7 @@ import { RecoveryMailer } from '../../packages/mail/src/recovery';
 import { WechatLoginTransport } from '../../apps/api/src/modules/identity/wechat.transport';
 import { readTestMail } from './mailbox';
 import { DeepSeekSearchTransport } from '../../packages/agent/src/search-transport';
+import { keyedHash } from '../../packages/security/src';
 
 export { fixturePassword } from './constants';
 export async function testApplication(
@@ -117,6 +118,15 @@ export async function testApplication(
     app,
     storage,
     database: db.database,
+    fillRateLimit: (scope: string, value: string, count: number) => {
+      const key = keyedHash(env.CHANNEL_ENCRYPTION_KEY, `rate:${scope}`, value);
+      const window = { count, resetAt: new Date(Date.now() + 3600_000) };
+      return db.database.authRateLimit.upsert({
+        where: { key },
+        create: { key, ...window },
+        update: window,
+      });
+    },
     messages,
     smtpConfig,
     recoveryMailer: new RecoveryMailer(db.database, env),

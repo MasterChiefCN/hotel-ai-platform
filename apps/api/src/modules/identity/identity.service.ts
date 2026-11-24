@@ -254,9 +254,11 @@ export class IdentityService {
         .strict(),
       input,
     );
-    await this.security.limit('bind-user', req.identity.user.id, 10, 3600);
-    if (!admin && !(await verifyPassword(req.identity.user.passwordHash, password!)))
-      throw new UnauthorizedException('当前密码错误');
+    if (!admin) {
+      await this.security.limit('bind-user', req.identity.user.id, 10, 3600);
+      if (!(await verifyPassword(req.identity.user.passwordHash, password!)))
+        throw new UnauthorizedException('当前密码错误');
+    }
     if (req.identity.user.email && req.identity.user.emailVerifiedAt)
       throw new BadRequestException('当前账号已绑定邮箱；更换邮箱将在后续版本提供');
     if (req.identity.user.email && req.identity.user.email !== email)
@@ -264,13 +266,11 @@ export class IdentityService {
     const existing = await this.infra.database.user.findUnique({ where: { email } });
     if (existing && existing.id !== req.identity.user.id)
       throw new ConflictException('邮箱已被使用');
-    return this.verification.issue(
-      email,
-      'BIND',
-      req.identity.session.authPolicyVersion,
-      req.identity.user.id,
-      tokenHash(req.identity.user.passwordHash),
-    );
+    return this.verification.issue(email, 'BIND', req.identity.session.authPolicyVersion, {
+      userId: req.identity.user.id,
+      credentialHash: tokenHash(req.identity.user.passwordHash),
+      adminBinding: admin,
+    });
   }
   async bind(req: AuthRequest, input: unknown) {
     const data = parse(proofSchema, input);

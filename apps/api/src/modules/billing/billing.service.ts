@@ -815,7 +815,6 @@ export class BillingService {
         .strict(),
       body,
     );
-    await this.security.limit('billing-gift', req.identity.user.id, 20, 900);
     return this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
       const { id } = await createSubscriptionGift(tx, userId, actorId, input);
@@ -828,7 +827,6 @@ export class BillingService {
   }
   async revokeGift(req: AuthRequest, giftId: string, body: unknown) {
     const { reason } = parse(z.object({ reason: giftReason }).strict(), body);
-    await this.security.limit('billing-gift', req.identity.user.id, 20, 900);
     return this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
       const { id } = await revokeSubscriptionGift(tx, giftId, actorId, reason);
@@ -856,7 +854,6 @@ export class BillingService {
   }
   async saveCheckInSettings(req: AuthRequest, body: unknown): Promise<DailyCheckInSettingsView> {
     const data = parse(checkInSettingsSchema, body);
-    await this.security.limit('billing-check-in-settings', req.identity.user.id, 20, 60);
     return this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
       const updated = await tx.dailyCheckInSettings.updateMany({
@@ -952,7 +949,6 @@ export class BillingService {
         .strict(),
       body,
     );
-    await this.security.limit('billing-manual', req.identity.user.id, 20, 900);
     const order = await this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
       const target = await tx.order.findUnique({ where: { id } });

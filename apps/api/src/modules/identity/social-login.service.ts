@@ -134,7 +134,6 @@ export class SocialLoginService {
         .strict(),
       input,
     );
-    await this.security.limit('social-config', actor.user.id, 20, 3600);
     await this.infra.database.$transaction(async (tx) => {
       const { settings: old } = await this.administrator(tx, actor, data.revision);
       if (old.enabled) throw new BadRequestException('请先停用微信登录，再修改配置');
@@ -161,7 +160,6 @@ export class SocialLoginService {
   }
   async enabled(actor: Actor, input: unknown) {
     const data = parse(proof.extend({ enabled: z.boolean() }).strict(), input);
-    await this.security.limit('social-config', actor.user.id, 20, 3600);
     await this.infra.database.$transaction(async (tx) => {
       const { settings } = await this.administrator(tx, actor, data.revision);
       if (data.enabled && (!settings.testedAt || !settings.encryptedSecret))
@@ -182,7 +180,6 @@ export class SocialLoginService {
   }
   async test(actor: Actor, input: unknown) {
     const data = parse(proof.strict(), input);
-    await this.security.limit('social-config', actor.user.id, 20, 3600);
     this.publicCallback();
     const ticket = randomToken();
     const flow = await this.infra.database.$transaction(async (tx) => {
@@ -666,13 +663,9 @@ export class SocialLoginService {
       throw new BadRequestException('当前不需要邮件注册验证');
     if (await this.infra.database.user.findUnique({ where: { email } }))
       throw new ConflictException('邮箱已被使用');
-    const challenge = await this.verification.issue(
-      email,
-      'WECHAT',
-      flow.policyVersion,
-      undefined,
-      this.mailHash(flow, 'REGISTER', email),
-    );
+    const challenge = await this.verification.issue(email, 'WECHAT', flow.policyVersion, {
+      credentialHash: this.mailHash(flow, 'REGISTER', email),
+    });
     try {
       await this.infra.database.$transaction(async (tx) => {
         const current = await this.checked(tx, req, ['IDENTIFIED', 'EMAIL']);

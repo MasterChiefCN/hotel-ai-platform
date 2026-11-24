@@ -247,15 +247,13 @@ export class AdminAgentController {
   @Get('skills') skills(@Query() q: unknown) {
     return this.service.platform.skills.list(page(q));
   }
-  @Post('skills') async createSkill(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Post('skills') createSkill(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.platform.skills.save(req.identity.user.id, req.identity.session.id, body);
   }
   @Post('skills/preview') async previewSkill(@Body() body: unknown) {
     return this.service.platform.skills.preview(body);
   }
-  @Post('skills/import-preview') async importSkill(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Post('skills/import-preview') importSkill(@Body() body: unknown) {
     return this.service.platform.skills.preview(body);
   }
   @Get('skills/:id') skill(@Param('id') id: string) {
@@ -265,12 +263,11 @@ export class AdminAgentController {
     parse(z.object({}).strict(), query);
     return this.service.platform.skills.export(uuid(id));
   }
-  @Patch('skills/:id') async saveSkill(
+  @Patch('skills/:id') saveSkill(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.platform.skills.save(
       req.identity.user.id,
       req.identity.session.id,
@@ -283,7 +280,6 @@ export class AdminAgentController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     await this.service.platform.skills.toggle(
       req.identity.user.id,
       req.identity.session.id,
@@ -292,12 +288,11 @@ export class AdminAgentController {
     );
     return { message: '技能状态已更新' };
   }
-  @Delete('skills/:id') async deleteSkill(
+  @Delete('skills/:id') deleteSkill(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await this.service.limit(req);
     return this.service.platform.skills.remove(
       req.identity.user.id,
       req.identity.session.id,
@@ -311,8 +306,7 @@ export class AdminAgentController {
   @Get('starters') starters() {
     return this.service.platform.starterSettings();
   }
-  @Patch('starters') async saveStarters(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Patch('starters') saveStarters(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.platform.saveStarterSettings(
       req.identity.user.id,
       req.identity.session.id,
@@ -344,16 +338,13 @@ export class AdminAgentController {
       settled: creditsString(r.settled),
     }));
   }
-  @Patch('search/settings') async saveSearch(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Patch('search/settings') saveSearch(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.platform.search.save(req.identity.user.id, req.identity.session.id, body);
   }
-  @Patch('settings') async save(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Patch('settings') save(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.platform.saveSettings(req.identity.user.id, req.identity.session.id, body);
   }
-  @Post('publish') async publish(@Req() req: AuthRequest, @Body() body: unknown) {
-    await this.service.limit(req);
+  @Post('publish') publish(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.platform.saveSettings(
       req.identity.user.id,
       req.identity.session.id,

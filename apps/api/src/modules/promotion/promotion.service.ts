@@ -306,7 +306,6 @@ export class PromotionService {
       input,
     );
     const db = this.infra.database;
-    await this.security.limit('promotion-refund-verify', req.identity.user.id, 30, 3600);
     const payment = await db.$transaction(async (tx) => {
       await paymentActor(tx, req.identity, true);
       const found = await tx.wechatPayment.findUnique({
@@ -378,7 +377,6 @@ export class PromotionService {
       throw new BillingError(400, '积分金额超出范围');
     }
     if (amount <= 0n) throw new BillingError(400, '扣减积分须大于零');
-    await this.security.limit('promotion-adjust', req.identity.user.id, 30, 3600);
     return this.infra.database.$transaction(async (tx) => {
       await paymentActor(tx, req.identity, true);
       const user = await tx.user.findUnique({

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import {
   type AdminVisualTemplate,
@@ -19,6 +19,7 @@ const png = (width: number, height: number, red: number) =>
 describe('视图工厂：卡面修前／修后图即时换图，不进版本序列', () => {
   let f: Awaited<ReturnType<typeof testApplication>>,
     admin: Agent,
+    adminId: string,
     outsider: Agent,
     id = '';
   const key = async (slot: VisualCoverSlot) => {
@@ -52,12 +53,13 @@ describe('视图工厂：卡面修前／修后图即时换图，不进版本序�
     file: Buffer,
     status = 201,
     revision?: number,
+    templateId = id,
   ): Promise<{ body: { message?: string } }> {
     // 请求一旦发出就不能再插队：先取凭证和版本号，再串起这条 multipart 链。
     const csrf = (await admin.get('/api/v1/auth/csrf')).body.csrfToken as string,
       rev = String(revision ?? (await card()).revision);
     return admin
-      .post('/api/v1/admin/visual-factory/templates/' + id + '/covers/' + slot)
+      .post('/api/v1/admin/visual-factory/templates/' + templateId + '/covers/' + slot)
       .set('Origin', 'http://localhost:3000')
       .set('x-csrf-token', csrf)
       .field('revision', rev)
@@ -82,7 +84,9 @@ describe('视图工厂：卡面修前／修后图即时换图，不进版本序�
     f = await testApplication();
     admin = request.agent(f.app.getHttpServer());
     outsider = request.agent(f.app.getHttpServer());
-    await write(admin, '/auth/setup', { username: 'cover_admin', password: fixturePassword });
+    adminId = (
+      await write(admin, '/auth/setup', { username: 'cover_admin', password: fixturePassword })
+    ).user.id;
     await write(outsider, '/auth/register', {
       username: 'cover_user',
       password: fixturePassword,
@@ -310,5 +314,39 @@ describe('视图工厂：卡面修前／修后图即时换图，不进版本序�
         })
       ).map((t) => [t.id, t.sort, t.revision]),
     ).toEqual(snapshot);
+  });
+  it('旧模板配置额度耗尽时仍可创建、上传、发布和清除示例图', async () => {
+    await f.fillRateLimit('visual-config', adminId, 60);
+
+    const path = '/admin/visual-factory/templates';
+    const templateId = randomUUID();
+    const existing = await card();
+    const templates = (await write(admin, path, {
+      id: templateId,
+      scene: 'room',
+      config: { ...existing.published, name: '新建动作卡片' },
+    })) as AdminVisualTemplate[];
+    const draft = templates.find((template) => template.id === templateId)!;
+    const image = await png(700, 500, 200);
+    await upload('before', image, 201, draft.revision, templateId);
+    await upload('after', image, 201, draft.revision + 1, templateId);
+
+    const revision = draft.revision + 2;
+    expect(
+      await f.database.visualTemplate.findUniqueOrThrow({ where: { id: templateId } }),
+    ).toMatchObject({
+      revision,
+      enabled: false,
+      coverBeforeKey: expect.any(String),
+      coverAfterKey: expect.any(String),
+    });
+    const published = (await write(admin, path + '/' + templateId + '/publish', {
+      revision,
+    })) as AdminVisualTemplate[];
+    expect(published.find((template) => template.id === templateId)?.published?.name).toBe(
+      '新建动作卡片',
+    );
+    await clear('after', 200, existing.revision);
+    expect((await card()).covers.after).toBeNull();
   });
 });

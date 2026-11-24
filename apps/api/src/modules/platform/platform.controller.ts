@@ -21,7 +21,6 @@ import { IdentityService } from '../identity/identity.service';
 import {
   CsrfGuard,
   PlatformGuard,
-  SecurityService,
   SessionGuard,
   type AuthRequest,
 } from '../identity/security.service';
@@ -43,7 +42,6 @@ export class PlatformController {
   constructor(
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
     @Inject(MailService) private readonly mail: MailService,
-    @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AdminOverviewService) private readonly overviewService: AdminOverviewService,
   ) {}
@@ -172,7 +170,6 @@ export class PlatformController {
         .refine((v) => v.status || v.platformRole, '请选择变更项'),
       input,
     );
-    await this.security.limit('admin-user-change', req.identity.user.id, 30, 900);
     if (id === req.identity.user.id)
       throw new BadRequestException('不能在此修改自己的平台权限或状态');
     await this.infra.database.$transaction(async (tx) => {
@@ -234,7 +231,6 @@ export class PlatformController {
   }
   @Post('smtp/test') async testSmtp(@Req() req: AuthRequest, @Body() body: unknown) {
     const { email } = parse(z.object({ email: emailSchema }).strict(), body);
-    await this.security.limit('smtp-test', req.identity.user.id, 10, 3600);
     await this.mail.send(email, { template: 'SMTP_TEST' }, true);
     await this.infra.database.auditLog.create({
       data: {
