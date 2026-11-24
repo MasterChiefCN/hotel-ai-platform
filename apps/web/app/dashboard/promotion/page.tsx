@@ -289,12 +289,11 @@ export default function PromotionCenter() {
               </div>
               <div className="pr-rules-list">
                 <div>
-                  <strong>两级推广归因</strong>
+                  <strong>直接邀请奖励</strong>
                   <span>
-                    {summary
-                      ? `当前一级直接奖励 ${formatBpsPercent(summary.rules.directBps)}、二级间接奖励 ${formatBpsPercent(summary.rules.indirectBps)}；`
-                      : ''}
-                    不限首单，好友后续续订与升级均按实付现金计奖（1 元 = 1 基础积分 × 对应比例）。
+                    {summary ? `当前奖励比例为 ${formatBpsPercent(summary.rules.directBps)}。` : ''}
+                    直接邀请的好友首次开通、续订和升级均按实付现金计奖（每实付 1
+                    元按比例奖励积分）。
                   </span>
                 </div>
                 <div>

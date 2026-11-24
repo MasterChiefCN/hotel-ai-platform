@@ -19,17 +19,13 @@ export const PROMOTION_REDEMPTION_STATUSES = [
 
 export interface PromotionPublicRules {
   directBps: number;
-  indirectBps: number;
   holdHours: number;
 }
 
-export interface PromotionRules {
+export interface PromotionRules extends PromotionPublicRules {
   revision: number;
   enabled: boolean;
-  directBps: number;
-  indirectBps: number;
   manualEnabled: boolean;
-  holdHours: number;
 }
 
 export interface PromotionEntry {
@@ -49,7 +45,6 @@ export interface PromotionSummary {
   balance: string;
   pending: string;
   direct: { registered: number; paid: number };
-  indirect: { registered: number; paid: number };
   entries: PromotionEntry[];
   total: number;
 }

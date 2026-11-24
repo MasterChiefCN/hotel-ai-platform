@@ -3,26 +3,35 @@ import { BillingError } from '../../billing/src/calendar';
 
 type Tx = Prisma.TransactionClient;
 
+export const promotionRuleFields = {
+  revision: true,
+  enabled: true,
+  directBps: true,
+  manualEnabled: true,
+  holdHours: true,
+  createdAt: true,
+} satisfies Prisma.PromotionRuleSelect;
+
 export const currentPromotionRule = (tx: Tx) =>
-  tx.promotionRule.findFirstOrThrow({ orderBy: { revision: 'desc' } });
+  tx.promotionRule.findFirstOrThrow({ orderBy: { revision: 'desc' }, select: promotionRuleFields });
 
 export const promotionCredits = (netMinor: bigint, rateBps: number) =>
   (netMinor * BigInt(rateBps)) / 10000n;
 
 export async function snapshotPromotion(tx: Tx, orderId: string, buyerId: string) {
-  const source = await tx.promotionReferral.findUnique({ where: { buyerId } });
+  const source = await tx.promotionReferral.findUnique({
+    where: { buyerId },
+    select: { directId: true },
+  });
   if (!source) return;
   const rule = await currentPromotionRule(tx);
-  if (!rule.enabled) return;
-  const rewards = [
-    { userId: source.directId, level: 1, rateBps: rule.directBps },
-    ...(source.indirectId
-      ? [{ userId: source.indirectId, level: 2, rateBps: rule.indirectBps }]
-      : []),
-  ].filter(({ rateBps }) => rateBps > 0);
-  if (!rewards.length) return;
+  if (!rule.enabled || rule.directBps === 0) return;
   await tx.promotionOrder.create({
-    data: { orderId, ruleRevision: rule.revision, rewards: { create: rewards } },
+    data: {
+      orderId,
+      ruleRevision: rule.revision,
+      rewards: { create: { userId: source.directId, level: 1, rateBps: rule.directBps } },
+    },
   });
 }
 

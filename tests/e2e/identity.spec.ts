@@ -264,6 +264,7 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
   await page.goto(admin);
   await page.getByRole('menuitem', { name: '推广管理', exact: true }).click();
   await page.getByRole('switch', { name: '开放推广中心' }).check();
+  await expect(page.getByLabel('二级奖励比例')).toHaveCount(0);
   await page.getByLabel('一级奖励比例').fill('10');
   await page.getByRole('button', { name: '发布规则' }).click();
   await expect(page.getByText('推广规则已发布，将用于新订单')).toBeVisible();
@@ -282,6 +283,12 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
     await expect(sharePage.getByRole('heading', { name: '你好，regular_user' })).toBeVisible();
     await sharePage.goto(`${web}/dashboard/promotion`);
     await expect(sharePage.getByText('-2.50', { exact: true }).first()).toBeVisible();
+    await sharePage.getByRole('button', { name: '推广规则', exact: true }).click();
+    const rules = sharePage.getByRole('region', { name: '推广与提现规则' });
+    await expect(rules).toContainText('直接邀请奖励');
+    await expect(rules).toContainText('当前奖励比例为 10%');
+    await expect(rules).not.toContainText(/两级|二级/);
+    await sharePage.getByRole('button', { name: '关闭推广规则' }).click();
     await sharePage.getByRole('button', { name: '生成推广海报' }).click();
     await expect(sharePage.getByRole('img', { name: /推广海报/ })).toBeVisible();
     await expect(sharePage.getByRole('link', { name: '保存海报' })).toHaveAttribute(
@@ -308,9 +315,9 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
     await submit.click();
     await expect(newPage.getByRole('heading', { name: '你好，promotion_browser' })).toBeVisible();
     await sharePage.reload();
-    await expect(
-      sharePage.locator('.promo-metrics section').filter({ hasText: '直接推广' }),
-    ).toContainText('1');
+    const conversion = sharePage.getByRole('region', { name: '推广转化概览' });
+    await expect(conversion).toContainText('注册 1 · 已付费 0');
+    await expect(conversion).not.toContainText(/间接推广|二级/);
     await personalPost(sharePage, '/auth/logout', {});
   } finally {
     await buyer.close();
@@ -354,17 +361,16 @@ test('积分商城上架、手机兑换、审核及支付宝手工打款确认',
     return response.json();
   }
 
-  const { revision, enabled, directBps, indirectBps, manualEnabled, holdHours } = await (
+  const { revision, enabled, directBps, manualEnabled, holdHours } = await (
     await readApi(page.request, admin + '/api/v1/admin/promotion')
   ).json();
-  const previousRules = { revision, enabled, directBps, indirectBps, manualEnabled, holdHours };
+  const previousRules = { revision, enabled, directBps, manualEnabled, holdHours };
   const activeRules = await adminWrite(
     '/admin/promotion',
     {
       ...previousRules,
       enabled: true,
       directBps: 1000,
-      indirectBps: 0,
       holdHours: 0,
       manualEnabled: true,
     },

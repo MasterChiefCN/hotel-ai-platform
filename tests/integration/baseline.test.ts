@@ -36,6 +36,7 @@ describe('全新安装基线', () => {
       '202611240001_promotion_product_image_storage',
       '202611240002_registration_trials',
       '202611240003_plan_material_quota',
+      '202611240004_direct_promotion',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;

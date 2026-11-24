@@ -17,6 +17,7 @@ import {
   currentPromotionRule,
   lockPromotionOrder,
   postPromotionEntry,
+  promotionRuleFields,
   recordPromotionRefund,
 } from '../../../../../packages/promotion/src/ledger';
 import {
@@ -122,48 +123,35 @@ export class PromotionService {
     const entryWhere: Prisma.PromotionLedgerWhereInput = kind
       ? { userId, kind: { in: kind } }
       : { userId };
-    const [
-      rule,
-      account,
-      codeRow,
-      direct,
-      directPaid,
-      indirect,
-      indirectPaid,
-      pending,
-      entries,
-      total,
-    ] = await db.$transaction(
-      [
-        currentPromotionRule(db),
-        db.promotionAccount.findUnique({ where: { userId } }),
-        db.promotionCode.findUnique({ where: { userId }, select: { code: true } }),
-        db.promotionReferral.count({ where: { directId: userId } }),
-        db.promotionReferral.count({ where: { directId: userId, buyer: paid } }),
-        db.promotionReferral.count({ where: { indirectId: userId } }),
-        db.promotionReferral.count({ where: { indirectId: userId, buyer: paid } }),
-        db.$queryRaw<{ amount: string }[]>`
+    const [rule, account, codeRow, direct, directPaid, pending, entries, total] =
+      await db.$transaction(
+        [
+          currentPromotionRule(db),
+          db.promotionAccount.findUnique({ where: { userId } }),
+          db.promotionCode.findUnique({ where: { userId }, select: { code: true } }),
+          db.promotionReferral.count({ where: { directId: userId } }),
+          db.promotionReferral.count({ where: { directId: userId, buyer: paid } }),
+          db.$queryRaw<{ amount: string }[]>`
           SELECT COALESCE(SUM(FLOOR((o."paidMinor" - o."refundedMinor")::numeric * r."rateBps" / 10000)), 0)::text AS amount
           FROM "PromotionReward" r JOIN "PromotionOrder" o ON o."orderId" = r."orderId"
           WHERE r."userId" = ${userId}::uuid AND o."settledAt" IS NULL AND o."paidMinor" IS NOT NULL`,
-        db.promotionLedger.findMany({
-          where: entryWhere,
-          include: {
-            reward: { select: { order: { select: { order: { select: { orderNo: true } } } } } },
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          skip: (page - 1) * pageSize,
-          take: pageSize,
-        }),
-        db.promotionLedger.count({ where: entryWhere }),
-      ],
-      { isolationLevel: 'RepeatableRead' },
-    );
+          db.promotionLedger.findMany({
+            where: entryWhere,
+            include: {
+              reward: { select: { order: { select: { order: { select: { orderNo: true } } } } } },
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          }),
+          db.promotionLedger.count({ where: entryWhere }),
+        ],
+        { isolationLevel: 'RepeatableRead' },
+      );
     return {
       enabled: rule.enabled,
       rules: {
         directBps: rule.directBps,
-        indirectBps: rule.indirectBps,
         holdHours: rule.holdHours,
       },
       shareUrl:
@@ -171,7 +159,6 @@ export class PromotionService {
       balance: creditsString(account?.balance ?? 0n),
       pending: creditsString(BigInt(pending[0]?.amount ?? '0')),
       direct: { registered: direct, paid: directPaid },
-      indirect: { registered: indirect, paid: indirectPaid },
       entries: entries.map((entry) => ({
         id: entry.id,
         kind: entry.kind as PromotionEntryKind,
@@ -209,12 +196,10 @@ export class PromotionService {
           revision: z.number().int().min(0),
           enabled: z.boolean(),
           directBps: basisPoints,
-          indirectBps: basisPoints,
           manualEnabled: z.boolean(),
           holdHours: z.number().int().min(0).max(720),
         })
-        .strict()
-        .refine((r) => r.directBps + r.indirectBps <= 10000, '两级奖励比例之和不能超过 100%'),
+        .strict(),
       input,
     );
     return this.infra.database.$transaction(async (tx) => {
@@ -225,6 +210,7 @@ export class PromotionService {
         throw new BillingError(409, '推广配置已变化，请刷新后重试');
       const updated = await tx.promotionRule.create({
         data: { ...patch, revision: current.revision + 1 },
+        select: promotionRuleFields,
       });
       await this.audit(
         tx,

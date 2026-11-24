@@ -890,6 +890,7 @@ model PromotionCode {
 model PromotionReferral {
   buyerId    String   @id @db.Uuid
   directId   String   @db.Uuid
+  /// Historical attribution only. New rows must leave this null.
   indirectId String?  @db.Uuid
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
   buyer      User     @relation("PromotionBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
@@ -904,7 +905,8 @@ model PromotionRule {
   revision      Int              @id
   enabled       Boolean
   directBps     Int
-  indirectBps   Int
+  /// Historical rate only. New revisions must use zero.
+  indirectBps   Int              @default(0)
   manualEnabled Boolean
   holdHours     Int
   createdAt     DateTime         @default(now()) @db.Timestamptz(3)

@@ -34,10 +34,7 @@ export function activePromotionCode(db: Prisma.TransactionClient, code: string) 
   if (!codePattern.test(code)) return null;
   return db.promotionCode.findFirst({
     where: { code, user: { status: 'ACTIVE' } },
-    select: {
-      userId: true,
-      user: { select: { promotionReferral: { select: { directId: true } } } },
-    },
+    select: { userId: true },
   });
 }
 
@@ -46,10 +43,6 @@ export async function bindPromotion(tx: Prisma.TransactionClient, buyerId: strin
   const promoter = await activePromotionCode(tx, code);
   if (!promoter || promoter.userId === buyerId) return;
   await tx.promotionReferral.create({
-    data: {
-      buyerId,
-      directId: promoter.userId,
-      indirectId: promoter.user.promotionReferral?.directId,
-    },
+    data: { buyerId, directId: promoter.userId },
   });
 }

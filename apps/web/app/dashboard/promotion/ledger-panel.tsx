@@ -107,7 +107,7 @@ export function PromotionLedgerPanel({
                       </span>
                       {entry.level && (
                         <small className="pr-tier-note">
-                          {entry.level === 1 ? '直接推广' : '间接推广'}
+                          {entry.level === 1 ? '直接推广' : '历史奖励'}
                         </small>
                       )}
                     </td>

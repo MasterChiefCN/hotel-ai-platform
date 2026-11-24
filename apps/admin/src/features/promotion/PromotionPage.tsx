@@ -39,9 +39,8 @@ const adjustmentId = () =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
 
-type RuleFields = Omit<PromotionRules, 'revision' | 'directBps' | 'indirectBps'> & {
+type RuleFields = Omit<PromotionRules, 'revision' | 'directBps'> & {
   direct: string;
-  indirect: string;
 };
 type Adjustment = { username: string; amount: string; reason: string };
 type Refund = { refundNo: string; completeReview: boolean };
@@ -72,7 +71,6 @@ export default function PromotionPage() {
       manualEnabled: next.manualEnabled,
       holdHours: next.holdHours,
       direct: percent(next.directBps),
-      indirect: percent(next.indirectBps),
     });
   }
 
@@ -95,7 +93,6 @@ export default function PromotionPage() {
           manualEnabled: next.manualEnabled,
           holdHours: next.holdHours,
           direct: percent(next.directBps),
-          indirect: percent(next.indirectBps),
         });
       })
       .catch((e: unknown) => {
@@ -145,14 +142,13 @@ export default function PromotionPage() {
     }
   }
 
-  async function save({ direct, indirect, ...fields }: RuleFields) {
+  async function save({ direct, ...fields }: RuleFields) {
     if (!rule) return;
     return work(async () => {
       const next = await api<PromotionRules>('/admin/promotion', 'PATCH', {
         ...fields,
         revision: rule.revision,
         directBps: Number(parseCredits(direct)),
-        indirectBps: Number(parseCredits(indirect)),
       });
       applyRules(next);
       return '推广规则已发布，将用于新订单';
@@ -242,15 +238,12 @@ export default function PromotionPage() {
                     label="开放推广中心"
                     name="enabled"
                     valuePropName="checked"
-                    extra="开启后，用户可以生成海报和绑定推广来源。既有订单按下单时的规则结算。"
+                    extra="开启后，用户可以生成海报和绑定推广来源。新订单仅给直接邀请人计奖，既有订单按下单时的规则结算。"
                   >
                     <Switch />
                   </Form.Item>
                   <Space wrap align="start">
                     <Form.Item label="一级奖励比例" name="direct" rules={[{ required: true }]}>
-                      <InputNumber stringMode min="0" max="100" precision={2} suffix="%" />
-                    </Form.Item>
-                    <Form.Item label="二级奖励比例" name="indirect" rules={[{ required: true }]}>
                       <InputNumber stringMode min="0" max="100" precision={2} suffix="%" />
                     </Form.Item>
                     <Form.Item label="待结算时长" name="holdHours" rules={[{ required: true }]}>
@@ -445,8 +438,8 @@ export default function PromotionPage() {
                   <div>
                     {selected.rewards.map((reward) => (
                       <div key={reward.level}>
-                        {reward.level} 级 · {reward.username} · {percent(reward.rateBps)}% · 已记账{' '}
-                        {reward.credited} 分
+                        {reward.level === 1 ? '直接推广' : '历史奖励'} · {reward.username} ·{' '}
+                        {percent(reward.rateBps)}% · 已记账 {reward.credited} 分
                       </div>
                     ))}
                   </div>

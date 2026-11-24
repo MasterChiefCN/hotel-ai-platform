@@ -20,8 +20,6 @@ export function PromotionOverviewStrip({
 }) {
   const goal = computeGoalProgress(summary.balance, products);
   const directRate = conversionPercent(summary.direct.registered, summary.direct.paid);
-  const indirectRate = conversionPercent(summary.indirect.registered, summary.indirect.paid);
-  const totalInvited = summary.direct.registered + summary.indirect.registered;
 
   return (
     <div className="pr-overview-strip">
@@ -98,9 +96,6 @@ export function PromotionOverviewStrip({
       <section className="pr-panel pr-funnel-card" aria-label="推广转化概览">
         <div className="pr-card-top">
           <span className="pr-eyebrow">推广转化概览</span>
-          <span className="pr-muted-num pr-num">
-            累计邀请 <strong>{totalInvited}</strong> 人
-          </span>
         </div>
 
         <div className="promo-metrics">
@@ -110,25 +105,11 @@ export function PromotionOverviewStrip({
               <span className="pr-funnel-counts pr-num">
                 注册 <strong>{summary.direct.registered}</strong> · 已付费{' '}
                 <strong>{summary.direct.paid}</strong>
-                <em className="is-blue"> ({directRate}%)</em>
+                <em> ({directRate}%)</em>
               </span>
             </div>
             <div className="pr-track">
               <div className="pr-track-fill is-ink" style={{ width: `${directRate}%` }} />
-            </div>
-          </section>
-
-          <section className="pr-funnel-row">
-            <div className="pr-funnel-meta">
-              <span className="pr-funnel-label">间接推广（二级）</span>
-              <span className="pr-funnel-counts pr-num">
-                注册 <strong>{summary.indirect.registered}</strong> · 已付费{' '}
-                <strong>{summary.indirect.paid}</strong>
-                <em> ({indirectRate}%)</em>
-              </span>
-            </div>
-            <div className="pr-track">
-              <div className="pr-track-fill" style={{ width: `${indirectRate}%` }} />
             </div>
           </section>
         </div>

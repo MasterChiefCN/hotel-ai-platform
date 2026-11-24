@@ -511,18 +511,7 @@
 }
 
 /* Funnel Card */
-.pr-muted-num {
-  font-size: 12px;
-  color: var(--pr-muted);
-}
-
-.pr-muted-num strong {
-  color: var(--pr-ink);
-}
-
 .promo-metrics {
-  display: grid;
-  gap: 13px;
   margin: auto 0;
 }
 
@@ -555,10 +544,6 @@
 
 .pr-funnel-counts em {
   font-style: normal;
-  color: var(--pr-subtle);
-}
-
-.pr-funnel-counts em.is-blue {
   color: var(--pr-accent);
   font-weight: 500;
 }

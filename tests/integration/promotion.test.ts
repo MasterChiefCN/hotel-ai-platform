@@ -42,12 +42,13 @@ describe('推广中心', () => {
   }
 
   async function rules(patch: Partial<PromotionRules>) {
-    const current = (await admin.get('/api/v1/admin/promotion').expect(200)).body as PromotionRules;
-    const { revision, enabled, directBps, indirectBps, manualEnabled, holdHours } = current;
+    const { revision, enabled, directBps, manualEnabled, holdHours } = (
+      await admin.get('/api/v1/admin/promotion').expect(200)
+    ).body as PromotionRules;
     return write(
       admin,
       '/admin/promotion',
-      { revision, enabled, directBps, indirectBps, manualEnabled, holdHours, ...patch },
+      { revision, enabled, directBps, manualEnabled, holdHours, ...patch },
       200,
       'patch',
     );
@@ -92,7 +93,6 @@ describe('推广中心', () => {
     await rules({
       enabled: true,
       directBps: 1000,
-      indirectBps: 300,
       manualEnabled: true,
       holdHours: 0,
     });
@@ -110,7 +110,7 @@ describe('推广中心', () => {
     await f?.close();
   });
 
-  it('海报可重复生成，首次有效来源无感绑定，第三层没有对首位推广人的归因', async () => {
+  it('海报可重复生成，首次有效来源无感绑定，每人只归因给直接邀请人', async () => {
     alice = await register('promoter_alice');
     const a = await poster(alice.client);
     expect((await poster(alice.client)).path).toBe(a.path);
@@ -132,7 +132,10 @@ describe('推广中心', () => {
     ).toMatchObject({ directId: alice.id, indirectId: null });
     expect(
       await f.database.promotionReferral.findUnique({ where: { buyerId: ding.id } }),
-    ).toMatchObject({ directId: chen.id, indirectId: bob.id });
+    ).toMatchObject({ directId: chen.id, indirectId: null });
+    const summary = (await alice.client.get('/api/v1/promotion').expect(200)).body;
+    expect(summary.direct).toEqual({ registered: 1, paid: 0 });
+    expect(summary).not.toHaveProperty('indirect');
     await expect(
       f.database.promotionReferral.update({
         where: { buyerId: bob.id },
@@ -159,16 +162,33 @@ describe('推广中心', () => {
     await bBrowser.get('/api/v1/admin/promotion').expect(403);
   });
 
-  it('按下单规则发放最多两级，保留负余额，退款与回放按同一独立账本处理', async () => {
+  it('后台推广规则只允许配置一级比例', async () => {
+    const current = (await admin.get('/api/v1/admin/promotion').expect(200)).body;
+    expect(current).not.toHaveProperty('indirectBps');
+    const { revision, enabled, directBps, manualEnabled, holdHours } = current as PromotionRules;
+    await write(
+      admin,
+      '/admin/promotion',
+      { revision, enabled, directBps, manualEnabled, holdHours, indirectBps: 100 },
+      400,
+      'patch',
+    );
+    expect((await admin.get('/api/v1/admin/promotion').expect(200)).body).toEqual(current);
+  });
+
+  it('新订单只给直接邀请人发放下单时锁定的奖励，并按原账本冲正退款', async () => {
     const orderId = await manualOrder(ding.client);
-    await rules({ directBps: 900, indirectBps: 200 });
+    expect(await f.database.promotionReward.findMany({ where: { orderId } })).toMatchObject([
+      { userId: chen.id, level: 1, rateBps: 1000 },
+    ]);
+    await rules({ directBps: 900 });
     await write(admin, `/admin/billing/orders/${orderId}/confirm`, receive);
     await write(admin, `/admin/billing/orders/${orderId}/confirm`, receive);
     expect((await chen.client.get('/api/v1/promotion').expect(200)).body.pending).toBe('10.00');
     expect(await settleDuePromotions(f.database)).toBe(1);
     expect(await settleDuePromotions(f.database)).toBe(0);
     expect(await balance(alice.client)).toBe('0.00');
-    expect(await balance(bob.client)).toBe('3.00');
+    expect(await balance(bob.client)).toBe('0.00');
     expect(await balance(chen.client)).toBe('10.00');
     const adjustment = {
       username: 'promoter_chen',
@@ -195,7 +215,7 @@ describe('推广中心', () => {
     );
     expect(await settleDuePromotions(f.database, later)).toBe(1);
     expect(await balance(chen.client)).toBe('2.00');
-    expect(await balance(bob.client)).toBe('2.00');
+    expect(await balance(bob.client)).toBe('0.00');
     expect(
       await f.database.creditGrant.count({
         where: { userId: { in: [alice.id, bob.id, chen.id] } },
@@ -244,8 +264,8 @@ describe('推广中心', () => {
     expect(await settleDuePromotions(f.database)).toBe(0);
     await f.app.get(PaymentsService).engine.checkDuePromotions();
     expect(await settleDuePromotions(f.database)).toBe(1);
-    expect(await balance(bob.client)).toBe('9.20');
-    expect(await balance(alice.client)).toBe('1.60');
+    expect(await balance(bob.client)).toBe('7.20');
+    expect(await balance(alice.client)).toBe('0.00');
     wx.orders.set(payment.outTradeNo, { ...actual, trade_state: 'REFUND' });
     await f.app.get(PaymentsService).engine.refresh(payment.id);
     expect((await f.database.promotionOrder.findUnique({ where: { orderId } }))?.reviewReason).toBe(
@@ -271,8 +291,8 @@ describe('推广中心', () => {
     wx.state.tamper = false;
     await write(admin, `/admin/promotion/orders/${orderId}/refund`, payload, 200);
     await write(admin, `/admin/promotion/orders/${orderId}/refund`, payload, 200);
-    expect(await balance(bob.client)).toBe('5.60');
-    expect(await balance(alice.client)).toBe('0.80');
+    expect(await balance(bob.client)).toBe('3.60');
+    expect(await balance(alice.client)).toBe('0.00');
     expect(await f.database.promotionRefund.count({ where: { orderId } })).toBe(1);
     expect(await f.database.promotionOrder.findUnique({ where: { orderId } })).toMatchObject({
       reviewReason: null,
@@ -371,7 +391,6 @@ describe('推广中心', () => {
     expect(summaryRes.body.enabled).toBe(true);
     expect(summaryRes.body.rules).toEqual({
       directBps: 900,
-      indirectBps: 200,
       holdHours: 0,
     });
     expect(summaryRes.body.shareUrl).toMatch(/\/api\/v1\/promotion\/r\/[A-Za-z0-9_-]{43}$/);

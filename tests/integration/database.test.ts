@@ -20,6 +20,9 @@ describe('PostgreSQL 数据完整性', () => {
   const requestId = randomUUID();
   const sceneRequestId = randomUUID();
   const legacyProductId = randomUUID();
+  const legacyPromoter = randomUUID();
+  const legacyBuyer = randomUUID();
+  const legacyPromotionOrder = randomUUID();
   const imageRates = (creditsPerImage: string) => ({
     schemaVersion: 2,
     kind: 'image-generation',
@@ -86,6 +89,46 @@ describe('PostgreSQL 数据完整性', () => {
     );
   }
 
+  async function seedLegacyPromotion() {
+    const planId = randomUUID();
+    const versionId = randomUUID();
+    await query(
+      `INSERT INTO "User" (id, username, "passwordHash", "updatedAt")
+       VALUES ($1, 'legacy_promoter', 'hash', now()), ($2, 'legacy_buyer', 'hash', now())`,
+      [legacyPromoter, legacyBuyer],
+    );
+    await query(
+      `INSERT INTO "PromotionReferral" ("buyerId", "directId", "indirectId")
+       VALUES ($1, $2, NULL), ($3, $1, $2)`,
+      [legacyPromoter, userA, legacyBuyer],
+    );
+    await query(
+      `INSERT INTO "PromotionRule" (revision, enabled, "directBps", "indirectBps", "manualEnabled", "holdHours")
+       VALUES (1, true, 2000, 1000, true, 48)`,
+    );
+    await query(`INSERT INTO "Plan" (id, code, name) VALUES ($1, 'legacy_promo', '旧套餐')`, [
+      planId,
+    ]);
+    await query(
+      `INSERT INTO "PlanVersion" (id, "planId", version, "periodCredits", "priceMinor", entitlements)
+       VALUES ($1, $2, 1, 1000, 10000, '{}')`,
+      [versionId, planId],
+    );
+    await query(
+      `INSERT INTO "Order" (id, "userId", "planVersionId", "orderNo", "amountMinor", "idempotencyKey", "startsAt", "endsAt", "expiresAt")
+       VALUES ($1, $2, $3, 'LEGACY-PROMOTION', 10000, 'legacy-promotion', now(), now() + interval '30 days', now() + interval '1 day')`,
+      [legacyPromotionOrder, legacyBuyer, versionId],
+    );
+    await query(`INSERT INTO "PromotionOrder" ("orderId", "ruleRevision") VALUES ($1, 1)`, [
+      legacyPromotionOrder,
+    ]);
+    await query(
+      `INSERT INTO "PromotionReward" ("orderId", level, "userId", "rateBps")
+       VALUES ($1, 1, $2, 2000), ($1, 2, $3, 1000)`,
+      [legacyPromotionOrder, legacyPromoter, userA],
+    );
+  }
+
   beforeAll(async () => {
     if (process.env.TEST_DATABASE_URL) {
       pg = new Client({ connectionString: process.env.TEST_DATABASE_URL });
@@ -96,6 +139,7 @@ describe('PostgreSQL 数据完整性', () => {
     } else embedded = new PGlite();
     for (const file of await migrationFolders()) {
       if (file === '202611230008_current_model_prices') await seedLegacyModelPrices();
+      if (file === '202611240004_direct_promotion') await seedLegacyPromotion();
       if (file === '202611240001_promotion_product_image_storage')
         await query(
           `INSERT INTO "PromotionProduct" (id, name, "pointCost", "cashMinor", image, "updatedAt")
@@ -128,6 +172,53 @@ describe('PostgreSQL 数据完整性', () => {
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
     expect(result.rows[0]?.count).toBe(103);
+  });
+  it('一级推广迁移保留旧规则和奖励快照，并限制新的规则、归因和奖励', async () => {
+    const rules = await query(
+      `SELECT revision, enabled, "directBps", "indirectBps", "manualEnabled", "holdHours"
+       FROM "PromotionRule" WHERE revision > 0 ORDER BY revision`,
+    );
+    const original = { enabled: true, directBps: 2000, manualEnabled: true, holdHours: 48 };
+    expect(rules.rows).toEqual([
+      { ...original, revision: 1, indirectBps: 1000 },
+      { ...original, revision: 2, indirectBps: 0 },
+    ]);
+    expect(
+      (
+        await query(`SELECT "indirectId" FROM "PromotionReferral" WHERE "buyerId" = $1`, [
+          legacyBuyer,
+        ])
+      ).rows,
+    ).toEqual([{ indirectId: userA }]);
+    const historicReward = await query(
+      `UPDATE "PromotionReward" SET credited = 1000 WHERE "orderId" = $1 AND level = 2
+       RETURNING "userId", "rateBps", credited::text`,
+      [legacyPromotionOrder],
+    );
+    expect(historicReward.rows).toEqual([{ userId: userA, rateBps: 1000, credited: '1000' }]);
+    expect(
+      (
+        await query(`SELECT "ruleRevision" FROM "PromotionOrder" WHERE "orderId" = $1`, [
+          legacyPromotionOrder,
+        ])
+      ).rows,
+    ).toEqual([{ ruleRevision: 1 }]);
+    await expect(
+      query(`INSERT INTO "PromotionRule" (revision, enabled, "directBps", "indirectBps", "manualEnabled", "holdHours")
+             VALUES (3, true, 2000, 1000, true, 48)`),
+    ).rejects.toThrow(/promotion_rule_direct_only/);
+    await expect(
+      query(
+        `INSERT INTO "PromotionReferral" ("buyerId", "directId", "indirectId") VALUES ($1, $2, $3)`,
+        [userB, legacyBuyer, legacyPromoter],
+      ),
+    ).rejects.toThrow(/promotion_referral_direct_only/);
+    await expect(
+      query(
+        `INSERT INTO "PromotionReward" ("orderId", level, "userId", "rateBps") VALUES ($1, 2, $2, 1000)`,
+        [legacyPromotionOrder, userB],
+      ),
+    ).rejects.toThrow(/new promotion rewards must be direct/);
   });
   it('商城图片存储迁移保留旧图片，并且每件商品只能有一种图片来源', async () => {
     expect(
