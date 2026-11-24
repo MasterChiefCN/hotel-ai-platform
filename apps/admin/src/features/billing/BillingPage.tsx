@@ -28,6 +28,11 @@ import {
   type RegistrationTrialSettingsView,
 } from '../../../../../packages/contracts/src/billing';
 import type { UserView } from '../../../../../packages/contracts/src/identity';
+import {
+  BYTES_PER_GIB,
+  MAX_MATERIAL_QUOTA_GIB,
+  planMaterialQuotaLabel,
+} from '../../../../../packages/contracts/src/materials';
 import { CopyableId } from '../../design-system/components/CopyableId';
 import { PageShell } from '../../design-system/components/PageShell';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
@@ -91,6 +96,8 @@ export function BillingPage({
   const [planName, setPlanName] = useState('');
   const [planPriceYuan, setPlanPriceYuan] = useState('99.00');
   const [planCredits, setPlanCredits] = useState('1000.00');
+  const [planQuotaMode, setPlanQuotaMode] = useState<'default' | 'custom'>('default');
+  const [planQuotaGb, setPlanQuotaGb] = useState<number | null>(null);
   const [planEnabled, setPlanEnabled] = useState(false);
   const [planKind, setPlanKind] = useState<AdminPlanView['kind']>('PAID');
   const [automaticTrial, setAutomaticTrial] = useState(false);
@@ -98,6 +105,13 @@ export function BillingPage({
   const [dailyLimit, setDailyLimit] = useState<number | null>(null);
   const [planBenefits, setPlanBenefits] = useState<PlanBenefitDraft[] | null>(null);
   const [planError, setPlanError] = useState('');
+  const planQuotaBytes =
+    planQuotaGb !== null &&
+    Number.isInteger(planQuotaGb) &&
+    planQuotaGb >= 1 &&
+    planQuotaGb <= MAX_MATERIAL_QUOTA_GIB
+      ? String(planQuotaGb * BYTES_PER_GIB)
+      : null;
 
   const [paymentAction, setPaymentAction] = useState<{
     order: OrderView;
@@ -183,6 +197,8 @@ export function BillingPage({
     setPlanName('');
     setPlanPriceYuan('99.00');
     setPlanCredits('1000.00');
+    setPlanQuotaMode('default');
+    setPlanQuotaGb(null);
     setPlanEnabled(false);
     setPlanKind('PAID');
     setAutomaticTrial(false);
@@ -200,6 +216,9 @@ export function BillingPage({
     setPlanName(plan.name);
     setPlanPriceYuan(current ? yuan(current.priceMinor) : '99.00');
     setPlanCredits(current?.periodCredits ?? '1000.00');
+    const quota = current?.materialQuotaBytes;
+    setPlanQuotaMode(quota ? 'custom' : 'default');
+    setPlanQuotaGb(quota ? Number(quota) / BYTES_PER_GIB : null);
     setPlanEnabled(plan.enabled);
     setPlanKind(plan.kind ?? 'PAID');
     const isTrialActive = trialSettings?.planId === plan.id;
@@ -221,6 +240,9 @@ export function BillingPage({
       const creditsText = planCredits.trim();
       if (!/^\d+(\.\d{1,2})?$/.test(creditsText)) {
         throw new Error('请输入非负积分，最多两位小数');
+      }
+      if (planQuotaMode === 'custom' && planQuotaBytes === null) {
+        throw new Error(`素材库容量须为 1 至 ${MAX_MATERIAL_QUOTA_GIB} GB 的整数`);
       }
       let registrationTrial;
       if (planKind === 'GIFT_ONLY') {
@@ -246,6 +268,7 @@ export function BillingPage({
         kind: planKind,
         enabled: planKind === 'PAID' && planEnabled,
         periodCredits: creditsText,
+        materialQuotaBytes: planQuotaMode === 'custom' ? planQuotaBytes : null,
         ...(planKind === 'PAID'
           ? { priceMinor: yuanToMinor(planPriceYuan) }
           : { registrationTrial }),
@@ -391,6 +414,12 @@ export function BillingPage({
                           </div>
 
                           <dl className="plan-detail">
+                            <dt>素材库容量</dt>
+                            <dd>
+                              {current?.materialQuotaBytes
+                                ? `${Number(current.materialQuotaBytes) / BYTES_PER_GIB} GB`
+                                : '继承平台默认'}
+                            </dd>
                             <dt>当前版本</dt>
                             <dd>V{current?.version ?? 1}</dd>
                             {automatic && trialSettings ? (
@@ -432,7 +461,9 @@ export function BillingPage({
                               <p key={h.id}>
                                 V{h.version} ·{' '}
                                 {p.kind === 'GIFT_ONLY' ? '仅赠送' : formatPriceYuan(h.priceMinor)}{' '}
-                                / {h.periodCredits} 积分 · {formatBeijingTime(h.createdAt)}
+                                / {h.periodCredits} 积分 ·{' '}
+                                {planMaterialQuotaLabel(h.materialQuotaBytes ?? null)} ·{' '}
+                                {formatBeijingTime(h.createdAt)}
                               </p>
                             ))}
                           </details>
@@ -766,6 +797,34 @@ export function BillingPage({
               />
             </Form.Item>
           </div>
+          <Form.Item label="素材库容量（GB）" htmlFor="billing-plan-material-quota-mode">
+            <Select
+              id="billing-plan-material-quota-mode"
+              value={planQuotaMode}
+              disabled={busy}
+              options={[
+                { value: 'default', label: '继承平台默认' },
+                { value: 'custom', label: '自定义容量' },
+              ]}
+              onChange={setPlanQuotaMode}
+            />
+          </Form.Item>
+          {planQuotaMode === 'custom' && (
+            <Form.Item
+              label="自定义素材库容量（GB）"
+              htmlFor="billing-plan-material-quota"
+              required
+            >
+              <InputNumber
+                id="billing-plan-material-quota"
+                min={1}
+                max={MAX_MATERIAL_QUOTA_GIB}
+                value={planQuotaGb}
+                disabled={busy}
+                onChange={setPlanQuotaGb}
+              />
+            </Form.Item>
+          )}
           {planKind === 'PAID' ? (
             <Form.Item label="上架状态" htmlFor="billing-plan-enabled">
               <Select
@@ -830,7 +889,16 @@ export function BillingPage({
               )}
             </>
           )}
-          <PlanBenefitsEditor value={planBenefits} onChange={setPlanBenefits} disabled={busy} />
+          <PlanBenefitsEditor
+            value={planBenefits}
+            onChange={setPlanBenefits}
+            disabled={busy}
+            quotaLabel={
+              planQuotaMode === 'default' || planQuotaBytes
+                ? planMaterialQuotaLabel(planQuotaMode === 'default' ? null : planQuotaBytes)
+                : undefined
+            }
+          />
         </Form>
       </Modal>
 

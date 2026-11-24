@@ -1308,7 +1308,7 @@ test('升级保留旧积分及原到期时间，已付下期顺延且有效期�
   }
 });
 
-test('管理员编辑套餐权益，三个用户入口展示自定义内容并支持恢复默认', async ({ page, browser }) => {
+test('管理员编辑套餐权益和容量，三个用户入口展示配置并支持恢复默认', async ({ page, browser }) => {
   await page.context().addCookies(billingAdminState!.cookies);
   await page.goto(admin);
   await page.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
@@ -1320,8 +1320,15 @@ test('管理员编辑套餐权益，三个用户入口展示自定义内容并�
   const preview = editor.getByRole('group', { name: '权益预览' }).getByRole('listitem');
   const save = editor.getByRole('button', { name: '保存套餐', exact: true });
   const custom = ['专属使用指南', '酒店场景模板库'];
+  const quota = '5 GB 素材库容量';
+  const inheritedQuota = '素材库容量 · 继承平台默认';
+  const quotaMode = editor.getByRole('combobox', { name: '素材库容量（GB）', exact: true });
   await edit.click();
   await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS]);
+  await quotaMode.click();
+  await page.getByText('自定义容量', { exact: true }).click();
+  await editor.getByLabel('自定义素材库容量（GB）', { exact: true }).fill('5');
+  await expect(editor.getByRole('group', { name: '权益预览' }).getByText(quota)).toBeVisible();
   await editor.getByRole('button', { name: '自定义权益', exact: true }).click();
   await editor.getByLabel('权益 1', { exact: true }).fill(custom[1]!);
   await editor.getByRole('button', { name: '复制默认权益', exact: true }).click();
@@ -1344,8 +1351,8 @@ test('管理员编辑套餐权益，三个用户入口展示自定义内容并�
     await subscriber.goto(`${web}/pricing`);
     const publicCard = subscriber.getByRole('article', { name: planName, exact: true });
     const defaultCard = subscriber.getByRole('article', { name: '浏览器入门套餐', exact: true });
-    await expect(benefits(publicCard)).toHaveText(custom);
-    await expect(benefits(defaultCard)).toHaveText([...DEFAULT_PLAN_BENEFITS]);
+    await expect(benefits(publicCard)).toHaveText([quota, ...custom]);
+    await expect(benefits(defaultCard)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
     expect(await subscriber.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
     await register(subscriber, 'benefits_browser_user');
@@ -1353,22 +1360,25 @@ test('管理员编辑套餐权益，三个用户入口展示自定义内容并�
     await subscriber.getByRole('button', { name: '选择套餐', exact: false }).click();
     const drawer = subscriber.getByRole('dialog', { name: '套餐与升级' });
     const drawerCard = drawer.getByRole('article', { name: planName, exact: true });
-    await expect(benefits(drawerCard)).toHaveText(custom);
+    await expect(benefits(drawerCard)).toHaveText([quota, ...custom]);
     await drawerCard.getByRole('button', { name: '选择此套餐' }).click();
     const confirmation = subscriber.getByRole('dialog', { name: '确认订阅', exact: true });
-    await expect(benefits(confirmation)).toHaveText(custom);
+    await expect(benefits(confirmation)).toHaveText([quota, ...custom]);
     await expect(confirmation.getByRole('checkbox')).toHaveAccessibleName(
       '我已了解 30 天有效期、升级积分保留及到期作废规则',
     );
 
     await edit.click();
     await expect(preview).toHaveText(custom);
+    await expect(editor.getByLabel('自定义素材库容量（GB）', { exact: true })).toHaveValue('5');
+    await quotaMode.click();
+    await page.getByText('继承平台默认', { exact: true }).last().click();
     await editor.getByRole('button', { name: '恢复默认', exact: true }).click();
     await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS]);
     await save.click();
     await expect(editor).toBeHidden();
     await subscriber.goto(`${web}/pricing`);
-    await expect(benefits(publicCard)).toHaveText([...DEFAULT_PLAN_BENEFITS]);
+    await expect(benefits(publicCard)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
   } finally {
     await context.close();
   }

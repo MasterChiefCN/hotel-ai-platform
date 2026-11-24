@@ -156,7 +156,11 @@ export default function PlanDrawer({
                   )}
                 </div>
 
-                <PlanBenefits benefits={version.benefits} compact />
+                <PlanBenefits
+                  benefits={version.benefits}
+                  materialQuotaBytes={version.materialQuotaBytes}
+                  compact
+                />
 
                 {upgradable && (
                   <p className="plan-drawer-hint">

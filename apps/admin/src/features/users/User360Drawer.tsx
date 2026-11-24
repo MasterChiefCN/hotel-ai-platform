@@ -9,6 +9,7 @@ import {
 } from '../../../../../packages/contracts/src/billing';
 import type { UserView } from '../../../../../packages/contracts/src/identity';
 import {
+  materialQuotaSourceLabels,
   storageSize,
   type MaterialUsagePage,
 } from '../../../../../packages/contracts/src/materials';
@@ -119,7 +120,7 @@ export function User360Drawer({
         quotaBytes,
         revision: material.revision,
       });
-      toast.success(clearOverride ? '已恢复为平台默认容量' : '个人素材配额已更新');
+      toast.success(clearOverride ? '已恢复自动容量' : '个人素材配额已更新');
       await loadDetails(user);
     } catch (e) {
       setError(messageOf(e));
@@ -330,7 +331,9 @@ export function User360Drawer({
                                 已用 {storageSize(material.usedBytes)} · 在途预留{' '}
                                 {storageSize(material.reservedBytes)} · 总素材 {material.count} 项
                               </span>
-                              <strong>{usedPct}%</strong>
+                              <strong>
+                                {materialQuotaSourceLabels[material.quotaSource]} · {usedPct}%
+                              </strong>
                             </div>
                             <div className="material-progress-track">
                               <div
@@ -344,7 +347,7 @@ export function User360Drawer({
                               <Input
                                 aria-label="自定义用户容量（GB）"
                                 style={{ width: 130 }}
-                                placeholder="留空随默认"
+                                placeholder="输入个人配额"
                                 value={quotaGb}
                                 disabled={busy}
                                 onChange={(e) => setQuotaGb(e.target.value)}
@@ -366,7 +369,7 @@ export function User360Drawer({
                                   disabled={busy}
                                   onClick={() => void saveQuota(true)}
                                 >
-                                  恢复平台默认
+                                  恢复自动容量
                                 </Button>
                               )}
                             </Space>

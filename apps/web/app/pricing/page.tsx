@@ -118,7 +118,10 @@ export default function Pricing() {
               <p className="plan-credits">
                 <strong>{number(version.periodCredits)}</strong> 积分 / 30 天
               </p>
-              <PlanBenefits benefits={version.benefits} />
+              <PlanBenefits
+                benefits={version.benefits}
+                materialQuotaBytes={version.materialQuotaBytes}
+              />
               <button
                 className={index === 1 ? '' : 'outline'}
                 disabled={Boolean(busy)}

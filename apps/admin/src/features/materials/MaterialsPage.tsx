@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Form, Input, Modal, Select, Table } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
+  materialQuotaSourceLabels,
   storageSize,
   type MaterialSettingsView,
   type MaterialUsagePage,
@@ -99,7 +100,7 @@ export function MaterialsPage() {
         quotaBytes: clearOverride ? null : gbToBytes(quotaGb),
         revision: quotaTarget.revision,
       });
-      toast.success(clearOverride ? '已恢复该用户为平台默认容量' : '已更新用户单独容量上限');
+      toast.success(clearOverride ? '已恢复该用户的自动容量' : '已保存用户个人配额');
       setQuotaTarget(null);
       await loadAll(page, searchTerm);
     } catch (e) {
@@ -239,11 +240,11 @@ export function MaterialsPage() {
             },
             {
               title: '配额来源',
-              key: 'override',
+              key: 'quotaSource',
               width: 130,
               render: (_, row) => (
-                <StatusBadge tone={row.quotaOverride ? 'warning' : 'neutral'}>
-                  {row.quotaOverride ? '单独配额' : '默认容量'}
+                <StatusBadge tone={row.quotaSource === 'PERSONAL' ? 'warning' : 'neutral'}>
+                  {materialQuotaSourceLabels[row.quotaSource]}
                 </StatusBadge>
               ),
             },
@@ -292,14 +293,18 @@ export function MaterialsPage() {
               value={quotaMode}
               disabled={busy}
               options={[
-                { value: 'default', label: '使用全站默认容量' },
+                { value: 'default', label: '自动使用套餐或平台默认容量' },
                 { value: 'custom', label: '设置独立容量' },
               ]}
               onChange={setQuotaMode}
             />
           </Form.Item>
           {quotaMode === 'custom' && (
-            <Form.Item label="用户容量（GB）" required>
+            <Form.Item
+              label="用户容量（GB）"
+              extra="套餐明确配置容量时，按套餐容量和个人配额中的较大值生效。"
+              required
+            >
               <Input
                 aria-label="用户容量（GB）"
                 value={quotaGb}

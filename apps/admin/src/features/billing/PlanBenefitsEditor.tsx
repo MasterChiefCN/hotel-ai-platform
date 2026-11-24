@@ -14,10 +14,12 @@ export function PlanBenefitsEditor({
   value,
   onChange,
   disabled,
+  quotaLabel,
 }: {
   value: PlanBenefitDraft[] | null;
   onChange(value: PlanBenefitDraft[] | null): void;
   disabled: boolean;
+  quotaLabel?: string;
 }) {
   const rows = value ?? [];
   const nextId = Math.max(0, ...rows.map((row) => row.id)) + 1;
@@ -124,6 +126,7 @@ export function PlanBenefitsEditor({
       )}
       <div className="plan-benefits-preview" role="group" aria-label="权益预览">
         <strong>权益预览</strong>
+        {quotaLabel && <p>{quotaLabel}</p>}
         {preview.length ? (
           <ul>
             {preview.map((row) => (

@@ -158,7 +158,11 @@ export default function Subscription({
           </dl>
           <div className="confirmation-benefits">
             <h3>套餐权益</h3>
-            <PlanBenefits benefits={version.benefits} compact />
+            <PlanBenefits
+              benefits={version.benefits}
+              materialQuotaBytes={version.materialQuotaBytes}
+              compact
+            />
           </div>
           <div className="billing-policy">
             {upgrading
