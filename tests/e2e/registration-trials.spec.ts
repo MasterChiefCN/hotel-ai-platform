@@ -133,7 +133,8 @@ test('后台配置不限体验，新用户在手机创作和签到，并可在�
     await person.goto(web + '/dashboard/billing');
     await expect(person.getByRole('heading', { name: '建议交互测试' })).toBeVisible();
     await expect(person.getByTestId('available-credits')).toHaveText('1,035.00');
-    await expect(person.getByText('新用户体验积分', { exact: true })).toBeVisible();
+    const creditBatches = person.getByLabel('积分余额和到期时间', { exact: true });
+    await expect(creditBatches.getByText('新用户体验积分', { exact: true })).toBeVisible();
 
     await manager.getByRole('tab', { name: '注册赠送' }).click();
     await expect(
