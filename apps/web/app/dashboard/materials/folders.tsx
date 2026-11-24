@@ -152,16 +152,19 @@ export function MaterialFolderDialog({
   folders,
   onClose,
   onSaved,
+  onMoveConflict,
 }: {
   dialog: FolderDialog;
   folders: MaterialFolderView[];
   onClose(): void;
   onSaved(message: string, change?: FolderChange): void;
+  onMoveConflict(): Promise<boolean>;
 }) {
   const [name, setName] = useState('');
   const [removing, setRemoving] = useState<MaterialFolderView>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [moveBlocked, setMoveBlocked] = useState(false);
   const lock = useRef(false);
   const title =
     dialog.mode === 'move'
@@ -189,6 +192,12 @@ export function MaterialFolderDialog({
       await action();
       onSaved(message, change);
     } catch (e) {
+      if (change && 'ids' in change && e instanceof ApiError && e.status === 409) {
+        const refreshed = await onMoveConflict();
+        setMoveBlocked(!refreshed);
+        setError(refreshed ? e.message : '图片所在文件夹已变化。请关闭弹窗，刷新素材列表后重试。');
+        return 'conflict' as const;
+      }
       setError(messageOf(e));
     } finally {
       lock.current = false;
@@ -321,11 +330,16 @@ export function MaterialFolderDialog({
           dialog={dialog}
           folders={folders}
           busy={busy}
+          blocked={moveBlocked}
           error={error}
           onClose={onClose}
-          onMove={(ids, folderId) => {
-            void save(
-              () => api('/materials/folder', 'PATCH', { ids, folderId }),
+          onMove={(items, folderId) => {
+            const ids = items.map(({ id }) => id);
+            const expectedFolderIds = Object.fromEntries(
+              items.map(({ id, folderId }) => [id, folderId ?? null]),
+            );
+            return save(
+              () => api('/materials/folder', 'PATCH', { ids, folderId, expectedFolderIds }),
               `已移动 ${ids.length} 张图片`,
               { ids, folderId },
             );
@@ -340,6 +354,7 @@ function FolderMoveForm({
   dialog,
   folders,
   busy,
+  blocked,
   error,
   onClose,
   onMove,
@@ -347,9 +362,10 @@ function FolderMoveForm({
   dialog: MoveDialog;
   folders: MaterialFolderView[];
   busy: boolean;
+  blocked: boolean;
   error: string;
   onClose(): void;
-  onMove(ids: string[], folderId: string | null): void;
+  onMove(items: MaterialView[], folderId: string | null): Promise<'conflict' | undefined>;
 }) {
   const [destination, setDestination] = useState('');
   const [includeFiled, setIncludeFiled] = useState(false);
@@ -366,22 +382,22 @@ function FolderMoveForm({
       ? [...unfiled, ...otherFolders]
       : unfiled
     : items.filter((item) => (item.folderId ?? null) !== targetId);
-  const canMove = Boolean(target && moving.length);
+  const canMove = Boolean(!blocked && target && moving.length);
 
   return (
     <form
       className="mat-folder-move-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (canMove)
-          onMove(
-            moving.map(({ id }) => id),
-            targetId,
-          );
+        if (!busy && canMove) {
+          void onMove(moving, targetId).then((result) => {
+            if (result === 'conflict') setIncludeFiled(false);
+          });
+        }
       }}
     >
       <div className="mat-folder-dialog-body">
-        <fieldset className="mat-folder-move-options" disabled={busy}>
+        <fieldset className="mat-folder-move-options" disabled={busy || blocked || !items.length}>
           <legend>目标文件夹</legend>
           <div className="mat-folder-move-list">
             {choices.map(({ id, name }) => {
@@ -440,7 +456,7 @@ function FolderMoveForm({
                   <input
                     type="checkbox"
                     checked={includeFiled}
-                    disabled={busy}
+                    disabled={busy || blocked}
                     aria-describedby="material-other-folder-count"
                     onChange={(event) => setIncludeFiled(event.target.checked)}
                   />

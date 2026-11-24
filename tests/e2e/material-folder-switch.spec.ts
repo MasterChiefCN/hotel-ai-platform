@@ -123,12 +123,24 @@ test('显示单张归属，混合批量选择默认只移动未分类图片', as
     name: '未分类图片.jpg',
     folderId: null,
   };
-  const moves: { ids: string[]; folderId: string | null }[] = [];
+  const moves: {
+    ids: string[];
+    folderId: string | null;
+    expectedFolderIds: Record<string, string | null>;
+  }[] = [];
+  const conflictMessage = '图片所在文件夹已变化，请重新确认移动预览';
   let items = [roomPhoto, diningPhoto, unfiledPhoto];
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/materials/folder' && route.request().method() === 'PATCH') {
       const move = route.request().postDataJSON() as (typeof moves)[number];
+      if (
+        items.some(
+          ({ id, folderId }) => move.ids.includes(id) && move.expectedFolderIds[id] !== folderId,
+        )
+      ) {
+        return route.fulfill({ status: 409, json: { message: conflictMessage } });
+      }
       moves.push(move);
       items = items.map((item) =>
         move.ids.includes(item.id) ? { ...item, folderId: move.folderId } : item,
@@ -182,7 +194,9 @@ test('显示单张归属，混合批量选择默认只移动未分类图片', as
   await expect(moveAnyway).not.toBeChecked();
   await bulk.getByRole('button', { name: '归类 1 张未分类图片' }).click();
   await expect(bulk).toBeHidden();
-  expect(moves).toEqual([{ ids: [unfiledPhoto.id], folderId: dining.id }]);
+  expect(moves).toEqual([
+    { ids: [unfiledPhoto.id], folderId: dining.id, expectedFolderIds: { [unfiledPhoto.id]: null } },
+  ]);
 
   await page.setViewportSize({ width: 390, height: 700 });
   await selectAll.click();
@@ -197,7 +211,11 @@ test('显示单张归属，混合批量选择默认只移动未分类图片', as
   await moveAnyway.check();
   await bulk.getByRole('button', { name: '移动 1 张' }).click();
   await expect(bulk).toBeHidden();
-  expect(moves[1]).toEqual({ ids: [roomPhoto.id], folderId: dining.id });
+  expect(moves[1]).toEqual({
+    ids: [roomPhoto.id],
+    folderId: dining.id,
+    expectedFolderIds: { [roomPhoto.id]: room.id },
+  });
 
   await selectAll.click();
   await moveSelected.click();
@@ -215,5 +233,33 @@ test('显示单张归属，混合批量选择默认只移动未分类图片', as
   await single.getByText(room.name, { exact: true }).click();
   await single.getByRole('button', { name: '确认移动' }).click();
   await expect(preview.getByText(room.name, { exact: true })).toBeVisible();
-  expect(moves[2]).toEqual({ ids: [roomPhoto.id], folderId: room.id });
+  expect(moves[2]).toEqual({
+    ids: [roomPhoto.id],
+    folderId: room.id,
+    expectedFolderIds: { [roomPhoto.id]: dining.id },
+  });
+
+  await preview.getByRole('button', { name: '关闭窗口' }).click();
+  await page.getByRole('button', { name: '批量选择', exact: true }).click();
+  await selectAll.click();
+  await moveSelected.click();
+  await bulk.getByText(dining.name, { exact: true }).click();
+  await moveAnyway.check();
+  items = [
+    { ...roomPhoto, folderId: null },
+    { ...diningPhoto, folderId: room.id },
+    { ...unfiledPhoto, folderId: dining.id },
+  ];
+  await bulk.getByRole('button', { name: '移动 1 张' }).click();
+  await expect(bulk.getByRole('alert')).toHaveText(conflictMessage);
+  await expect(moveSummary.getByText('有 1 张未分类', { exact: true })).toBeVisible();
+  await expect(moveAnyway).not.toBeChecked();
+  expect(moves).toHaveLength(3);
+  await bulk.getByRole('button', { name: '归类 1 张未分类图片' }).click();
+  await expect(bulk).toBeHidden();
+  expect(moves[3]).toEqual({
+    ids: [roomPhoto.id],
+    folderId: dining.id,
+    expectedFolderIds: { [roomPhoto.id]: null },
+  });
 });

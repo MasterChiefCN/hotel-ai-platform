@@ -832,15 +832,32 @@ export class Materials {
     });
     return { id };
   }
-  async moveToFolder(userId: string, sessionId: string, ids: string[], folderId: string | null) {
+  async moveToFolder(
+    userId: string,
+    sessionId: string,
+    ids: string[],
+    folderId: string | null,
+    expectedFolderIds?: Record<string, string | null>,
+  ) {
     await this.db.$transaction(async (tx) => {
       await this.authorize(tx, userId, sessionId);
       await this.lock(tx, userId);
       if (folderId) await this.requireFolder(tx, userId, folderId);
-      const { count } = await tx.material.updateMany({
-        where: { userId, id: { in: ids }, state: 'READY' },
-        data: { folderId },
-      });
+      const where = { userId, id: { in: ids }, state: 'READY' as const };
+      if (expectedFolderIds) {
+        const expected = new Map(
+          Object.entries(expectedFolderIds).map(([id, source]) => [
+            id.toLowerCase(),
+            source?.toLowerCase() ?? null,
+          ]),
+        );
+        const items = await tx.material.findMany({ where, select: { id: true, folderId: true } });
+        if (items.length !== ids.length) error('有素材不存在或不可移动', 404);
+        if (items.some((item) => expected.get(item.id) !== item.folderId)) {
+          error('图片所在文件夹已变化，请重新确认移动预览', 409);
+        }
+      }
+      const { count } = await tx.material.updateMany({ where, data: { folderId } });
       if (count !== ids.length) error('有素材不存在或不可移动', 404);
     });
     return { ids, folderId };

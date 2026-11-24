@@ -170,7 +170,7 @@ export class MaterialsController {
     return this.generation.engine.materials.detail(req.identity.user.id, uuid(id));
   }
   @Patch('folder') moveToFolder(@Req() req: AuthRequest, @Body() body: unknown) {
-    const { ids, folderId } = parse(
+    const { ids, folderId, expectedFolderIds } = parse(
       z
         .object({
           ids: z
@@ -179,8 +179,16 @@ export class MaterialsController {
             .max(100)
             .refine((v) => new Set(v).size === v.length),
           folderId: z.uuid().nullable(),
+          expectedFolderIds: z.record(z.uuid(), z.uuid().nullable()).optional(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          ({ ids, expectedFolderIds }) =>
+            !expectedFolderIds ||
+            (Object.keys(expectedFolderIds).length === ids.length &&
+              ids.every((id) => Object.hasOwn(expectedFolderIds, id))),
+          { path: ['expectedFolderIds'], message: '必须提供每张待移动图片的原文件夹' },
+        ),
       body,
     );
     return this.generation.engine.materials.moveToFolder(
@@ -188,6 +196,7 @@ export class MaterialsController {
       req.identity.session.id,
       ids,
       folderId,
+      expectedFolderIds,
     );
   }
   @Patch(':id') rename(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {

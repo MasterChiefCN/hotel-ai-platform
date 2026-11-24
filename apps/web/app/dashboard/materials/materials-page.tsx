@@ -101,6 +101,7 @@ export default function MaterialsPage() {
       if (!list.items.length && page > 1) {
         setPage(Math.max(1, Math.ceil(list.total / pageSize)));
       }
+      return list;
     } catch (e) {
       if (version === sequence.current) setLoadError(messageOf(e));
     }
@@ -715,6 +716,18 @@ export default function MaterialsPage() {
           dialog={folderDialog}
           folders={folders}
           onClose={() => setFolderDialog(undefined)}
+          onMoveConflict={async () => {
+            const [list] = await Promise.all([reload(), refreshFolders()]);
+            if (!list || folderDialog.mode !== 'move') return false;
+            const ready = new Map(
+              list.items.filter((item) => item.state === 'READY').map((item) => [item.id, item]),
+            );
+            const items = folderDialog.items.flatMap(({ id }) => ready.get(id) ?? []);
+            setFolderDialog((current) =>
+              current === folderDialog ? { ...folderDialog, items } : current,
+            );
+            return true;
+          }}
           onSaved={(message, change) => {
             setFolderDialog(undefined);
             setNotice(message);
