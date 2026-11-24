@@ -11,9 +11,9 @@ import type {
 import { isUpgrade } from '../../../../../packages/contracts/src/subscription-policy';
 import Modal from '../../modal';
 import { PlanBenefits } from '../../plan-benefits';
-import { PlanSaleDetails, planPrice, usePlanTime } from '../../plan-sale';
+import { PlanSaleBanner, PlanSaleCompare, planPrice, usePlanTime } from '../../plan-sale';
 import { ErrorNotice, Icon, number, Skeleton } from '../../ui';
-import { creditDiff, shortYuan, yuanPerHundredCredits } from './format';
+import { creditDiff, shortYuan } from './format';
 
 export default function PlanDrawer({
   subscription,
@@ -103,7 +103,6 @@ export default function PlanDrawer({
               Boolean(pending) ||
               downgradeBlocked ||
               Boolean(isCurrent && subscription?.nextPeriod);
-            const unitPrice = yuanPerHundredCredits(price.amountMinor, plan.periodCredits);
             const extraCredits =
               upgradable && subscription && !fromTrial
                 ? creditDiff(plan.periodCredits, subscription.periodCredits)
@@ -133,35 +132,36 @@ export default function PlanDrawer({
             return (
               <article key={plan.id} className={cardClass} aria-label={plan.name}>
                 <div className="plan-drawer-card-head">
-                  <div className="plan-title">
-                    <h3>{plan.name}</h3>
-                    {isCurrent && <span className="badge blue">使用中</span>}
-                    {upgradable && !fromTrial && <span className="badge green">可升级</span>}
-                    {extraCredits && (
-                      <span className="badge green bl-num">+{number(extraCredits)} 积分</span>
+                  <div className="plan-drawer-card-info">
+                    <div className="plan-title">
+                      <h3>{plan.name}</h3>
+                      {isCurrent && <span className="badge blue">使用中</span>}
+                      {upgradable && !fromTrial && <span className="badge green">可升级</span>}
+                    </div>
+                    <div className="plan-drawer-credits-row bl-num">
+                      <span className="plan-drawer-credits">
+                        {number(plan.periodCredits)} 积分 / 期
+                      </span>
+                      {extraCredits && (
+                        <span className="badge green bl-num">+{number(extraCredits)} 积分</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="plan-drawer-price-col">
+                    <div className="plan-drawer-price">
+                      <strong>{shortYuan(price.amountMinor)}</strong>
+                      <span>/ 30 天</span>
+                    </div>
+                    {price.sale && (
+                      <PlanSaleCompare
+                        sale={price.sale}
+                        regularPriceMinor={plan.priceMinor}
+                        align="end"
+                      />
                     )}
                   </div>
-                  <div className="plan-drawer-price">
-                    <strong>{shortYuan(price.amountMinor)}</strong>
-                    <span>/ 30 天</span>
-                  </div>
                 </div>
-                {price.sale && (
-                  <PlanSaleDetails
-                    sale={price.sale}
-                    regularPriceMinor={plan.priceMinor}
-                    now={now}
-                  />
-                )}
-
-                <div className="plan-drawer-meta-row bl-num">
-                  <span className="plan-drawer-credits">
-                    {number(plan.periodCredits)} 积分 / 期
-                  </span>
-                  {unitPrice && (
-                    <span className="plan-drawer-unit">折合 ¥{unitPrice} / 百积分</span>
-                  )}
-                </div>
+                {price.sale && <PlanSaleBanner sale={price.sale} now={now} compact />}
 
                 <PlanBenefits
                   benefits={plan.benefits}

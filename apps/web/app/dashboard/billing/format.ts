@@ -118,15 +118,6 @@ export function dailyAverageCredits(
   return creditsString(usedUnits / elapsedDays);
 }
 
-export function yuanPerHundredCredits(priceMinor: string, periodCredits: string): string | null {
-  const creditUnits = parseCredits(periodCredits);
-  if (creditUnits <= 0n) return null;
-  const price = BigInt(priceMinor);
-  if (price < 0n) return null;
-  const fen = (price * 10000n + creditUnits / 2n) / creditUnits;
-  return yuan(fen.toString());
-}
-
 export function creditDiff(nextCredits: string, currentCredits: string): string {
   return creditsString(parseCredits(nextCredits) - parseCredits(currentCredits));
 }

@@ -9,8 +9,8 @@ import {
   creditDiff,
   cycleProgress,
   dailyAverageCredits,
-  yuanPerHundredCredits,
 } from '../../apps/web/app/dashboard/billing/format';
+import { formatCompactYuan, planSaleSavingsMinor } from '../../apps/web/app/plan-sale-format';
 
 describe('固定 30 天与升级资格', () => {
   it.each([
@@ -38,7 +38,7 @@ describe('整数金额与账单推导展示', () => {
     expect(yuan('999999999999999')).toBe('9999999999999.99');
   });
 
-  it('周期进度、日均消耗与百积分单价计算准确且无浮点误差', () => {
+  it('周期进度、日均消耗与积分差额计算准确且无浮点误差', () => {
     const start = '2026-11-17T06:18:00.000Z';
     const end = periodEnd(new Date(start)).toISOString();
     const after3Days = new Date(start).getTime() + 3 * 86400000;
@@ -57,9 +57,26 @@ describe('整数金额与账单推导展示', () => {
 
     expect(dailyAverageCredits('0.00', start, after3Days)).toBe('0.00');
     expect(dailyAverageCredits('82.83', start, after3Days)).toBe('27.61');
-    expect(yuanPerHundredCredits('19900', '6500.00')).toBe('3.06');
-    expect(yuanPerHundredCredits('1500', '100.00')).toBe('15.00');
-    expect(yuanPerHundredCredits('1500', '0.00')).toBeNull();
     expect(creditDiff('6500.00', '2500.00')).toBe('4000.00');
+  });
+
+  it('限时优惠立省金额与紧凑人民币格式化仅在开启划线价且有优惠时展示', () => {
+    expect(formatCompactYuan('3000')).toBe('30');
+    expect(formatCompactYuan('1950')).toBe('19.50');
+    expect(planSaleSavingsMinor({ priceMinor: '6900', showCompareAtPrice: true }, '9900')).toBe(
+      '3000',
+    );
+    expect(
+      planSaleSavingsMinor({ priceMinor: '6900', showCompareAtPrice: false }, '9900'),
+    ).toBeNull();
+    expect(
+      planSaleSavingsMinor({ priceMinor: '9900', showCompareAtPrice: true }, '9900'),
+    ).toBeNull();
+    expect(
+      planSaleSavingsMinor(
+        { priceMinor: '9007199254740993', showCompareAtPrice: true },
+        '9007199254740999',
+      ),
+    ).toBe('6');
   });
 });

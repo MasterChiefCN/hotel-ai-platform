@@ -13,7 +13,7 @@ import { isUpgrade, periodEnd } from '../../../../packages/contracts/src/subscri
 import { creditsString } from '../../../../packages/contracts/src/credits';
 import Modal from '../modal';
 import { PlanBenefits } from '../plan-benefits';
-import { PlanSaleDetails, planPrice, usePlanTime } from '../plan-sale';
+import { PlanSaleBanner, PlanSaleCompare, planPrice, usePlanTime } from '../plan-sale';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
 import { availableGrantCredits, creditBatchRows } from './overview/helpers';
@@ -148,10 +148,22 @@ export default function Subscription({
       {!summary && !error && <Skeleton />}
       {plan && price && summary && (
         <>
+          {price.sale && (
+            <PlanSaleBanner sale={price.sale} now={now} compact className="confirmation-sale-bar" />
+          )}
           <dl className="confirmation-details">
-            <div>
+            <div className="confirmation-amount-row">
               <dt>应付金额</dt>
-              <dd className="amount">¥{yuan(price.amountMinor)}</dd>
+              <dd className="confirmation-amount-cell">
+                <span className="amount">¥{yuan(price.amountMinor)}</span>
+                {price.sale && (
+                  <PlanSaleCompare
+                    sale={price.sale}
+                    regularPriceMinor={plan.priceMinor}
+                    align="end"
+                  />
+                )}
+              </dd>
             </div>
             <div>
               <dt>{subscription && !upgrading ? '下期积分' : '本期积分'}</dt>
@@ -169,9 +181,6 @@ export default function Subscription({
               </dd>
             </div>
           </dl>
-          {price.sale && (
-            <PlanSaleDetails sale={price.sale} regularPriceMinor={plan.priceMinor} now={now} />
-          )}
           <div className="confirmation-benefits">
             <h3>套餐权益</h3>
             <PlanBenefits

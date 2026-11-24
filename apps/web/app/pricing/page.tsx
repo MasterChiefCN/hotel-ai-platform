@@ -6,7 +6,13 @@ import { yuan, type PlanView } from '../../../../packages/contracts/src/billing'
 import { ErrorNotice, Icon, number, Skeleton } from '../ui';
 import { rememberPlan } from '../subscription-intent';
 import { PlanBenefits } from '../plan-benefits';
-import { PlanSaleDetails, planPrice, usePlanTime } from '../plan-sale';
+import {
+  PlanSaleBanner,
+  PlanSaleCompare,
+  PlanSaleSavingsPill,
+  planPrice,
+  usePlanTime,
+} from '../plan-sale';
 
 const PRICING_RULES = [
   {
@@ -99,21 +105,36 @@ export default function Pricing() {
               key={plan.id}
               className={`pricing-card ${index === 1 ? 'featured' : ''}`}
             >
-              <div className="plan-title">
-                <h2>{plan.name}</h2>
-                {index === 1 && <span className="badge">更多可能</span>}
+              <div className="plan-card-head">
+                <div className="plan-title">
+                  <h2>{plan.name}</h2>
+                  {index === 1 && <span className="badge">更多可能</span>}
+                </div>
+                {price.sale && (
+                  <PlanSaleSavingsPill sale={price.sale} regularPriceMinor={plan.priceMinor} />
+                )}
               </div>
               <p className="muted">
                 {index === 0 ? '为日常探索，轻量开始。' : '为更多想法，留足空间。'}
               </p>
-              <p className="plan-price">
-                <span>¥</span>
-                <strong>{yuan(price.amountMinor).replace(/\.00$/, '')}</strong>
-                <span>/ 30 天</span>
-              </p>
-              {price.sale && (
-                <PlanSaleDetails sale={price.sale} regularPriceMinor={plan.priceMinor} now={now} />
-              )}
+              <div className="plan-price-block">
+                <div className="plan-price-row">
+                  <p className="plan-price">
+                    <span>¥</span>
+                    <strong>{yuan(price.amountMinor).replace(/\.00$/, '')}</strong>
+                    <span>/ 30 天</span>
+                  </p>
+                  {price.sale && (
+                    <PlanSaleCompare
+                      sale={price.sale}
+                      regularPriceMinor={plan.priceMinor}
+                      showSavings={false}
+                      className="plan-price-compare"
+                    />
+                  )}
+                </div>
+                {price.sale && <PlanSaleBanner sale={price.sale} now={now} />}
+              </div>
               <p className="plan-credits">
                 <strong>{number(plan.periodCredits)}</strong> 积分 / 30 天
               </p>

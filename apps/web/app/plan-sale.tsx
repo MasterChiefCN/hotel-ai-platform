@@ -2,11 +2,13 @@
 import { useEffect, useState } from 'react';
 import {
   planSaleStatus,
-  yuan,
   type PlanSaleView,
   type PlanView,
 } from '../../../packages/contracts/src/billing';
+import { formatCompactYuan, planSaleSavingsMinor } from './plan-sale-format';
 import { date } from './ui';
+
+export { formatCompactYuan, planSaleSavingsMinor };
 
 export function usePlanTime(plans: PlanView[] | undefined) {
   const serverTime = plans?.[0]?.serverTime;
@@ -42,14 +44,54 @@ export function planPrice(plan: PlanView, now: number) {
   return { amountMinor: sale?.priceMinor ?? plan.priceMinor, sale, phase };
 }
 
-export function PlanSaleDetails({
+export function PlanSaleSavingsPill({
   sale,
   regularPriceMinor,
-  now,
 }: {
   sale: PlanSaleView;
   regularPriceMinor: string;
+}) {
+  const savings = planSaleSavingsMinor(sale, regularPriceMinor);
+  if (!savings) return null;
+  return <span className="plan-sale-save-pill">立省 ¥{formatCompactYuan(savings)}</span>;
+}
+
+export function PlanSaleCompare({
+  sale,
+  regularPriceMinor,
+  showSavings = true,
+  align = 'start',
+  className,
+}: {
+  sale: PlanSaleView;
+  regularPriceMinor: string;
+  showSavings?: boolean;
+  align?: 'start' | 'end';
+  className?: string;
+}) {
+  if (!sale.showCompareAtPrice) return null;
+  return (
+    <span
+      className={`plan-sale-compare${align === 'end' ? ' align-end' : ''}${className ? ` ${className}` : ''}`}
+    >
+      <span className="plan-sale-compare-label">
+        原价 <del>¥{formatCompactYuan(regularPriceMinor)}</del>
+      </span>
+      {showSavings && <PlanSaleSavingsPill sale={sale} regularPriceMinor={regularPriceMinor} />}
+    </span>
+  );
+}
+
+export function PlanSaleBanner({
+  sale,
+  now,
+  compact = false,
+  className,
+}: {
+  sale: PlanSaleView;
   now: number;
+  compact?: boolean;
+  className?: string;
 }) {
   const secondsLeft = Math.max(0, Math.ceil((Date.parse(sale.endsAt) - now) / 1000));
   const days = Math.floor(secondsLeft / 86400);
@@ -60,21 +102,24 @@ export function PlanSaleDetails({
   ]
     .map((part) => part.toString().padStart(2, '0'))
     .join(':');
+  const urgent = secondsLeft > 0 && secondsLeft < 86400;
   return (
-    <div className="plan-sale-details">
-      {sale.showCompareAtPrice && (
-        <span className="plan-sale-comparison">
-          平时售价 <del>¥{yuan(regularPriceMinor).replace(/\.00$/, '')}</del>
+    <div
+      className={`plan-sale-bar${compact ? ' compact' : ''}${urgent ? ' is-urgent' : ''}${className ? ` ${className}` : ''}`}
+      role="timer"
+      aria-label={`限时优惠，截止 ${date(sale.endsAt)}（北京时间）`}
+      title={`${date(sale.endsAt)}（北京时间）截止`}
+    >
+      <span className="plan-sale-badge">
+        <span className="plan-sale-dot" aria-hidden="true" />
+        限时优惠
+      </span>
+      <span className="plan-sale-timer">
+        <span className="plan-sale-timer-label">距结束</span>
+        <span className="plan-sale-clock">
+          {days > 0 ? `${days} 天 ` : ''}
+          {time}
         </span>
-      )}
-      <span
-        className="plan-sale-countdown"
-        role="timer"
-        aria-label={`限时优惠，截止 ${date(sale.endsAt)}（北京时间）`}
-        title={`${date(sale.endsAt)}（北京时间）截止`}
-      >
-        限时优惠 · 距结束 {days > 0 ? `${days} 天 ` : ''}
-        <span>{time}</span>
       </span>
     </div>
   );

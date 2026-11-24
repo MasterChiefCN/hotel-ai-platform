@@ -88,7 +88,7 @@ export function PlanSaleEditor({
           <Form.Item
             label="显示划线价"
             htmlFor="billing-plan-sale-compare"
-            extra="开启后，活动期间将每期价格标为「平时售价」。"
+            extra="开启后，活动期间将每期价格标为「原价」。"
           >
             <Switch
               id="billing-plan-sale-compare"
