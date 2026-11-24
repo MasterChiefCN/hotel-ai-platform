@@ -371,7 +371,10 @@ export class AnnouncementsService {
       await location.store.put(objectKey, image.bytes, image.contentType);
       await this.infra.database.$transaction(async (tx) => {
         await this.generation.engine.authorize(tx, actorId, sessionId, true);
-        await tx.announcementAsset.update({ where: { id }, data: { state: 'READY' } });
+        await tx.announcementAsset.update({
+          where: { id, state: 'PENDING' },
+          data: { state: 'READY' },
+        });
         await tx.auditLog.create({
           data: {
             actorId,
@@ -383,46 +386,13 @@ export class AnnouncementsService {
         });
       });
     } catch {
-      await this.infra.database.announcementAsset.update({
-        where: { id },
+      await this.infra.database.announcementAsset.updateMany({
+        where: { id, state: 'PENDING' },
         data: { state: 'FAILED' },
       });
       throw new BadRequestException('图片上传未完成，请重试');
     }
-    // 未保存、移除引用或删除文章留下的图片，24小时后由后续上传顺带清理。
-    await this.cleanupUnused();
     return { id };
-  }
-
-  private async cleanupUnused() {
-    const stale = await this.infra.database.announcementAsset.findMany({
-      where: { createdAt: { lt: new Date(Date.now() - 86400000) }, references: { none: {} } },
-      orderBy: { createdAt: 'asc' },
-      take: 20,
-    });
-    for (const asset of stale) {
-      try {
-        const claimed = await this.infra.database.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT id FROM "AnnouncementAsset" WHERE id=${asset.id}::uuid FOR UPDATE`;
-          const current = await tx.announcementAsset.findUnique({
-            where: { id: asset.id },
-            include: { _count: { select: { references: true } } },
-          });
-          if (!current || current._count.references) return false;
-          await tx.announcementAsset.update({
-            where: { id: asset.id },
-            data: { state: 'DELETING' },
-          });
-          return true;
-        });
-        if (!claimed) continue;
-        const store = await this.infra.storage.forAsset(asset);
-        await store.delete(asset.objectKey);
-        await this.infra.database.announcementAsset.delete({ where: { id: asset.id } });
-      } catch {
-        // 删除失败保留位置和状态，下次继续；不影响本次已完成的上传。
-      }
-    }
   }
 
   async image(assetId: string, announcementId?: string) {

@@ -6,6 +6,7 @@ import { createDatabase } from '../../../packages/database/src';
 import { maintainBilling } from '../../../packages/billing/src/subscriptions';
 import { settleDuePromotions } from '../../../packages/promotion/src/ledger';
 import { PromotionProductImages } from '../../../packages/promotion/src/product-images';
+import { AnnouncementImageCleanup } from '../../../packages/announcements/src/cleanup';
 import { GenerationEngine } from '../../../packages/generation/src/engine';
 import { StorageManager } from '../../../packages/storage/src/manager';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
@@ -70,6 +71,7 @@ void processPayments();
 const storage = new StorageManager(database, env);
 const engine = new GenerationEngine(database, env, new OpenAiTransport(), storage);
 const productImages = new PromotionProductImages(database, storage);
+const announcementImages = new AnnouncementImageCleanup(database, storage);
 const visualBatches = new VisualBatches(new VisualFactory(engine));
 const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
 const otaRenderer = new OtaRenderer(new Ota(engine));
@@ -166,14 +168,17 @@ const dispatchTimer = setInterval(() => {
 }, 5000);
 void dispatch();
 async function maintainFiles() {
-  const [materials, products] = await Promise.allSettled([
+  const [materials, products, announcements] = await Promise.allSettled([
     engine.materials.maintain(),
     productImages.maintain(),
+    announcementImages.maintain(),
   ]);
   if (materials.status === 'rejected' || materials.value.failed)
     console.error('素材维护失败，将重试；请查看文件存储权限');
   if (products.status === 'rejected' || products.value.failed)
     console.error('商城商品图片迁移或清理失败，将重试；请查看文件存储权限');
+  if (announcements.status === 'rejected' || announcements.value.failed)
+    console.error('公告图片清理失败，将重试；请查看文件存储权限');
 }
 let fileMaintenance: Promise<void> | undefined;
 function scheduleFileMaintenance() {

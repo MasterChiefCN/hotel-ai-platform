@@ -5,6 +5,7 @@ import COS from 'cos-nodejs-sdk-v5';
 import request from 'supertest';
 import { fixturePassword, testApplication } from '../support/application';
 import { fixturePng } from '../support/upstream';
+import { AnnouncementImageCleanup } from '../../packages/announcements/src/cleanup';
 import {
   announcementDocument,
   announcementFromText,
@@ -323,7 +324,7 @@ describe('系统公告（真实数据库与身份保护）', () => {
     await write(admin, 'delete', `/admin/announcements/${plain.id}`);
   });
 
-  it('存储失败可重新上传，后续上传清理超24小时无引用图片并保护文章图片', async () => {
+  it('Worker 自动清理超24小时无引用图片，重试存储失败并保护正在编辑及已保存的图片', async () => {
     const put = vi
       .spyOn(fixture.storage.local, 'put')
       .mockRejectedValueOnce(new Error('disk unavailable'));
@@ -334,6 +335,8 @@ describe('系统公告（真实数据库与身份保护）', () => {
     ).toBeGreaterThan(0);
     const stale = (await upload()).body.id as string;
     const retained = (await upload()).body.id as string;
+    const draftAsset = (await upload()).body.id as string;
+    const editing = (await upload()).body.id as string;
     const created = (
       await write(admin, 'post', '/admin/announcements', {
         ...body,
@@ -342,16 +345,45 @@ describe('系统公告（真实数据库与身份保护）', () => {
         body: [{ type: 'image', assetId: retained, caption: '' }],
       })
     ).body;
+    const draft = (
+      await write(admin, 'post', '/admin/announcements', {
+        ...body,
+        published: false,
+        body: [{ type: 'image', assetId: draftAsset, caption: '' }],
+      })
+    ).body;
     await fixture.database.announcementAsset.updateMany({
-      where: { id: { in: [stale, retained] } },
+      where: { id: { in: [stale, retained, draftAsset] } },
       data: { createdAt: new Date(Date.now() - 2 * 86400000) },
     });
-    await upload();
+    const original = await fixture.database.announcementAsset.findUniqueOrThrow({
+      where: { id: stale },
+    });
+    const cleanup = new AnnouncementImageCleanup(fixture.database, fixture.storage);
+    const remove = vi
+      .spyOn(fixture.storage.local, 'delete')
+      .mockRejectedValueOnce(new Error('disk unavailable'));
+    try {
+      expect(await cleanup.maintain()).toEqual({ failed: 1 });
+      expect(remove).toHaveBeenCalledExactlyOnceWith(original.objectKey);
+      expect(
+        await fixture.database.announcementAsset.findUnique({ where: { id: stale } }),
+      ).toMatchObject({ state: 'DELETING', objectKey: original.objectKey });
+    } finally {
+      remove.mockRestore();
+    }
+    expect(await cleanup.maintain()).toEqual({ failed: 0 });
     expect(
       await fixture.database.announcementAsset.findUnique({ where: { id: stale } }),
     ).toBeNull();
+    await expect(fixture.storage.local.get(original.objectKey, 1024)).rejects.toThrow();
     await user.get(`/api/v1/announcements/${created.id}/images/${retained}`).expect(200);
+    await admin.get(`/api/v1/admin/announcements/assets/${draftAsset}`).expect(200);
+    await admin.get(`/api/v1/admin/announcements/assets/${editing}`).expect(200);
     await write(admin, 'delete', `/admin/announcements/${created.id}`);
+    await write(admin, 'delete', `/admin/announcements/${draft.id}`);
+    expect(await cleanup.maintain()).toEqual({ failed: 0 });
+    await admin.get(`/api/v1/admin/announcements/assets/${draftAsset}`).expect(404);
   });
 
   it('公告管理要求管理员身份和 CSRF，普通用户仅能读取已生效内容', async () => {
@@ -788,7 +820,9 @@ describe('系统公告（真实数据库与身份保护）', () => {
         where: { id: assetId },
         data: { createdAt: new Date(Date.now() - 2 * 86400000) },
       });
-      await upload();
+      await storageChange('/admin/storage', { enabled: false });
+      const cleanup = new AnnouncementImageCleanup(fixture.database, fixture.storage);
+      expect(await cleanup.maintain()).toEqual({ failed: 0 });
       expect(objects.has(asset.objectKey)).toBe(false);
       expect(remove).toHaveBeenCalledWith(
         expect.objectContaining({ Key: asset.objectKey, Domain: 'cos.example.com' }),
