@@ -32,6 +32,8 @@ CDN 按公开访问模式接入，不添加 COS 签名、CDN 鉴权参数或临�
 
 `<对象前缀>/announcements/` 也支持公开 CDN 链接，需允许 CDN 从私有桶读取该目录。[公告图片 API](ANNOUNCEMENTS.md#图片存储与权限)从 Endpoint 读取并校验访问权限。
 
+商城商品图使用 `<对象前缀>/promotion-products/`。按路径授权的 COS 凭据需能在该目录执行 PutObject、GetObject 和 DeleteObject。商城及后台从站内 API 加载商品图，API 按文件记录读取原存储并校验访问权限。
+
 连接测试只验证 Endpoint 的私有桶权限、写入、原始字节读取和删除，不向公开 CDN 发起请求，也不声称验证了 CDN 的 DNS、缓存或回源。测试文件始终从 Endpoint 读取，避免缓存影响连接测试。CDN 不可用时不自动回退源站，请修正或清空配置。
 
 追加迁移 `202610240005_cos_domains` 为 StorageSettings 增加 endpoint 和 cdnDomain。已有桶自动回填原始官方 Endpoint，CDN 默认 NULL，保留原启用状态、凭据、revision 和测试记录；首次空配置仍默认本地。升级应用使用正式迁移入口，不改写已发布迁移。

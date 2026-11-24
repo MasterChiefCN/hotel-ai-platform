@@ -36,6 +36,7 @@ export class PromotionMallController {
   }
 
   @Get('products/:id/image')
+  @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   async image(@Param('id') id: string) {
     return new StreamableFile(await this.mall.image(uuid(id)), { type: 'image/webp' });
@@ -63,6 +64,7 @@ export class AdminPromotionMallController {
   }
 
   @Get('products/:id/image')
+  @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   async image(@Param('id') id: string) {
     return new StreamableFile(await this.mall.image(uuid(id), true), { type: 'image/webp' });

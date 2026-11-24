@@ -90,7 +90,8 @@ export class CosObjectStore implements ObjectStore {
   private location(key: string) {
     assertObjectKey(key);
     const [prefix, directory, name] = key.split('/');
-    const allowed = directory === 'users' || directory === 'announcements';
+    const allowed =
+      directory === 'users' || directory === 'announcements' || directory === 'promotion-products';
     if (prefix !== this.config.prefix || !name || !allowed)
       throw new Error('对象键不属于当前应用前缀');
     return {

@@ -16,12 +16,13 @@ import {
   type PromotionProduct,
   type PromotionRedemption as RedemptionView,
 } from '../../../../../packages/contracts/src/promotion';
-import { prepareUpload } from '../../../../../packages/materials/src/images';
+import { digest, prepareUpload } from '../../../../../packages/materials/src/images';
 import { paymentActor } from '../../../../../packages/payments/src/engine';
 import {
   lockPromotionAccount,
   postPromotionEntry,
 } from '../../../../../packages/promotion/src/ledger';
+import { PromotionProductImages } from '../../../../../packages/promotion/src/product-images';
 import { decryptSecret, encryptSecret } from '../../../../../packages/security/src';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { commaEnumFilter, parse } from '../validation';
@@ -79,6 +80,11 @@ const productSelect = {
   cashMinor: true,
   active: true,
   revision: true,
+} satisfies Prisma.PromotionProductSelect;
+const productReplaySelect = {
+  ...productSelect,
+  image: true,
+  imageFile: { select: { sha256: true } },
 } satisfies Prisma.PromotionProductSelect;
 const redemptionSelect = {
   id: true,
@@ -177,12 +183,34 @@ function changed() {
   return new BillingError(409, '记录已变化，请刷新后重试');
 }
 
+function replayProduct(
+  row: Prisma.PromotionProductGetPayload<{ select: typeof productReplaySelect }>,
+  values: Pick<typeof row, 'name' | 'active' | 'pointCost' | 'cashMinor'>,
+  sha256: string,
+) {
+  const savedHash = row.imageFile?.sha256 ?? (row.image && digest(Buffer.from(row.image)));
+  if (
+    row.revision !== 1 ||
+    row.name !== values.name ||
+    row.pointCost !== values.pointCost ||
+    row.cashMinor !== values.cashMinor ||
+    row.active !== values.active ||
+    sha256 !== savedHash
+  )
+    throw changed();
+  return productView(row);
+}
+
 @Injectable()
 export class PromotionMallService {
+  private readonly images: PromotionProductImages;
+
   constructor(
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
     @Inject(SecurityService) private readonly security: SecurityService,
-  ) {}
+  ) {
+    this.images = new PromotionProductImages(infra.database, infra.storage);
+  }
 
   async products(input: unknown, platform = false) {
     const page = parse(pageInput, input);
@@ -205,12 +233,23 @@ export class PromotionMallService {
   }
 
   async image(id: string, platform = false) {
-    const row = await this.infra.database.promotionProduct.findFirst({
-      where: { id, ...(platform ? {} : { active: true }) },
-      select: { image: true },
+    const products = this.infra.database.promotionProduct;
+    const where = { id, ...(platform ? {} : { active: true }) };
+    const row = await products.findFirst({
+      where,
+      select: { image: true, imageFile: true },
     });
-    if (!row) throw new BillingError(404, '商品图片不存在或商品已下架');
-    return Buffer.from(row.image);
+    if (row?.image) return Buffer.from(row.image);
+    if (!row?.imageFile) throw new BillingError(404, '商品图片不存在或商品已下架');
+    const bytes = await this.images.read(row.imageFile).catch(() => {
+      throw new BillingError(404, '商品图片无法读取');
+    });
+    if (
+      !platform &&
+      !(await products.count({ where: { ...where, imageFileId: row.imageFile.id } }))
+    )
+      throw new BillingError(404, '商品图片不存在或商品已下架');
+    return bytes;
   }
 
   async saveProduct(req: AuthRequest, metadata: unknown, bytes?: Buffer) {
@@ -228,16 +267,42 @@ export class PromotionMallService {
       cashMinor: Number(amount(data.cashAmount, '现金金额', 2147483647n)),
       active: data.active,
     };
-    const image = bytes ? (await prepareUpload(bytes)).thumbnail : undefined;
-    return this.infra.database.$transaction(async (tx) => {
-      await paymentActor(tx, req.identity, true);
-      const actorId = req.identity.user.id;
-      if (data.revision === 0 && image) {
-        const created = await tx.promotionProduct.createMany({
-          data: { id: data.id, ...values, image },
-          skipDuplicates: true,
-        });
-        if (created.count)
+    const database = this.infra.database;
+    let staged: Awaited<ReturnType<PromotionProductImages['stage']>> | undefined;
+    if (bytes) {
+      const image = (await prepareUpload(bytes)).thumbnail;
+      const existing = await database.$transaction(async (tx) => {
+        await paymentActor(tx, req.identity, true);
+        if (data.revision === 0)
+          return tx.promotionProduct.findUnique({
+            where: { id: data.id },
+            select: productReplaySelect,
+          });
+      });
+      if (existing) return replayProduct(existing, values, digest(image));
+      staged = await this.images.stage(image).catch(() => {
+        throw new BillingError(503, '商品图片保存失败，请重试');
+      });
+    }
+    return database
+      .$transaction(async (tx) => {
+        await paymentActor(tx, req.identity, true);
+        const actorId = req.identity.user.id;
+        if (data.revision === 0 && staged) {
+          const created = await tx.promotionProduct.createMany({
+            data: { id: data.id, ...values, imageFileId: staged.id },
+            skipDuplicates: true,
+          });
+          const row = await tx.promotionProduct.findUniqueOrThrow({
+            where: { id: data.id },
+            select: productReplaySelect,
+          });
+          if (!created.count) {
+            const result = replayProduct(row, values, staged.sha256);
+            await this.images.retire(tx, staged.id);
+            return result;
+          }
+          await this.images.attach(tx, staged.id);
           await audit(
             tx,
             actorId,
@@ -246,45 +311,48 @@ export class PromotionMallService {
             { active: values.active },
             'PromotionProduct',
           );
-        const row = await tx.promotionProduct.findUniqueOrThrow({
-          where: { id: data.id },
-          select: { ...productSelect, image: true },
+          return productView(row);
+        }
+        const previous = staged
+          ? await tx.$queryRaw<{ imageFileId: string | null }[]>`
+            SELECT "imageFileId" FROM "PromotionProduct"
+            WHERE id = ${data.id}::uuid AND revision = ${data.revision} FOR UPDATE`
+          : [];
+        const updated = await tx.promotionProduct.updateMany({
+          where: { id: data.id, revision: data.revision },
+          data: {
+            ...values,
+            ...(staged && { image: null, imageFileId: staged.id }),
+            revision: { increment: 1 },
+          },
         });
-        if (
-          !created.count &&
-          (row.revision !== 1 ||
-            row.name !== values.name ||
-            row.pointCost !== values.pointCost ||
-            row.cashMinor !== values.cashMinor ||
-            row.active !== values.active ||
-            !image.equals(row.image))
-        )
-          throw changed();
-        return productView(row);
-      }
-      const updated = await tx.promotionProduct.updateMany({
-        where: { id: data.id, revision: data.revision },
-        data: { ...values, image, revision: { increment: 1 } },
+        if (!updated.count) throw changed();
+        if (staged) {
+          await this.images.attach(tx, staged.id);
+          if (previous[0]?.imageFileId) await this.images.retire(tx, previous[0].imageFileId);
+        }
+        await audit(
+          tx,
+          actorId,
+          'promotion.mall.product.update',
+          data.id,
+          {
+            active: values.active,
+            revision: data.revision + 1,
+          },
+          'PromotionProduct',
+        );
+        return productView(
+          await tx.promotionProduct.findUniqueOrThrow({
+            where: { id: data.id },
+            select: productSelect,
+          }),
+        );
+      })
+      .catch(async (error: unknown) => {
+        if (staged) await this.images.discardPending(staged.id);
+        throw error;
       });
-      if (!updated.count) throw changed();
-      await audit(
-        tx,
-        actorId,
-        'promotion.mall.product.update',
-        data.id,
-        {
-          active: values.active,
-          revision: data.revision + 1,
-        },
-        'PromotionProduct',
-      );
-      return productView(
-        await tx.promotionProduct.findUniqueOrThrow({
-          where: { id: data.id },
-          select: productSelect,
-        }),
-      );
-    });
   }
 
   async submit(req: AuthRequest, input: unknown): Promise<RedemptionView> {

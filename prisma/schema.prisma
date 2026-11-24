@@ -956,18 +956,40 @@ model PromotionLedger {
 }
 
 model PromotionProduct {
-  id          String                @id @db.Uuid
-  name        String                @db.VarChar(100)
+  id          String                 @id @db.Uuid
+  name        String                 @db.VarChar(100)
   pointCost   BigInt
   cashMinor   Int
-  image       Bytes
-  active      Boolean               @default(false)
-  revision    Int                   @default(1)
-  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+  image       Bytes?
+  imageFileId String?                @unique @db.Uuid
+  imageFile   PromotionProductImage? @relation(fields: [imageFileId], references: [id], onDelete: Restrict)
+  active      Boolean                @default(false)
+  revision    Int                    @default(1)
+  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime               @updatedAt @db.Timestamptz(3)
   redemptions PromotionRedemption[]
 
   @@index([active, createdAt, id])
+}
+
+enum PromotionProductImageState {
+  PENDING
+  READY
+  DELETING
+}
+
+model PromotionProductImage {
+  id            String                     @id @default(uuid()) @db.Uuid
+  storageDriver String                     @db.VarChar(10)
+  bucket        String
+  region        String
+  objectKey     String                     @unique
+  sha256        String                     @db.Char(64)
+  state         PromotionProductImageState @default(PENDING)
+  createdAt     DateTime                   @default(now()) @db.Timestamptz(3)
+  product       PromotionProduct?
+
+  @@index([state, createdAt])
 }
 
 enum PromotionRedemptionStatus {

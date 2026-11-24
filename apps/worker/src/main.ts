@@ -5,6 +5,7 @@ import { QUEUES, type MaintenanceJob } from '../../../packages/contracts/src';
 import { createDatabase } from '../../../packages/database/src';
 import { maintainBilling } from '../../../packages/billing/src/subscriptions';
 import { settleDuePromotions } from '../../../packages/promotion/src/ledger';
+import { PromotionProductImages } from '../../../packages/promotion/src/product-images';
 import { GenerationEngine } from '../../../packages/generation/src/engine';
 import { StorageManager } from '../../../packages/storage/src/manager';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
@@ -66,12 +67,9 @@ const paymentTimer = setInterval(() => {
   void processPayments();
 }, 15000);
 void processPayments();
-const engine = new GenerationEngine(
-  database,
-  env,
-  new OpenAiTransport(),
-  new StorageManager(database, env),
-);
+const storage = new StorageManager(database, env);
+const engine = new GenerationEngine(database, env, new OpenAiTransport(), storage);
+const productImages = new PromotionProductImages(database, storage);
 const visualBatches = new VisualBatches(new VisualFactory(engine));
 const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
 const otaRenderer = new OtaRenderer(new Ota(engine));
@@ -167,23 +165,24 @@ const dispatchTimer = setInterval(() => {
   void dispatch();
 }, 5000);
 void dispatch();
-let cleaningReferences = false;
-async function cleanReferences() {
-  if (cleaningReferences) return;
-  cleaningReferences = true;
-  try {
-    const result = await engine.materials.maintain();
-    if (result.failed) console.error('素材删除失败，将重试；请查看文件存储权限');
-  } catch {
-    console.error('素材维护任务异常，将在下次调度重试');
-  } finally {
-    cleaningReferences = false;
-  }
+async function maintainFiles() {
+  const [materials, products] = await Promise.allSettled([
+    engine.materials.maintain(),
+    productImages.maintain(),
+  ]);
+  if (materials.status === 'rejected' || materials.value.failed)
+    console.error('素材维护失败，将重试；请查看文件存储权限');
+  if (products.status === 'rejected' || products.value.failed)
+    console.error('商城商品图片迁移或清理失败，将重试；请查看文件存储权限');
 }
-const referenceTimer = setInterval(() => {
-  void cleanReferences();
-}, 60000);
-void cleanReferences();
+let fileMaintenance: Promise<void> | undefined;
+function scheduleFileMaintenance() {
+  fileMaintenance ??= maintainFiles().finally(() => {
+    fileMaintenance = undefined;
+  });
+}
+const fileTimer = setInterval(scheduleFileMaintenance, 60000);
+scheduleFileMaintenance();
 const queue = new Queue<MaintenanceJob>(QUEUES.maintenance, { connection });
 void queue
   .upsertJobScheduler(
@@ -212,7 +211,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   clearInterval(dispatchTimer);
-  clearInterval(referenceTimer);
+  clearInterval(fileTimer);
   clearInterval(paymentTimer);
   clearInterval(recoveryTimer);
   clearInterval(agentTimer);
@@ -225,6 +224,7 @@ async function shutdown() {
   await generationQueue.close();
   await worker.close();
   await queue.close();
+  await fileMaintenance;
   await database.$disconnect();
   await connection.quit();
 }

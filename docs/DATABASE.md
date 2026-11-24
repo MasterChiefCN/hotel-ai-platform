@@ -30,6 +30,8 @@
 
 `202611230008_current_model_prices` 将当前已生效的价格迁入 `PlatformModel.creditRates`，将原请求的锁定费率迁入不可改写的 `AiRequest.creditRates`。助手图片提案继续用原单价复核，直接关联平台模型。旧模型价格版本表随迁移删除，总表数为 100。
 
+`202611240001_promotion_product_image_storage` 新增 `PromotionProductImage`，总表数增至 101。商品最多关联一个文件，每件商品有一种有效图片来源。遗留内嵌图片由 Worker 迁移并校验外部文件后清除。文件记录保存实际存储位置、内容摘要和清理状态。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |

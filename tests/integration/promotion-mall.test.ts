@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
 import { fixturePassword, testApplication } from '../support/application';
 import { postPromotionEntry } from '../../packages/promotion/src/ledger';
+import { PromotionProductImages } from '../../packages/promotion/src/product-images';
+import { prepareUpload } from '../../packages/materials/src/images';
+import { CosObjectStore, MemoryObjectStore } from '../../packages/storage/src';
 import type { PromotionProduct } from '../../packages/contracts/src/promotion';
 
 type Agent = ReturnType<typeof request.agent>;
@@ -85,7 +88,7 @@ describe('推广积分商城', () => {
     });
 
   beforeAll(async () => {
-    f = await testApplication();
+    f = await testApplication({ storageProbe: { check: async () => {} } });
     await f.app.listen(0, '127.0.0.1');
     admin = agent();
     const setup = await write(admin, '/api/v1/auth/setup', {
@@ -129,7 +132,25 @@ describe('推广积分商城', () => {
     expect((await save(admin, draft, Buffer.from('fake image'))).status).toBe(400);
     const created = await save(admin, draft, image);
     expect(created.status).toBe(200);
-    expect((await save(admin, draft, image)).body).toEqual(created.body);
+    const offline = vi.spyOn(f.storage.local, 'put').mockRejectedValue(new Error('disk'));
+    try {
+      expect((await save(admin, draft, image)).body).toEqual(created.body);
+      expect(offline).not.toHaveBeenCalled();
+    } finally {
+      offline.mockRestore();
+    }
+    const stored = await f.database.promotionProduct.findUniqueOrThrow({
+      where: { id: draft.id },
+      include: { imageFile: true },
+    });
+    expect(stored).toMatchObject({
+      image: null,
+      imageFile: { storageDriver: 'local', state: 'READY' },
+    });
+    expect(stored.imageFile?.objectKey).toMatch(/^hotel-ai\/promotion-products\/.+\.webp$/);
+    expect(await f.storage.local.get(stored.imageFile!.objectKey, 262144)).toEqual(
+      (await prepareUpload(image)).thumbnail,
+    );
     expect((await user.get(mall + '/products').expect(200)).body).toEqual({ items: [], total: 0 });
     await user.get(mall + '/products/' + draft.id + '/image').expect(404);
     await admin
@@ -314,5 +335,181 @@ describe('推广积分商城', () => {
     ).toBe(true);
 
     await user.get(mall + '/redemptions?status=UNKNOWN').expect(400);
+  });
+
+  it('旧商品图在迁移失败时继续展示，读回一致后清除数据库字节并保留商品修订', async () => {
+    const legacy = (await prepareUpload(image)).thumbnail;
+    const id = randomUUID();
+    await f.database.promotionProduct.create({
+      data: {
+        id,
+        name: '旧现金奖励',
+        active: true,
+        revision: 7,
+        image: legacy,
+        pointCost: 100n,
+        cashMinor: 100,
+      },
+    });
+    const images = new PromotionProductImages(f.database, f.storage);
+    const read = () => user.get(mall + '/products/' + id + '/image').expect(200);
+    const row = () =>
+      f.database.promotionProduct.findUniqueOrThrow({
+        where: { id },
+        include: { imageFile: true },
+      });
+    const originalUpdatedAt = (await row()).updatedAt;
+    expect((await read()).body).toEqual(legacy);
+
+    const mismatch = vi.spyOn(f.storage.local, 'get').mockResolvedValueOnce(Buffer.from('wrong'));
+    try {
+      expect(await images.maintain()).toEqual({ failed: 1 });
+    } finally {
+      mismatch.mockRestore();
+    }
+    expect((await row()).image).toEqual(new Uint8Array(legacy));
+    expect((await read()).body).toEqual(legacy);
+
+    expect(await images.maintain()).toEqual({ failed: 0 });
+    expect(await images.maintain()).toEqual({ failed: 0 });
+    expect(await row()).toMatchObject({
+      revision: 7,
+      updatedAt: originalUpdatedAt,
+      image: null,
+      imageFile: { state: 'READY', storageDriver: 'local' },
+    });
+    expect((await read()).body).toEqual(legacy);
+  });
+
+  it('上传失败或并发替换冲突保留有效图片，后台可重试清理旧文件', async () => {
+    const created = await save(
+      admin,
+      {
+        id: randomUUID(),
+        name: '替换测试',
+        active: true,
+        revision: 0,
+        pointCost: '1.00',
+        cashAmount: '1.00',
+      },
+      image,
+    );
+    expect(created.status).toBe(200);
+    const original = created.body as PromotionProduct;
+    const row = () =>
+      f.database.promotionProduct.findUniqueOrThrow({
+        where: { id: original.id },
+        include: { imageFile: true },
+      });
+    const previous = (await row()).imageFile!;
+    const failure = vi.spyOn(f.storage.local, 'put').mockRejectedValueOnce(new Error('disk'));
+    try {
+      expect((await save(admin, original, image)).status).toBe(503);
+    } finally {
+      failure.mockRestore();
+    }
+    expect(await row()).toMatchObject({ revision: 1, imageFileId: previous.id });
+
+    const replacement = await sharp({
+      create: { width: 240, height: 160, channels: 3, background: '#827025' },
+    })
+      .png()
+      .toBuffer();
+    // 两个保存都使用上一份修订，只允许一份成为商品的当前图片。
+    const attempts = await Promise.all([
+      save(admin, original, replacement),
+      save(secondAdmin, original, replacement),
+    ]);
+    expect(attempts.map((result) => result.status).sort()).toEqual([200, 409]);
+    const current = await row();
+    expect(current).toMatchObject({ revision: 2, image: null, imageFile: { state: 'READY' } });
+    expect(current.imageFileId).not.toBe(previous.id);
+    expect((await user.get(mall + '/products/' + original.id + '/image').expect(200)).body).toEqual(
+      (await prepareUpload(replacement)).thumbnail,
+    );
+    expect(
+      await f.database.promotionProductImage.findUnique({ where: { id: previous.id } }),
+    ).toMatchObject({ state: 'DELETING' });
+
+    const images = new PromotionProductImages(f.database, f.storage);
+    const deletion = vi.spyOn(f.storage.local, 'delete').mockRejectedValueOnce(new Error('disk'));
+    try {
+      expect(await images.maintain()).toEqual({ failed: 1 });
+    } finally {
+      deletion.mockRestore();
+    }
+    expect(await images.maintain()).toEqual({ failed: 0 });
+    expect(await f.database.promotionProductImage.count({ where: { state: 'DELETING' } })).toBe(0);
+    await expect(f.storage.local.get(previous.objectKey, 262144)).rejects.toThrow();
+    await expect(f.storage.local.get(current.imageFile!.objectKey, 262144)).resolves.toEqual(
+      (await prepareUpload(replacement)).thumbnail,
+    );
+  });
+
+  it('启用 COS 后新图写入 COS，停用后旧商品图仍按原位置读取并受上架状态控制', async () => {
+    const cos = new MemoryObjectStore();
+    const put = vi
+      .spyOn(CosObjectStore.prototype, 'put')
+      .mockImplementation((...args) => cos.put(...args));
+    const get = vi
+      .spyOn(CosObjectStore.prototype, 'get')
+      .mockImplementation((...args) => cos.get(...args));
+    const config = async () => (await admin.get('/api/v1/admin/storage').expect(200)).body;
+    const change = async (data: object, path = '/api/v1/admin/storage') => {
+      const result = await write(admin, path, { revision: (await config()).revision, ...data });
+      expect(result.status).toBe(201);
+    };
+    try {
+      await change({
+        enabled: false,
+        configuration: {
+          bucket: 'hotel-assets-1250000000',
+          region: 'ap-guangzhou',
+          prefix: 'mall-test',
+          endpoint: 'https://cos.example.com',
+          cdnDomain: 'https://cdn.example.com',
+          signedUrlTtlSeconds: 300,
+        },
+        credentials: { secretId: 'fake-id', secretKey: 'fake-secret' },
+      });
+      await change({}, '/api/v1/admin/storage/test');
+      await change({ enabled: true });
+      const draft = {
+        id: randomUUID(),
+        name: '对象存储奖励',
+        active: true,
+        revision: 0,
+        pointCost: '1.00',
+        cashAmount: '1.00',
+      };
+      const created = await save(admin, draft, image);
+      expect(created.status).toBe(200);
+      const stored = await f.database.promotionProduct.findUniqueOrThrow({
+        where: { id: draft.id },
+        include: { imageFile: true },
+      });
+      expect(stored).toMatchObject({
+        image: null,
+        imageFile: { storageDriver: 'cos', bucket: 'hotel-assets-1250000000', state: 'READY' },
+      });
+      const key = stored.imageFile!.objectKey;
+      expect(key).toMatch(/^mall-test\/promotion-products\/.+\.webp$/);
+      expect(put).toHaveBeenCalledWith(key, expect.any(Buffer), 'image/webp');
+
+      await change({ enabled: false });
+      const path = '/products/' + draft.id + '/image';
+      const response = await user.get(mall + path).expect('Cache-Control', 'private, no-store');
+      expect(response.status).toBe(200);
+      expect(response.headers.location).toBeUndefined();
+      expect(get).toHaveBeenCalledWith(key, 262144);
+      expect(response.body).toEqual((await prepareUpload(image)).thumbnail);
+
+      expect((await save(admin, { ...created.body, active: false })).status).toBe(200);
+      await user.get(mall + path).expect(404);
+      await admin.get(adminMall + path).expect(200);
+    } finally {
+      put.mockRestore();
+      get.mockRestore();
+    }
   });
 });

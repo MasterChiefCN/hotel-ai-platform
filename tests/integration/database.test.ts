@@ -19,6 +19,7 @@ describe('PostgreSQL 数据完整性', () => {
   const futureOnlyModelId = randomUUID();
   const requestId = randomUUID();
   const sceneRequestId = randomUUID();
+  const legacyProductId = randomUUID();
   const imageRates = (creditsPerImage: string) => ({
     schemaVersion: 2,
     kind: 'image-generation',
@@ -95,6 +96,12 @@ describe('PostgreSQL 数据完整性', () => {
     } else embedded = new PGlite();
     for (const file of await migrationFolders()) {
       if (file === '202611230008_current_model_prices') await seedLegacyModelPrices();
+      if (file === '202611240001_promotion_product_image_storage')
+        await query(
+          `INSERT INTO "PromotionProduct" (id, name, "pointCost", "cashMinor", image, "updatedAt")
+          VALUES ($1, '旧现金奖励', 100, 100, decode('deada1', 'hex'), now())`,
+          [legacyProductId],
+        );
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
@@ -120,7 +127,33 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(100);
+    expect(result.rows[0]?.count).toBe(101);
+  });
+  it('商城图片存储迁移保留旧图片，并且每件商品只能有一种图片来源', async () => {
+    expect(
+      (
+        await query(
+          `SELECT encode(image, 'hex') AS image, "imageFileId" FROM "PromotionProduct" WHERE id = $1`,
+          [legacyProductId],
+        )
+      ).rows[0],
+    ).toEqual({ image: 'deada1', imageFileId: null });
+    await expect(
+      query('UPDATE "PromotionProduct" SET image = NULL WHERE id = $1', [legacyProductId]),
+    ).rejects.toThrow(/promotion_product_image_source/);
+    const fileId = randomUUID();
+    const insert = `INSERT INTO "PromotionProductImage" (id, "storageDriver", bucket, region, "objectKey", sha256)
+      VALUES ($1, 'local', 'local', 'local', $2, repeat('a', 64))`;
+    await expect(query(insert, [fileId, 'hotel-ai/users/test.webp'])).rejects.toThrow(
+      /promotion_product_image_location/,
+    );
+    await query(insert, [fileId, `hotel-ai/promotion-products/${fileId}.webp`]);
+    await expect(
+      query('UPDATE "PromotionProduct" SET "imageFileId" = $2 WHERE id = $1', [
+        legacyProductId,
+        fileId,
+      ]),
+    ).rejects.toThrow(/promotion_product_image_source/);
   });
   it('升级只保留当前模型价格，同时保留普通和场景请求的锁价', async () => {
     expect(

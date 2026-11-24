@@ -87,6 +87,19 @@ describe('COS 存储适配边界', () => {
       '前缀',
     );
   });
+  it('商城图片使用独立对象目录和 COS 源站', async () => {
+    const client = new COS({ SecretId: 'fake', SecretKey: 'fake' });
+    const put = vi.spyOn(client, 'putObject').mockResolvedValue({} as never);
+    const del = vi.spyOn(client, 'deleteObject').mockResolvedValue({} as never);
+    const store = new CosObjectStore({ ...env, endpoint: 'https://cos.example.com' }, client);
+    const key = 'hotel-ai/promotion-products/cover.webp';
+    await store.put(key, Buffer.from('thumbnail'), 'image/webp');
+    await store.delete(key);
+    for (const operation of [put, del])
+      expect(operation).toHaveBeenCalledWith(
+        expect.objectContaining({ Key: key, Domain: 'cos.example.com' }),
+      );
+  });
   it('配置公开 CDN 后只生成无签名下载链接，上传、删除和桶检查始终使用 Endpoint', async () => {
     const client = new COS({ SecretId: 'fake-id', SecretKey: 'fake-secret' });
     const sign = vi.spyOn(client, 'getObjectUrl');
