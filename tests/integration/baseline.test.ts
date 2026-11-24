@@ -39,6 +39,7 @@ describe('全新安装基线', () => {
       '202611240004_direct_promotion',
       '202611240005_plan_sales',
       '202611240006_current_plans',
+      '202611240007_current_promotion_rule',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
@@ -64,8 +65,8 @@ describe('全新安装基线', () => {
       ]),
     );
     expect(
-      await fixture.database.promotionRule.findUnique({ where: { revision: 0 } }),
-    ).toMatchObject({ enabled: false, directBps: 0, indirectBps: 0, holdHours: 168 });
+      await fixture.database.promotionRule.findUnique({ where: { id: 'default' } }),
+    ).toMatchObject({ enabled: false, directBps: 0, manualEnabled: false, holdHours: 168 });
     expect(
       await fixture.database.dailyCheckInSettings.findUnique({ where: { id: 'default' } }),
     ).toMatchObject({ enabled: false, rewardAmount: 1000n, revision: 1 });

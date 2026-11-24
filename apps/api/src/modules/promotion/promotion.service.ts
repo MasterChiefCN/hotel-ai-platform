@@ -17,7 +17,6 @@ import {
   currentPromotionRule,
   lockPromotionOrder,
   postPromotionEntry,
-  promotionRuleFields,
   recordPromotionRefund,
 } from '../../../../../packages/promotion/src/ledger';
 import {
@@ -190,10 +189,10 @@ export class PromotionService {
   }
 
   async save(req: AuthRequest, input: unknown): Promise<PromotionRules> {
-    const patch = parse(
+    const { revision, ...fields } = parse(
       z
         .object({
-          revision: z.number().int().min(0),
+          revision: z.number().int().min(0).max(2147483647),
           enabled: z.boolean(),
           directBps: basisPoints,
           manualEnabled: z.boolean(),
@@ -204,23 +203,13 @@ export class PromotionService {
     );
     return this.infra.database.$transaction(async (tx) => {
       await paymentActor(tx, req.identity, true);
-      await tx.$queryRaw`SELECT revision FROM "PromotionRule" WHERE revision = 0 FOR UPDATE`;
-      const current = await currentPromotionRule(tx);
-      if (current.revision !== patch.revision)
-        throw new BillingError(409, '推广配置已变化，请刷新后重试');
-      const updated = await tx.promotionRule.create({
-        data: { ...patch, revision: current.revision + 1 },
-        select: promotionRuleFields,
+      const { count } = await tx.promotionRule.updateMany({
+        where: { id: 'default', revision },
+        data: { ...fields, revision: { increment: 1 } },
       });
-      await this.audit(
-        tx,
-        req,
-        'promotion.rule-published',
-        'PromotionRule',
-        String(updated.revision),
-        patch,
-      );
-      return updated;
+      if (!count) throw new BillingError(409, '推广配置已变化，请刷新规则后重试');
+      await this.audit(tx, req, 'promotion.rule-saved', 'PromotionRule', 'default', fields);
+      return currentPromotionRule(tx);
     });
   }
 
@@ -270,7 +259,6 @@ export class PromotionService {
         orderNo: order.order.orderNo,
         buyer: order.order.user.username,
         channel: order.channel!,
-        ruleRevision: order.ruleRevision,
         paidMinor: order.paidMinor?.toString() ?? null,
         refundedMinor: order.refundedMinor.toString(),
         settleAfter: order.settleAfter!.toISOString(),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -49,6 +49,7 @@ export default function PromotionPage() {
   const [rulesForm] = Form.useForm<RuleFields>();
   const [adjustForm] = Form.useForm<Adjustment>();
   const [rule, setRule] = useState<PromotionRules>();
+  const [rulesLoading, setRulesLoading] = useState(true);
   const [revision, refresh] = useState(0);
   const [items, setItems] = useState<AdminPromotionOrder[]>([]);
   const [total, setTotal] = useState(0);
@@ -64,21 +65,29 @@ export default function PromotionPage() {
   const [accountPage, setAccountPage] = useState(1);
   const adjustmentRequest = useRef<{ id: string; fingerprint: string }>(null);
 
-  function applyRules(next: PromotionRules) {
-    setRule(next);
-    rulesForm.setFieldsValue({
-      enabled: next.enabled,
-      manualEnabled: next.manualEnabled,
-      holdHours: next.holdHours,
-      direct: percent(next.directBps),
-    });
-  }
+  const applyRules = useCallback(
+    (next: PromotionRules) => {
+      setRule(next);
+      rulesForm.setFieldsValue({
+        enabled: next.enabled,
+        manualEnabled: next.manualEnabled,
+        holdHours: next.holdHours,
+        direct: percent(next.directBps),
+      });
+    },
+    [rulesForm],
+  );
 
   async function loadRules() {
+    setRulesLoading(true);
+    setError('');
+    setSuccess('');
     try {
       applyRules(await api<PromotionRules>('/admin/promotion'));
     } catch (e) {
       setError(messageOf(e));
+    } finally {
+      setRulesLoading(false);
     }
   }
 
@@ -86,22 +95,18 @@ export default function PromotionPage() {
     let active = true;
     api<PromotionRules>('/admin/promotion')
       .then((next) => {
-        if (!active) return;
-        setRule(next);
-        rulesForm.setFieldsValue({
-          enabled: next.enabled,
-          manualEnabled: next.manualEnabled,
-          holdHours: next.holdHours,
-          direct: percent(next.directBps),
-        });
+        if (active) applyRules(next);
       })
       .catch((e: unknown) => {
         if (active) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (active) setRulesLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [rulesForm]);
+  }, [applyRules]);
 
   useEffect(() => {
     let active = true;
@@ -151,7 +156,7 @@ export default function PromotionPage() {
         directBps: Number(parseCredits(direct)),
       });
       applyRules(next);
-      return '推广规则已发布，将用于新订单';
+      return '推广规则已保存，新订单将使用当前规则';
     });
   }
 
@@ -227,12 +232,12 @@ export default function PromotionPage() {
             key: 'rules',
             label: '奖励规则',
             children: (
-              <Card loading={!rule && !error}>
+              <Card loading={!rule && rulesLoading}>
                 <Form
                   form={rulesForm}
                   layout="vertical"
                   onFinish={(fields) => void save(fields)}
-                  disabled={!rule || busy}
+                  disabled={!rule || busy || rulesLoading}
                 >
                   <Form.Item
                     label="开放推广中心"
@@ -259,10 +264,9 @@ export default function PromotionPage() {
                   </Form.Item>
                   <Space wrap>
                     <Button type="primary" htmlType="submit" loading={busy}>
-                      发布规则
+                      保存规则
                     </Button>
-                    <Button onClick={() => void loadRules()}>读取当前规则</Button>
-                    {rule && <span>当前版本 {rule.revision}</span>}
+                    <Button onClick={() => void loadRules()}>刷新规则</Button>
                   </Space>
                 </Form>
                 {!rule && error && <Button onClick={() => void loadRules()}>重新读取规则</Button>}
@@ -425,7 +429,6 @@ export default function PromotionPage() {
                 label: '实付 / 已退款',
                 children: `${asYuan(selected.paidMinor)} / ${asYuan(selected.refundedMinor)}`,
               },
-              { key: 'rule', label: '规则版本', children: selected.ruleRevision },
               {
                 key: 'scheduled',
                 label: '最早结算时间',

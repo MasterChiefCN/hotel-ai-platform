@@ -201,6 +201,11 @@ describe('PostgreSQL 数据完整性', () => {
       if (file === '202611230008_current_model_prices') await seedLegacyModelPrices();
       if (file === '202611240004_direct_promotion') await seedLegacyPromotion();
       if (file === '202611240006_current_plans') await seedLegacySubscription();
+      if (file === '202611240007_current_promotion_rule')
+        await query(
+          `INSERT INTO "PromotionRule" (revision, enabled, "directBps", "manualEnabled", "holdHours")
+           VALUES (3, false, 4500, false, 12)`,
+        );
       if (file === '202611240001_promotion_product_image_storage')
         await query(
           `INSERT INTO "PromotionProduct" (id, name, "pointCost", "cashMinor", image, "updatedAt")
@@ -305,15 +310,19 @@ describe('PostgreSQL 数据完整性', () => {
       ]),
     ).rejects.toThrow(/immutable subscription period terms/);
   });
-  it('一级推广迁移保留旧规则和奖励快照，并限制新的规则、归因和奖励', async () => {
+  it('推广迁移只保留当前配置，旧订单保留原始结算条件和奖励，新增归因和奖励仍限一级', async () => {
     const rules = await query(
-      `SELECT revision, enabled, "directBps", "indirectBps", "manualEnabled", "holdHours"
-       FROM "PromotionRule" WHERE revision > 0 ORDER BY revision`,
+      `SELECT id, revision, enabled, "directBps", "manualEnabled", "holdHours" FROM "PromotionRule"`,
     );
-    const original = { enabled: true, directBps: 2000, manualEnabled: true, holdHours: 48 };
     expect(rules.rows).toEqual([
-      { ...original, revision: 1, indirectBps: 1000 },
-      { ...original, revision: 2, indirectBps: 0 },
+      {
+        id: 'default',
+        revision: 3,
+        enabled: false,
+        directBps: 4500,
+        manualEnabled: false,
+        holdHours: 12,
+      },
     ]);
     expect(
       (
@@ -330,15 +339,25 @@ describe('PostgreSQL 数据完整性', () => {
     expect(historicReward.rows).toEqual([{ userId: userA, rateBps: 1000, credited: '1000' }]);
     expect(
       (
-        await query(`SELECT "ruleRevision" FROM "PromotionOrder" WHERE "orderId" = $1`, [
-          legacyPromotionOrder,
-        ])
+        await query(
+          `SELECT "manualEnabled", "holdHours" FROM "PromotionOrder" WHERE "orderId" = $1`,
+          [legacyPromotionOrder],
+        )
       ).rows,
-    ).toEqual([{ ruleRevision: 1 }]);
+    ).toEqual([{ manualEnabled: true, holdHours: 48 }]);
     await expect(
-      query(`INSERT INTO "PromotionRule" (revision, enabled, "directBps", "indirectBps", "manualEnabled", "holdHours")
-             VALUES (3, true, 2000, 1000, true, 48)`),
-    ).rejects.toThrow(/promotion_rule_direct_only/);
+      query(
+        `UPDATE "PromotionOrder" SET "holdHours" = 12, "manualEnabled" = false WHERE "orderId" = $1`,
+        [legacyPromotionOrder],
+      ),
+    ).rejects.toThrow(/immutable promotion order snapshot/);
+    await expect(
+      query(`INSERT INTO "PromotionRule" (id, revision, enabled, "directBps", "manualEnabled", "holdHours")
+             VALUES ('extra', 0, true, 2000, true, 48)`),
+    ).rejects.toThrow(/promotion_rule_singleton/);
+    await expect(
+      query(`UPDATE "PromotionRule" SET "directBps" = 10001 WHERE id = 'default'`),
+    ).rejects.toThrow(/promotion_rule_range/);
     await expect(
       query(
         `INSERT INTO "PromotionReferral" ("buyerId", "directId", "indirectId") VALUES ($1, $2, $3)`,

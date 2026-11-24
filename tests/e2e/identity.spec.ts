@@ -266,9 +266,13 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
   await page.getByRole('menuitem', { name: '推广管理', exact: true }).click();
   await page.getByRole('switch', { name: '开放推广中心' }).check();
   await expect(page.getByLabel('二级奖励比例')).toHaveCount(0);
+  await expect(page.getByText(/当前版本|规则版本/)).toHaveCount(0);
   await page.getByLabel('一级奖励比例').fill('10');
-  await page.getByRole('button', { name: '发布规则' }).click();
-  await expect(page.getByText('推广规则已发布，将用于新订单')).toBeVisible();
+  await page.getByRole('button', { name: '保存规则' }).click();
+  await expect(page.getByText('推广规则已保存，新订单将使用当前规则')).toBeVisible();
+  await page.getByLabel('一级奖励比例').fill('20');
+  await page.getByRole('button', { name: '刷新规则' }).click();
+  await expect(page.getByLabel('一级奖励比例')).toHaveValue('10.00');
   await page.getByRole('tab', { name: '积分账户' }).click();
   await page.getByLabel('用户名', { exact: true }).fill('regular_user');
   await page.getByLabel('扣减积分', { exact: true }).fill('2.50');

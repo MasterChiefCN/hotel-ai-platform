@@ -23,6 +23,7 @@ export interface PromotionPublicRules {
 }
 
 export interface PromotionRules extends PromotionPublicRules {
+  /** Used to reject stale edits. */
   revision: number;
   enabled: boolean;
   manualEnabled: boolean;
@@ -59,7 +60,6 @@ export interface AdminPromotionOrder {
   orderNo: string;
   buyer: string;
   channel: string;
-  ruleRevision: number;
   paidMinor: string | null;
   refundedMinor: string;
   settleAfter: string;

@@ -3,17 +3,17 @@ import { BillingError } from '../../billing/src/calendar';
 
 type Tx = Prisma.TransactionClient;
 
-export const promotionRuleFields = {
-  revision: true,
-  enabled: true,
-  directBps: true,
-  manualEnabled: true,
-  holdHours: true,
-  createdAt: true,
-} satisfies Prisma.PromotionRuleSelect;
-
 export const currentPromotionRule = (tx: Tx) =>
-  tx.promotionRule.findFirstOrThrow({ orderBy: { revision: 'desc' }, select: promotionRuleFields });
+  tx.promotionRule.findUniqueOrThrow({
+    where: { id: 'default' },
+    select: {
+      revision: true,
+      enabled: true,
+      directBps: true,
+      manualEnabled: true,
+      holdHours: true,
+    },
+  });
 
 export const promotionCredits = (netMinor: bigint, rateBps: number) =>
   (netMinor * BigInt(rateBps)) / 10000n;
@@ -29,7 +29,8 @@ export async function snapshotPromotion(tx: Tx, orderId: string, buyerId: string
   await tx.promotionOrder.create({
     data: {
       orderId,
-      ruleRevision: rule.revision,
+      manualEnabled: rule.manualEnabled,
+      holdHours: rule.holdHours,
       rewards: { create: { userId: source.directId, level: 1, rateBps: rule.directBps } },
     },
   });
@@ -37,7 +38,7 @@ export async function snapshotPromotion(tx: Tx, orderId: string, buyerId: string
 
 export async function lockPromotionOrder(tx: Tx, orderId: string) {
   await tx.$queryRaw`SELECT "orderId" FROM "PromotionOrder" WHERE "orderId" = ${orderId}::uuid FOR UPDATE`;
-  return tx.promotionOrder.findUnique({ where: { orderId }, include: { rule: true } });
+  return tx.promotionOrder.findUnique({ where: { orderId } });
 }
 
 export async function recordPromotionPayment(
@@ -49,8 +50,8 @@ export async function recordPromotionPayment(
   queried = false,
 ) {
   const order = await lockPromotionOrder(tx, orderId);
-  if (!order || (channel === 'MANUAL' && !order.rule.manualEnabled)) return;
-  const settleAfter = order.settleAfter ?? new Date(now.getTime() + order.rule.holdHours * 3600000);
+  if (!order || (channel === 'MANUAL' && !order.manualEnabled)) return;
+  const settleAfter = order.settleAfter ?? new Date(now.getTime() + order.holdHours * 3600000);
   const missing = order.paidMinor === null && paidMinor === null;
   const inconsistent =
     order.paidMinor !== null && paidMinor !== null && order.paidMinor !== paidMinor;

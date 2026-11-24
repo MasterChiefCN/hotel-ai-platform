@@ -163,18 +163,16 @@ describe('推广中心', () => {
     await bBrowser.get('/api/v1/admin/promotion').expect(403);
   });
 
-  it('后台推广规则只允许配置一级比例', async () => {
-    const current = (await admin.get('/api/v1/admin/promotion').expect(200)).body;
+  it('后台只保存当前一级推广规则，并拒绝过期编辑', async () => {
+    const current = (await admin.get('/api/v1/admin/promotion').expect(200)).body as PromotionRules;
     expect(current).not.toHaveProperty('indirectBps');
-    const { revision, enabled, directBps, manualEnabled, holdHours } = current as PromotionRules;
-    await write(
-      admin,
-      '/admin/promotion',
-      { revision, enabled, directBps, manualEnabled, holdHours, indirectBps: 100 },
-      400,
-      'patch',
-    );
-    expect((await admin.get('/api/v1/admin/promotion').expect(200)).body).toEqual(current);
+    await write(admin, '/admin/promotion', { ...current, indirectBps: 100 }, 400, 'patch');
+    const saved = (await rules({ holdHours: 2 })).body;
+    expect(saved).toEqual({ ...current, revision: current.revision + 1, holdHours: 2 });
+    await write(admin, '/admin/promotion', { ...current, holdHours: 8 }, 409, 'patch');
+    expect((await admin.get('/api/v1/admin/promotion').expect(200)).body).toEqual(saved);
+    expect(await f.database.promotionRule.count()).toBe(1);
+    await rules({ holdHours: 0 });
   });
 
   it('新订单只给直接邀请人发放下单时锁定的奖励，并按原账本冲正退款', async () => {
@@ -182,9 +180,12 @@ describe('推广中心', () => {
     expect(await f.database.promotionReward.findMany({ where: { orderId } })).toMatchObject([
       { userId: chen.id, level: 1, rateBps: 1000 },
     ]);
-    await rules({ directBps: 900 });
+    await rules({ directBps: 900, manualEnabled: false, holdHours: 24 });
     await write(admin, `/admin/billing/orders/${orderId}/confirm`, receive);
     await write(admin, `/admin/billing/orders/${orderId}/confirm`, receive);
+    const orders = (await admin.get('/api/v1/admin/promotion/orders').expect(200)).body.items;
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).not.toHaveProperty('ruleRevision');
     expect((await chen.client.get('/api/v1/promotion').expect(200)).body.pending).toBe('10.00');
     expect(await settleDuePromotions(f.database)).toBe(1);
     expect(await settleDuePromotions(f.database)).toBe(0);
@@ -207,6 +208,7 @@ describe('推广中心', () => {
     await write(admin, `/admin/billing/orders/${orderId}/refund`, receive);
     expect(await balance(chen.client)).toBe('-7.00');
     expect(await balance(bob.client)).toBe('0.00');
+    await rules({ manualEnabled: true, holdHours: 1 });
     const later = new Date(Date.now() + 366 * 86400000);
     const next = await f.database.$transaction((tx) =>
       createOrder(tx, ding.id, { planId, planRevision: 1 }, 'lifetime-order', later),
@@ -214,9 +216,11 @@ describe('推广中心', () => {
     await f.database.$transaction((tx) =>
       confirmOrder(tx, next.id, adminId, receive.reason, later),
     );
-    expect(await settleDuePromotions(f.database, later)).toBe(1);
+    expect(await settleDuePromotions(f.database, later)).toBe(0);
+    expect(await settleDuePromotions(f.database, new Date(later.getTime() + 3600000))).toBe(1);
     expect(await balance(chen.client)).toBe('2.00');
     expect(await balance(bob.client)).toBe('0.00');
+    await rules({ holdHours: 0 });
     expect(
       await f.database.creditGrant.count({
         where: { userId: { in: [alice.id, bob.id, chen.id] } },

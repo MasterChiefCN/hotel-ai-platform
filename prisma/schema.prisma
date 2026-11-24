@@ -906,20 +906,18 @@ model PromotionReferral {
 }
 
 model PromotionRule {
-  revision      Int              @id
+  id            String  @id @db.VarChar(20)
+  revision      Int
   enabled       Boolean
   directBps     Int
-  /// Historical rate only. New revisions must use zero.
-  indirectBps   Int              @default(0)
   manualEnabled Boolean
   holdHours     Int
-  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
-  orders        PromotionOrder[]
 }
 
 model PromotionOrder {
   orderId       String            @id @db.Uuid
-  ruleRevision  Int
+  manualEnabled Boolean
+  holdHours     Int
   channel       String?           @db.VarChar(10)
   paidMinor     BigInt?
   refundedMinor BigInt            @default(0)
@@ -929,7 +927,6 @@ model PromotionOrder {
   reviewReason  String?           @db.VarChar(30)
   paused        Boolean           @default(false)
   order         Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  rule          PromotionRule     @relation(fields: [ruleRevision], references: [revision], onDelete: Restrict)
   rewards       PromotionReward[]
   refunds       PromotionRefund[]
 

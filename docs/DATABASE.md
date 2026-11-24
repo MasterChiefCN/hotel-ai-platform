@@ -16,7 +16,7 @@
 
 `202611220001_agent_starter_cards` 为 `AgentSettings` 追加快捷卡片数组和独立修订号。未设置时读取内置卡片，已保存的空数组表示隐藏卡片。总表数仍为 89。
 
-`202611230002_promotion_center` 增加 8 张推广相关业务表，总表数增至 97。推广归因、计奖规则、退款凭据和积分流水保留历史。账户余额使用有符号 BigInt，单位为百分之一积分，允许负余额。详见[推广中心](PROMOTION.md)。
+`202611230002_promotion_center` 增加 8 张推广相关业务表，总表数增至 97。账户余额使用有符号 BigInt，单位为百分之一积分，允许负余额。`202611240007_current_promotion_rule` 将 `PromotionRule` 改为单行当前配置，修订号用于防止旧编辑覆盖。已有 `PromotionOrder` 按原引用补齐不可变的待结算时长和线下计奖条件，`PromotionReward` 保留受益人和锁定比例。详见[推广中心](PROMOTION.md)。
 
 `202611230003_promotion_mall` 新增 `PromotionProduct` 和 `PromotionRedemption`，总表数增至 99。兑换单保留商品与价格快照，兑换流水通过含 `userId` 的外键关联订单，每单扣分和退分各最多一条。数据库约束保护兑换状态和全局唯一的支付宝交易流水号。
 
