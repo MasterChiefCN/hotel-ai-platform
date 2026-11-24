@@ -26,6 +26,7 @@ const diningPhoto: MaterialView = {
   folderId: dining.id,
 };
 const summary: MaterialSummary = {
+  quotaSource: 'PLATFORM_DEFAULT',
   quotaBytes: '1073741824',
   usedBytes: '2048',
   reservedBytes: '0',

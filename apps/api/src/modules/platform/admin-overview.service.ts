@@ -6,6 +6,7 @@ import type {
   AdminServiceReadiness,
 } from '../../../../../packages/contracts/src/admin-overview';
 import { yuan } from '../../../../../packages/contracts/src/billing';
+import { materialQuotaJoin } from '../../../../../packages/materials/src/quota';
 import { InfrastructureService } from '../../infrastructure.service';
 import { AgentService } from '../agent/agent.service';
 
@@ -19,6 +20,7 @@ export class AdminOverviewService {
   async overview(): Promise<AdminOverview> {
     const db = this.infra.database;
     const now = new Date();
+    const quotaJoin = materialQuotaJoin(Prisma.sql`a."userId"`, now);
     const sevenDaysAgo = new Date(now.getTime() - 7 * 86_400_000);
     const offlineWhere = {
       status: 'PENDING',
@@ -78,17 +80,16 @@ export class AdminOverviewService {
       }),
       db.$queryRaw<{ count: bigint }[]>(Prisma.sql`
         SELECT COUNT(*) AS count
-        FROM "User" u
-        LEFT JOIN "StorageAccount" a ON a."userId" = u.id
-        CROSS JOIN "MaterialSettings" s
-        WHERE COALESCE(a."usedBytes", 0) + COALESCE(a."reservedBytes", 0) >= COALESCE(a."quotaOverride", s."defaultQuotaBytes")
+        FROM "StorageAccount" a
+        ${quotaJoin}
+        WHERE a."usedBytes" + a."reservedBytes" >= material_quota.bytes
       `),
       db.$queryRaw<{ username: string }[]>(Prisma.sql`
         SELECT u.username
         FROM "User" u
-        LEFT JOIN "StorageAccount" a ON a."userId" = u.id
-        CROSS JOIN "MaterialSettings" s
-        WHERE COALESCE(a."usedBytes", 0) + COALESCE(a."reservedBytes", 0) >= COALESCE(a."quotaOverride", s."defaultQuotaBytes")
+        JOIN "StorageAccount" a ON a."userId" = u.id
+        ${quotaJoin}
+        WHERE a."usedBytes" + a."reservedBytes" >= material_quota.bytes
         ORDER BY u."createdAt" DESC, u.id DESC
         LIMIT 3
       `),

@@ -6,6 +6,8 @@ export const MATERIAL_PAGE_SIZES = [20, 40, 60] as const;
 export const MATERIAL_NAME_MAX = 255;
 export const MATERIAL_FOLDER_NAME_MAX = 60;
 export const UNFILED_MATERIALS = 'unfiled';
+export const BYTES_PER_GIB = 1024 ** 3;
+export const MAX_MATERIAL_QUOTA_GIB = 1024;
 export interface MaterialFolderView {
   id: string;
   name: string;
@@ -36,6 +38,7 @@ export interface MaterialView {
 }
 export interface MaterialSummary {
   quotaBytes: string;
+  quotaSource: 'PLAN' | 'PERSONAL' | 'PLATFORM_DEFAULT';
   usedBytes: string;
   reservedBytes: string;
   availableBytes: string;
@@ -46,6 +49,11 @@ export interface MaterialSummary {
   quotaOverride: string | null;
   countsBySource?: MaterialSourceCounts;
 }
+export const materialQuotaSourceLabels: Record<MaterialSummary['quotaSource'], string> = {
+  PLAN: '套餐',
+  PERSONAL: '个人设置',
+  PLATFORM_DEFAULT: '平台默认',
+};
 export interface MaterialPage {
   items: MaterialView[];
   page: number;
@@ -66,6 +74,11 @@ export function storageSize(value: string | number | bigint) {
   const bytes = Number(value);
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  if (bytes < BYTES_PER_GIB) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / BYTES_PER_GIB).toFixed(2)} GB`;
+}
+
+export function planMaterialQuotaLabel(bytes: string | null) {
+  if (bytes === null) return '素材库容量 · 继承平台默认';
+  return `${Number(bytes) / BYTES_PER_GIB} GB 素材库容量`;
 }

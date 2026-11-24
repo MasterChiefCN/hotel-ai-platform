@@ -20,6 +20,7 @@ import {
   type ReferenceView,
 } from '../../contracts/src/references';
 import { digest, inspectImage, prepareUpload, referenceRendition } from './images';
+import { materialQuotaJoin } from './quota';
 
 type Tx = Prisma.TransactionClient;
 type WithFiles = Material & { files: MaterialFile[] };
@@ -83,6 +84,25 @@ export class Materials {
     await tx.$queryRaw`SELECT "userId" FROM "StorageAccount" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
     return tx.storageAccount.findUniqueOrThrow({ where: { userId } });
   }
+  private async accountQuota(tx: Tx, userId: string, now: Date) {
+    const [account] = await tx.$queryRaw<
+      {
+        usedBytes: bigint;
+        reservedBytes: bigint;
+        quotaOverride: bigint | null;
+        revision: number;
+        quota: bigint;
+        quotaSource: MaterialSummary['quotaSource'];
+      }[]
+    >(
+      Prisma.sql`SELECT a."usedBytes", a."reservedBytes", a."quotaOverride", a.revision,
+          material_quota.bytes AS quota, material_quota.source AS "quotaSource"
+        FROM "StorageAccount" a
+        ${materialQuotaJoin(Prisma.sql`a."userId"`, now)}
+        WHERE a."userId" = ${userId}::uuid`,
+    );
+    return account;
+  }
   async reserve(
     tx: Tx,
     userId: string,
@@ -97,8 +117,9 @@ export class Materials {
         error('存储预留状态不符', 409);
       return old;
     }
-    const settings = await tx.materialSettings.findUniqueOrThrow({ where: { id: 'default' } });
-    const quota = account.quotaOverride ?? settings.defaultQuotaBytes;
+    const quota =
+      (await this.accountQuota(tx, userId, new Date()))?.quota ??
+      error('素材库容量配置不存在', 500);
     if (account.usedBytes + account.reservedBytes + amount > quota)
       error('素材库空间不足，请删除素材或联系管理员调整容量', 413);
     await tx.storageAccount.update({
@@ -862,14 +883,14 @@ export class Materials {
     });
     return { ids, folderId };
   }
-  async summary(userId: string): Promise<MaterialSummary> {
+  async summary(userId: string, now = new Date()): Promise<MaterialSummary> {
     // 统计只读已提交数据，不争用上传、清理或配额配置的写锁。
-    let account = await this.db.storageAccount.findUnique({ where: { userId } });
+    let account = await this.accountQuota(this.db, userId, now);
     if (!account) {
       await this.db.storageAccount.createMany({ data: [{ userId }], skipDuplicates: true });
-      account = await this.db.storageAccount.findUniqueOrThrow({ where: { userId } });
+      account =
+        (await this.accountQuota(this.db, userId, now)) ?? error('素材库容量配置不存在', 500);
     }
-    const settings = await this.db.materialSettings.findUniqueOrThrow({ where: { id: 'default' } });
     const files = await this.db.materialFile.groupBy({
       by: ['materialId'],
       where: { userId, accounted: true },
@@ -892,10 +913,10 @@ export class Materials {
       AIGC: visible.filter((m) => m.source === 'AIGC').length,
       OTA_RENDER: visible.filter((m) => m.source === 'OTA_RENDER').length,
     };
-    const quota = account.quotaOverride ?? settings.defaultQuotaBytes;
-    const available = quota - account.usedBytes - account.reservedBytes;
+    const available = account.quota - account.usedBytes - account.reservedBytes;
     return {
-      quotaBytes: quota.toString(),
+      quotaBytes: account.quota.toString(),
+      quotaSource: account.quotaSource,
       usedBytes: account.usedBytes.toString(),
       reservedBytes: account.reservedBytes.toString(),
       availableBytes: (available > 0n ? available : 0n).toString(),

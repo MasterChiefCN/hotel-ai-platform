@@ -11,6 +11,10 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
 import {
+  BYTES_PER_GIB,
+  MAX_MATERIAL_QUOTA_GIB,
+} from '../../../../../packages/contracts/src/materials';
+import {
   BILLING_PAGE_SIZES,
   DAILY_CHECK_IN_SOURCE,
   DEFAULT_PLAN_BENEFITS,
@@ -78,6 +82,13 @@ const planEntitlementsSchema = z.object({
   schemaVersion: z.literal(1),
   displayBenefits: planBenefitsSchema.optional(),
 });
+const planMaterialQuotaSchema = z
+  .string()
+  .regex(/^[1-9][0-9]{0,12}$/)
+  .refine((bytes) => {
+    const value = Number(bytes);
+    return value <= MAX_MATERIAL_QUOTA_GIB * BYTES_PER_GIB && value % BYTES_PER_GIB === 0;
+  }, `素材库容量须为 1 至 ${MAX_MATERIAL_QUOTA_GIB} GB 的整数`);
 const planSchema = z.object({
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
@@ -94,6 +105,7 @@ const planSchema = z.object({
     .optional(),
   expectedVersion: z.number().int().positive().optional(),
   customBenefits: planBenefitsSchema.nullable().optional(),
+  materialQuotaBytes: planMaterialQuotaSchema.nullable().optional(),
 });
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -289,6 +301,7 @@ export class BillingService {
           priceMinor: v.priceMinor.toString(),
           currency: v.currency,
           createdAt: v.createdAt,
+          materialQuotaBytes: v.materialQuotaBytes?.toString() ?? null,
           benefits: customBenefits ?? [...DEFAULT_PLAN_BENEFITS],
           ...(admin ? { customBenefits } : {}),
         };
@@ -347,6 +360,13 @@ export class BillingService {
       )
         throw new BadRequestException('仅赠送套餐不设置售价或上架');
       const current = plan.versions[0];
+      const previousMaterialQuota = current?.materialQuotaBytes ?? null;
+      const materialQuotaBytes =
+        data.materialQuotaBytes === undefined
+          ? previousMaterialQuota
+          : data.materialQuotaBytes === null
+            ? null
+            : BigInt(data.materialQuotaBytes);
       const previousBenefits = current ? readCustomPlanBenefits(current.entitlements) : null;
       const customBenefits =
         data.customBenefits === undefined ? previousBenefits : data.customBenefits;
@@ -359,6 +379,7 @@ export class BillingService {
         !current ||
         current.periodCredits !== periodCredits ||
         current.priceMinor !== priceMinor ||
+        materialQuotaBytes !== previousMaterialQuota ||
         benefitsChanged
       )
         await tx.planVersion.create({
@@ -369,6 +390,7 @@ export class BillingService {
             priceMinor,
             billingDays: current?.billingDays ?? 30,
             concurrency: current?.concurrency ?? 2,
+            materialQuotaBytes,
             entitlements: {
               schemaVersion: 1,
               ...(customBenefits ? { displayBenefits: customBenefits } : {}),
@@ -413,6 +435,12 @@ export class BillingService {
             enabled: data.enabled,
             periodCredits: data.periodCredits,
             priceMinor: data.priceMinor,
+            ...(materialQuotaBytes !== previousMaterialQuota
+              ? {
+                  previousMaterialQuotaBytes: previousMaterialQuota?.toString() ?? null,
+                  materialQuotaBytes: materialQuotaBytes?.toString() ?? null,
+                }
+              : {}),
             ...(benefitsChanged ? { previousBenefits, customBenefits } : {}),
           },
         },

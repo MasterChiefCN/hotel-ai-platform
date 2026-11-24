@@ -6,6 +6,7 @@ import {
   issueRegistrationTrial,
 } from '../../packages/billing/src/registration-trials';
 import { confirmOrder, createOrder } from '../../packages/billing/src/subscriptions';
+import { BYTES_PER_GIB } from '../../packages/contracts/src/materials';
 import { periodEnd } from '../../packages/contracts/src/subscription-policy';
 import { fixturePassword, testApplication } from '../support/application';
 
@@ -66,6 +67,7 @@ describe('新用户体验', () => {
     const created = await write(admin, '/admin/billing/plans', {
       ...trialPlan,
       code: 'registration-trial',
+      materialQuotaBytes: String(2 * BYTES_PER_GIB),
       registrationTrial: { automatic: true, dailyLimit: null, expectedRevision: 1 },
     });
     const trial = created.body.find((plan: { code: string }) => plan.code === 'registration-trial');
@@ -77,9 +79,16 @@ describe('新用户体验', () => {
         enabled: true,
         periodCredits: '12.00',
         priceMinor: '1500',
+        materialQuotaBytes: String(5 * BYTES_PER_GIB),
       })
     ).body.find((plan: { code: string }) => plan.code === 'trial-conversion');
     const member = await register();
+    const readQuota = async () =>
+      (await member.client.get(routes + '/materials/summary').expect(200)).body;
+    expect(await readQuota()).toMatchObject({
+      quotaBytes: String(2 * BYTES_PER_GIB),
+      quotaSource: 'PLAN',
+    });
     const second = await register();
     await second.client.get(routes + settingsPath).expect(403);
     const summary = (await member.client.get(routes + '/billing/summary').expect(200)).body;
@@ -165,6 +174,10 @@ describe('新用户体验', () => {
       amountMinor: '1500',
       reason: '已核对线下到账',
     });
+    expect(await readQuota()).toMatchObject({
+      quotaBytes: String(5 * BYTES_PER_GIB),
+      quotaSource: 'PLAN',
+    });
     expect((await member.client.get(routes + '/billing/summary').expect(200)).body).toMatchObject({
       available: '52.25',
       subscription: { planId: paid.id, source: 'PURCHASE' },
@@ -198,6 +211,10 @@ describe('新用户体验', () => {
     await write(admin, '/admin/billing/orders/' + order.id + '/refund', {
       amountMinor: '1500',
       reason: '已核对线下退款',
+    });
+    expect(await readQuota()).toMatchObject({
+      quotaBytes: String(BYTES_PER_GIB),
+      quotaSource: 'PLATFORM_DEFAULT',
     });
     expect((await member.client.get(routes + '/billing/summary').expect(200)).body).toMatchObject({
       subscription: null,

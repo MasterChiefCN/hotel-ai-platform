@@ -9,6 +9,7 @@ import {
   subscriptionGiftOptions,
 } from '../../packages/billing/src/subscription-gifts';
 import { confirmOrder, createOrder, refundOrder } from '../../packages/billing/src/subscriptions';
+import { BYTES_PER_GIB } from '../../packages/contracts/src/materials';
 import { periodEnd } from '../../packages/contracts/src/subscription-policy';
 import { fixturePassword, testApplication } from '../support/application';
 
@@ -75,7 +76,15 @@ describe('管理员赠送订阅', () => {
           code,
           name: code === 'starter' ? '入门套餐' : '进阶套餐',
           enabled: true,
-          versions: { create: { version: 1, periodCredits, priceMinor, entitlements: {} } },
+          versions: {
+            create: {
+              version: 1,
+              periodCredits,
+              priceMinor,
+              materialQuotaBytes: BigInt(5 * BYTES_PER_GIB),
+              entitlements: {},
+            },
+          },
         },
         include: { versions: true },
       });
@@ -124,6 +133,10 @@ describe('管理员赠送订阅', () => {
     expect((await client.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
       available: '100.25',
       subscription: { source: 'GIFT', startsAt: created.startsAt, endsAt: created.endsAt },
+    });
+    expect((await client.get('/api/v1/materials/summary').expect(200)).body).toMatchObject({
+      quotaBytes: String(5 * BYTES_PER_GIB),
+      quotaSource: 'PLAN',
     });
     expect((await client.get('/api/v1/billing/ledger').expect(200)).body.items).toEqual([
       expect.objectContaining({ kind: 'GRANT', deltaRemaining: '100.25', subscriptionGift: true }),

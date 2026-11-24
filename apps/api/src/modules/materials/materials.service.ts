@@ -5,6 +5,7 @@ import { GenerationService } from '../generation/generation.service';
 import { SecurityService, type AuthRequest } from '../identity/security.service';
 import { parse } from '../validation';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
+import { materialQuotaJoin } from '../../../../../packages/materials/src/quota';
 const bytes = z
   .string()
   .regex(/^[1-9][0-9]{0,12}$/)
@@ -105,24 +106,27 @@ export class MaterialsService {
       query,
     );
     const search = `%${q.search.replace(/[\\%_]/g, '\\$&')}%`;
+    const now = new Date();
+    const quotaJoin = materialQuotaJoin(Prisma.sql`u.id`, now);
+    const fullQuota = Prisma.sql`COALESCE(a."usedBytes",0) + COALESCE(a."reservedBytes",0) >= material_quota.bytes`;
     const where = Prisma.sql`(u.username ILIKE ${search} OR u.email ILIKE ${search}) AND
-      (${q.filter} = 'all' OR ${q.filter} = 'full' AND COALESCE(a."usedBytes",0) + COALESCE(a."reservedBytes",0) >= COALESCE(a."quotaOverride",s."defaultQuotaBytes")
+      (${q.filter} = 'all' OR ${q.filter} = 'full' AND ${fullQuota}
       OR ${q.filter} = 'override' AND a."quotaOverride" IS NOT NULL)`;
     const db = this.materials.db;
     const [rows, total, aggregate, count, full, pending, failed] = await Promise.all([
       db.$queryRaw<
         { id: string; username: string; email: string | null }[]
       >(Prisma.sql`SELECT u.id,u.username,u.email FROM "User" u
-        LEFT JOIN "StorageAccount" a ON a."userId" = u.id CROSS JOIN "MaterialSettings" s WHERE ${where}
+        LEFT JOIN "StorageAccount" a ON a."userId" = u.id ${quotaJoin} WHERE ${where}
         ORDER BY u."createdAt" DESC,u.id DESC LIMIT 20 OFFSET ${(q.page - 1) * 20}`),
       db.$queryRaw<{ count: bigint }[]>(
-        Prisma.sql`SELECT COUNT(*) FROM "User" u LEFT JOIN "StorageAccount" a ON a."userId" = u.id CROSS JOIN "MaterialSettings" s WHERE ${where}`,
+        Prisma.sql`SELECT COUNT(*) FROM "User" u LEFT JOIN "StorageAccount" a ON a."userId" = u.id
+          ${quotaJoin} WHERE ${where}`,
       ),
       db.storageAccount.aggregate({ _sum: { usedBytes: true } }),
       db.material.count({ where: { state: { not: 'DELETED' } } }),
-      db.$queryRaw<
-        { count: bigint }[]
-      >`SELECT COUNT(*) FROM "StorageAccount" a CROSS JOIN "MaterialSettings" s WHERE a."usedBytes" + a."reservedBytes" >= COALESCE(a."quotaOverride",s."defaultQuotaBytes")`,
+      db.$queryRaw<{ count: bigint }[]>(Prisma.sql`SELECT COUNT(*) FROM "StorageAccount" a
+        ${materialQuotaJoin(Prisma.sql`a."userId"`, now)} WHERE ${fullQuota}`),
       db.material.count({ where: { state: 'DELETING' } }),
       db.material.count({ where: { state: { not: 'DELETED' }, cleanupError: { not: null } } }),
     ]);
@@ -132,7 +136,7 @@ export class MaterialsService {
           userId: u.id,
           username: u.username,
           email: u.email,
-          ...(await this.materials.summary(u.id)),
+          ...(await this.materials.summary(u.id, now)),
         })),
       ),
       total: Number(total[0]!.count),

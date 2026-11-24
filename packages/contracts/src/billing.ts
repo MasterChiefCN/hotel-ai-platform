@@ -14,6 +14,7 @@ export interface PlanVersionView {
   priceMinor: string;
   currency: string;
   createdAt: string;
+  materialQuotaBytes: string | null;
   benefits: string[];
 }
 export interface PlanView {

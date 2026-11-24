@@ -4,6 +4,7 @@ import request from 'supertest';
 import type { Prisma } from '@prisma/client';
 import type { AuthRequest } from '../../apps/api/src/modules/identity/security.service';
 import { BillingService } from '../../apps/api/src/modules/billing/billing.service';
+import { GenerationService } from '../../apps/api/src/modules/generation/generation.service';
 import { fixturePassword, testApplication } from '../support/application';
 import { Credits, lockAccount } from '../../packages/billing/src/credits';
 import {
@@ -12,6 +13,7 @@ import {
   type PlanView,
 } from '../../packages/contracts/src/billing';
 import { periodEnd } from '../../packages/contracts/src/subscription-policy';
+import { BYTES_PER_GIB } from '../../packages/contracts/src/materials';
 import {
   confirmOrder,
   createOrder,
@@ -125,6 +127,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'createdAt',
       'currency',
       'id',
+      'materialQuotaBytes',
       'periodCredits',
       'priceMinor',
       'version',
@@ -1205,6 +1208,171 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         detail: expect.objectContaining({ previousBenefits: reordered, customBenefits: null }),
       }),
     );
+  });
+  it('套餐容量随锁定周期生效，购买、续订、升级和退款共用素材配额', async () => {
+    const bytes = (gb: number) => String(gb * BYTES_PER_GIB);
+    const gb = BigInt(BYTES_PER_GIB);
+    const buyer = agent();
+    const username = 'plan_quota_buyer';
+    const { body: registered } = await mutate(buyer, '/auth/register', {
+      username,
+      password: fixturePassword,
+    });
+    const buyerId = registered.user.id as string;
+    const materials = f.app.get(GenerationService).engine.materials;
+    const fields = {
+      name: '素材容量套餐',
+      enabled: true,
+      priceMinor: '9900',
+      periodCredits: '3000',
+    };
+    const code = 'material_quota';
+    const pick = (plans: AdminPlanView[], planCode = code) =>
+      plans.find((p) => p.code === planCode)!;
+    const readQuota = async () => (await buyer.get('/api/v1/materials/summary').expect(200)).body;
+    const order = async (planVersionId: string) =>
+      (
+        await mutate(buyer, '/billing/orders', {
+          planVersionId,
+          idempotencyKey: randomUUID(),
+          acceptBillingRules: true,
+        })
+      ).body;
+    const confirm = async (id: string, amount = fields.priceMinor) =>
+      (await mutate(admin, `/admin/billing/orders/${id}/confirm`, manual(amount))).body;
+    const fullUsage = async () =>
+      (await admin.get(`/api/v1/admin/materials/usage?filter=full&search=${username}`).expect(200))
+        .body;
+
+    const created = pick(
+      (
+        await mutate(admin, '/admin/billing/plans', {
+          ...fields,
+          code,
+          materialQuotaBytes: bytes(5),
+        })
+      ).body,
+    );
+    const first = created.versions[0]!;
+    const path = `/admin/billing/plans/${created.id}`;
+    for (const invalid of ['0', bytes(1.5), bytes(1025), 5 * BYTES_PER_GIB]) {
+      await mutate(
+        admin,
+        path,
+        { ...fields, expectedVersion: 1, materialQuotaBytes: invalid },
+        400,
+        'patch',
+      );
+    }
+    await expect(
+      f.database.planVersion.create({
+        data: {
+          planId: created.id,
+          version: 2,
+          priceMinor: 9900n,
+          periodCredits: 300000n,
+          entitlements: {},
+          materialQuotaBytes: gb + 1n,
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.database.planVersion.update({ where: { id: first.id }, data: { materialQuotaBytes: gb } }),
+    ).rejects.toThrow();
+
+    const pending = await order(first.id);
+    const changed = pick(
+      (
+        await mutate(
+          admin,
+          path,
+          {
+            ...fields,
+            expectedVersion: 1,
+            materialQuotaBytes: bytes(8),
+          },
+          200,
+          'patch',
+        )
+      ).body,
+    );
+    const second = changed.versions[0]!;
+    expect(second).toMatchObject({ version: 2, materialQuotaBytes: bytes(8) });
+    expect(changed.versions[1]).toEqual(first);
+    const publicPlans = (await agent().get('/api/v1/public/billing/plans').expect(200)).body;
+    expect(pick(publicPlans).versions[0]!.materialQuotaBytes).toBe(bytes(8));
+    expect(await readQuota()).toMatchObject({
+      quotaBytes: bytes(1),
+      quotaSource: 'PLATFORM_DEFAULT',
+    });
+    await confirm(pending.id);
+    expect(await readQuota()).toMatchObject({ quotaBytes: bytes(5), quotaSource: 'PLAN' });
+
+    const personalQuota = async (quotaBytes: string | null) => {
+      const { revision } = await readQuota();
+      return (
+        await mutate(admin, `/admin/materials/users/${buyerId}/quota`, { quotaBytes, revision })
+      ).body;
+    };
+    expect(await personalQuota(bytes(2))).toMatchObject({
+      quotaBytes: bytes(5),
+      quotaSource: 'PLAN',
+    });
+    expect(await personalQuota(bytes(7))).toMatchObject({
+      quotaBytes: bytes(7),
+      quotaSource: 'PERSONAL',
+    });
+    expect(await personalQuota(null)).toMatchObject({ quotaBytes: bytes(5), quotaSource: 'PLAN' });
+
+    const renewal = await confirm((await order(second.id)).id);
+    expect(await readQuota()).toMatchObject({ quotaBytes: bytes(5), quotaSource: 'PLAN' });
+    const higher = pick(
+      (
+        await mutate(admin, '/admin/billing/plans', {
+          ...fields,
+          name: '高容量套餐',
+          code: 'higher_quota',
+          priceMinor: '19900',
+          periodCredits: '6000',
+          materialQuotaBytes: bytes(15),
+        })
+      ).body,
+      'higher_quota',
+    ).versions[0]!;
+    const upgrade = await confirm((await order(higher.id)).id, '19900');
+    expect(await readQuota()).toMatchObject({ quotaBytes: bytes(15), quotaSource: 'PLAN' });
+    expect(await materials.summary(buyerId, new Date(renewal.startsAt))).toMatchObject({
+      quotaBytes: bytes(15),
+    });
+    expect(await materials.summary(buyerId, new Date(upgrade.endsAt))).toMatchObject({
+      quotaBytes: bytes(8),
+    });
+    expect(await materials.summary(buyerId, periodEnd(new Date(upgrade.endsAt)))).toMatchObject({
+      quotaBytes: bytes(1),
+      quotaSource: 'PLATFORM_DEFAULT',
+    });
+
+    await f.database.storageAccount.update({
+      where: { userId: buyerId },
+      data: { usedBytes: 3n * gb },
+    });
+    await tx((t) => materials.reserve(t, buyerId, 'quota-test:held', gb));
+    expect((await fullUsage()).items).toHaveLength(0);
+    await mutate(admin, `/admin/billing/orders/${renewal.id}/refund`, manual(fields.priceMinor));
+    await mutate(admin, `/admin/billing/orders/${upgrade.id}/refund`, manual('19900'));
+    expect(await readQuota()).toMatchObject({
+      quotaBytes: bytes(1),
+      usedBytes: bytes(3),
+      availableBytes: '0',
+    });
+    expect((await fullUsage()).items).toEqual([
+      expect.objectContaining({ userId: buyerId, quotaBytes: bytes(1) }),
+    ]);
+    await expect(
+      tx((t) => materials.reserve(t, buyerId, 'quota-test:over', 1n)),
+    ).rejects.toMatchObject({ status: 413 });
+    await tx((t) => materials.resolve(t, 'quota-test:held', gb));
+    expect(await readQuota()).toMatchObject({ usedBytes: bytes(4), reservedBytes: '0' });
   });
   it('请求守卫之后被撤销的管理员不能提交账务变更，事务内复核会话', async () => {
     const actor = await f.database.user.findUniqueOrThrow({ where: { id: adminId } });

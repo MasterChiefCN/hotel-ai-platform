@@ -34,6 +34,8 @@
 
 `202611240002_registration_trials` 增加 `Plan.kind`、单例 `RegistrationTrialSettings` 和每用户唯一的 `RegistrationTrial` 记录，累计 103 张业务表。发放记录关联同一用户的订阅周期，校验零价、仅赠送类型和到账积分来源，禁止改写。发放事务在锁定配置后检查北京时间当日名额，再同时写入周期、积分、流水和记录。每日不限使用空上限值。
 
+`202611240003_plan_material_quota` 给不可变的 `PlanVersion` 增加可空的 `materialQuotaBytes`，校验容量为 1–1024 GiB 的整数倍。旧版本为空，沿用个人配额或平台默认值。部署先应用迁移，再同步更新 API、Worker 和前后台。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |
