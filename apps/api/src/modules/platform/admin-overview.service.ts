@@ -74,7 +74,7 @@ export class AdminOverviewService {
           amountMinor: true,
           createdAt: true,
           user: { select: { username: true } },
-          planVersion: { select: { plan: { select: { name: true } } } },
+          planName: true,
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
@@ -252,7 +252,7 @@ export class AdminOverviewService {
     if (pendingOfflineOrders > 0) {
       const sample = offlineOrderRows
         .slice(0, 3)
-        .map((o) => `${o.user.username}（${o.planVersion.plan.name}）`)
+        .map((o) => `${o.user.username}（${o.planName}）`)
         .join('、');
       todos.push({
         id: 'todo-offline-orders',

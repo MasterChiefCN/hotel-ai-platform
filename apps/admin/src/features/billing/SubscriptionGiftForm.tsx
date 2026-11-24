@@ -30,7 +30,7 @@ export function SubscriptionGiftForm({
   const request = useRef<{ payload: string; key: string } | null>(null);
   const plan =
     options?.blockedReason === null
-      ? options.plans.find(({ planVersionId }) => planVersionId === selected)
+      ? options.plans.find(({ planId }) => planId === selected)
       : undefined;
 
   useEffect(() => {
@@ -42,10 +42,10 @@ export function SubscriptionGiftForm({
         setOptions(value);
         if (value.blockedReason === null) {
           setSelected((prior) =>
-            value.plans.some((item) => item.planVersionId === prior)
+            value.plans.some((item) => item.planId === prior)
               ? prior
               : value.plans.length === 1
-                ? value.plans[0]?.planVersionId
+                ? value.plans[0]?.planId
                 : undefined,
           );
         }
@@ -70,7 +70,8 @@ export function SubscriptionGiftForm({
     setSaving(true);
     setError('');
     const body = {
-      planVersionId: plan.planVersionId,
+      planId: plan.planId,
+      planRevision: plan.planRevision,
       expectedCurrentPeriodId: options.currentPeriodId,
       reason: reason.trim(),
     };
@@ -140,8 +141,8 @@ export function SubscriptionGiftForm({
               disabled={saving || loading}
               value={selected}
               placeholder="选择上架套餐"
-              options={options.plans.map(({ planVersionId, planName }) => ({
-                value: planVersionId,
+              options={options.plans.map(({ planId, planName }) => ({
+                value: planId,
                 label: planName,
               }))}
               onChange={setSelected}

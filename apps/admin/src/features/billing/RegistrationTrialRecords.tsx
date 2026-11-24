@@ -48,11 +48,7 @@ export function RegistrationTrialRecords() {
         locale={{ emptyText: '暂无注册赠送记录' }}
         columns={[
           { title: '用户', dataIndex: 'username' },
-          {
-            title: '套餐版本',
-            key: 'plan',
-            render: (_, row) => `${row.planName} · V${row.version}`,
-          },
+          { title: '套餐', dataIndex: 'planName' },
           { title: '赠送积分', dataIndex: 'periodCredits' },
           {
             title: '发放时间',

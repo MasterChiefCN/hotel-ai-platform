@@ -111,7 +111,8 @@ describe('OTA：三工具、规则、30图、免费排版与持久版本', () =>
     ).body[0];
     const order = (
       await write(user, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

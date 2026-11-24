@@ -45,16 +45,19 @@ describe('管理员赠送订阅', () => {
     const response = await post(client, '/auth/register', { username, password: fixturePassword });
     return { client, username, userId: response.body.user.id as string };
   }
-  function giftInput(planVersionId: string, expectedCurrentPeriodId: string | null = null) {
+  function giftInput(planId: string, expectedCurrentPeriodId: string | null = null) {
     return {
-      planVersionId,
+      planId,
+      planRevision: 1,
       expectedCurrentPeriodId,
       reason: '运营体验赠送',
       idempotencyKey: randomUUID(),
     };
   }
-  async function purchase(userId: string, version: string, now: Date) {
-    const order = await tx((t) => createOrder(t, userId, version, randomUUID(), now));
+  async function purchase(userId: string, planId: string, now: Date) {
+    const order = await tx((t) =>
+      createOrder(t, userId, { planId: planId, planRevision: 1 }, randomUUID(), now),
+    );
     return tx((t) => confirmOrder(t, order.id, adminId, '已核对实际到账', now));
   }
 
@@ -76,20 +79,14 @@ describe('管理员赠送订阅', () => {
           code,
           name: code === 'starter' ? '入门套餐' : '进阶套餐',
           enabled: true,
-          versions: {
-            create: {
-              version: 1,
-              periodCredits,
-              priceMinor,
-              materialQuotaBytes: BigInt(5 * BYTES_PER_GIB),
-              entitlements: {},
-            },
-          },
+          periodCredits,
+          priceMinor,
+          materialQuotaBytes: BigInt(5 * BYTES_PER_GIB),
+          entitlements: {},
         },
-        include: { versions: true },
       });
-      if (code === 'starter') starter = plan.versions[0]!.id;
-      else advanced = plan.versions[0]!.id;
+      if (code === 'starter') starter = plan.id;
+      else advanced = plan.id;
     }
   });
   afterAll(async () => {
@@ -108,7 +105,7 @@ describe('管理员赠送订阅', () => {
       blockedReason: null,
       currentPeriodId: null,
       plans: expect.arrayContaining([
-        { planVersionId: starter, planName: '入门套餐', periodCredits: '100.25' },
+        { planId: starter, planRevision: 1, planName: '入门套餐', periodCredits: '100.25' },
       ]),
     });
     const input = giftInput(starter);
@@ -190,9 +187,11 @@ describe('管理员赠送订阅', () => {
         ),
       ),
     ).rejects.toThrow('下一期已安排');
-    await expect(tx((t) => createOrder(t, userId, starter, randomUUID(), nextDay))).rejects.toThrow(
-      '下期已获赠',
-    );
+    await expect(
+      tx((t) =>
+        createOrder(t, userId, { planId: starter, planRevision: 1 }, randomUUID(), nextDay),
+      ),
+    ).rejects.toThrow('下期已获赠');
     const gifted = await fixture.database.subscriptionGift.findUniqueOrThrow({
       where: { id: results[0].id },
       include: { period: { include: { grants: true } } },
@@ -215,7 +214,7 @@ describe('管理员赠送订阅', () => {
       await tx((t) => findActiveSubscriptionPeriod(t, userId, shifted.validFrom)),
     ).toMatchObject({
       id: gifted.periodId,
-      planVersionId: starter,
+      planId: starter,
     });
     expect(
       (await tx((t) => spendableGrants(t, userId, shifted.creditEpoch, shifted.validFrom))).map(
@@ -271,7 +270,9 @@ describe('管理员赠送订阅', () => {
   it('赠送提交重新校验待付款、旧预览、停用和当前套餐', async () => {
     const { userId } = await account();
     const input = giftInput(starter);
-    const pending = await tx((t) => createOrder(t, userId, starter, randomUUID(), start));
+    const pending = await tx((t) =>
+      createOrder(t, userId, { planId: starter, planRevision: 1 }, randomUUID(), start),
+    );
     await expect(
       tx((t) => createSubscriptionGift(t, userId, adminId, input, () => start)),
     ).rejects.toThrow('待付款或待核对');
@@ -336,7 +337,9 @@ describe('管理员赠送订阅', () => {
 
   it('已过期订单的微信交易仍待查或已收款待核对时暂停赠送', async () => {
     const { userId } = await account();
-    const order = await tx((t) => createOrder(t, userId, starter, randomUUID(), start));
+    const order = await tx((t) =>
+      createOrder(t, userId, { planId: starter, planRevision: 1 }, randomUUID(), start),
+    );
     const config = await fixture.database.wechatConfiguration.create({
       data: {
         merchantId: '1234567890',

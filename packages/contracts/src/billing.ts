@@ -6,27 +6,43 @@ export const DEFAULT_PLAN_BENEFITS = [
 export const MAX_PLAN_BENEFITS = 8;
 export const MAX_PLAN_BENEFIT_LENGTH = 60;
 
-export interface PlanVersionView {
-  id: string;
-  version: number;
-  periodCredits: string;
-  billingDays: number;
+export type PlanSaleView = {
   priceMinor: string;
-  currency: string;
-  createdAt: string;
-  materialQuotaBytes: string | null;
-  benefits: string[];
+  startsAt: string;
+  endsAt: string;
+  showCompareAtPrice: boolean;
+};
+
+export function planSaleStatus(
+  sale: { startsAt: Date | string; endsAt: Date | string },
+  now: number,
+): 'SCHEDULED' | 'ACTIVE' | 'ENDED' {
+  if (now < new Date(sale.startsAt).getTime()) return 'SCHEDULED';
+  return now < new Date(sale.endsAt).getTime() ? 'ACTIVE' : 'ENDED';
 }
+
 export interface PlanView {
   id: string;
   code: string;
   name: string;
   enabled: boolean;
-  versions: PlanVersionView[];
+  serverTime: number;
+  revision: number;
+  periodCredits: string;
+  billingDays: number;
+  priceMinor: string;
+  currency: string;
+  materialQuotaBytes: string | null;
+  benefits: string[];
+  sale: PlanSaleView | null;
 }
 export interface AdminPlanView extends PlanView {
   kind: 'PAID' | 'GIFT_ONLY';
-  versions: (PlanVersionView & { customBenefits: string[] | null })[];
+  customBenefits: string[] | null;
+}
+export interface PlanSelection {
+  planId: string;
+  planRevision: number;
 }
 export interface RegistrationTrialSettingsView {
   planId: string | null;
@@ -38,7 +54,6 @@ export interface AdminRegistrationTrialView {
   userId: string;
   username: string;
   planName: string;
-  version: number;
   periodCredits: string;
   grantedAt: string;
   expiresAt: string;
@@ -49,7 +64,7 @@ export interface OrderView {
   userId: string;
   username: string;
   planName: string;
-  planVersionId: string;
+  planId: string;
   amountMinor: string;
   currency: string;
   periodCredits: string;
@@ -110,7 +125,7 @@ export type SubscriptionGiftOptions =
       currentPeriodId: string | null;
       startsAt: string;
       endsAt: string;
-      plans: { planVersionId: string; planName: string; periodCredits: string }[];
+      plans: (PlanSelection & { planName: string; periodCredits: string })[];
     };
 export interface BillingSummary {
   available: string;
@@ -131,6 +146,7 @@ export interface BillingSummary {
     paidThrough: string;
     periodCredits: string;
     priceMinor: string;
+    orderAmountMinor: string | null;
     startsAt: string;
     endsAt: string;
     source: SubscriptionPeriodSource;

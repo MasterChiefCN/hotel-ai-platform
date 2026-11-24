@@ -609,7 +609,7 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
           name: '微信新用户体验',
           enabled: false,
           periodCredits: '15.00',
-          expectedVersion: 1,
+          expectedRevision: 1,
           registrationTrial: { automatic: false, dailyLimit: null, expectedRevision: 2 },
         },
         200,

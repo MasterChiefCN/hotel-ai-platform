@@ -23,6 +23,10 @@ describe('PostgreSQL 数据完整性', () => {
   const legacyPromoter = randomUUID();
   const legacyBuyer = randomUUID();
   const legacyPromotionOrder = randomUUID();
+  const legacyPlanId = randomUUID();
+  const legacySaleOrderId = randomUUID();
+  const legacySubscriptionId = randomUUID();
+  const legacyPeriods = Array.from({ length: 4 }, () => randomUUID());
   const imageRates = (creditsPerImage: string) => ({
     schemaVersion: 2,
     kind: 'image-generation',
@@ -129,6 +133,62 @@ describe('PostgreSQL 数据完整性', () => {
     );
   }
 
+  async function seedLegacySubscription() {
+    const buyer = randomUUID();
+    const saleBuyer = randomUUID();
+    const versions = Array.from({ length: 3 }, () => randomUUID());
+    await query(
+      `INSERT INTO "User" (id, username, "passwordHash", "updatedAt")
+       VALUES ($1, 'legacy_subscription', 'hash', now()), ($2, 'legacy_sale_buyer', 'hash', now())`,
+      [buyer, saleBuyer],
+    );
+    await query('INSERT INTO "CreditAccount" ("userId") VALUES ($1)', [buyer]);
+    await query(
+      `INSERT INTO "Plan" (id, code, name, enabled) VALUES ($1, 'legacy_terms', '旧套餐名称', true)`,
+      [legacyPlanId],
+    );
+    await query(
+      `INSERT INTO "PlanVersion"
+         (id, "planId", version, "periodCredits", "priceMinor", "materialQuotaBytes", entitlements,
+          "salePriceMinor", "saleStartsAt", "saleEndsAt", "showCompareAtPrice")
+       VALUES ($1, $4, 1, 10000, 9900, 10737418240, '{"schemaVersion":1,"displayBenefits":["旧权益"]}',
+               7900, '2026-12-01T00:00Z', '2026-12-02T00:00Z', false),
+              ($2, $4, 2, 20000, 10900, 5368709120, '{"schemaVersion":1}', NULL, NULL, NULL, false),
+              ($3, $4, 3, 30000, 12900, NULL, '{"schemaVersion":1}',
+               8900, '2026-12-10T00:00Z', '2026-12-11T00:00Z', true)`,
+      [...versions, legacyPlanId],
+    );
+    await query(
+      `INSERT INTO "Subscription" (id, "userId", "planVersionId", "startedAt", "paidThrough")
+       VALUES ($1, $2, $3, '2026-11-30T00:00Z', '2027-01-29T00:00Z')`,
+      [legacySubscriptionId, buyer, versions[0]],
+    );
+    await query(
+      `INSERT INTO "SubscriptionPeriod"
+         (id, "userId", "subscriptionId", "planVersionId", "startsAt", "endsAt", "terminatedAt", "voidedAt")
+       VALUES ($1, $5, $6, $7, '2026-10-31T00:00Z', '2026-11-30T00:00Z', '2026-11-20T00:00Z', NULL),
+              ($2, $5, $6, $7, '2026-11-30T00:00Z', '2026-12-30T00:00Z', NULL, NULL),
+              ($3, $5, $6, $8, '2026-12-30T00:00Z', '2027-01-29T00:00Z', NULL, NULL),
+              ($4, $5, $6, $8, '2026-12-30T00:00Z', '2027-01-29T00:00Z', NULL, '2026-12-02T00:00Z')`,
+      [...legacyPeriods, buyer, legacySubscriptionId, ...versions.slice(0, 2)],
+    );
+    for (const [index, periodId] of legacyPeriods.entries()) {
+      await query(
+        `INSERT INTO "CreditGrant" (id, "userId", "periodId", source, "sourceKey", amount, remaining, "validFrom", "expiresAt")
+         SELECT $1, "userId", id, 'SUBSCRIPTION', id::text, $3, $3, "startsAt", "endsAt"
+         FROM "SubscriptionPeriod" WHERE id = $2`,
+        [randomUUID(), periodId, index < 2 ? 10000 : 20000],
+      );
+    }
+    await query(
+      `INSERT INTO "Order" (id, "userId", "planVersionId", "orderNo", "amountMinor", "idempotencyKey",
+         "createdAt", "startsAt", "endsAt", "expiresAt")
+       VALUES ($1, $2, $3, 'LEGACY-SALE', 7900, 'legacy-sale',
+               '2026-12-01T00:01Z', '2026-12-01T00:01Z', '2026-12-31T00:01Z', '2026-12-01T00:31Z')`,
+      [legacySaleOrderId, saleBuyer, versions[0]],
+    );
+  }
+
   beforeAll(async () => {
     if (process.env.TEST_DATABASE_URL) {
       pg = new Client({ connectionString: process.env.TEST_DATABASE_URL });
@@ -140,6 +200,7 @@ describe('PostgreSQL 数据完整性', () => {
     for (const file of await migrationFolders()) {
       if (file === '202611230008_current_model_prices') await seedLegacyModelPrices();
       if (file === '202611240004_direct_promotion') await seedLegacyPromotion();
+      if (file === '202611240006_current_plans') await seedLegacySubscription();
       if (file === '202611240001_promotion_product_image_storage')
         await query(
           `INSERT INTO "PromotionProduct" (id, name, "pointCost", "cashMinor", image, "updatedAt")
@@ -171,7 +232,78 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(103);
+    expect(result.rows[0]?.count).toBe(102);
+  });
+
+  it('套餐迁移仅留下最新配置，旧优惠订单和各期锁定的权益按原引用回填', async () => {
+    expect(
+      (
+        await query(
+          `SELECT revision, "priceMinor"::text, "periodCredits"::text, "salePriceMinor"::text,
+               "materialQuotaBytes"::text, "showCompareAtPrice"
+        FROM "Plan" WHERE id = $1`,
+          [legacyPlanId],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        revision: 3,
+        priceMinor: '12900',
+        periodCredits: '30000',
+        salePriceMinor: '8900',
+        materialQuotaBytes: null,
+        showCompareAtPrice: true,
+      },
+    ]);
+    expect(
+      (
+        await query(
+          `SELECT "planId", "planRevision", "planName", "amountMinor"::text, "regularPriceMinor"::text,
+               "periodCredits"::text, "materialQuotaBytes"::text, entitlements, status
+        FROM "Order" WHERE id = $1`,
+          [legacySaleOrderId],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        planId: legacyPlanId,
+        planRevision: 1,
+        planName: '旧套餐名称',
+        amountMinor: '7900',
+        regularPriceMinor: '9900',
+        periodCredits: '10000',
+        materialQuotaBytes: '10737418240',
+        entitlements: { schemaVersion: 1, displayBenefits: ['旧权益'] },
+        status: 'PENDING',
+      },
+    ]);
+    const periods = await query(
+      `SELECT p.id, p."planId", p."planRevision", p."periodCredits"::text, p."materialQuotaBytes"::text,
+               g.amount::text, p."terminatedAt" IS NOT NULL AS terminated, p."voidedAt" IS NOT NULL AS voided
+        FROM "SubscriptionPeriod" p JOIN "CreditGrant" g ON g."periodId" = p.id
+        WHERE p."subscriptionId" = $1 ORDER BY p."startsAt", voided`,
+      [legacySubscriptionId],
+    );
+    expect(periods.rows).toEqual(
+      legacyPeriods.map((id, index) => ({
+        id,
+        planId: legacyPlanId,
+        planRevision: index < 2 ? 1 : 2,
+        periodCredits: index < 2 ? '10000' : '20000',
+        amount: index < 2 ? '10000' : '20000',
+        materialQuotaBytes: index < 2 ? '10737418240' : '5368709120',
+        terminated: index === 0,
+        voided: index === 3,
+      })),
+    );
+    await expect(
+      query('UPDATE "Order" SET "periodCredits" = 30000 WHERE id = $1', [legacySaleOrderId]),
+    ).rejects.toThrow(/immutable order snapshot/);
+    await expect(
+      query('UPDATE "SubscriptionPeriod" SET "materialQuotaBytes" = NULL WHERE id = $1', [
+        legacyPeriods[2],
+      ]),
+    ).rejects.toThrow(/immutable subscription period terms/);
   });
   it('一级推广迁移保留旧规则和奖励快照，并限制新的规则、归因和奖励', async () => {
     const rules = await query(

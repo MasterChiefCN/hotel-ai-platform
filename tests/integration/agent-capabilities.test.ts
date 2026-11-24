@@ -124,7 +124,8 @@ describe('Agent阶段一、二：技能选择、计划、素材与OTA', () => {
     ).body[0];
     const order = (
       await write(user, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

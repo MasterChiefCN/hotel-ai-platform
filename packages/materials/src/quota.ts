@@ -5,11 +5,10 @@ export function materialQuotaJoin(userId: Prisma.Sql, now: Date) {
   return Prisma.sql`
     JOIN "MaterialSettings" material_settings ON material_settings.id = 'default'
     LEFT JOIN LATERAL (
-      SELECT v."materialQuotaBytes" AS bytes
+      SELECT p."materialQuotaBytes" AS bytes
       FROM "Subscription" subscription
       JOIN "SubscriptionPeriod" p
         ON p."subscriptionId" = subscription.id AND p."userId" = subscription."userId"
-      JOIN "PlanVersion" v ON v.id = p."planVersionId"
       WHERE subscription."userId" = ${userId} AND subscription.status = 'ACTIVE'
         AND p."startsAt" <= ${now} AND p."endsAt" > ${now}
         AND p."voidedAt" IS NULL AND p."terminatedAt" IS NULL

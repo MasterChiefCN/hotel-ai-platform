@@ -13,6 +13,7 @@ import { isUpgrade, periodEnd } from '../../../../packages/contracts/src/subscri
 import { creditsString } from '../../../../packages/contracts/src/credits';
 import Modal from '../modal';
 import { PlanBenefits } from '../plan-benefits';
+import { PlanSaleDetails, planPrice, usePlanTime } from '../plan-sale';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
 import { availableGrantCredits, creditBatchRows } from './overview/helpers';
@@ -32,10 +33,10 @@ export default function Subscription({
   const [pending, setPending] = useState<OrderView>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [accepted, setAccepted] = useState(false);
+  const [consent, setConsent] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const key = useRef<string>('');
+  const key = useRef<{ quote: string; id: string }>(null);
   useEffect(() => {
     let active = true;
     setPlan(undefined);
@@ -48,7 +49,7 @@ export default function Subscription({
     ])
       .then(([plans, billing, orders, payments]) => {
         if (!active) return;
-        const found = plans.find((p) => p.id === planId && p.versions.length);
+        const found = plans.find((p) => p.id === planId);
         setPlan(found);
         setSummary(billing);
         setCapability(payments);
@@ -64,9 +65,14 @@ export default function Subscription({
   }, [planId, revision]);
   const subscription = summary?.subscription;
   const fromTrial = subscription?.source === 'REGISTRATION_TRIAL';
-  const version = plan?.versions[0];
+  const now = usePlanTime(plan ? [plan] : undefined);
+  const price = plan && planPrice(plan, now);
+  const quote =
+    plan && price ? `${plan.id}:${plan.revision}:${price.amountMinor}:${price.phase ?? ''}` : '';
+  const accepted = Boolean(quote && quote === consent);
+  const priceChanged = Boolean(quote && consent && !accepted);
   const upgrading = Boolean(
-    subscription && subscription.planId !== planId && version && isUpgrade(subscription, version),
+    subscription && subscription.planId !== planId && plan && isUpgrade(subscription, plan),
   );
   const retainedPreview = creditBatchRows(
     summary?.grants.filter((grant) => availableGrantCredits(grant) > 0n) ?? [],
@@ -90,23 +96,28 @@ export default function Subscription({
         ? '确认续订'
         : '确认订阅';
   async function submit() {
-    if (!version || !accepted || blocked || busy) return;
+    if (!plan || !price || !accepted || blocked || busy) return;
     setBusy(true);
     setError('');
-    if (!key.current)
-      key.current = `sub_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    if (key.current?.quote !== quote)
+      key.current = {
+        quote,
+        id: `sub_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
+      };
     try {
       const order = await api<OrderView>('/billing/orders', 'POST', {
-        planVersionId: version.id,
-        idempotencyKey: key.current,
+        planId: plan.id,
+        planRevision: plan.revision,
+        idempotencyKey: key.current.id,
         acceptBillingRules: accepted,
+        expectedPriceMinor: price.amountMinor,
       });
       await onComplete(order, Boolean(capability?.wechat.enabled));
     } catch (cause) {
       setError(messageOf(cause));
       if (cause instanceof ApiError && cause.status === 409) {
-        setAccepted(false);
-        key.current = '';
+        setConsent('');
+        key.current = null;
         setNotice('订阅信息已变化，请按最新套餐和周期重新确认。');
         setRevision((v) => v + 1);
       }
@@ -122,27 +133,27 @@ export default function Subscription({
         <ErrorNotice
           message={error}
           retry={() => {
-            setAccepted(false);
+            setConsent('');
             setRevision((v) => v + 1);
           }}
         />
       )}
-      {notice && (
+      {(priceChanged || notice) && (
         <p className="info-notice" role="status">
-          {notice}
+          {priceChanged ? '套餐价格已变化，请确认最新金额后再提交。' : notice}
         </p>
       )}
       {!summary && !error && <Skeleton />}
-      {version && summary && (
+      {plan && price && summary && (
         <>
           <dl className="confirmation-details">
             <div>
               <dt>应付金额</dt>
-              <dd className="amount">¥{yuan(version.priceMinor)}</dd>
+              <dd className="amount">¥{yuan(price.amountMinor)}</dd>
             </div>
             <div>
               <dt>{subscription && !upgrading ? '下期积分' : '本期积分'}</dt>
-              <dd>{number(version.periodCredits)}</dd>
+              <dd>{number(plan.periodCredits)}</dd>
             </div>
             <div>
               <dt>{subscription && !upgrading ? '下期生效时间' : '生效时间'}</dt>
@@ -156,11 +167,14 @@ export default function Subscription({
               </dd>
             </div>
           </dl>
+          {price.sale && (
+            <PlanSaleDetails sale={price.sale} regularPriceMinor={plan.priceMinor} now={now} />
+          )}
           <div className="confirmation-benefits">
             <h3>套餐权益</h3>
             <PlanBenefits
-              benefits={version.benefits}
-              materialQuotaBytes={version.materialQuotaBytes}
+              benefits={plan.benefits}
+              materialQuotaBytes={plan.materialQuotaBytes}
               compact
             />
           </div>
@@ -214,7 +228,10 @@ export default function Subscription({
               <input
                 type="checkbox"
                 checked={accepted}
-                onChange={(event) => setAccepted(event.target.checked)}
+                onChange={(event) => {
+                  setConsent(event.target.checked ? quote : '');
+                  setNotice('');
+                }}
               />
               我已了解 30 天有效期、升级积分保留及到期作废规则
             </label>

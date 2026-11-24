@@ -187,7 +187,7 @@ export default function BillingOverview({
                       ? '注册赠送'
                       : subscription.source === 'GIFT'
                         ? '管理员赠送'
-                        : shortYuan(subscription.priceMinor)}
+                        : shortYuan(subscription.orderAmountMinor ?? subscription.priceMinor)}
                   </strong>
                   <span>/ 30 天</span>
                 </div>

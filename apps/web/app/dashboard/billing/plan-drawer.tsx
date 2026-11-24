@@ -11,6 +11,7 @@ import type {
 import { isUpgrade } from '../../../../../packages/contracts/src/subscription-policy';
 import Modal from '../../modal';
 import { PlanBenefits } from '../../plan-benefits';
+import { PlanSaleDetails, planPrice, usePlanTime } from '../../plan-sale';
 import { ErrorNotice, Icon, number, Skeleton } from '../../ui';
 import { creditDiff, shortYuan, yuanPerHundredCredits } from './format';
 
@@ -31,6 +32,7 @@ export default function PlanDrawer({
   const [plans, setPlans] = useState<PlanView[]>();
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const now = usePlanTime(plans);
 
   useEffect(() => {
     let active = true;
@@ -39,12 +41,10 @@ export default function PlanDrawer({
       .then((value) => {
         if (!active) return;
         setPlans(
-          value
-            .filter((plan) => plan.versions.length > 0)
-            .sort((a, b) => {
-              const diff = BigInt(a.versions[0]!.priceMinor) - BigInt(b.versions[0]!.priceMinor);
-              return diff < 0n ? -1 : diff > 0n ? 1 : 0;
-            }),
+          value.sort((a, b) => {
+            const diff = BigInt(a.priceMinor) - BigInt(b.priceMinor);
+            return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+          }),
         );
       })
       .catch((cause) => {
@@ -94,21 +94,19 @@ export default function PlanDrawer({
       {plans && plans.length > 0 && (
         <div className="plan-drawer-list">
           {plans.map((plan) => {
-            const version = plan.versions[0]!;
+            const price = planPrice(plan, now);
             const isCurrent = subscription?.planId === plan.id;
             const fromTrial = subscription?.source === 'REGISTRATION_TRIAL';
-            const upgradable = Boolean(
-              subscription && !isCurrent && isUpgrade(subscription, version),
-            );
+            const upgradable = Boolean(subscription && !isCurrent && isUpgrade(subscription, plan));
             const downgradeBlocked = Boolean(subscription && !isCurrent && !upgradable);
             const isBlocked =
               Boolean(pending) ||
               downgradeBlocked ||
               Boolean(isCurrent && subscription?.nextPeriod);
-            const unitPrice = yuanPerHundredCredits(version.priceMinor, version.periodCredits);
+            const unitPrice = yuanPerHundredCredits(price.amountMinor, plan.periodCredits);
             const extraCredits =
               upgradable && subscription && !fromTrial
-                ? creditDiff(version.periodCredits, subscription.periodCredits)
+                ? creditDiff(plan.periodCredits, subscription.periodCredits)
                 : null;
 
             let buttonLabel = '选择此套餐';
@@ -142,14 +140,21 @@ export default function PlanDrawer({
                     )}
                   </div>
                   <div className="plan-drawer-price">
-                    <strong>{shortYuan(version.priceMinor)}</strong>
+                    <strong>{shortYuan(price.amountMinor)}</strong>
                     <span>/ 30 天</span>
                   </div>
                 </div>
+                {price.sale && (
+                  <PlanSaleDetails
+                    sale={price.sale}
+                    regularPriceMinor={plan.priceMinor}
+                    now={now}
+                  />
+                )}
 
                 <div className="plan-drawer-meta-row bl-num">
                   <span className="plan-drawer-credits">
-                    {number(version.periodCredits)} 积分 / 期
+                    {number(plan.periodCredits)} 积分 / 期
                   </span>
                   {unitPrice && (
                     <span className="plan-drawer-unit">折合 ¥{unitPrice} / 百积分</span>
@@ -157,16 +162,16 @@ export default function PlanDrawer({
                 </div>
 
                 <PlanBenefits
-                  benefits={version.benefits}
-                  materialQuotaBytes={version.materialQuotaBytes}
+                  benefits={plan.benefits}
+                  materialQuotaBytes={plan.materialQuotaBytes}
                   compact
                 />
 
                 {upgradable && (
                   <p className="plan-drawer-hint">
                     {fromTrial ? '付款成功后立即开通。体验积分' : '升级按新套餐全价支付。旧积分'}
-                    按原期限保留并优先使用，新发放 {number(version.periodCredits)} 积分自开通起有效
-                    30 天
+                    按原期限保留并优先使用，新发放 {number(plan.periodCredits)} 积分自开通起有效 30
+                    天
                     {subscription?.nextPeriod
                       ? subscription.nextPeriod.source === 'GIFT'
                         ? '（获赠的下期顺延）'

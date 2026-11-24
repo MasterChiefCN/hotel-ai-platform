@@ -13,6 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
 import { DEFAULT_PLAN_BENEFITS, type BillingSummary } from '../../packages/contracts/src/billing';
+import { toBeijingInputValue } from '../../apps/admin/src/shared/format';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const web = 'http://127.0.0.1:3000';
@@ -395,7 +396,8 @@ test('积分商城上架、手机兑换、审核及支付宝手工打款确认',
     await register(buyerPage, 'mall_browser_buyer');
     const order = await (
       await personalPost(buyerPage, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: 'mall_browser_order',
         acceptBillingRules: true,
       })
@@ -465,7 +467,7 @@ test('积分商城上架、手机兑换、审核及支付宝手工打款确认',
       {
         ...billing,
         enabled: false,
-        expectedVersion: plan.versions[0].version,
+        expectedRevision: plan.revision,
       },
       'PATCH',
     );
@@ -1230,7 +1232,8 @@ test('升级保留旧积分及原到期时间，已付下期顺延且有效期�
     const low = plans.find((p: { code: string }) => p.code === 'browser_starter');
     for (let i = 0; i < 2; i++) {
       const order = await write(subscriber, web, '/billing/orders', {
-        planVersionId: low.versions[0].id,
+        planId: low.id,
+        planRevision: low.revision,
         idempotencyKey: crypto.randomUUID(),
         acceptBillingRules: true,
       });
@@ -1319,9 +1322,11 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
   await page.goto(admin);
   await page.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
   const planName = '浏览器进阶套餐';
-  const edit = page
-    .getByRole('article', { name: planName, exact: true })
-    .getByRole('button', { name: '编辑版本', exact: true });
+  const adminCard = page.getByRole('article', { name: planName, exact: true });
+  await expect(adminCard).toBeVisible();
+  await expect(adminCard.getByText(/当前版本|版本历史/)).toHaveCount(0);
+  await expect(page.getByText('查看历史套餐快照', { exact: false })).toHaveCount(0);
+  const edit = adminCard.getByRole('button', { name: '编辑套餐', exact: true });
   const editor = page.getByRole('dialog', { name: `编辑套餐 · ${planName}` });
   const preview = editor.getByRole('group', { name: '权益预览' }).getByRole('listitem');
   const save = editor.getByRole('button', { name: '保存套餐', exact: true });
@@ -1373,6 +1378,7 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
     await expect(confirmation.getByRole('checkbox')).toHaveAccessibleName(
       '我已了解 30 天有效期、升级积分保留及到期作废规则',
     );
+    await confirmation.getByRole('checkbox').check();
 
     await edit.click();
     await expect(preview).toHaveText(custom);
@@ -1383,8 +1389,102 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
     await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS]);
     await save.click();
     await expect(editor).toBeHidden();
+    const submit = confirmation.getByRole('button', { name: '提交订阅申请' });
+    await submit.click();
+    await expect(confirmation.getByRole('status')).toContainText('请按最新套餐和周期重新确认');
+    await expect(benefits(confirmation)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
+    await expect(confirmation.getByRole('checkbox')).not.toBeChecked();
+    await expect(submit).toBeDisabled();
     await subscriber.goto(`${web}/pricing`);
     await expect(benefits(publicCard)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('正式套餐限时优惠在三个购买入口显示，倒计时结束后须重新确认价格', async ({
+  page,
+  browser,
+}) => {
+  await page.context().addCookies(billingAdminState!.cookies);
+  await page.goto(admin);
+  await page.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
+  const planName = '浏览器限时优惠套餐';
+  await page.getByRole('button', { name: '新建套餐', exact: true }).click();
+  const creation = page.getByRole('dialog', { name: '新增套餐' });
+  await creation.getByLabel('套餐标识', { exact: true }).fill('browser_sale');
+  await creation.getByLabel('套餐名称', { exact: true }).fill(planName);
+  await creation.getByLabel('每期价格（人民币元）', { exact: true }).fill('99.00');
+  await creation.getByLabel('上架状态').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('上架', { exact: true }).last().click();
+  await creation.getByRole('switch', { name: '启用限时优惠' }).click();
+  await creation.getByLabel('活动价（人民币元）').fill('79.00');
+  const now = Date.now();
+  await creation
+    .getByLabel('开始时间（北京时间）')
+    .fill(toBeijingInputValue(new Date(now - 120000).toISOString()));
+  await creation
+    .getByLabel('结束时间（北京时间）')
+    .fill(toBeijingInputValue(new Date(now + 300000).toISOString()));
+  await creation.getByRole('switch', { name: '显示划线价' }).click();
+  await creation.getByRole('button', { name: '保存套餐' }).click();
+  await expect(creation).toBeHidden();
+  const adminCard = page.getByRole('article', { name: planName, exact: true });
+  await expect(adminCard).toContainText('¥79 · 进行中');
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const subscriber = await context.newPage();
+  try {
+    await subscriber.clock.install();
+    await subscriber.goto(`${web}/pricing`);
+    const publicCard = subscriber.getByRole('article', { name: planName, exact: true });
+    await expect(publicCard.locator('.plan-price')).toContainText('79');
+    await expect(publicCard.locator('del')).toHaveText('¥99');
+    await expect(publicCard.getByRole('timer')).toContainText('限时优惠');
+    expect(await subscriber.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await register(subscriber, 'sale_browser_user');
+    await subscriber.goto(`${web}/dashboard/billing`);
+    await subscriber.getByRole('button', { name: '选择套餐', exact: false }).click();
+    const drawer = subscriber.getByRole('dialog', { name: '套餐与升级' });
+    const drawerCard = drawer.getByRole('article', { name: planName, exact: true });
+    await expect(drawerCard.locator('.plan-drawer-price')).toContainText('¥79');
+    await expect(drawerCard.locator('del')).toHaveText('¥99');
+    await expect(drawerCard.getByRole('timer')).toBeVisible();
+    await drawerCard.getByRole('button', { name: '选择此套餐' }).click();
+    const confirmation = subscriber.getByRole('dialog', { name: '确认订阅', exact: true });
+    await expect(confirmation.locator('.amount')).toHaveText('¥79.00');
+    await expect(confirmation.getByRole('timer')).toBeVisible();
+    const consent = confirmation.getByRole('checkbox');
+    await consent.check();
+    await expect(confirmation.getByRole('button', { name: '提交订阅申请' })).toBeEnabled();
+
+    await subscriber.clock.fastForward(301000);
+    await expect(confirmation.locator('.amount')).toHaveText('¥99.00');
+    await expect(confirmation.getByRole('timer')).toHaveCount(0);
+    await expect(consent).not.toBeChecked();
+    await expect(confirmation.getByRole('button', { name: '提交订阅申请' })).toBeDisabled();
+    await expect(confirmation.getByRole('status')).toContainText('套餐价格已变化');
+
+    const edit = adminCard.getByRole('button', { name: '编辑套餐' });
+    const editor = page.getByRole('dialog', { name: `编辑套餐 · ${planName}` });
+    await edit.click();
+    await editor.getByRole('switch', { name: '显示划线价' }).click();
+    await editor.getByRole('button', { name: '保存套餐' }).click();
+    await expect(editor).toBeHidden();
+    await subscriber.goto(`${web}/pricing`);
+    await expect(publicCard.locator('.plan-price')).toContainText('79');
+    await expect(publicCard.getByRole('timer')).toBeVisible();
+    await expect(publicCard.locator('del')).toHaveCount(0);
+
+    await edit.click();
+    await editor.getByRole('switch', { name: '启用限时优惠' }).click();
+    await editor.getByRole('button', { name: '保存套餐' }).click();
+    await expect(editor).toBeHidden();
+    await subscriber.reload();
+    await expect(publicCard.locator('.plan-price')).toContainText('99');
+    await expect(publicCard.getByRole('timer')).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -1420,7 +1520,7 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   await expect(page.getByRole('dialog', { name: '新增套餐' })).toBeHidden();
   const plans = await (await readApi(page.request, `${admin}/api/v1/admin/billing/plans`)).json();
   const plan = plans.find((p: { code: string }) => p.code === 'decimal_browser');
-  expect(plan.versions[0].periodCredits).toBe('1.50');
+  expect(plan.periodCredits).toBe('1.50');
   const models = await (await readApi(page.request, `${admin}/api/v1/admin/models`)).json();
   const source = models.find(
     (m: { kind: string; routes: unknown[] }) => m.kind === 'text' && m.routes.length > 0,
@@ -1470,7 +1570,8 @@ test('后台免费与小数定价、两位小数余额及零余额免费调用',
   try {
     await register(user, 'decimal_browser_user');
     const order = await write(user, web, '/billing/orders', {
-      planVersionId: plan.versions[0].id,
+      planId: plan.id,
+      planRevision: plan.revision,
       idempotencyKey: 'decimal_browser_order',
       acceptBillingRules: true,
     });
@@ -1956,7 +2057,8 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       })
     ).find((p: { code: string }) => p.code === 'ota-browser-plan');
     const order = await write(user, web, '/billing/orders', {
-      planVersionId: plan.versions[0].id,
+      planId: plan.id,
+      planRevision: plan.revision,
       idempotencyKey: crypto.randomUUID(),
       acceptBillingRules: true,
     });
@@ -2344,7 +2446,8 @@ test('文本和图片生成、私有下载及失败免收重试', async ({ page,
   const plans = await (await readApi(page.request, `${admin}/api/v1/billing/plans`)).json();
   const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
   const order = await write('/billing/orders', {
-    planVersionId: plan.versions[0].id,
+    planId: plan.id,
+    planRevision: plan.revision,
     idempotencyKey: crypto.randomUUID(),
     acceptBillingRules: true,
   });
@@ -2560,7 +2663,8 @@ test('素材库与配额、超过 64 KiB 上传、九图有序选择、看图问
       await subscriber.request.post(`${web}/api/v1/billing/orders`, {
         headers: { Origin: web, 'x-csrf-token': csrf },
         data: {
-          planVersionId: plan.versions[0].id,
+          planId: plan.id,
+          planRevision: plan.revision,
           idempotencyKey: crypto.randomUUID(),
           acceptBillingRules: true,
         },
@@ -2862,7 +2966,8 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     const plans = await (await readApi(subscriber.request, web + '/api/v1/billing/plans')).json();
     const plan = plans.find((p: { code: string }) => p.code === 'browser_starter');
     const order = await write(subscriber, web, '/billing/orders', {
-      planVersionId: plan.versions[0].id,
+      planId: plan.id,
+      planRevision: plan.revision,
       idempotencyKey: crypto.randomUUID(),
       acceptBillingRules: true,
     });

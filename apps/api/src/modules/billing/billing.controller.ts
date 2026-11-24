@@ -24,7 +24,9 @@ import { BillingService } from './billing.service';
 @Controller('public/billing')
 export class PublicBillingController {
   constructor(@Inject(BillingService) private readonly billing: BillingService) {}
-  @Get('plans') plans() {
+  @Get('plans')
+  @Header('Cache-Control', 'no-store')
+  plans() {
     return this.billing.publicPlans();
   }
 }
@@ -33,7 +35,9 @@ export class PublicBillingController {
 @UseGuards(CsrfGuard, SessionGuard)
 export class BillingController {
   constructor(@Inject(BillingService) private readonly billing: BillingService) {}
-  @Get('plans') plans() {
+  @Get('plans')
+  @Header('Cache-Control', 'no-store')
+  plans() {
     return this.billing.plans();
   }
   @Get('summary') summary(@Req() req: AuthRequest) {

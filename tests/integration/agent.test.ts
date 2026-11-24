@@ -71,7 +71,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     ).body[0];
     const order = (
       await write(user, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
@@ -720,7 +721,8 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
     ).body.find((p: { code: string }) => p.code === 'agent-one');
     const order = (
       await write(other, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
@@ -851,11 +853,11 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       ).body.user.id;
       const plan = await f.database.plan.findUniqueOrThrow({
         where: { code: 'agent' },
-        include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
       });
       const order = (
         await write(user, '/billing/orders', {
-          planVersionId: plan.versions[0]!.id,
+          planId: plan.id,
+          planRevision: plan.revision,
           idempotencyKey: randomUUID(),
           acceptBillingRules: true,
         })

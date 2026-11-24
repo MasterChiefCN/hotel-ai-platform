@@ -6,6 +6,7 @@ import { yuan, type PlanView } from '../../../../packages/contracts/src/billing'
 import { ErrorNotice, Icon, number, Skeleton } from '../ui';
 import { rememberPlan } from '../subscription-intent';
 import { PlanBenefits } from '../plan-benefits';
+import { PlanSaleDetails, planPrice, usePlanTime } from '../plan-sale';
 
 const PRICING_RULES = [
   {
@@ -32,18 +33,13 @@ export default function Pricing() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string>();
   const [revision, setRevision] = useState(0);
+  const now = usePlanTime(plans);
   useEffect(() => {
     let active = true;
     api<PlanView[]>('/public/billing/plans')
       .then((value) => {
         if (active) {
-          setPlans(
-            value
-              .filter((p) => p.versions.length)
-              .sort((a, b) =>
-                BigInt(a.versions[0]!.priceMinor) < BigInt(b.versions[0]!.priceMinor) ? -1 : 1,
-              ),
-          );
+          setPlans(value.sort((a, b) => (BigInt(a.priceMinor) < BigInt(b.priceMinor) ? -1 : 1)));
           setError('');
         }
       })
@@ -96,7 +92,7 @@ export default function Pricing() {
       )}
       <div className="pricing-grid">
         {plans?.map((plan, index) => {
-          const version = plan.versions[0]!;
+          const price = planPrice(plan, now);
           return (
             <article
               aria-label={plan.name}
@@ -112,16 +108,16 @@ export default function Pricing() {
               </p>
               <p className="plan-price">
                 <span>¥</span>
-                <strong>{yuan(version.priceMinor).replace(/\.00$/, '')}</strong>
+                <strong>{yuan(price.amountMinor).replace(/\.00$/, '')}</strong>
                 <span>/ 30 天</span>
               </p>
+              {price.sale && (
+                <PlanSaleDetails sale={price.sale} regularPriceMinor={plan.priceMinor} now={now} />
+              )}
               <p className="plan-credits">
-                <strong>{number(version.periodCredits)}</strong> 积分 / 30 天
+                <strong>{number(plan.periodCredits)}</strong> 积分 / 30 天
               </p>
-              <PlanBenefits
-                benefits={version.benefits}
-                materialQuotaBytes={version.materialQuotaBytes}
-              />
+              <PlanBenefits benefits={plan.benefits} materialQuotaBytes={plan.materialQuotaBytes} />
               <button
                 className={index === 1 ? '' : 'outline'}
                 disabled={Boolean(busy)}

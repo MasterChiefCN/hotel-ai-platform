@@ -50,9 +50,15 @@ describe('有效订阅每日签到', () => {
     );
     return { agent, userId: response.body.user.id as string };
   }
-  async function buy(userId: string, versionId: string, now: Date) {
+  async function buy(userId: string, planId: string, now: Date) {
     return tx(async (t) => {
-      const order = await createOrder(t, userId, versionId, randomUUID(), now);
+      const order = await createOrder(
+        t,
+        userId,
+        { planId: planId, planRevision: 1 },
+        randomUUID(),
+        now,
+      );
       return confirmOrder(t, order.id, adminId, '收款已核对', now);
     });
   }
@@ -77,18 +83,10 @@ describe('有效订阅每日签到', () => {
       periodCredits: bigint,
       priceMinor: bigint,
     ) {
-      const plan = await f.database.plan.create({ data: { code, name, enabled: true } });
-      const version = await f.database.planVersion.create({
-        data: {
-          periodCredits,
-          priceMinor,
-          planId: plan.id,
-          version: 1,
-          billingDays: 30,
-          entitlements: {},
-        },
+      const plan = await f.database.plan.create({
+        data: { code, name, enabled: true, periodCredits, priceMinor, entitlements: {} },
       });
-      return version.id;
+      return plan.id;
     }
     [basic, advanced] = await Promise.all([
       createPlan('daily-basic', '签到基础套餐', 10000n, 9900n),
@@ -172,7 +170,9 @@ describe('有效订阅每日签到', () => {
   it('无订阅或只有待支付订单不能领，零余额仍可领，到期边界不可领且签到积分作废', async () => {
     const { userId } = await register('daily_zero');
     expect(await statusAt(userId, start)).toEqual({ state: 'UNAVAILABLE' });
-    const purchase = await tx((t) => createOrder(t, userId, basic, randomUUID(), start));
+    const purchase = await tx((t) =>
+      createOrder(t, userId, { planId: basic, planRevision: 1 }, randomUUID(), start),
+    );
     await expect(claim(userId, '2028-06-30', start)).rejects.toMatchObject({ status: 402 });
     await tx((t) => confirmOrder(t, purchase.id, adminId, '收款已核对', start));
     await f.database.creditGrant.updateMany({ where: { userId }, data: { remaining: 0 } });

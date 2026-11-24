@@ -71,7 +71,8 @@ describe('/admin/overview 运营总览只读聚合接口与权限隔离', () => 
       })
     ).body;
     await write(member, '/billing/orders', {
-      planVersionId: plans[0].versions[0].id,
+      planId: plans[0].id,
+      planRevision: plans[0].revision,
       idempotencyKey: randomUUID(),
       acceptBillingRules: true,
     });

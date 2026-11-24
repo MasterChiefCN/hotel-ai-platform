@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import {
   SUBSCRIPTION_GIFT_SOURCE,
   type SubscriptionGiftOptions,
+  type PlanSelection,
 } from '../../contracts/src/billing';
 import { creditsString } from '../../contracts/src/credits';
 import { periodEnd } from '../../contracts/src/subscription-policy';
@@ -9,7 +10,8 @@ import { BillingError } from './calendar';
 import { lockAccount } from './credits';
 import {
   activeSubscription,
-  availablePlanVersion,
+  availablePlan,
+  planTerms,
   issueSubscriptionPeriod,
   synchronize,
 } from './subscriptions';
@@ -56,28 +58,16 @@ export async function subscriptionGiftOptions(
   const { current, blockedReason } = await giftTarget(tx, userId, now);
   if (blockedReason) return { blockedReason };
   const plans = await tx.plan.findMany({
-    where: { kind: 'PAID', enabled: true, ...(current ? { id: current.planVersion.planId } : {}) },
+    where: { kind: 'PAID', enabled: true, ...(current ? { id: current.planId } : {}) },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    select: {
-      name: true,
-      versions: {
-        orderBy: { version: 'desc' },
-        take: 1,
-        select: { id: true, periodCredits: true },
-      },
-    },
+    select: { id: true, revision: true, name: true, periodCredits: true },
   });
-  const options = plans.flatMap(({ name, versions: [version] }) =>
-    version
-      ? [
-          {
-            planVersionId: version.id,
-            planName: name,
-            periodCredits: creditsString(version.periodCredits),
-          },
-        ]
-      : [],
-  );
+  const options = plans.map(({ id, revision, name, periodCredits }) => ({
+    planId: id,
+    planRevision: revision,
+    planName: name,
+    periodCredits: creditsString(periodCredits),
+  }));
   if (!options.length)
     return { blockedReason: current ? '当前套餐已下架，无法赠送下一期' : '暂无可赠送的上架套餐' };
   const startsAt = current?.endsAt ?? now;
@@ -94,8 +84,7 @@ export async function createSubscriptionGift(
   tx: Tx,
   userId: string,
   actorId: string,
-  input: {
-    planVersionId: string;
+  input: PlanSelection & {
     expectedCurrentPeriodId: string | null;
     idempotencyKey: string;
     reason: string;
@@ -105,12 +94,13 @@ export async function createSubscriptionGift(
   const creditEpoch = await lockAccount(tx, userId);
   const prior = await tx.subscriptionGift.findUnique({
     where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
-    include: { period: { select: { planVersionId: true } } },
+    include: { period: { select: { planId: true, planRevision: true } } },
   });
   if (prior) {
     if (
       prior.createdById !== actorId ||
-      prior.period.planVersionId !== input.planVersionId ||
+      prior.period.planId !== input.planId ||
+      prior.period.planRevision !== input.planRevision ||
       prior.reason !== input.reason
     )
       throw new BillingError(409, '此赠送请求标识已用于另一笔赠送');
@@ -123,8 +113,8 @@ export async function createSubscriptionGift(
   if ((current?.id ?? null) !== input.expectedCurrentPeriodId)
     throw new BillingError(409, '订阅排期已变化，请刷新预览后提交');
   if (blockedReason) throw new BillingError(409, blockedReason);
-  const version = await availablePlanVersion(tx, input.planVersionId);
-  if (current && current.planVersion.planId !== version.planId)
+  const plan = await availablePlan(tx, input);
+  if (current && current.planId !== plan.id)
     throw new BillingError(409, '订阅有效期内仅可赠送同套餐下一期');
 
   const startsAt = current?.endsAt ?? now;
@@ -135,12 +125,12 @@ export async function createSubscriptionGift(
         data: { paidThrough: endsAt },
       })
     : await tx.subscription.create({
-        data: { userId, planVersionId: version.id, startedAt: startsAt, paidThrough: endsAt },
+        data: { userId, planId: plan.id, startedAt: startsAt, paidThrough: endsAt },
       });
   const period = await issueSubscriptionPeriod(tx, {
     userId,
     subscriptionId: owner.id,
-    version,
+    terms: planTerms(plan),
     startsAt,
     creditEpoch,
     actorId,
@@ -166,8 +156,9 @@ export async function createSubscriptionGift(
       detail: {
         userId,
         periodId: period.id,
-        planVersionId: version.id,
-        credits: creditsString(version.periodCredits),
+        planId: plan.id,
+        planRevision: plan.revision,
+        credits: creditsString(plan.periodCredits),
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         reason: input.reason,

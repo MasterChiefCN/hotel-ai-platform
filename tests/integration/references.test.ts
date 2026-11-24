@@ -93,7 +93,8 @@ describe('参考图：真实上传、图片输入、积分、隔离及素材配�
     ).body[0];
     const order = (
       await write(user, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

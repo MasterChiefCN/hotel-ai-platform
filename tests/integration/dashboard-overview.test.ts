@@ -86,10 +86,10 @@ describe('/dashboard 概览工作台聚合接口与用户隔离', () => {
         priceMinor: '1900',
       })
     ).body;
-    const versionId = plans[0].versions[0].id as string;
     const order = (
       await write(alice, '/billing/orders', {
-        planVersionId: versionId,
+        planId: plans[0].id,
+        planRevision: plans[0].revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

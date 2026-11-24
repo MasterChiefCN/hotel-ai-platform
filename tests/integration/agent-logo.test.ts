@@ -69,7 +69,8 @@ describe('助手Logo与完整对话上下文', () => {
     ).body[0];
     const order = (
       await write(user, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

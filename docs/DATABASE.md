@@ -38,6 +38,10 @@
 
 `202611240004_direct_promotion` 限制新推广归因、规则和奖励快照只使用一级推广。当前规则存在二级比例时，迁移追加仅保留一级比例的版本。历史归因、规则、奖励和流水保留，原奖励仍可结算和冲正。
 
+`202611240005_plan_sales` 在不可变的 `PlanVersion` 追加活动价、起止时间和划线显示开关。旧套餐版本默认无活动。订单新增写入校验按下单时间和锁定套餐版本复核活动订单金额，已创建订单沿用不可变的 `Order.amountMinor`。
+
+`202611240006_current_plans` 保留每个套餐最新一份配置，将订单与订阅周期原先引用的名称、平时售价、积分、容量和权益回填到各自记录，再删除 `PlanVersion`，总表数为 102。旧订单继续使用原成交金额。旧套餐名称按迁移前对应套餐的现有名称回填，迁移后新记录会锁定当时的名称。部署先备份数据库并停旧 API 和 Worker，应用迁移后再同步更新各应用。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |
@@ -45,7 +49,7 @@
 | 用户账号   | User、Session                                                                                                                        |
 | 认证配置   | EmailVerification、SmtpSettings、StorageSettings、PlatformSettings、AuthRateLimit                                                    |
 | 模型       | Provider、ProviderModel、PlatformModel、ModelRoute                                                                                   |
-| 套餐与订阅 | Plan、PlanVersion、Subscription、SubscriptionPeriod、SubscriptionGift                                                                |
+| 套餐与订阅 | Plan、Subscription、SubscriptionPeriod、SubscriptionGift                                                                             |
 | 积分       | CreditAccount、CreditGrant、CreditReservation、ReservationAllocation、CreditLedger、DailyCheckInSettings、DailyCheckIn               |
 | 推广       | PromotionCode、PromotionReferral、PromotionRule、PromotionOrder、PromotionReward、PromotionRefund、PromotionAccount、PromotionLedger |
 | 调用与素材 | AiRequest、AiAttempt、UsageRecord、GenerationJob、Asset                                                                              |
@@ -59,8 +63,9 @@ erDiagram
   User ||--o{ Subscription : subscribes
   User ||--o{ AiRequest : requests
   User ||--o{ Asset : owns
-  Plan ||--o{ PlanVersion : versions
-  PlanVersion ||--o{ Subscription : defines
+  Plan ||--o{ Subscription : defines
+  Plan ||--o{ SubscriptionPeriod : identifies
+  Plan ||--o{ Order : identifies
   Subscription ||--o{ SubscriptionPeriod : divides
   SubscriptionPeriod ||--o| CreditGrant : issues
   CreditAccount ||--o{ CreditGrant : holds
@@ -98,9 +103,9 @@ User 是业务数据和计费归属边界。每个用户一个 CreditAccount，S
 - 请求幂等范围为用户；同 key 不同 payloadHash 的冲突由服务层处理。
 - remaining 包含 held；必须 0 ≤ held ≤ remaining ≤ amount。跨表分配之和由共用计费核心在个人账户锁内维护，见 BILLING.md。
 - 缓存 Token 是输入 Token 子集，不能重复计算；缺失实际用量或成本保留 NULL。
-- 流水、审计、支付事件和套餐版本只追加。SQL 触发器保护生成请求的锁定费率，以及订单金额、用户、版本、幂等键和周期快照。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
-- 套餐仅 CNY，周期固定 720 小时；SubscriptionPeriod.planVersionId 固定该期权益，续订采用新版本不会改变本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
-- 模型能力和价格 JSON 通过共享 Zod 校验。套餐可在现有 `PlanVersion.entitlements` JSON 中保存 `schemaVersion: 1` 和有序的 `displayBenefits` 文案。历史版本和默认版本缺少 `displayBenefits` 时回退到系统默认清单。生成网关使用请求提交时锁定的费率及实际用量计价。
+- 流水、审计和支付事件只追加。SQL 触发器保护生成请求的锁定费率，以及订单和订阅周期锁定的套餐权益、订单金额、用户及幂等键。数据库超级用户仍有绕过能力，生产必须分离迁移角色与应用角色。
+- 套餐仅 CNY，周期固定 720 小时；当前套餐配置存于 Plan。Order 和 SubscriptionPeriod 保存各自锁定的权益，续订不会修改本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
+- 模型能力和价格 JSON 通过共享 Zod 校验。套餐可在`Plan.entitlements` JSON 中保存 `schemaVersion: 1` 和有序的 `displayBenefits` 文案。套餐配置缺少 `displayBenefits` 时回退到系统默认清单。生成网关使用请求提交时锁定的费率及实际用量计价。
 
 ## 全新安装基线
 

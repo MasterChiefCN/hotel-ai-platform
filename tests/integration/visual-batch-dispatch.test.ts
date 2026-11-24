@@ -80,7 +80,8 @@ describe('批量调度：跨用户轮转与生成限制快照', () => {
     ).body[0];
     const order = (
       await write(user, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
@@ -200,11 +201,12 @@ describe('批量调度：跨用户轮转与生成限制快照', () => {
         password: fixturePassword,
       })
     ).body.user.id;
-    const plan = (await f.database.planVersion.findFirstOrThrow()).id;
+    const plan = await f.database.plan.findFirstOrThrow();
     for (const a of [other, third]) {
       const order = (
         await write(a, '/billing/orders', {
-          planVersionId: plan,
+          planId: plan.id,
+          planRevision: plan.revision,
           idempotencyKey: randomUUID(),
           acceptBillingRules: true,
         })

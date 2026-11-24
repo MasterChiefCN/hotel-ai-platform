@@ -26,20 +26,19 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
       ['high', 100000n, 3000n],
       ['top', 300000n, 6000n],
     ] as const) {
-      const plan = await f.database.plan.create({ data: { code, name: code, enabled: true } });
-      const v = await f.database.planVersion.create({
+      const plan = await f.database.plan.create({
         data: {
-          planId: plan.id,
-          version: 1,
+          code,
+          name: code,
+          enabled: true,
           periodCredits: credits,
           priceMinor: price,
-          billingDays: 30,
           entitlements: {},
         },
       });
-      if (code === 'low') low = v.id;
-      if (code === 'high') high = v.id;
-      if (code === 'top') top = v.id;
+      if (code === 'low') low = plan.id;
+      if (code === 'high') high = plan.id;
+      if (code === 'top') top = plan.id;
     }
   });
   afterAll(async () => {
@@ -55,8 +54,10 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     await f.database.creditAccount.create({ data: { userId: u.id } });
     return u.id;
   }
-  async function buy(userId: string, versionId: string, at: Date) {
-    const order = await tx((t) => createOrder(t, userId, versionId, randomUUID(), at));
+  async function buy(userId: string, planId: string, at: Date) {
+    const order = await tx((t) =>
+      createOrder(t, userId, { planId: planId, planRevision: 1 }, randomUUID(), at),
+    );
     await tx((t) => confirmOrder(t, order.id, null, '测试已核对收款', at));
     return f.database.order.findUniqueOrThrow({
       where: { id: order.id },
@@ -91,7 +92,9 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
     const id = await account();
     const at = new Date('2028-06-30T15:55:00Z');
     const activated = new Date('2028-06-30T16:05:00Z');
-    const o = await tx((t) => createOrder(t, id, low, randomUUID(), at));
+    const o = await tx((t) =>
+      createOrder(t, id, { planId: low, planRevision: 1 }, randomUUID(), at),
+    );
     expect(o.expiresAt.getTime() - at.getTime()).toBe(1800000);
     expect(await balance(id, at)).toBe(0n);
     await tx((t) => confirmOrder(t, o.id, null, '到账', activated));
@@ -121,7 +124,9 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
         },
       });
     });
-    const order = await tx((t) => createOrder(t, id, high, randomUUID(), later(5)));
+    const order = await tx((t) =>
+      createOrder(t, id, { planId: high, planRevision: 1 }, randomUUID(), later(5)),
+    );
     expect(order.kind).toBe('UPGRADE');
     expect(order.amountMinor).toBe(3000n);
     expect(await balance(id, later(5))).toBe(2000n);
@@ -178,12 +183,12 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
         where: { targetId: prepaid.periodId!, action: 'billing.period-rescheduled' },
       }),
     ).toBe(1);
-    await expect(tx((t) => createOrder(t, id, low, randomUUID(), later(6)))).rejects.toThrow(
-      '降级',
-    );
-    await expect(tx((t) => createOrder(t, id, high, randomUUID(), later(6)))).rejects.toThrow(
-      '已续订',
-    );
+    await expect(
+      tx((t) => createOrder(t, id, { planId: low, planRevision: 1 }, randomUUID(), later(6))),
+    ).rejects.toThrow('降级');
+    await expect(
+      tx((t) => createOrder(t, id, { planId: high, planRevision: 1 }, randomUUID(), later(6))),
+    ).rejects.toThrow('已续订');
   });
   it('连续升级保留各批余额，分别到期作废，并继续顺延同一已付下期', async () => {
     const id = await account();
@@ -217,24 +222,22 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
   it('有效期内禁止降级，期满后允许购买低档，价格或积分单项增加不算升级', async () => {
     const id = await account();
     await buy(id, high, start);
-    await expect(tx((t) => createOrder(t, id, low, randomUUID(), later(1)))).rejects.toThrow(
-      '降级',
-    );
-    const p = await f.database.plan.create({
-      data: { code: randomUUID(), name: '价格高但积分少', enabled: true },
-    });
-    const v = await f.database.planVersion.create({
+    await expect(
+      tx((t) => createOrder(t, id, { planId: low, planRevision: 1 }, randomUUID(), later(1))),
+    ).rejects.toThrow('降级');
+    const plan = await f.database.plan.create({
       data: {
-        planId: p.id,
-        version: 1,
+        code: randomUUID(),
+        name: '价格高但积分少',
+        enabled: true,
         priceMinor: 6000n,
         periodCredits: 50000n,
         entitlements: {},
       },
     });
-    await expect(tx((t) => createOrder(t, id, v.id, randomUUID(), later(1)))).rejects.toThrow(
-      '降级',
-    );
+    await expect(
+      tx((t) => createOrder(t, id, { planId: plan.id, planRevision: 1 }, randomUUID(), later(1))),
+    ).rejects.toThrow('降级');
     const downgraded = await buy(id, low, later(30));
     expect(downgraded.kind).toBe('START');
     expect(await balance(id, later(30))).toBe(10000n);
@@ -364,7 +367,9 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
   it('迟到的旧升级付款遇到已生效的新套餐时拒绝开通，不能清空新余额', async () => {
     const id = await account();
     await buy(id, low, start);
-    const old = await tx((t) => createOrder(t, id, high, randomUUID(), later(1)));
+    const old = await tx((t) =>
+      createOrder(t, id, { planId: high, planRevision: 1 }, randomUUID(), later(1)),
+    );
     await f.database.order.update({ where: { id: old.id }, data: { paymentProvider: 'WECHAT' } });
     await buy(id, top, later(2));
     await expect(
@@ -390,7 +395,12 @@ describe('30 天订阅、即时升级与已付下期顺延', () => {
         data: {
           userId: id,
           subscriptionId: paid.subscriptionId!,
-          planVersionId: low,
+          planId: paid.planId,
+          planRevision: paid.planRevision,
+          planName: paid.planName,
+          periodCredits: paid.periodCredits,
+          regularPriceMinor: paid.regularPriceMinor,
+          entitlements: {},
           startsAt: later(1),
           endsAt: later(31),
         },

@@ -95,7 +95,8 @@ describe('模型输入、1K 比例、按张价格及旧任务兼容', () => {
     ).body;
     const order = (
       await write('/billing/orders', {
-        planVersionId: plans[0].versions[0].id,
+        planId: plans[0].id,
+        planRevision: plans[0].revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

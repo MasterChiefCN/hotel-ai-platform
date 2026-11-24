@@ -40,6 +40,7 @@ import { Icon } from '../../design-system/icons';
 import { formatBeijingTime, formatInteger, formatPriceYuan } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { PlanBenefitsEditor, type PlanBenefitDraft } from './PlanBenefitsEditor';
+import { planSaleDraft, PlanSaleEditor, PlanSaleSummary } from './PlanSaleEditor';
 import { DailyCheckInSettings } from './DailyCheckInSettings';
 import { SubscriptionGiftRecords } from './SubscriptionGiftRecords';
 import { RegistrationTrialRecords } from './RegistrationTrialRecords';
@@ -95,6 +96,7 @@ export function BillingPage({
   const [planCode, setPlanCode] = useState('');
   const [planName, setPlanName] = useState('');
   const [planPriceYuan, setPlanPriceYuan] = useState('99.00');
+  const [planSale, setPlanSale] = useState(() => planSaleDraft());
   const [planCredits, setPlanCredits] = useState('1000.00');
   const [planQuotaMode, setPlanQuotaMode] = useState<'default' | 'custom'>('default');
   const [planQuotaGb, setPlanQuotaGb] = useState<number | null>(null);
@@ -196,6 +198,7 @@ export function BillingPage({
     setPlanCode('');
     setPlanName('');
     setPlanPriceYuan('99.00');
+    setPlanSale(planSaleDraft());
     setPlanCredits('1000.00');
     setPlanQuotaMode('default');
     setPlanQuotaGb(null);
@@ -210,13 +213,13 @@ export function BillingPage({
   }
 
   function openEditPlan(plan: AdminPlanView) {
-    const current = plan.versions[0];
     setEditingPlan(plan);
     setPlanCode(plan.code);
     setPlanName(plan.name);
-    setPlanPriceYuan(current ? yuan(current.priceMinor) : '99.00');
-    setPlanCredits(current?.periodCredits ?? '1000.00');
-    const quota = current?.materialQuotaBytes;
+    setPlanPriceYuan(yuan(plan.priceMinor));
+    setPlanSale(planSaleDraft(plan.sale));
+    setPlanCredits(plan.periodCredits);
+    const quota = plan.materialQuotaBytes;
     setPlanQuotaMode(quota ? 'custom' : 'default');
     setPlanQuotaGb(quota ? Number(quota) / BYTES_PER_GIB : null);
     setPlanEnabled(plan.enabled);
@@ -226,9 +229,7 @@ export function BillingPage({
     setAutomaticTrial(isTrialActive);
     setLimitMode(limit === null ? 'unlimited' : 'limited');
     setDailyLimit(limit);
-    setPlanBenefits(
-      current?.customBenefits?.map((text, index) => ({ id: index + 1, text })) ?? null,
-    );
+    setPlanBenefits(plan.customBenefits?.map((text, index) => ({ id: index + 1, text })) ?? null);
     setPlanError('');
     setPlanModalOpen(true);
   }
@@ -263,15 +264,23 @@ export function BillingPage({
           expectedRevision: trialSettings.revision,
         };
       }
+      const priceMinor = planKind === 'PAID' ? yuanToMinor(planPriceYuan) : undefined;
+      let sale = null;
+      if (priceMinor && planSale.enabled) {
+        const { priceYuan, startsAt, endsAt, showCompareAtPrice } = planSale;
+        const salePrice = yuanToMinor(priceYuan);
+        if (BigInt(salePrice) >= BigInt(priceMinor)) throw new Error('活动价须低于每期价格');
+        if (!startsAt || !endsAt || Date.parse(startsAt) >= Date.parse(endsAt))
+          throw new Error('请填写活动起止时间，结束时间须晚于开始时间');
+        sale = { priceMinor: salePrice, startsAt, endsAt, showCompareAtPrice };
+      }
       const fields = {
         name: planName.trim(),
         kind: planKind,
         enabled: planKind === 'PAID' && planEnabled,
         periodCredits: creditsText,
         materialQuotaBytes: planQuotaMode === 'custom' ? planQuotaBytes : null,
-        ...(planKind === 'PAID'
-          ? { priceMinor: yuanToMinor(planPriceYuan) }
-          : { registrationTrial }),
+        ...(priceMinor ? { priceMinor, sale } : { registrationTrial }),
         customBenefits: planBenefits?.map((benefit) => benefit.text) ?? null,
       };
       if (editingPlan) {
@@ -280,7 +289,7 @@ export function BillingPage({
           'PATCH',
           {
             ...fields,
-            expectedVersion: editingPlan.versions[0]?.version,
+            expectedRevision: editingPlan.revision,
           },
         );
         setPlans(updated);
@@ -332,7 +341,7 @@ export function BillingPage({
   return (
     <PageShell
       title="套餐与积分"
-      description="配置 30 天月度订阅套餐版本、审核线下对公/人工订单并查询用户积分流水。"
+      description="配置 30 天订阅套餐、管理订阅订单与用户积分。"
       actions={
         <Space wrap size={8}>
           <Button icon={<Icon name="wallet" size={14} />} onClick={onNavigatePayments}>
@@ -358,7 +367,7 @@ export function BillingPage({
               loading && plans.length === 0 ? (
                 <div className="module-loading">
                   <Spin />
-                  <span>正在加载套餐版本…</span>
+                  <span>正在加载套餐…</span>
                 </div>
               ) : (
                 <Space direction="vertical" size={16} className="module-stack">
@@ -368,10 +377,9 @@ export function BillingPage({
 
                   <div className="plan-grid">
                     {plans.map((plan) => {
-                      const current = plan.versions[0];
                       const giftOnly = plan.kind === 'GIFT_ONLY';
                       const automatic = giftOnly && trialSettings?.planId === plan.id;
-                      const credits = current?.periodCredits ?? '0.00';
+                      const credits = plan.periodCredits;
                       const [whole = '0', frac] = credits.split('.');
                       return (
                         <article key={plan.id} className="plan-card" aria-label={plan.name}>
@@ -396,11 +404,7 @@ export function BillingPage({
 
                           <div className="plan-price">
                             <strong>
-                              {giftOnly
-                                ? '注册体验'
-                                : current
-                                  ? formatPriceYuan(current.priceMinor)
-                                  : '¥0'}
+                              {giftOnly ? '注册体验' : formatPriceYuan(plan.priceMinor)}
                             </strong>
                             <span>/ 30 天</span>
                           </div>
@@ -416,12 +420,18 @@ export function BillingPage({
                           <dl className="plan-detail">
                             <dt>素材库容量</dt>
                             <dd>
-                              {current?.materialQuotaBytes
-                                ? `${Number(current.materialQuotaBytes) / BYTES_PER_GIB} GB`
+                              {plan.materialQuotaBytes
+                                ? `${Number(plan.materialQuotaBytes) / BYTES_PER_GIB} GB`
                                 : '继承平台默认'}
                             </dd>
-                            <dt>当前版本</dt>
-                            <dd>V{current?.version ?? 1}</dd>
+                            {plan.sale && (
+                              <>
+                                <dt>限时优惠</dt>
+                                <dd>
+                                  <PlanSaleSummary sale={plan.sale} serverTime={plan.serverTime} />
+                                </dd>
+                              </>
+                            )}
                             {automatic && trialSettings ? (
                               <>
                                 <dt>今日发放</dt>
@@ -438,39 +448,14 @@ export function BillingPage({
                           </dl>
 
                           <div className="plan-footer">
-                            <span>版本历史不可覆盖</span>
                             <Button size="small" onClick={() => openEditPlan(plan)}>
-                              编辑版本
+                              编辑套餐
                             </Button>
                           </div>
                         </article>
                       );
                     })}
                   </div>
-
-                  {plans.some((p) => p.versions.length > 0) && (
-                    <details className="policy-details">
-                      <summary>查看历史套餐快照（不可改写，仅作审计参照）</summary>
-                      <div className="history-list" style={{ marginTop: 12 }}>
-                        {plans.map((p) => (
-                          <details key={p.id}>
-                            <summary>
-                              {p.name}（{p.code}）· {p.versions.length} 个版本
-                            </summary>
-                            {p.versions.map((h) => (
-                              <p key={h.id}>
-                                V{h.version} ·{' '}
-                                {p.kind === 'GIFT_ONLY' ? '仅赠送' : formatPriceYuan(h.priceMinor)}{' '}
-                                / {h.periodCredits} 积分 ·{' '}
-                                {planMaterialQuotaLabel(h.materialQuotaBytes ?? null)} ·{' '}
-                                {formatBeijingTime(h.createdAt)}
-                              </p>
-                            ))}
-                          </details>
-                        ))}
-                      </div>
-                    </details>
-                  )}
 
                   <Card
                     size="small"
@@ -797,6 +782,9 @@ export function BillingPage({
               />
             </Form.Item>
           </div>
+          {planKind === 'PAID' && (
+            <PlanSaleEditor value={planSale} onChange={setPlanSale} disabled={busy} />
+          )}
           <Form.Item label="素材库容量（GB）" htmlFor="billing-plan-material-quota-mode">
             <Select
               id="billing-plan-material-quota-mode"

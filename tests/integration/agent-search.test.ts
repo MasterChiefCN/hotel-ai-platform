@@ -101,7 +101,8 @@ describe('智能助手联网搜索与按次积分', () => {
       );
       const order = (
         await write(c, '/billing/orders', {
-          planVersionId: plan.versions[0].id,
+          planId: plan.id,
+          planRevision: plan.revision,
           idempotencyKey: randomUUID(),
           acceptBillingRules: true,
         })
@@ -622,7 +623,8 @@ describe('智能助手联网搜索与按次积分', () => {
       const high = plans.find((p: { code: string }) => p.code === 'search_upgrade');
       const order = (
         await write(user, '/billing/orders', {
-          planVersionId: high.versions[0].id,
+          planId: high.id,
+          planRevision: high.revision,
           idempotencyKey: randomUUID(),
           acceptBillingRules: true,
         })

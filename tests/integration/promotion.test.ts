@@ -19,7 +19,7 @@ describe('推广中心', () => {
   let f: Awaited<ReturnType<typeof testApplication>>;
   let admin: Agent;
   let adminId: string;
-  let planVersionId: string;
+  let planId: string;
   let alice: { id: string; client: Agent };
   let bob: typeof alice;
   let chen: typeof alice;
@@ -70,7 +70,8 @@ describe('推广中心', () => {
 
   async function manualOrder(buyer: Agent, idempotencyKey = randomUUID()) {
     const { body } = await write(buyer, '/billing/orders', {
-      planVersionId,
+      planId,
+      planRevision: 1,
       idempotencyKey,
       acceptBillingRules: true,
     });
@@ -96,7 +97,7 @@ describe('推广中心', () => {
       manualEnabled: true,
       holdHours: 0,
     });
-    planVersionId = (
+    planId = (
       await write(admin, '/admin/billing/plans', {
         code: 'promo_plan',
         name: '推广测试套餐',
@@ -104,7 +105,7 @@ describe('推广中心', () => {
         priceMinor: '10000',
         periodCredits: '100.00',
       })
-    ).body[0].versions[0].id;
+    ).body[0].id;
   });
   afterAll(async () => {
     await f?.close();
@@ -208,7 +209,7 @@ describe('推广中心', () => {
     expect(await balance(bob.client)).toBe('0.00');
     const later = new Date(Date.now() + 366 * 86400000);
     const next = await f.database.$transaction((tx) =>
-      createOrder(tx, ding.id, planVersionId, 'lifetime-order', later),
+      createOrder(tx, ding.id, { planId, planRevision: 1 }, 'lifetime-order', later),
     );
     await f.database.$transaction((tx) =>
       confirmOrder(tx, next.id, adminId, receive.reason, later),

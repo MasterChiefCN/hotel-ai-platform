@@ -90,7 +90,8 @@ test('管理员开启签到后，有效订阅用户可在手机端领取，余�
       enabled: true,
     });
     const order = await post<OrderView>(member, '/billing/orders', {
-      planVersionId: plans[0]!.versions[0]!.id,
+      planId: plans[0]!.id,
+      planRevision: plans[0]!.revision,
       idempotencyKey: 'checkin_purchased_plan',
       acceptBillingRules: true,
     });

@@ -1300,14 +1300,16 @@
   gap: 16px;
 }
 
-.plan-benefits-editor {
+.plan-benefits-editor,
+.plan-sale-editor {
   min-inline-size: 0;
   margin: 0;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.plan-benefits-editor legend {
+.plan-benefits-editor legend,
+.plan-sale-editor legend {
   width: auto;
   margin: 0;
   padding: 0 4px;
@@ -1432,27 +1434,28 @@
 }
 
 .plan-detail {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 12px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
   font-size: 13px;
   color: var(--muted);
 }
 
+.plan-detail dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .plan-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   padding-top: 10px;
-}
-
-.plan-footer > span {
-  color: #86868b;
-  font-size: 12px;
 }
 
 .plan-footer .ant-btn {
@@ -1492,30 +1495,6 @@
   border: none;
   padding: 0;
   box-shadow: none;
-}
-
-.history-list {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.history-list details {
-  padding: 12px 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  font-size: 13px;
-}
-
-.history-list summary {
-  cursor: pointer;
-  color: var(--muted);
-}
-
-.history-list p {
-  padding-left: 14px;
-  font-variant-numeric: tabular-nums;
 }
 
 .billing-user-picker {

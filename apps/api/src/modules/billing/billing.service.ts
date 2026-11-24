@@ -7,7 +7,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Plan } from '@prisma/client';
 import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
 import {
@@ -31,6 +31,7 @@ import {
   type AdminDailyCheckInRecord,
   type BillingPageResult,
   type DailyCheckInSettingsView,
+  type PlanSaleView,
 } from '../../../../../packages/contracts/src/billing';
 import {
   creditAmountSchema,
@@ -89,6 +90,28 @@ const planMaterialQuotaSchema = z
     const value = Number(bytes);
     return value <= MAX_MATERIAL_QUOTA_GIB * BYTES_PER_GIB && value % BYTES_PER_GIB === 0;
   }, `素材库容量须为 1 至 ${MAX_MATERIAL_QUOTA_GIB} GB 的整数`);
+const saleTimeSchema = z.iso
+  .datetime({ offset: true })
+  .refine((value) => Number.isFinite(Date.parse(value)), '请输入有效的活动时间');
+const planSaleSchema = z
+  .object({
+    priceMinor: positive,
+    startsAt: saleTimeSchema,
+    endsAt: saleTimeSchema,
+    showCompareAtPrice: z.boolean(),
+  })
+  .strict();
+
+function planSaleView(plan: Plan | null): PlanSaleView | null {
+  if (!plan?.saleStartsAt || !plan.saleEndsAt || plan.salePriceMinor === null) return null;
+  return {
+    priceMinor: plan.salePriceMinor.toString(),
+    startsAt: plan.saleStartsAt.toISOString(),
+    endsAt: plan.saleEndsAt.toISOString(),
+    showCompareAtPrice: plan.showCompareAtPrice,
+  };
+}
+
 const planSchema = z.object({
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
@@ -103,9 +126,10 @@ const planSchema = z.object({
     })
     .strict()
     .optional(),
-  expectedVersion: z.number().int().positive().optional(),
+  expectedRevision: z.number().int().positive().optional(),
   customBenefits: planBenefitsSchema.nullable().optional(),
   materialQuotaBytes: planMaterialQuotaSchema.nullable().optional(),
+  sale: planSaleSchema.nullable().optional(),
 });
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -155,7 +179,7 @@ const giftQuerySchema = pageSchema
   })
   .refine(({ from, to }) => !from || !to || from <= to, '起始日期不能晚于截止日期');
 const giftInclude = {
-  period: { include: { planVersion: { include: { plan: true } } } },
+  period: true,
 } as const;
 const adminGiftInclude = {
   ...giftInclude,
@@ -174,8 +198,8 @@ function giftView(gift: GiftRow, now: Date): SubscriptionGiftView {
   else if (period.startsAt > now) status = 'SCHEDULED';
   return {
     id: gift.id,
-    planName: period.planVersion.plan.name,
-    periodCredits: creditsString(period.planVersion.periodCredits),
+    planName: period.planName,
+    periodCredits: creditsString(period.periodCredits),
     status,
     startsAt: period.startsAt.toISOString(),
     endsAt: period.endsAt.toISOString(),
@@ -212,7 +236,6 @@ const ledgerQuerySchema = pageSchema.extend({
 const orderInclude = {
   user: { select: { username: true } },
   period: true,
-  planVersion: { include: { plan: true } },
 } as const;
 type OrderWithView = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
@@ -227,11 +250,11 @@ function orderView(o: OrderWithView) {
     orderNo: o.orderNo,
     userId: o.userId,
     username: o.user.username,
-    planName: o.planVersion.plan.name,
-    planVersionId: o.planVersionId,
+    planName: o.planName,
+    planId: o.planId,
     amountMinor: o.amountMinor.toString(),
     currency: o.currency,
-    periodCredits: creditsString(o.planVersion.periodCredits),
+    periodCredits: creditsString(o.periodCredits),
     status: o.status,
     kind: o.kind,
     startsAt: o.period?.startsAt ?? o.startsAt,
@@ -282,31 +305,29 @@ export class BillingService {
   async plans(admin = false) {
     const plans = await this.infra.database.plan.findMany({
       where: admin ? {} : { kind: 'PAID', enabled: true },
-      include: { versions: { orderBy: { version: 'desc' }, ...(admin ? {} : { take: 1 }) } },
       orderBy: { code: 'asc' },
     });
-    return plans.map((p) => ({
-      id: p.id,
-      code: p.code,
-      name: p.name,
-      enabled: p.enabled,
-      ...(admin ? { kind: p.kind } : {}),
-      versions: p.versions.map((v) => {
-        const customBenefits = readCustomPlanBenefits(v.entitlements);
-        return {
-          id: v.id,
-          version: v.version,
-          periodCredits: creditsString(v.periodCredits),
-          billingDays: v.billingDays,
-          priceMinor: v.priceMinor.toString(),
-          currency: v.currency,
-          createdAt: v.createdAt,
-          materialQuotaBytes: v.materialQuotaBytes?.toString() ?? null,
-          benefits: customBenefits ?? [...DEFAULT_PLAN_BENEFITS],
-          ...(admin ? { customBenefits } : {}),
-        };
-      }),
-    }));
+    const serverTime = Date.now();
+    return plans.map((plan) => {
+      const customBenefits = readCustomPlanBenefits(plan.entitlements);
+      const sale = planSaleView(plan);
+      return {
+        id: plan.id,
+        code: plan.code,
+        name: plan.name,
+        enabled: plan.enabled,
+        serverTime,
+        revision: plan.revision,
+        periodCredits: creditsString(plan.periodCredits),
+        billingDays: plan.billingDays,
+        priceMinor: plan.priceMinor.toString(),
+        currency: plan.currency,
+        materialQuotaBytes: plan.materialQuotaBytes?.toString() ?? null,
+        benefits: customBenefits ?? [...DEFAULT_PLAN_BENEFITS],
+        sale: sale && (admin || Date.parse(sale.endsAt) > serverTime) ? sale : null,
+        ...(admin ? { kind: plan.kind, customBenefits } : {}),
+      };
+    });
   }
   async savePlan(req: AuthRequest, id: string | null, body: unknown) {
     const data = parse(
@@ -317,7 +338,7 @@ export class BillingService {
     );
     await this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
-      // Lock before touching the plan or its versions, as in automatic issuance.
+      // Lock before touching the plan, as in automatic issuance.
       const [trialSettings] = await tx.$queryRaw<
         { planId: string | null; dailyLimit: number | null; revision: number }[]
       >`SELECT "planId", "dailyLimit", revision FROM "RegistrationTrialSettings"
@@ -325,41 +346,23 @@ export class BillingService {
       const trial = data.registrationTrial;
       if (trial && trial.expectedRevision !== trialSettings?.revision)
         throw new ConflictException('自动赠送配置已变化，请刷新套餐列表后重试');
-      let plan;
+      let current: Plan | null = null;
       if (id) {
         await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${id}::uuid FOR UPDATE`;
-        plan = await tx.plan.findUnique({
-          where: { id },
-          include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
-        });
-        if (!plan) throw new NotFoundException('套餐不存在');
-        if (data.expectedVersion !== plan.versions[0]?.version)
+        current = await tx.plan.findUnique({ where: { id } });
+        if (!current) throw new NotFoundException('套餐不存在');
+        if (data.expectedRevision !== current.revision)
           throw new ConflictException('套餐已变化，请刷新后重试');
-      } else {
-        if (!('code' in data) || typeof data.code !== 'string')
-          throw new BadRequestException('缺少套餐标识');
-        plan = {
-          ...(await tx.plan.create({
-            data: {
-              code: data.code,
-              name: data.name,
-              enabled: data.kind === 'GIFT_ONLY' ? false : data.enabled,
-              kind: data.kind ?? 'PAID',
-            },
-          })),
-          versions: [],
-        };
       }
-      if (data.kind && data.kind !== plan.kind)
-        throw new BadRequestException('套餐创建后不能更改类型');
-      if (plan.kind === 'PAID' && (trial || !data.priceMinor || data.priceMinor === '0'))
+      const kind = current?.kind ?? data.kind ?? 'PAID';
+      if (data.kind && data.kind !== kind) throw new BadRequestException('套餐创建后不能更改类型');
+      if (kind === 'PAID' && (trial || !data.priceMinor || data.priceMinor === '0'))
         throw new BadRequestException('正式套餐必须设置大于零的价格');
       if (
-        plan.kind === 'GIFT_ONLY' &&
-        (data.enabled || (data.priceMinor !== undefined && data.priceMinor !== '0'))
+        kind === 'GIFT_ONLY' &&
+        (data.enabled || data.sale || (data.priceMinor !== undefined && data.priceMinor !== '0'))
       )
-        throw new BadRequestException('仅赠送套餐不设置售价或上架');
-      const current = plan.versions[0];
+        throw new BadRequestException('仅赠送套餐不设置售价或限时优惠，也不能上架');
       const previousMaterialQuota = current?.materialQuotaBytes ?? null;
       const materialQuotaBytes =
         data.materialQuotaBytes === undefined
@@ -375,32 +378,74 @@ export class BillingService {
         customBenefits?.some((benefit, index) => benefit !== previousBenefits?.[index]);
       const periodCredits = parseCredits(data.periodCredits);
       const priceMinor = BigInt(data.priceMinor ?? '0');
+      const previousSale = planSaleView(current);
+      const sale = data.sale
+        ? {
+            ...data.sale,
+            startsAt: new Date(data.sale.startsAt).toISOString(),
+            endsAt: new Date(data.sale.endsAt).toISOString(),
+          }
+        : data.sale === null
+          ? null
+          : previousSale;
       if (
-        !current ||
-        current.periodCredits !== periodCredits ||
-        current.priceMinor !== priceMinor ||
-        materialQuotaBytes !== previousMaterialQuota ||
-        benefitsChanged
+        sale &&
+        (BigInt(sale.priceMinor) >= priceMinor ||
+          Date.parse(sale.startsAt) >= Date.parse(sale.endsAt))
       )
-        await tx.planVersion.create({
+        throw new BadRequestException('活动价须低于每期价格，结束时间须晚于开始时间');
+      const saleChanged =
+        sale?.priceMinor !== previousSale?.priceMinor ||
+        sale?.startsAt !== previousSale?.startsAt ||
+        sale?.endsAt !== previousSale?.endsAt ||
+        sale?.showCompareAtPrice !== previousSale?.showCompareAtPrice;
+      const fields = {
+        name: data.name,
+        enabled: data.enabled,
+        periodCredits,
+        priceMinor,
+        materialQuotaBytes,
+        salePriceMinor: sale ? BigInt(sale.priceMinor) : null,
+        saleStartsAt: sale ? new Date(sale.startsAt) : null,
+        saleEndsAt: sale ? new Date(sale.endsAt) : null,
+        showCompareAtPrice: sale?.showCompareAtPrice ?? false,
+        ...(!current || benefitsChanged
+          ? {
+              entitlements: {
+                schemaVersion: 1,
+                ...(customBenefits ? { displayBenefits: customBenefits } : {}),
+              },
+            }
+          : {}),
+      };
+      let plan;
+      if (current) {
+        const changed =
+          current.name !== fields.name ||
+          current.enabled !== fields.enabled ||
+          current.periodCredits !== periodCredits ||
+          current.priceMinor !== priceMinor ||
+          materialQuotaBytes !== previousMaterialQuota ||
+          benefitsChanged ||
+          saleChanged;
+        plan = changed
+          ? await tx.plan.update({
+              where: { id: current.id },
+              data: { ...fields, revision: { increment: 1 } },
+            })
+          : current;
+      } else {
+        if (!('code' in data) || typeof data.code !== 'string')
+          throw new BadRequestException('缺少套餐标识');
+        plan = await tx.plan.create({
           data: {
-            planId: plan.id,
-            version: (current?.version ?? 0) + 1,
-            periodCredits,
-            priceMinor,
-            billingDays: current?.billingDays ?? 30,
-            concurrency: current?.concurrency ?? 2,
-            materialQuotaBytes,
-            entitlements: {
-              schemaVersion: 1,
-              ...(customBenefits ? { displayBenefits: customBenefits } : {}),
-            },
+            ...fields,
+            code: data.code,
+            kind,
+            entitlements: fields.entitlements ?? { schemaVersion: 1 },
           },
         });
-      await tx.plan.update({
-        where: { id: plan.id },
-        data: { name: data.name, enabled: data.enabled },
-      });
+      }
       if (trial && trialSettings && (trial.automatic || trialSettings.planId === plan.id)) {
         const planId = trial.automatic ? plan.id : null;
         if (planId !== trialSettings.planId || trial.dailyLimit !== trialSettings.dailyLimit) {
@@ -432,6 +477,7 @@ export class BillingService {
           targetId: plan.id,
           detail: {
             kind: plan.kind,
+            revision: plan.revision,
             enabled: data.enabled,
             periodCredits: data.periodCredits,
             priceMinor: data.priceMinor,
@@ -442,6 +488,7 @@ export class BillingService {
                 }
               : {}),
             ...(benefitsChanged ? { previousBenefits, customBenefits } : {}),
+            ...(saleChanged ? { previousSale, sale } : {}),
           },
         },
       });
@@ -449,15 +496,8 @@ export class BillingService {
     return this.plans(true);
   }
   async publicPlans() {
-    const plans = await this.plans();
-    // 公开目录仅暴露上架套餐和当前版本的展示字段，不传播数据库扩展字段。
-    return plans.map((plan) => ({
-      id: plan.id,
-      code: plan.code,
-      name: plan.name,
-      enabled: plan.enabled,
-      versions: plan.versions,
-    }));
+    // 公开目录仅暴露上架套餐和当前的展示字段，不传播数据库扩展字段。
+    return this.plans();
   }
   async registrationTrialSettings() {
     return this.run(async (tx) => {
@@ -479,7 +519,6 @@ export class BillingService {
           period: {
             include: {
               subscription: { include: { user: { select: { username: true } } } },
-              planVersion: { include: { plan: { select: { name: true } } } },
             },
           },
         },
@@ -493,9 +532,8 @@ export class BillingService {
       items: rows.map(({ userId, grantedAt, period }) => ({
         userId,
         username: period.subscription.user.username,
-        planName: period.planVersion.plan.name,
-        version: period.planVersion.version,
-        periodCredits: creditsString(period.planVersion.periodCredits),
+        planName: period.planName,
+        periodCredits: creditsString(period.periodCredits),
         grantedAt,
         expiresAt: period.endsAt,
       })),
@@ -508,7 +546,7 @@ export class BillingService {
       await synchronize(tx, userId, now);
       const grants = await tx.creditGrant.findMany({
         where: { userId, revokedAt: null, validFrom: { lte: now }, expiresAt: { gt: now } },
-        include: { period: { include: { planVersion: { include: { plan: true } } } } },
+        include: { period: true },
         orderBy: [{ expiresAt: 'asc' }, { creditEpoch: 'asc' }, { id: 'asc' }],
       });
       const subscription = await tx.subscription.findFirst({
@@ -526,8 +564,8 @@ export class BillingService {
               ],
             },
             include: {
-              planVersion: { include: { plan: true } },
               gift: { select: { id: true } },
+              order: { select: { amountMinor: true } },
               registrationTrial: { select: { userId: true } },
             },
             orderBy: { startsAt: 'asc' },
@@ -538,7 +576,7 @@ export class BillingService {
       const next = subscription?.periods.find((p) => p.startsAt > now);
       const trial = await tx.registrationTrial.findUnique({
         where: { userId },
-        include: { period: { include: { planVersion: { include: { plan: true } } } } },
+        include: { period: true },
       });
       const hasGenerated =
         trial && current?.id === trial.periodId
@@ -573,8 +611,8 @@ export class BillingService {
         ...(trial
           ? {
               registrationTrial: {
-                planName: trial.period.planVersion.plan.name,
-                amount: creditsString(trial.period.planVersion.periodCredits),
+                planName: trial.period.planName,
+                amount: creditsString(trial.period.periodCredits),
                 expiresAt: trial.period.endsAt,
                 status:
                   current?.id === trial.periodId
@@ -590,11 +628,12 @@ export class BillingService {
           subscription && current
             ? {
                 id: subscription.id,
-                planId: current.planVersion.planId,
-                planName: current.planVersion.plan.name,
+                planId: current.planId,
+                planName: current.planName,
                 paidThrough: subscription.paidThrough,
-                periodCredits: creditsString(current.planVersion.periodCredits),
-                priceMinor: current.planVersion.priceMinor.toString(),
+                periodCredits: creditsString(current.periodCredits),
+                priceMinor: current.regularPriceMinor.toString(),
+                orderAmountMinor: current.order?.amountMinor.toString() ?? null,
                 startsAt: current.startsAt,
                 endsAt: current.endsAt,
                 source: current.registrationTrial
@@ -606,8 +645,8 @@ export class BillingService {
                   ? {
                       startsAt: next.startsAt,
                       endsAt: next.endsAt,
-                      periodCredits: creditsString(next.planVersion.periodCredits),
-                      planName: next.planVersion.plan.name,
+                      periodCredits: creditsString(next.periodCredits),
+                      planName: next.planName,
                       source: next.gift ? 'GIFT' : 'PURCHASE',
                     }
                   : null,
@@ -620,7 +659,7 @@ export class BillingService {
           held: creditsString(g.held),
           validFrom: g.validFrom,
           expiresAt: g.expiresAt,
-          planName: g.period?.planVersion.plan.name ?? null,
+          planName: g.period?.planName ?? null,
           currentPeriod: current?.id === g.periodId,
           ...(g.source === DAILY_CHECK_IN_SOURCE ? { dailyCheckIn: true as const } : {}),
           ...(g.source === REGISTRATION_TRIAL_SOURCE ? { registrationTrial: true as const } : {}),
@@ -755,7 +794,8 @@ export class BillingService {
     const input = parse(
       z
         .object({
-          planVersionId: uuidSchema,
+          planId: uuidSchema,
+          planRevision: z.number().int().positive(),
           expectedCurrentPeriodId: uuidSchema.nullable(),
           idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
           reason: giftReason,
@@ -845,7 +885,7 @@ export class BillingService {
         include: {
           ...dailyCheckInGrantInclude,
           user: { select: { username: true } },
-          period: { select: { planVersion: { select: { plan: { select: { name: true } } } } } },
+          period: { select: { planName: true } },
         },
         orderBy: [{ businessDate: 'desc' }, { claimedAt: 'desc' }, { grantId: 'desc' }],
         skip: (page - 1) * pageSize,
@@ -858,7 +898,7 @@ export class BillingService {
         ...dailyCheckInReceipt(row),
         userId: row.userId,
         username: row.user.username,
-        planName: row.period.planVersion.plan.name,
+        planName: row.period.planName,
       })),
       total,
       page,
@@ -869,9 +909,11 @@ export class BillingService {
     const data = parse(
       z
         .object({
-          planVersionId: uuidSchema,
+          planId: uuidSchema,
+          planRevision: z.number().int().positive(),
           idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
           acceptBillingRules: z.literal(true),
+          expectedPriceMinor: positive.optional(),
         })
         .strict(),
       body,
@@ -879,8 +921,7 @@ export class BillingService {
     await this.security.limit('billing-order', req.identity.user.id, 20, 900);
     const order = await this.run(async (tx) => {
       const userId = await this.actor(tx, req);
-      await lockAccount(tx, userId);
-      return createOrder(tx, userId, data.planVersionId, data.idempotencyKey, new Date());
+      return createOrder(tx, userId, data, data.idempotencyKey);
     });
     return orderView(
       await this.infra.database.order.findUniqueOrThrow({

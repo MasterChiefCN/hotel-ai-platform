@@ -71,7 +71,7 @@ describe('新用户体验', () => {
       registrationTrial: { automatic: true, dailyLimit: null, expectedRevision: 1 },
     });
     const trial = created.body.find((plan: { code: string }) => plan.code === 'registration-trial');
-    expect(trial).toMatchObject({ kind: 'GIFT_ONLY', versions: [{ priceMinor: '0' }] });
+    expect(trial).toMatchObject({ kind: 'GIFT_ONLY', priceMinor: '0' });
     const paid = (
       await write(admin, '/admin/billing/plans', {
         code: 'trial-conversion',
@@ -125,7 +125,7 @@ describe('新用户体验', () => {
     await write(
       member.client,
       '/billing/orders',
-      { ...orderInput, planVersionId: trial.versions[0].id },
+      { ...orderInput, planId: trial.id, planRevision: trial.revision },
       409,
     );
 
@@ -167,7 +167,8 @@ describe('新用户体验', () => {
 
     const { body: order } = await write(member.client, '/billing/orders', {
       ...orderInput,
-      planVersionId: paid.versions[0].id,
+      planId: paid.id,
+      planRevision: paid.revision,
     });
     expect(order).toMatchObject({ kind: 'UPGRADE', amountMinor: '1500' });
     await write(admin, '/admin/billing/orders/' + order.id + '/confirm', {
@@ -206,7 +207,7 @@ describe('新用户体验', () => {
       (await admin.get(routes + '/admin/billing/registration-trial/records').expect(200)).body
         .items,
     ).toContainEqual(
-      expect.objectContaining({ username: member.username, periodCredits: '30.25', version: 1 }),
+      expect.objectContaining({ username: member.username, periodCredits: '30.25' }),
     );
     await write(admin, '/admin/billing/orders/' + order.id + '/refund', {
       amountMinor: '1500',
@@ -229,7 +230,7 @@ describe('新用户体验', () => {
       '/admin/billing/plans/' + settings.planId,
       {
         ...trialPlan,
-        expectedVersion: 1,
+        expectedRevision: 1,
         registrationTrial: {
           automatic: true,
           dailyLimit: settings.issuedToday + 1,
@@ -252,7 +253,7 @@ describe('新用户体验', () => {
       '/admin/billing/plans/' + planId,
       {
         ...trialPlan,
-        expectedVersion: 1,
+        expectedRevision: 1,
         registrationTrial: { automatic: true, dailyLimit: 1, expectedRevision: revision },
       },
       200,
@@ -286,7 +287,7 @@ describe('新用户体验', () => {
       '/admin/billing/plans/' + planId,
       {
         ...trialPlan,
-        expectedVersion: 1,
+        expectedRevision: 1,
         registrationTrial: { automatic: false, dailyLimit: null, expectedRevision: revision + 1 },
       },
       200,
@@ -309,7 +310,7 @@ describe('新用户体验', () => {
       '/admin/billing/plans/' + plan.id,
       {
         ...trialPlan,
-        expectedVersion: 1,
+        expectedRevision: 1,
         registrationTrial: { automatic: true, dailyLimit: null, expectedRevision: revision },
       },
       200,
@@ -320,12 +321,18 @@ describe('新用户体验', () => {
       where: { userId: member.userId },
       include: { period: true },
     });
-    const paid = await fixture.database.planVersion.findFirstOrThrow({
-      where: { plan: { code: 'trial-conversion' } },
+    const paid = await fixture.database.plan.findFirstOrThrow({
+      where: { code: 'trial-conversion' },
     });
     const endsAt = trial.period.endsAt;
     const order = await fixture.database.$transaction((tx) =>
-      createOrder(tx, member.userId, paid.id, randomUUID(), new Date(endsAt.getTime() - 5_000)),
+      createOrder(
+        tx,
+        member.userId,
+        { planId: paid.id, planRevision: paid.revision },
+        randomUUID(),
+        new Date(endsAt.getTime() - 5_000),
+      ),
     );
     const confirm = () =>
       fixture.database.$transaction((tx) =>

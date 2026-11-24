@@ -50,13 +50,14 @@ describe('零单价和两位小数积分的完整账务链', () => {
   async function buy(client: Client, p: PlanView) {
     const order = (
       await post(client, '/billing/orders', {
-        planVersionId: p.versions[0]!.id,
+        planId: p.id,
+        planRevision: p.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
     ).body as OrderView;
     await post(admin, `/admin/billing/orders/${order.id}/confirm`, {
-      amountMinor: p.versions[0]!.priceMinor,
+      amountMinor: p.priceMinor,
       reason: '小数积分回归收款',
     });
     return order;
@@ -182,11 +183,10 @@ describe('零单价和两位小数积分的完整账务链', () => {
       );
     }
     const p = await plan('1.5');
-    expect(p.versions[0]!.periodCredits).toBe('1.50');
-    expect(
-      (await f.database.planVersion.findUniqueOrThrow({ where: { id: p.versions[0]!.id } }))
-        .periodCredits,
-    ).toBe(150n);
+    expect(p.periodCredits).toBe('1.50');
+    expect((await f.database.plan.findUniqueOrThrow({ where: { id: p.id } })).periodCredits).toBe(
+      150n,
+    );
   });
   it('余额为零可调用免费文本和图片，仍保留零结算并要求有效订阅', async () => {
     const { client, userId } = await account('0.01');
@@ -418,7 +418,8 @@ describe('零单价和两位小数积分的完整账务链', () => {
       client,
       '/billing/orders',
       {
-        planVersionId: original.versions[0]!.id,
+        planId: original.id,
+        planRevision: original.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       },

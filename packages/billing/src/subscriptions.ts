@@ -1,6 +1,7 @@
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type Order, type Plan, type PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
+import { planSaleStatus, type PlanSelection } from '../../contracts/src/billing';
 import { isUpgrade, periodEnd } from '../../contracts/src/subscription-policy';
 import { expireCredits, lockAccount } from './credits';
 import { revokeDailyCheckInGrants } from './daily-check-in';
@@ -30,7 +31,6 @@ export async function activeSubscription(tx: Tx, userId: string, now: Date) {
       periods: {
         where: { voidedAt: null, terminatedAt: null, endsAt: { gt: now } },
         include: {
-          planVersion: true,
           gift: { select: { id: true } },
           registrationTrial: { select: { userId: true } },
         },
@@ -43,17 +43,36 @@ export async function activeSubscription(tx: Tx, userId: string, now: Date) {
   return { subscription, current, next };
 }
 
-export async function availablePlanVersion(tx: Tx, planVersionId: string) {
-  const version = await tx.planVersion.findUnique({ where: { id: planVersionId } });
-  if (!version) throw new BillingError(404, '套餐版本不存在');
-  await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${version.planId}::uuid FOR SHARE`;
-  const plan = await tx.plan.findUniqueOrThrow({
-    where: { id: version.planId },
-    include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
-  });
-  if (plan.kind !== 'PAID' || !plan.enabled || plan.versions[0]?.id !== version.id)
+type PlanTerms = Pick<
+  Order,
+  | 'planId'
+  | 'planRevision'
+  | 'planName'
+  | 'regularPriceMinor'
+  | 'periodCredits'
+  | 'materialQuotaBytes'
+  | 'entitlements'
+>;
+
+export function planTerms(plan: Plan): PlanTerms {
+  return {
+    planId: plan.id,
+    planRevision: plan.revision,
+    planName: plan.name,
+    regularPriceMinor: plan.priceMinor,
+    periodCredits: plan.periodCredits,
+    materialQuotaBytes: plan.materialQuotaBytes,
+    entitlements: plan.entitlements,
+  };
+}
+
+export async function availablePlan(tx: Tx, { planId, planRevision }: PlanSelection) {
+  await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${planId}::uuid FOR SHARE`;
+  const plan = await tx.plan.findUnique({ where: { id: planId } });
+  if (!plan) throw new BillingError(404, '套餐不存在');
+  if (plan.kind !== 'PAID' || !plan.enabled || plan.revision !== planRevision)
     throw new BillingError(409, '套餐已下架或内容已更新，请刷新后重试');
-  return version;
+  return plan;
 }
 
 export async function issueSubscriptionPeriod(
@@ -61,7 +80,7 @@ export async function issueSubscriptionPeriod(
   {
     userId,
     subscriptionId,
-    version,
+    terms,
     startsAt,
     creditEpoch,
     actorId,
@@ -70,7 +89,7 @@ export async function issueSubscriptionPeriod(
   }: {
     userId: string;
     subscriptionId: string;
-    version: { id: string; periodCredits: bigint };
+    terms: PlanTerms;
     startsAt: Date;
     creditEpoch: number;
     actorId: string | null;
@@ -80,7 +99,19 @@ export async function issueSubscriptionPeriod(
 ) {
   const endsAt = periodEnd(startsAt);
   const period = await tx.subscriptionPeriod.create({
-    data: { userId, subscriptionId, planVersionId: version.id, startsAt, endsAt },
+    data: {
+      userId,
+      subscriptionId,
+      startsAt,
+      endsAt,
+      planId: terms.planId,
+      planRevision: terms.planRevision,
+      planName: terms.planName,
+      regularPriceMinor: terms.regularPriceMinor,
+      periodCredits: terms.periodCredits,
+      materialQuotaBytes: terms.materialQuotaBytes,
+      entitlements: terms.entitlements ?? Prisma.JsonNull,
+    },
   });
   const grant = await tx.creditGrant.create({
     data: {
@@ -88,8 +119,8 @@ export async function issueSubscriptionPeriod(
       periodId: period.id,
       source,
       sourceKey: `subscription:${period.id}`,
-      amount: version.periodCredits,
-      remaining: version.periodCredits,
+      amount: terms.periodCredits,
+      remaining: terms.periodCredits,
       validFrom: startsAt,
       expiresAt: endsAt,
       creditEpoch,
@@ -113,24 +144,48 @@ export async function issueSubscriptionPeriod(
 export async function createOrder(
   tx: Tx,
   userId: string,
-  planVersionId: string,
+  quote: PlanSelection & { expectedPriceMinor?: string },
   idempotencyKey: string,
-  now: Date,
+  clock?: Date,
 ) {
+  const { planId, planRevision, expectedPriceMinor } = quote;
   await lockAccount(tx, userId);
-  await synchronize(tx, userId, now);
   const duplicate = await tx.order.findUnique({
     where: { userId_idempotencyKey: { userId, idempotencyKey } },
   });
   if (duplicate) {
-    if (duplicate.planVersionId !== planVersionId)
-      throw new BillingError(409, '同一申请标识的套餐不同');
-    return duplicate;
+    if (
+      duplicate.planId !== planId ||
+      duplicate.planRevision !== planRevision ||
+      (expectedPriceMinor !== undefined && duplicate.amountMinor.toString() !== expectedPriceMinor)
+    )
+      throw new BillingError(409, '同一申请标识的套餐或金额不同');
+    await synchronize(tx, userId, clock ?? new Date());
+    return tx.order.findUniqueOrThrow({ where: { id: duplicate.id } });
   }
-  const version = await availablePlanVersion(tx, planVersionId);
+  const plan = await availablePlan(tx, quote);
+  const terms = planTerms(plan);
+  // 先锁定用户和当前套餐，再用同一个时刻决定成交价、订阅周期和订单快照。
+  const now = clock ?? new Date();
+  const saleActive =
+    plan.saleStartsAt &&
+    plan.saleEndsAt &&
+    planSaleStatus({ startsAt: plan.saleStartsAt, endsAt: plan.saleEndsAt }, now.getTime()) ===
+      'ACTIVE';
+  const amountMinor = (saleActive ? plan.salePriceMinor : null) ?? plan.priceMinor;
+  if (
+    expectedPriceMinor !== amountMinor.toString() &&
+    (plan.salePriceMinor !== null || expectedPriceMinor !== undefined)
+  )
+    throw new BillingError(409, '套餐价格已变化，请确认最新金额后重试');
+  await synchronize(tx, userId, now);
   const pending = await tx.order.findFirst({ where: { userId, status: 'PENDING' } });
   if (pending) {
-    if (pending.planVersionId !== version.id)
+    if (
+      pending.planId !== planId ||
+      pending.planRevision !== planRevision ||
+      pending.amountMinor !== amountMinor
+    )
       throw new BillingError(409, '请先取消已有的待确认申请');
     return pending;
   }
@@ -138,7 +193,7 @@ export async function createOrder(
   let kind = 'START';
   let startsAt = now;
   if (current) {
-    if (current.planVersion.planId === version.planId) {
+    if (current.planId === planId) {
       if (next)
         throw new BillingError(
           409,
@@ -147,7 +202,7 @@ export async function createOrder(
       kind = 'RENEW';
       startsAt = current.endsAt;
     } else {
-      if (!isUpgrade(upgradeSource(current), version))
+      if (!isUpgrade(upgradeSource(current), plan))
         throw new BillingError(
           409,
           '有效期内只能升级到价格更高且积分更多的套餐，降级须等待套餐到期',
@@ -158,13 +213,14 @@ export async function createOrder(
   const order = await tx.order.create({
     data: {
       userId,
-      planVersionId,
+      ...terms,
+      entitlements: terms.entitlements ?? Prisma.JsonNull,
       idempotencyKey,
       kind,
       basePeriodId: current?.id,
       orderNo: `HA${randomUUID().replaceAll('-', '')}`,
-      amountMinor: version.priceMinor,
-      currency: 'CNY',
+      amountMinor,
+      currency: plan.currency,
       subscriptionId: subscription?.id,
       // 不可变的下单预览；实际生效排期以付款后关联的 SubscriptionPeriod 为准。
       startsAt,
@@ -181,7 +237,8 @@ function upgradeSource(
   current: NonNullable<Awaited<ReturnType<typeof activeSubscription>>['current']>,
 ) {
   return {
-    ...current.planVersion,
+    priceMinor: current.regularPriceMinor,
+    periodCredits: current.periodCredits,
     source: current.registrationTrial ? ('REGISTRATION_TRIAL' as const) : undefined,
   };
 }
@@ -200,7 +257,6 @@ export async function confirmOrder(
   await synchronize(tx, target.userId, now);
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
-    include: { planVersion: true },
   });
   if (!receipt && order.paymentProvider === 'WECHAT')
     throw new BillingError(409, '微信订单须通过查单确认，不能人工登记收款');
@@ -228,7 +284,14 @@ export async function confirmOrder(
       409,
       next.gift ? '下期已获赠，请勿重复购买' : '已续订下一期，请勿重复购买',
     );
-  if (current && order.kind === 'UPGRADE' && !isUpgrade(upgradeSource(current), order.planVersion))
+  if (
+    current &&
+    order.kind === 'UPGRADE' &&
+    !isUpgrade(upgradeSource(current), {
+      priceMinor: order.regularPriceMinor,
+      periodCredits: order.periodCredits,
+    })
+  )
     throw new BillingError(409, '当前套餐不能降级');
   const startsAt = current && order.kind === 'RENEW' ? current.endsAt : now;
   const endsAt = periodEnd(startsAt);
@@ -269,7 +332,7 @@ export async function confirmOrder(
     subscription = await tx.subscription.create({
       data: {
         userId: user.id,
-        planVersionId: order.planVersionId,
+        planId: order.planId,
         startedAt: startsAt,
         paidThrough: endsAt,
       },
@@ -277,7 +340,7 @@ export async function confirmOrder(
   const period = await issueSubscriptionPeriod(tx, {
     userId: user.id,
     subscriptionId: subscription.id,
-    version: order.planVersion,
+    terms: order,
     startsAt,
     creditEpoch,
     actorId,
@@ -288,7 +351,7 @@ export async function confirmOrder(
     where: { id: subscription.id },
     data: {
       paidThrough: next && order.kind === 'UPGRADE' ? periodEnd(endsAt) : endsAt,
-      ...(order.kind !== 'RENEW' ? { planVersionId: order.planVersionId } : {}),
+      ...(order.kind !== 'RENEW' ? { planId: order.planId } : {}),
     },
   });
   if (!receipt)

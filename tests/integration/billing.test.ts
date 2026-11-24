@@ -18,6 +18,7 @@ import {
   confirmOrder,
   createOrder,
   maintainBilling,
+  planTerms,
   refundOrder,
 } from '../../packages/billing/src/subscriptions';
 type Agent = ReturnType<typeof request.agent>;
@@ -31,7 +32,8 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   let otherId: string;
   let adminId: string;
   let planId: string;
-  let versionId: string;
+  let planRevision: number;
+  const selection = () => ({ planId, planRevision });
   let orderId: string;
   const agent = () => request.agent(f.app.getHttpServer());
   const tx = <T>(fn: (client: Prisma.TransactionClient) => Promise<T>) =>
@@ -87,8 +89,8 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await mutate(admin, '/admin/billing/plans', { ...fields, priceMinor: '15.01' }, 400);
     const plans = (await mutate(admin, '/admin/billing/plans', fields)).body;
     planId = plans[0].id;
-    versionId = plans[0].versions[0].id;
-    expect(plans[0].versions[0]).toMatchObject({
+    planRevision = plans[0].revision;
+    expect(plans[0]).toMatchObject({
       periodCredits: '100.00',
       priceMinor: '1500',
       currency: 'CNY',
@@ -103,7 +105,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await user.get('/api/v1/admin/billing/orders').expect(403);
     await agent().get('/api/v1/billing/summary').expect(401);
   });
-  it('匿名仅可查看上架套餐的当前公开版本，个人账务和订阅写入仍要求登录', async () => {
+  it('匿名仅可查看上架套餐的当前配置，个人账务和订阅写入仍要求登录', async () => {
     await mutate(admin, '/admin/billing/plans', {
       code: 'unlisted',
       name: '未上架套餐',
@@ -115,24 +117,21 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(response.body).toHaveLength(2);
     expect(response.body.map((p: { code: string }) => p.code)).not.toContain('unlisted');
     expect(Object.keys(response.body[0]).sort()).toEqual([
-      'code',
-      'enabled',
-      'id',
-      'name',
-      'versions',
-    ]);
-    expect(Object.keys(response.body[0].versions[0]).sort()).toEqual([
       'benefits',
       'billingDays',
-      'createdAt',
+      'code',
       'currency',
+      'enabled',
       'id',
       'materialQuotaBytes',
+      'name',
       'periodCredits',
       'priceMinor',
-      'version',
+      'revision',
+      'sale',
+      'serverTime',
     ]);
-    expect(response.body[0].versions[0].benefits).toEqual(DEFAULT_PLAN_BENEFITS);
+    expect(response.body[0].benefits).toEqual(DEFAULT_PLAN_BENEFITS);
     for (const path of [
       '/billing/summary',
       '/billing/orders',
@@ -143,7 +142,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await mutate(
       agent(),
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'anonymous_order', acceptBillingRules: true },
+      { ...selection(), idempotencyKey: 'anonymous_order', acceptBillingRules: true },
       401,
     );
   });
@@ -151,14 +150,14 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await mutate(
       user,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'initial_order', acceptBillingRules: false },
+      { ...selection(), idempotencyKey: 'initial_order', acceptBillingRules: false },
       400,
     );
     await mutate(
       user,
       '/billing/orders',
       {
-        planVersionId: versionId,
+        ...selection(),
         idempotencyKey: 'initial_order',
         acceptBillingRules: true,
         amountMinor: '1',
@@ -168,7 +167,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     );
     const order = (
       await mutate(user, '/billing/orders', {
-        planVersionId: versionId,
+        ...selection(),
         idempotencyKey: 'initial_order',
         acceptBillingRules: true,
       })
@@ -188,7 +187,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       expect(
         (
           await mutate(user, '/billing/orders', {
-            planVersionId: versionId,
+            ...selection(),
             idempotencyKey,
             acceptBillingRules: true,
           })
@@ -201,7 +200,8 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       user,
       '/billing/orders',
       {
-        planVersionId: advanced.versions[0].id,
+        planId: advanced.id,
+        planRevision: advanced.revision,
         idempotencyKey: 'initial_order',
         acceptBillingRules: true,
       },
@@ -242,44 +242,50 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'USER',
     );
   });
-  it('修改套餐新增不可变版本，已付周期保持原价格和积分，旧版本不能重新下单', async () => {
+  it('保存套餐覆盖当前配置，已付周期保持原名称、价格与积分，旧报价不能下单', async () => {
     const plans = (
       await mutate(
         admin,
         `/admin/billing/plans/${planId}`,
         {
-          name: '入门套餐',
+          name: '入门套餐新名称',
           enabled: true,
           periodCredits: '120.00',
           priceMinor: '1800',
-          expectedVersion: 1,
+          expectedRevision: 1,
         },
         200,
         'patch',
       )
     ).body;
-    const versions = plans.find((p: { id: string }) => p.id === planId).versions;
-    expect(versions.map((v: { periodCredits: string }) => v.periodCredits)).toEqual([
-      '120.00',
-      '100.00',
-    ]);
+    const current = plans.find((p: { id: string }) => p.id === planId);
+    expect(current).toMatchObject({ revision: 2, periodCredits: '120.00', name: '入门套餐新名称' });
+    expect(current).not.toHaveProperty('versions');
     const s = (await user.get('/api/v1/billing/summary')).body;
-    expect(s.subscription).toMatchObject({ periodCredits: '100.00', priceMinor: '1500' });
+    expect(s.subscription).toMatchObject({
+      periodCredits: '100.00',
+      priceMinor: '1500',
+      planName: '入门套餐',
+    });
     await mutate(
       stranger,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'old_version_order', acceptBillingRules: true },
+      { ...selection(), idempotencyKey: 'old_version_order', acceptBillingRules: true },
       409,
     );
+    const purchased = await f.database.order.findUniqueOrThrow({ where: { id: orderId } });
     await expect(
-      f.database.planVersion.update({ where: { id: versionId }, data: { periodCredits: 20000n } }),
-    ).rejects.toThrow('immutable');
-    versionId = versions[0].id;
+      f.database.subscriptionPeriod.update({
+        where: { id: purchased.periodId! },
+        data: { periodCredits: 20000n },
+      }),
+    ).rejects.toThrow('immutable subscription period terms');
+    planRevision = current.revision;
     const publicPlan = (await agent().get('/api/v1/public/billing/plans')).body.find(
       (p: { id: string }) => p.id === planId,
     );
-    expect(publicPlan.versions).toHaveLength(1);
-    expect(publicPlan.versions[0]).toMatchObject({ priceMinor: '1800', periodCredits: '120.00' });
+    expect(publicPlan).not.toHaveProperty('versions');
+    expect(publicPlan).toMatchObject({ priceMinor: '1800', periodCredits: '120.00' });
     await mutate(
       admin,
       `/admin/billing/plans/${planId}`,
@@ -288,7 +294,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         enabled: true,
         periodCredits: '120.00',
         priceMinor: '1800',
-        expectedVersion: 1,
+        expectedRevision: 1,
       },
       409,
       'patch',
@@ -297,7 +303,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   it('下个月续订提前付费，本期积分不重置；下月额度不提前可用，不允许重复预购，升级付款前保持原权益', async () => {
     const renewed = (
       await mutate(user, '/billing/orders', {
-        planVersionId: versionId,
+        ...selection(),
         idempotencyKey: 'renew_next_month',
         acceptBillingRules: true,
       })
@@ -309,14 +315,15 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await mutate(
       user,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'extra_next_month', acceptBillingRules: true },
+      { ...selection(), idempotencyKey: 'extra_next_month', acceptBillingRules: true },
       409,
     );
     const advanced = (await user.get('/api/v1/billing/plans')).body.find(
       (p: { code: string }) => p.code === 'advanced',
     );
     const upgrade = await mutate(user, '/billing/orders', {
-      planVersionId: advanced.versions[0].id,
+      planId: advanced.id,
+      planRevision: advanced.revision,
       idempotencyKey: 'change_plan_now',
       acceptBillingRules: true,
     });
@@ -326,7 +333,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   });
   it('待确认申请可取消，下架阻止新申请；过期未付订单不能开通', async () => {
     const create = await tx((t) =>
-      createOrder(t, otherId, versionId, 'cancel_then_disable', new Date()),
+      createOrder(t, otherId, selection(), 'cancel_then_disable', new Date()),
     );
     await mutate(stranger, `/billing/orders/${create.id}/cancel`, {});
     await mutate(stranger, `/billing/orders/${create.id}/cancel`, {});
@@ -339,7 +346,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         enabled: false,
         periodCredits: '120.00',
         priceMinor: '1800',
-        expectedVersion: 2,
+        expectedRevision: 2,
       },
       200,
       'patch',
@@ -347,10 +354,12 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     await mutate(
       stranger,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: 'disabled_new_order', acceptBillingRules: true },
+      { ...selection(), idempotencyKey: 'disabled_new_order', acceptBillingRules: true },
       409,
     );
     const past = new Date(Date.now() - 3600000);
+    const disabled = await f.database.plan.findUniqueOrThrow({ where: { id: planId } });
+    expect(disabled.revision).toBe(3);
     await mutate(
       admin,
       `/admin/billing/plans/${planId}`,
@@ -359,12 +368,15 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         enabled: true,
         periodCredits: '120.00',
         priceMinor: '1800',
-        expectedVersion: 2,
+        expectedRevision: disabled.revision,
       },
       200,
       'patch',
     );
-    const expired = await tx((t) => createOrder(t, otherId, versionId, 'past_expired_order', past));
+    planRevision = 4;
+    const expired = await tx((t) =>
+      createOrder(t, otherId, selection(), 'past_expired_order', past),
+    );
     await mutate(admin, `/admin/billing/orders/${expired.id}/confirm`, manual('1800'), 409);
     expect(await f.database.creditGrant.count({ where: { userId: otherId } })).toBe(0);
   });
@@ -377,16 +389,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'immutable',
     );
     await expect(
-      f.database.planVersion.create({
-        data: {
-          planId,
-          version: 3,
-          periodCredits: 10000n,
-          priceMinor: 1n,
-          billingDays: 365,
-          entitlements: {},
-        },
-      }),
+      f.database.plan.update({ where: { id: planId }, data: { billingDays: 365 } }),
     ).rejects.toThrow();
     const summary = (await admin.get(`/api/v1/admin/billing/users/${userId}/summary`)).body;
     expect(summary.available).toBe('100.00');
@@ -732,10 +735,10 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const id = await account();
     const january = new Date('2028-01-15T02:00:00Z');
     const boundary = periodEnd(january);
-    const order = await tx((t) => createOrder(t, id, versionId, 'calendar_january', january));
+    const order = await tx((t) => createOrder(t, id, selection(), 'calendar_january', january));
     expect(order.endsAt.toISOString()).toBe(boundary.toISOString());
     await tx((t) => confirmOrder(t, order.id, adminId, 'test', january));
-    const next = await tx((t) => createOrder(t, id, versionId, 'calendar_february', january));
+    const next = await tx((t) => createOrder(t, id, selection(), 'calendar_february', january));
     await tx((t) => confirmOrder(t, next.id, adminId, 'test', january));
     await maintainBilling(f.database, boundary);
     await maintainBilling(f.database, boundary);
@@ -756,7 +759,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   it('并发确认只发放一次，线下退款登记幂等且收回未用积分，消费/冻结后拒绝退款', async () => {
     const id = await account();
     const now = new Date('2028-04-15T00:00:00Z');
-    const order = await tx((t) => createOrder(t, id, versionId, 'refund_test_order', now));
+    const order = await tx((t) => createOrder(t, id, selection(), 'refund_test_order', now));
     await Promise.all([
       tx((t) => confirmOrder(t, order.id, adminId, 'test', now)),
       tx((t) => confirmOrder(t, order.id, adminId, 'test', now)),
@@ -778,7 +781,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect((await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).status).toBe(
       'CANCELED',
     );
-    const used = await tx((t) => createOrder(t, id, versionId, 'used_refund_test', now));
+    const used = await tx((t) => createOrder(t, id, selection(), 'used_refund_test', now));
     await tx((t) => confirmOrder(t, used.id, adminId, 'test', now));
     const usedReq = await aiRequest(id);
     await engine.reserve(id, usedReq.id, 1000n, () => now);
@@ -790,7 +793,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   it('管理员线下退款接口使用登录会话、生成补偿流水，重复登记不重复退款记账', async () => {
     const order = (
       await mutate(stranger, '/billing/orders', {
-        planVersionId: versionId,
+        ...selection(),
         idempotencyKey: 'http_refund_order',
         acceptBillingRules: true,
       })
@@ -817,11 +820,11 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     );
     const subscribing = await account();
     const current = await tx((t) =>
-      createOrder(t, subscribing, versionId, 'refund_current_period', before),
+      createOrder(t, subscribing, selection(), 'refund_current_period', before),
     );
     await tx((t) => confirmOrder(t, current.id, adminId, 'test', before));
     const next = await tx((t) =>
-      createOrder(t, subscribing, versionId, 'refund_future_period', before),
+      createOrder(t, subscribing, selection(), 'refund_future_period', before),
     );
     await tx((t) => confirmOrder(t, next.id, adminId, 'test', before));
     await expect(tx((t) => refundOrder(t, current.id, adminId, 'refund', before))).rejects.toThrow(
@@ -845,7 +848,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       ).paidThrough.toISOString(),
     ).toBe(after.toISOString());
     const repurchase = await tx((t) =>
-      createOrder(t, subscribing, versionId, 'repurchase_refunded_future', before),
+      createOrder(t, subscribing, selection(), 'repurchase_refunded_future', before),
     );
     await tx((t) => confirmOrder(t, repurchase.id, adminId, 'repurchase', before));
     expect(
@@ -862,7 +865,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
   it('不同用户不能关联订阅周期订单，数据库拒绝非法周期和订单状态', async () => {
     const paid = await f.database.order.findUniqueOrThrow({ where: { id: orderId } });
     const other = await tx((t) =>
-      createOrder(t, otherId, versionId, 'cross_user_order', new Date()),
+      createOrder(t, otherId, selection(), 'cross_user_order', new Date()),
     );
     await expect(
       f.database.order.update({
@@ -878,7 +881,12 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         data: {
           userId,
           subscriptionId: paid.subscriptionId!,
-          planVersionId: versionId,
+          planId: paid.planId,
+          planRevision: paid.planRevision,
+          planName: paid.planName,
+          periodCredits: paid.periodCredits,
+          regularPriceMinor: paid.regularPriceMinor,
+          entitlements: {},
           startsAt: new Date('2030-01-15T00:00:00Z'),
           endsAt: new Date('2030-02-15T00:00:00Z'),
         },
@@ -909,12 +917,14 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       reason: '分页测试发放',
       createdAt: now,
     }));
+    const terms = planTerms(await f.database.plan.findUniqueOrThrow({ where: { id: planId } }));
     const orderRows = Array.from({ length: 53 }, () => ({
       id: randomUUID(),
       userId: readerId,
-      planVersionId: versionId,
+      ...terms,
+      entitlements: { schemaVersion: 1 },
       orderNo: randomUUID(),
-      amountMinor: 1500n,
+      amountMinor: terms.regularPriceMinor,
       status: 'CANCELED',
       idempotencyKey: randomUUID(),
       startsAt: now,
@@ -1092,20 +1102,19 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       code,
       customBenefits: [' 酒店场景模板库 ', '专属使用指南'],
     });
-    const plan = adminPlan(created.body);
-    const original = plan.versions[0]!;
+    const original = adminPlan(created.body);
     expect(original).toMatchObject({
-      version: 1,
+      revision: 1,
       benefits: initialBenefits,
       customBenefits: initialBenefits,
     });
-    const path = `/admin/billing/plans/${plan.id}`;
+    const path = `/admin/billing/plans/${original.id}`;
     const update = (data: object, status = 200) =>
       mutate(admin, path, { ...fields, ...data }, status, 'patch');
     await mutate(
       buyer,
       path,
-      { ...fields, expectedVersion: 1, customBenefits: null },
+      { ...fields, expectedRevision: 1, customBenefits: null },
       403,
       'patch',
     );
@@ -1117,7 +1126,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       ['字'.repeat(61)],
       Array.from({ length: 9 }, (_, index) => `权益 ${index}`),
     ]) {
-      await update({ expectedVersion: 1, customBenefits: invalid }, 400);
+      await update({ expectedRevision: 1, customBenefits: invalid }, 400);
     }
     const readPlans = async (client: Agent, endpoint: string) =>
       ((await client.get(`/api/v1/${endpoint}/plans`).expect(200)).body as PlanView[]).find(
@@ -1127,39 +1136,41 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       await readPlans(agent(), 'public/billing'),
       await readPlans(buyer, 'billing'),
     ]) {
-      expect(catalog.versions).toHaveLength(1);
-      expect(catalog.versions[0]!.benefits).toEqual(initialBenefits);
-      expect(catalog.versions[0]).not.toHaveProperty('customBenefits');
-      expect(catalog.versions[0]).not.toHaveProperty('entitlements');
+      expect(catalog).not.toHaveProperty('versions');
+      expect(catalog.benefits).toEqual(initialBenefits);
+      expect(catalog).not.toHaveProperty('customBenefits');
+      expect(catalog).not.toHaveProperty('entitlements');
     }
     const ordered = await mutate(buyer, '/billing/orders', {
-      planVersionId: original.id,
+      planId: original.id,
+      planRevision: original.revision,
       idempotencyKey: 'before_benefits_edit',
       acceptBillingRules: true,
     });
     expect(
-      adminPlan((await update({ expectedVersion: 1, customBenefits: initialBenefits })).body)
-        .versions,
-    ).toHaveLength(1);
+      adminPlan((await update({ expectedRevision: 1, customBenefits: initialBenefits })).body)
+        .revision,
+    ).toBe(1);
 
     const reordered = [...initialBenefits].reverse();
     const changed = adminPlan(
-      (await update({ expectedVersion: 1, customBenefits: reordered })).body,
+      (await update({ expectedRevision: 1, customBenefits: reordered })).body,
     );
-    expect(changed.versions[0]).toMatchObject({
-      version: 2,
+    expect(changed).toMatchObject({
+      revision: 2,
       priceMinor: fields.priceMinor,
       periodCredits: fields.periodCredits,
       benefits: reordered,
     });
-    expect(changed.versions[1]).toEqual(original);
-    await update({ expectedVersion: 1, customBenefits: null }, 409);
-    expect((await readPlans(agent(), 'public/billing')).versions[0]!.benefits).toEqual(reordered);
+    expect(changed.id).toBe(original.id);
+    await update({ expectedRevision: 1, customBenefits: null }, 409);
+    expect((await readPlans(agent(), 'public/billing')).benefits).toEqual(reordered);
     await mutate(
       buyer,
       '/billing/orders',
       {
-        planVersionId: original.id,
+        planId: original.id,
+        planRevision: original.revision,
         idempotencyKey: 'stale_benefits_version',
         acceptBillingRules: true,
       },
@@ -1170,44 +1181,166 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       `/admin/billing/orders/${ordered.body.id}/confirm`,
       manual(fields.priceMinor),
     );
-    expect(confirmed.body).toMatchObject({ status: 'PAID', planVersionId: original.id });
+    expect(confirmed.body).toMatchObject({ status: 'PAID', planId: original.id });
     const period = await f.database.subscriptionPeriod.findFirstOrThrow({
       where: { order: { id: ordered.body.id } },
-      include: { planVersion: true },
     });
-    expect(period.planVersion.entitlements).toEqual({
+    expect(period.entitlements).toEqual({
       schemaVersion: 1,
       displayBenefits: initialBenefits,
     });
 
-    const legacyEdit = adminPlan((await update({ expectedVersion: 2, priceMinor: '20900' })).body);
-    expect(legacyEdit.versions[0]).toMatchObject({ version: 3, benefits: reordered });
+    const legacyEdit = adminPlan((await update({ expectedRevision: 2, priceMinor: '20900' })).body);
+    expect(legacyEdit).toMatchObject({ revision: 3, benefits: reordered });
     const restored = adminPlan(
       (
         await update({
-          expectedVersion: 3,
+          expectedRevision: 3,
           priceMinor: '20900',
           customBenefits: null,
         })
       ).body,
     );
-    expect(restored.versions[0]).toMatchObject({
-      version: 4,
+    expect(restored).toMatchObject({
+      revision: 4,
       customBenefits: null,
       benefits: DEFAULT_PLAN_BENEFITS,
     });
-    expect((await readPlans(agent(), 'public/billing')).versions[0]!.benefits).toEqual(
-      DEFAULT_PLAN_BENEFITS,
-    );
+    expect((await readPlans(agent(), 'public/billing')).benefits).toEqual(DEFAULT_PLAN_BENEFITS);
     expect(
       await f.database.auditLog.findMany({
-        where: { targetId: plan.id, action: 'billing.plan-update' },
+        where: { targetId: original.id, action: 'billing.plan-update' },
       }),
     ).toContainEqual(
       expect.objectContaining({
         detail: expect.objectContaining({ previousBenefits: reordered, customBenefits: null }),
       }),
     );
+  });
+  it('管理员发布和提前结束正式套餐优惠，已确认的订单金额按原快照履约', async () => {
+    const buyer = agent();
+    await mutate(buyer, '/auth/register', {
+      username: 'plan_sale_buyer',
+      password: fixturePassword,
+    });
+    const now = Date.now();
+    const sale = {
+      priceMinor: '7900',
+      startsAt: new Date(now - 60000).toISOString(),
+      endsAt: new Date(now + 3600000).toISOString(),
+      showCompareAtPrice: true,
+    };
+    const code = 'plan_sale';
+    const fields = {
+      name: '限时优惠套餐',
+      enabled: true,
+      periodCredits: '3000.00',
+      priceMinor: '9900',
+    };
+    const post = (extras: object, status = 400) =>
+      mutate(admin, '/admin/billing/plans', { code, ...fields, ...extras }, status);
+    await post({ sale: { ...sale, priceMinor: '9900' } });
+    await post({ sale: { ...sale, priceMinor: '0' } });
+    await post({ sale: { ...sale, endsAt: sale.startsAt } });
+    await post({ kind: 'GIFT_ONLY', enabled: false, priceMinor: '0', sale });
+    const find = (list: PlanView[]) => list.find((plan) => plan.code === code)!;
+    const plan = find((await post({ sale }, 201)).body);
+    const original = plan;
+    expect(original).toMatchObject({ sale, priceMinor: '9900', revision: 1 });
+    const path = `/admin/billing/plans/${plan.id}`;
+    const update = (data: object) => mutate(admin, path, { ...fields, ...data }, 200, 'patch');
+    expect(find((await update({ expectedRevision: 1 })).body).revision).toBe(1);
+    for (const [client, route] of [
+      [agent(), 'public/billing'],
+      [buyer, 'billing'],
+    ] as const) {
+      const response = await client.get(`/api/v1/${route}/plans`).expect(200);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(find(response.body)).toMatchObject({
+        serverTime: expect.any(Number),
+        sale,
+      });
+    }
+    const order = {
+      planId: original.id,
+      planRevision: original.revision,
+      idempotencyKey: 'sale_checkout',
+      acceptBillingRules: true,
+    };
+    await mutate(buyer, '/billing/orders', order, 409);
+    await mutate(buyer, '/billing/orders', { ...order, expectedPriceMinor: '9900' }, 409);
+    const locked = (
+      await mutate(buyer, '/billing/orders', { ...order, expectedPriceMinor: '7900' })
+    ).body;
+    expect(locked).toMatchObject({ amountMinor: '7900', status: 'PENDING' });
+    const stopped = find((await update({ expectedRevision: 1, sale: null })).body);
+    expect(stopped).toMatchObject({ revision: 2, sale: null });
+    expect(stopped.id).toBe(original.id);
+    await mutate(
+      buyer,
+      '/billing/orders',
+      { ...order, idempotencyKey: 'stale_sale_window', expectedPriceMinor: '7900' },
+      409,
+    );
+    const retry = (await mutate(buyer, '/billing/orders', { ...order, expectedPriceMinor: '7900' }))
+      .body;
+    expect(retry).toMatchObject({ id: locked.id, amountMinor: '7900' });
+    await mutate(admin, `/admin/billing/orders/${locked.id}/confirm`, manual('9900'), 409);
+    await mutate(admin, `/admin/billing/orders/${locked.id}/confirm`, manual('7900'));
+    expect(
+      (await buyer.get('/api/v1/billing/summary').expect(200)).body.subscription,
+    ).toMatchObject({
+      priceMinor: '9900',
+      orderAmountMinor: '7900',
+    });
+  });
+  it('活动开始时立即切换价格，截止时按平时价下单，活动订单仍可按锁定金额付款', async () => {
+    const buyer = agent();
+    const userId = (
+      await mutate(buyer, '/auth/register', {
+        username: 'sale_boundary_buyer',
+        password: fixturePassword,
+      })
+    ).body.user.id as string;
+    const begins = new Date('2026-12-01T00:00:00Z');
+    const ends = new Date('2026-12-01T00:10:00Z');
+    const plan = await f.database.plan.create({
+      data: {
+        code: 'sale_boundary',
+        name: '限时优惠边界套餐',
+        enabled: true,
+        priceMinor: 9900n,
+        periodCredits: 300000n,
+        salePriceMinor: 7900n,
+        saleStartsAt: begins,
+        saleEndsAt: ends,
+        entitlements: {},
+      },
+    });
+    const submit = (time: Date, price: string, key: string = randomUUID()) =>
+      tx((t) =>
+        createOrder(
+          t,
+          userId,
+          { planId: plan.id, planRevision: plan.revision, expectedPriceMinor: price },
+          key,
+          time,
+        ),
+      );
+    const before = new Date(begins.getTime() - 1);
+    await expect(submit(before, '7900')).rejects.toThrow('套餐价格已变化');
+    const regular = await submit(before, '9900');
+    expect(regular.amountMinor).toBe(9900n);
+    await f.database.order.update({ where: { id: regular.id }, data: { status: 'CANCELED' } });
+    await expect(submit(begins, '9900')).rejects.toThrow('套餐价格已变化');
+    const saleOrder = await submit(begins, '7900');
+    expect(saleOrder.amountMinor).toBe(7900n);
+    expect(saleOrder.expiresAt.getTime() - begins.getTime()).toBe(1800000);
+    await expect(submit(ends, '7900')).rejects.toThrow('套餐价格已变化');
+    expect((await submit(ends, '7900', saleOrder.idempotencyKey)).id).toBe(saleOrder.id);
+    const paid = await tx((t) => confirmOrder(t, saleOrder.id, adminId, '核对活动订单到账', ends));
+    expect(paid).toMatchObject({ status: 'PAID', amountMinor: 7900n });
+    expect(await submit(ends, '9900')).toMatchObject({ kind: 'RENEW', amountMinor: 9900n });
   });
   it('套餐容量随锁定周期生效，购买、续订、升级和退款共用素材配额', async () => {
     const bytes = (gb: number) => String(gb * BYTES_PER_GIB);
@@ -1230,10 +1363,11 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     const pick = (plans: AdminPlanView[], planCode = code) =>
       plans.find((p) => p.code === planCode)!;
     const readQuota = async () => (await buyer.get('/api/v1/materials/summary').expect(200)).body;
-    const order = async (planVersionId: string) =>
+    const order = async (plan: PlanView) =>
       (
         await mutate(buyer, '/billing/orders', {
-          planVersionId,
+          planId: plan.id,
+          planRevision: plan.revision,
           idempotencyKey: randomUUID(),
           acceptBillingRules: true,
         })
@@ -1253,34 +1387,24 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         })
       ).body,
     );
-    const first = created.versions[0]!;
     const path = `/admin/billing/plans/${created.id}`;
     for (const invalid of ['0', bytes(1.5), bytes(1025), 5 * BYTES_PER_GIB]) {
       await mutate(
         admin,
         path,
-        { ...fields, expectedVersion: 1, materialQuotaBytes: invalid },
+        { ...fields, expectedRevision: 1, materialQuotaBytes: invalid },
         400,
         'patch',
       );
     }
     await expect(
-      f.database.planVersion.create({
-        data: {
-          planId: created.id,
-          version: 2,
-          priceMinor: 9900n,
-          periodCredits: 300000n,
-          entitlements: {},
-          materialQuotaBytes: gb + 1n,
-        },
-      }),
-    ).rejects.toThrow();
-    await expect(
-      f.database.planVersion.update({ where: { id: first.id }, data: { materialQuotaBytes: gb } }),
+      f.database.plan.update({ where: { id: created.id }, data: { materialQuotaBytes: gb + 1n } }),
     ).rejects.toThrow();
 
-    const pending = await order(first.id);
+    const pending = await order(created);
+    await expect(
+      f.database.order.update({ where: { id: pending.id }, data: { materialQuotaBytes: gb } }),
+    ).rejects.toThrow('immutable');
     const changed = pick(
       (
         await mutate(
@@ -1288,7 +1412,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
           path,
           {
             ...fields,
-            expectedVersion: 1,
+            expectedRevision: 1,
             materialQuotaBytes: bytes(8),
           },
           200,
@@ -1296,11 +1420,10 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         )
       ).body,
     );
-    const second = changed.versions[0]!;
-    expect(second).toMatchObject({ version: 2, materialQuotaBytes: bytes(8) });
-    expect(changed.versions[1]).toEqual(first);
+    expect(changed).toMatchObject({ revision: 2, materialQuotaBytes: bytes(8) });
+    expect(changed.id).toBe(created.id);
     const publicPlans = (await agent().get('/api/v1/public/billing/plans').expect(200)).body;
-    expect(pick(publicPlans).versions[0]!.materialQuotaBytes).toBe(bytes(8));
+    expect(pick(publicPlans).materialQuotaBytes).toBe(bytes(8));
     expect(await readQuota()).toMatchObject({
       quotaBytes: bytes(1),
       quotaSource: 'PLATFORM_DEFAULT',
@@ -1324,7 +1447,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     });
     expect(await personalQuota(null)).toMatchObject({ quotaBytes: bytes(5), quotaSource: 'PLAN' });
 
-    const renewal = await confirm((await order(second.id)).id);
+    const renewal = await confirm((await order(changed)).id);
     expect(await readQuota()).toMatchObject({ quotaBytes: bytes(5), quotaSource: 'PLAN' });
     const higher = pick(
       (
@@ -1338,8 +1461,8 @@ describe('套餐、30 天订阅及个人积分事务', () => {
         })
       ).body,
       'higher_quota',
-    ).versions[0]!;
-    const upgrade = await confirm((await order(higher.id)).id, '19900');
+    );
+    const upgrade = await confirm((await order(higher)).id, '19900');
     expect(await readQuota()).toMatchObject({ quotaBytes: bytes(15), quotaSource: 'PLAN' });
     expect(await materials.summary(buyerId, new Date(renewal.startsAt))).toMatchObject({
       quotaBytes: bytes(15),

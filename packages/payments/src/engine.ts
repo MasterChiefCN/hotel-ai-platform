@@ -94,7 +94,7 @@ export class WechatEngine {
         await synchronize(tx, identity.user.id, new Date());
         const order = await tx.order.findFirst({
           where: { id: orderId, userId: identity.user.id },
-          include: { wechatPayment: true, planVersion: { include: { plan: true } } },
+          include: { wechatPayment: true },
         });
         if (!order) throw new BillingError(404, '订单不存在');
         if (
@@ -123,7 +123,7 @@ export class WechatEngine {
                 orderId,
                 configurationId: settings.configuration.id,
                 outTradeNo: randomUUID().replaceAll('-', ''),
-                description: `智宿AI ${order.planVersion.plan.name}`.slice(0, 100),
+                description: `智宿AI ${order.planName}`.slice(0, 100),
                 leaseExpiresAt: delay(45000),
               },
             });

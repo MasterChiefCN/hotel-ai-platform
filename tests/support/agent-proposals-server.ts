@@ -49,7 +49,8 @@ async function main() {
     await write(
       '/billing/orders',
       {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       },

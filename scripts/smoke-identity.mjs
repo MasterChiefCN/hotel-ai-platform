@@ -130,7 +130,9 @@ const planResult = await administrator('/admin/billing/plans', 'POST', {
 assert.equal(planResult.status, 201);
 const plan = planResult.body.find((item) => item.code === 'ci-monthly');
 const order = await first('/billing/orders', 'POST', {
-  planVersionId: plan.versions[0].id,
+  planId: plan.id,
+  planRevision: plan.revision,
+  expectedPriceMinor: plan.priceMinor,
   idempotencyKey: 'ci_subscription_order',
   acceptBillingRules: true,
 });

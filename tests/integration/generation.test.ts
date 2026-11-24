@@ -62,7 +62,8 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const plan = plans.find((p: { code: string }) => p.code === `cap_${suffix}`);
     const order = (
       await mutate(client, '/billing/orders', {
-        planVersionId: plan.versions[0].id,
+        planId: plan.id,
+        planRevision: plan.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
@@ -108,7 +109,8 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     for (const agent of [admin, user]) {
       const order = (
         await mutate(agent, '/billing/orders', {
-          planVersionId: plan.versions[0].id,
+          planId: plan.id,
+          planRevision: plan.revision,
           idempotencyKey: randomUUID(),
           acceptBillingRules: true,
         })
@@ -1070,7 +1072,8 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     const tiny = plans.find((p: { code: string }) => p.code === 'tiny');
     const order = (
       await mutate(stranger, '/billing/orders', {
-        planVersionId: tiny.versions[0].id,
+        planId: tiny.id,
+        planRevision: tiny.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })

@@ -47,7 +47,6 @@ export class DashboardService {
       this.infra.database.order.findFirst({
         where: pendingWhere,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        include: { planVersion: { include: { plan: true } } },
       }),
       this.agent.platform.list(userId, 1),
       this.visual.factory.list(userId, { page: 1 }),
@@ -118,7 +117,7 @@ export class DashboardService {
         ? {
             id: pendingOrderRow.id,
             orderNo: pendingOrderRow.orderNo,
-            planName: pendingOrderRow.planVersion.plan.name,
+            planName: pendingOrderRow.planName,
             amountMinor: pendingOrderRow.amountMinor.toString(),
             kind: pendingOrderRow.kind as OrderView['kind'],
             expiresAt: toIso(pendingOrderRow.expiresAt),

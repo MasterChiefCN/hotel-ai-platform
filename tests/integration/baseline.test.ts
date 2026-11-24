@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建 103 张表，初始化推广、签到和注册赠送设置', async () => {
+  it('安装基线及追加迁移创建 102 张表，初始化推广、签到和注册赠送设置', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -37,10 +37,12 @@ describe('全新安装基线', () => {
       '202611240002_registration_trials',
       '202611240003_plan_material_quota',
       '202611240004_direct_promotion',
+      '202611240005_plan_sales',
+      '202611240006_current_plans',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(103);
+    expect(tables).toHaveLength(102);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -74,6 +76,7 @@ describe('全新安装基线', () => {
     expect(tables.some((t) => t.tablename === 'AgentExperience')).toBe(false);
     expect(tables.some((t) => t.tablename === 'AgentSkillVersion')).toBe(false);
     expect(tables.some((t) => t.tablename === 'ModelPriceVersion')).toBe(false);
+    expect(tables.some((t) => t.tablename === 'PlanVersion')).toBe(false);
     expect(tables.some((t) => t.tablename === 'UserAgentSkill')).toBe(true);
     expect(await fixture.database.agentSkill.count()).toBe(0);
     expect(tables.filter((t) => /^Operation/.test(t.tablename))).toEqual([]);
@@ -99,6 +102,7 @@ describe('全新安装基线', () => {
       'visual_revision_scope',
       'usage_immutable',
       'subscription_gift_immutable',
+      'subscription_period_terms_immutable',
     ])
       expect(names).toContain(name);
     const guards = await fixture.database.$queryRaw<{ name: string; definition: string }[]>`

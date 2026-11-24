@@ -14,7 +14,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
   let user: Agent;
   let stranger: Agent;
   let userId: string;
-  let versionId: string;
+  let starterPlanId: string;
   let orderId: string;
   let configId: string;
   let payments: PaymentsService;
@@ -54,7 +54,8 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
   async function order(client: Agent) {
     return (
       await mutate(client, '/billing/orders', {
-        planVersionId: versionId,
+        planId: starterPlanId,
+        planRevision: 1,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
@@ -96,7 +97,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
         periodCredits: '100.00',
       })
     ).body;
-    versionId = plans[0].versions[0].id;
+    starterPlanId = plans[0].id;
     orderId = (await order(user)).id;
   });
   afterAll(async () => {
@@ -250,6 +251,58 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await callback(paid);
     expect(await f.database.creditGrant.count({ where: { userId } })).toBe(1);
   });
+  it('活动提前结束后仍可按原订单的活动价创建微信二维码并开通', async () => {
+    const buyer = await newUser();
+    const fields = {
+      name: '微信限时优惠套餐',
+      enabled: true,
+      priceMinor: '9900',
+      periodCredits: '3000.00',
+    };
+    const now = Date.now();
+    const plans = (
+      await mutate(admin, '/admin/billing/plans', {
+        ...fields,
+        code: 'wechat_sale',
+        sale: {
+          priceMinor: '7900',
+          startsAt: new Date(now - 60000).toISOString(),
+          endsAt: new Date(now + 3600000).toISOString(),
+          showCompareAtPrice: false,
+        },
+      })
+    ).body as { id: string; code: string; revision: number }[];
+    const plan = plans.find((item) => item.code === 'wechat_sale')!;
+    const order = (
+      await mutate(buyer.client, '/billing/orders', {
+        planId: plan.id,
+        planRevision: plan.revision,
+        acceptBillingRules: true,
+        expectedPriceMinor: '7900',
+        idempotencyKey: randomUUID(),
+      })
+    ).body;
+    await mutate(
+      admin,
+      `/admin/billing/plans/${plan.id}`,
+      { ...fields, expectedRevision: 1, sale: null },
+      200,
+      'patch',
+    );
+    await native(buyer.client, order.id);
+    const payment = await f.database.wechatPayment.findUniqueOrThrow({
+      where: { orderId: order.id },
+    });
+    expect(wx.orders.get(payment.outTradeNo)).toMatchObject({ amount: { total: 7900 } });
+    const paid = wx.paid(payment.outTradeNo);
+    await callback({ ...paid, amount: { total: 9900, currency: 'CNY' } }, 400);
+    await callback(paid);
+    expect(await f.database.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      amountMinor: 7900n,
+      status: 'PAID',
+      paymentProvider: 'WECHAT',
+    });
+  });
   it('回调丢失时主动查单补开通；查询或下单网络失败保留原支付单，拒绝伪造成功应答', async () => {
     const u = await newUser();
     const o = await order(u.client);
@@ -358,7 +411,8 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     const high = plans.find((p: { code: string }) => p.code === 'wx_upgrade');
     const upgrade = (
       await mutate(u.client, '/billing/orders', {
-        planVersionId: high.versions[0].id,
+        planId: high.id,
+        planRevision: high.revision,
         idempotencyKey: randomUUID(),
         acceptBillingRules: true,
       })
@@ -385,7 +439,12 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     await mutate(
       u.client,
       '/billing/orders',
-      { planVersionId: versionId, idempotencyKey: randomUUID(), acceptBillingRules: true },
+      {
+        planId: starterPlanId,
+        planRevision: 1,
+        idempotencyKey: randomUUID(),
+        acceptBillingRules: true,
+      },
       409,
     );
   });
@@ -425,7 +484,13 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
     for (let i = 0; i < 5; i++) {
       const u = await newUser();
       const o = await f.database.$transaction(async (tx) => {
-        const created = await createOrder(tx, u.id, versionId, randomUUID(), past);
+        const created = await createOrder(
+          tx,
+          u.id,
+          { planId: starterPlanId, planRevision: 1 },
+          randomUUID(),
+          past,
+        );
         await tx.order.update({ where: { id: created.id }, data: { paymentProvider: 'WECHAT' } });
         return created;
       });

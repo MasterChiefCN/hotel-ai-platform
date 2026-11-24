@@ -4,7 +4,7 @@ import { creditsString } from '../../contracts/src/credits';
 import { periodEnd } from '../../contracts/src/subscription-policy';
 import { lockAccount } from './credits';
 import { businessDateAt } from './daily-check-in';
-import { issueSubscriptionPeriod } from './subscriptions';
+import { issueSubscriptionPeriod, planTerms } from './subscriptions';
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,14 +34,13 @@ export async function issueRegistrationTrial(tx: Tx, userId: string, clock = () 
   )
     return;
 
-  const version = await tx.planVersion.findFirstOrThrow({
-    where: { planId: settings.planId, plan: { kind: 'GIFT_ONLY' }, priceMinor: 0n },
-    orderBy: { version: 'desc' },
+  const plan = await tx.plan.findFirstOrThrow({
+    where: { id: settings.planId, kind: 'GIFT_ONLY', priceMinor: 0n },
   });
   const subscription = await tx.subscription.create({
     data: {
       userId,
-      planVersionId: version.id,
+      planId: plan.id,
       startedAt: startsAt,
       paidThrough: periodEnd(startsAt),
     },
@@ -49,7 +48,7 @@ export async function issueRegistrationTrial(tx: Tx, userId: string, clock = () 
   const period = await issueSubscriptionPeriod(tx, {
     userId,
     subscriptionId: subscription.id,
-    version,
+    terms: planTerms(plan),
     startsAt,
     creditEpoch,
     actorId: null,
@@ -62,7 +61,12 @@ export async function issueRegistrationTrial(tx: Tx, userId: string, clock = () 
       action: 'billing.registration-trial-issued',
       targetType: 'SubscriptionPeriod',
       targetId: period.id,
-      detail: { userId, planVersionId: version.id, credits: creditsString(version.periodCredits) },
+      detail: {
+        userId,
+        planId: plan.id,
+        planRevision: plan.revision,
+        credits: creditsString(plan.periodCredits),
+      },
     },
   });
 }
