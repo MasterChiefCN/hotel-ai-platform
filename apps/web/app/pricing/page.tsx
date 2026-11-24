@@ -20,8 +20,8 @@ const PRICING_RULES = [
   },
   {
     icon: 'shield',
-    title: '线下确认，不自动扣费',
-    description: '提交订阅申请后，由管理员确认线下收款并开通，到期不续扣。',
+    title: '线上支付',
+    description: '下单后可用微信扫码付款。确认到账后自动开通，到期不自动续费。',
   },
 ] as const;
 
