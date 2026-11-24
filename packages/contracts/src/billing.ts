@@ -124,6 +124,7 @@ export type SubscriptionGiftOptions =
   | {
       blockedReason: null;
       currentPeriodId: string | null;
+      activation: 'IMMEDIATE' | 'REPLACE_TRIAL' | 'NEXT_PERIOD';
       startsAt: string;
       endsAt: string;
       plans: (PlanSelection & { planName: string; periodCredits: string })[];

@@ -150,14 +150,21 @@ export function SubscriptionGiftForm({
           </Form.Item>
           {plan && (
             <div className="panel-surface">
-              <strong>{options.currentPeriodId ? '当前期满后生效' : '提交成功后立即生效'}</strong>
+              <strong>
+                {options.activation === 'NEXT_PERIOD' ? '当前期满后生效' : '提交成功后立即生效'}
+              </strong>
               <p className="settings-note">
-                {options.currentPeriodId ? '生效' : '预计生效'}{' '}
+                {options.activation === 'NEXT_PERIOD' ? '生效' : '预计生效'}{' '}
                 {formatBeijingTime(options.startsAt, false)}
                 {' · 到期 '}
                 {formatBeijingTime(options.endsAt, false)}（北京时间）
               </p>
               <p className="settings-note">发放 {plan.periodCredits} 积分，实收 ¥0。</p>
+              {options.activation === 'REPLACE_TRIAL' && (
+                <p className="settings-note">
+                  正式套餐生效时，当前试用结束。剩余试用积分和已领取的签到积分仍按原日期到期。
+                </p>
+              )}
             </div>
           )}
           <Form.Item label="赠送原因（仅后台可见）" htmlFor="subscription-gift-reason" required>

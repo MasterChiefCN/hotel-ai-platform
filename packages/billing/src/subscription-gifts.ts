@@ -15,6 +15,7 @@ import {
   issueSubscriptionPeriod,
   pendingSubscriptionOrder,
   synchronize,
+  terminatePeriodForUpgrade,
 } from './subscriptions';
 
 type Tx = Prisma.TransactionClient;
@@ -28,7 +29,9 @@ async function giftTarget(tx: Tx, userId: string, now: Date) {
   else if (await pendingSubscriptionOrder(tx, userId, now))
     blockedReason = '该账号有待付款或待核对的订单，请先处理订单';
   else if (state.next) blockedReason = '该账号的下一期已安排';
-  return { ...state, blockedReason };
+  const trial = state.current?.registrationTrial ? state.current : undefined;
+  const renewal = trial ? undefined : state.current;
+  return { ...state, blockedReason, trial, renewal, startsAt: renewal?.endsAt ?? now };
 }
 
 export async function subscriptionGiftOptions(
@@ -38,10 +41,10 @@ export async function subscriptionGiftOptions(
 ): Promise<SubscriptionGiftOptions> {
   await lockAccount(tx, userId);
   const now = clock();
-  const { current, blockedReason } = await giftTarget(tx, userId, now);
+  const { current, blockedReason, trial, renewal, startsAt } = await giftTarget(tx, userId, now);
   if (blockedReason) return { blockedReason };
   const plans = await tx.plan.findMany({
-    where: { kind: 'PAID', enabled: true, ...(current ? { id: current.planId } : {}) },
+    where: { kind: 'PAID', enabled: true, ...(renewal ? { id: renewal.planId } : {}) },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: { id: true, revision: true, name: true, periodCredits: true },
   });
@@ -52,11 +55,11 @@ export async function subscriptionGiftOptions(
     periodCredits: creditsString(periodCredits),
   }));
   if (!options.length)
-    return { blockedReason: current ? '当前套餐已下架，无法赠送下一期' : '暂无可赠送的上架套餐' };
-  const startsAt = current?.endsAt ?? now;
+    return { blockedReason: renewal ? '当前套餐已下架，无法赠送下一期' : '暂无可赠送的上架套餐' };
   return {
     blockedReason: null,
     currentPeriodId: current?.id ?? null,
+    activation: trial ? 'REPLACE_TRIAL' : renewal ? 'NEXT_PERIOD' : 'IMMEDIATE',
     startsAt: startsAt.toISOString(),
     endsAt: periodEnd(startsAt).toISOString(),
     plans: options,
@@ -74,7 +77,7 @@ export async function createSubscriptionGift(
   },
   clock = () => new Date(),
 ) {
-  const creditEpoch = await lockAccount(tx, userId);
+  const accountEpoch = await lockAccount(tx, userId);
   const prior = await tx.subscriptionGift.findUnique({
     where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
     include: { period: { select: { planId: true, planRevision: true } } },
@@ -92,20 +95,26 @@ export async function createSubscriptionGift(
 
   const now = clock();
   await synchronize(tx, userId, now);
-  const { subscription, current, blockedReason } = await giftTarget(tx, userId, now);
+  const { subscription, current, blockedReason, trial, renewal, startsAt } = await giftTarget(
+    tx,
+    userId,
+    now,
+  );
   if ((current?.id ?? null) !== input.expectedCurrentPeriodId)
     throw new BillingError(409, '订阅排期已变化，请刷新预览后提交');
   if (blockedReason) throw new BillingError(409, blockedReason);
   const plan = await availablePlan(tx, input);
-  if (current && current.planId !== plan.id)
+  if (renewal && renewal.planId !== plan.id)
     throw new BillingError(409, '订阅有效期内仅可赠送同套餐下一期');
 
-  const startsAt = current?.endsAt ?? now;
   const endsAt = periodEnd(startsAt);
+  const creditEpoch = trial
+    ? await terminatePeriodForUpgrade(tx, userId, trial.id, now)
+    : accountEpoch;
   const owner = subscription
     ? await tx.subscription.update({
         where: { id: subscription.id },
-        data: { paidThrough: endsAt },
+        data: { paidThrough: endsAt, ...(trial ? { planId: plan.id } : {}) },
       })
     : await tx.subscription.create({
         data: { userId, planId: plan.id, startedAt: startsAt, paidThrough: endsAt },
@@ -145,6 +154,9 @@ export async function createSubscriptionGift(
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         reason: input.reason,
+        ...(trial
+          ? { retainedPeriodId: trial.id, retainedCreditsExpireAt: trial.endsAt.toISOString() }
+          : {}),
       },
     },
   });
