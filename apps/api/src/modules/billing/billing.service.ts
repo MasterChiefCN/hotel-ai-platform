@@ -17,6 +17,7 @@ import {
   LEDGER_KINDS,
   MAX_PLAN_BENEFIT_LENGTH,
   MAX_PLAN_BENEFITS,
+  REGISTRATION_TRIAL_SOURCE,
   SUBSCRIPTION_GIFT_SOURCE,
   SUBSCRIPTION_GIFT_STATUSES,
   type AdminSubscriptionGiftView,
@@ -36,6 +37,7 @@ import { SecurityService, type AuthRequest } from '../identity/security.service'
 import { parse, uuidSchema } from '../validation';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
+import { countRegistrationTrialsToday } from '../../../../../packages/billing/src/registration-trials';
 import {
   createSubscriptionGift,
   revokeSubscriptionGift,
@@ -80,7 +82,16 @@ const planSchema = z.object({
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
   periodCredits: positiveCreditsSchema,
-  priceMinor: positive,
+  priceMinor: z.union([positive, z.literal('0')]).optional(),
+  kind: z.enum(['PAID', 'GIFT_ONLY']).optional(),
+  registrationTrial: z
+    .object({
+      automatic: z.boolean(),
+      dailyLimit: z.number().int().min(1).max(2147483647).nullable(),
+      expectedRevision: z.number().int().positive(),
+    })
+    .strict()
+    .optional(),
   expectedVersion: z.number().int().positive().optional(),
   customBenefits: planBenefitsSchema.nullable().optional(),
 });
@@ -258,12 +269,16 @@ export class BillingService {
   }
   async plans(admin = false) {
     const plans = await this.infra.database.plan.findMany({
-      where: admin ? {} : { enabled: true },
+      where: admin ? {} : { kind: 'PAID', enabled: true },
       include: { versions: { orderBy: { version: 'desc' }, ...(admin ? {} : { take: 1 }) } },
       orderBy: { code: 'asc' },
     });
     return plans.map((p) => ({
-      ...p,
+      id: p.id,
+      code: p.code,
+      name: p.name,
+      enabled: p.enabled,
+      ...(admin ? { kind: p.kind } : {}),
       versions: p.versions.map((v) => {
         const customBenefits = readCustomPlanBenefits(v.entitlements);
         return {
@@ -289,6 +304,14 @@ export class BillingService {
     );
     await this.run(async (tx) => {
       const actorId = await this.actor(tx, req, true);
+      // Lock before touching the plan or its versions, as in automatic issuance.
+      const [trialSettings] = await tx.$queryRaw<
+        { planId: string | null; dailyLimit: number | null; revision: number }[]
+      >`SELECT "planId", "dailyLimit", revision FROM "RegistrationTrialSettings"
+        WHERE id = 'default' FOR UPDATE`;
+      const trial = data.registrationTrial;
+      if (trial && trial.expectedRevision !== trialSettings?.revision)
+        throw new ConflictException('自动赠送配置已变化，请刷新套餐列表后重试');
       let plan;
       if (id) {
         await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${id}::uuid FOR UPDATE`;
@@ -304,11 +327,25 @@ export class BillingService {
           throw new BadRequestException('缺少套餐标识');
         plan = {
           ...(await tx.plan.create({
-            data: { code: data.code, name: data.name, enabled: data.enabled },
+            data: {
+              code: data.code,
+              name: data.name,
+              enabled: data.kind === 'GIFT_ONLY' ? false : data.enabled,
+              kind: data.kind ?? 'PAID',
+            },
           })),
           versions: [],
         };
       }
+      if (data.kind && data.kind !== plan.kind)
+        throw new BadRequestException('套餐创建后不能更改类型');
+      if (plan.kind === 'PAID' && (trial || !data.priceMinor || data.priceMinor === '0'))
+        throw new BadRequestException('正式套餐必须设置大于零的价格');
+      if (
+        plan.kind === 'GIFT_ONLY' &&
+        (data.enabled || (data.priceMinor !== undefined && data.priceMinor !== '0'))
+      )
+        throw new BadRequestException('仅赠送套餐不设置售价或上架');
       const current = plan.versions[0];
       const previousBenefits = current ? readCustomPlanBenefits(current.entitlements) : null;
       const customBenefits =
@@ -317,7 +354,7 @@ export class BillingService {
         customBenefits?.length !== previousBenefits?.length ||
         customBenefits?.some((benefit, index) => benefit !== previousBenefits?.[index]);
       const periodCredits = parseCredits(data.periodCredits);
-      const priceMinor = BigInt(data.priceMinor);
+      const priceMinor = BigInt(data.priceMinor ?? '0');
       if (
         !current ||
         current.periodCredits !== periodCredits ||
@@ -342,6 +379,29 @@ export class BillingService {
         where: { id: plan.id },
         data: { name: data.name, enabled: data.enabled },
       });
+      if (trial && trialSettings && (trial.automatic || trialSettings.planId === plan.id)) {
+        const planId = trial.automatic ? plan.id : null;
+        if (planId !== trialSettings.planId || trial.dailyLimit !== trialSettings.dailyLimit) {
+          await tx.registrationTrialSettings.update({
+            where: { id: 'default' },
+            data: { planId, dailyLimit: trial.dailyLimit, revision: { increment: 1 } },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              action: 'billing.registration-trial-settings',
+              targetType: 'Plan',
+              targetId: plan.id,
+              detail: {
+                previousPlanId: trialSettings.planId,
+                previousDailyLimit: trialSettings.dailyLimit,
+                planId,
+                dailyLimit: trial.dailyLimit,
+              },
+            },
+          });
+        }
+      }
       await tx.auditLog.create({
         data: {
           actorId,
@@ -349,6 +409,7 @@ export class BillingService {
           targetType: 'Plan',
           targetId: plan.id,
           detail: {
+            kind: plan.kind,
             enabled: data.enabled,
             periodCredits: data.periodCredits,
             priceMinor: data.priceMinor,
@@ -370,6 +431,48 @@ export class BillingService {
       versions: plan.versions,
     }));
   }
+  async registrationTrialSettings() {
+    return this.run(async (tx) => {
+      const settings = await tx.registrationTrialSettings.findUniqueOrThrow({
+        where: { id: 'default' },
+        select: { planId: true, dailyLimit: true, revision: true },
+      });
+      return { ...settings, issuedToday: await countRegistrationTrialsToday(tx, new Date()) };
+    });
+  }
+  async registrationTrialRecords(query: unknown) {
+    const { page, pageSize } = parse(pageSchema, query);
+    const [rows, total] = await this.infra.database.$transaction([
+      this.infra.database.registrationTrial.findMany({
+        orderBy: [{ grantedAt: 'desc' }, { userId: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          period: {
+            include: {
+              subscription: { include: { user: { select: { username: true } } } },
+              planVersion: { include: { plan: { select: { name: true } } } },
+            },
+          },
+        },
+      }),
+      this.infra.database.registrationTrial.count(),
+    ]);
+    return {
+      page,
+      pageSize,
+      total,
+      items: rows.map(({ userId, grantedAt, period }) => ({
+        userId,
+        username: period.subscription.user.username,
+        planName: period.planVersion.plan.name,
+        version: period.planVersion.version,
+        periodCredits: creditsString(period.planVersion.periodCredits),
+        grantedAt,
+        expiresAt: period.endsAt,
+      })),
+    };
+  }
   async summary(userId: string) {
     return this.run(async (tx) => {
       await lockAccount(tx, userId);
@@ -388,11 +491,16 @@ export class BillingService {
               voidedAt: null,
               terminatedAt: null,
               endsAt: { gt: now },
-              OR: [{ order: { status: 'PAID' } }, { gift: { is: { revokedAt: null } } }],
+              OR: [
+                { order: { status: 'PAID' } },
+                { gift: { is: { revokedAt: null } } },
+                { registrationTrial: { isNot: null } },
+              ],
             },
             include: {
               planVersion: { include: { plan: true } },
               gift: { select: { id: true } },
+              registrationTrial: { select: { userId: true } },
             },
             orderBy: { startsAt: 'asc' },
           },
@@ -400,6 +508,24 @@ export class BillingService {
       });
       const current = subscription?.periods.find((p) => p.startsAt <= now);
       const next = subscription?.periods.find((p) => p.startsAt > now);
+      const trial = await tx.registrationTrial.findUnique({
+        where: { userId },
+        include: { period: { include: { planVersion: { include: { plan: true } } } } },
+      });
+      const hasGenerated =
+        trial && current?.id === trial.periodId
+          ? Boolean(
+              await tx.aiRequest.findFirst({
+                where: {
+                  userId,
+                  status: 'SUCCEEDED',
+                  createdAt: { gte: trial.grantedAt },
+                  failureHandledAt: null,
+                },
+                select: { id: true },
+              }),
+            )
+          : false;
       const [frozen] = await tx.$queryRaw<{ held: string }[]>`
         SELECT COALESCE(SUM("held"), 0)::text AS held
         FROM "CreditGrant" WHERE "userId"=${userId}::uuid`;
@@ -416,6 +542,22 @@ export class BillingService {
         periodUsed: creditsString(BigInt(settled?.used ?? '0')),
         held: creditsString(BigInt(frozen?.held ?? '0')),
         periodEndsAt: current?.endsAt ?? null,
+        ...(trial
+          ? {
+              registrationTrial: {
+                planName: trial.period.planVersion.plan.name,
+                amount: creditsString(trial.period.planVersion.periodCredits),
+                expiresAt: trial.period.endsAt,
+                status:
+                  current?.id === trial.periodId
+                    ? ('ACTIVE' as const)
+                    : trial.period.endsAt <= now
+                      ? ('EXPIRED' as const)
+                      : ('ENDED' as const),
+                hasGenerated,
+              },
+            }
+          : {}),
         subscription:
           subscription && current
             ? {
@@ -427,7 +569,11 @@ export class BillingService {
                 priceMinor: current.planVersion.priceMinor.toString(),
                 startsAt: current.startsAt,
                 endsAt: current.endsAt,
-                source: current.gift ? 'GIFT' : 'PURCHASE',
+                source: current.registrationTrial
+                  ? 'REGISTRATION_TRIAL'
+                  : current.gift
+                    ? 'GIFT'
+                    : 'PURCHASE',
                 nextPeriod: next
                   ? {
                       startsAt: next.startsAt,
@@ -449,6 +595,7 @@ export class BillingService {
           planName: g.period?.planVersion.plan.name ?? null,
           currentPeriod: current?.id === g.periodId,
           ...(g.source === DAILY_CHECK_IN_SOURCE ? { dailyCheckIn: true as const } : {}),
+          ...(g.source === REGISTRATION_TRIAL_SOURCE ? { registrationTrial: true as const } : {}),
         })),
       };
     });
@@ -505,6 +652,9 @@ export class BillingService {
         ...((l.kind === 'GRANT' || l.kind === 'ADJUST') &&
         l.grant.source === SUBSCRIPTION_GIFT_SOURCE
           ? { subscriptionGift: true as const }
+          : {}),
+        ...(l.kind === 'GRANT' && l.grant.source === REGISTRATION_TRIAL_SOURCE
+          ? { registrationTrial: true as const }
           : {}),
       })),
       total,

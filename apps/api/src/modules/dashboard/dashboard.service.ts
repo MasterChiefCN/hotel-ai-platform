@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { creditsString } from '../../../../../packages/contracts/src/credits';
-import type { OrderView } from '../../../../../packages/contracts/src/billing';
+import {
+  REGISTRATION_TRIAL_SOURCE,
+  type OrderView,
+} from '../../../../../packages/contracts/src/billing';
 import type {
   DashboardOverview,
   DashboardRecentItem,
@@ -51,6 +54,7 @@ export class DashboardService {
       this.ota.ota.list(userId, { page: 1 }),
       this.infra.database.creditLedger.findMany({
         where: { userId },
+        include: { grant: { select: { source: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 3,
       }),
@@ -129,6 +133,9 @@ export class DashboardService {
         deltaHeld: creditsString(row.deltaHeld),
         reason: row.reason,
         createdAt: toIso(row.createdAt),
+        ...(row.kind === 'GRANT' && row.grant.source === REGISTRATION_TRIAL_SOURCE
+          ? { registrationTrial: true as const }
+          : {}),
       })),
     };
   }

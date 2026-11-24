@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import type { BillingSummary } from '../../../../../packages/contracts/src/billing';
+import { parseCreditTotal } from '../../../../../packages/contracts/src/credits';
 import type { DashboardOverview } from '../../../../../packages/contracts/src/dashboard';
 import { Icon } from '../../ui';
 import { orderKindLabel, shortYuan } from '../billing/format';
@@ -31,17 +32,70 @@ export default function StatusBanner({
     );
   }
 
+  const trial = summary?.registrationTrial;
+  const trialActive = summary?.subscription?.source === 'REGISTRATION_TRIAL';
+  if (summary && trial && (trialActive || !summary.subscription)) {
+    const noAvailable = parseCreditTotal(summary.available) === 0n;
+    const held = trialActive && noAvailable && parseCreditTotal(summary.held) > 0n;
+    const ready = trialActive && !noAvailable && !trial.hasGenerated;
+    if (!trialActive || noAvailable || ready) {
+      const title = ready
+        ? '体验积分已到账'
+        : held
+          ? '积分正在使用中'
+          : trialActive
+            ? '体验积分已用完'
+            : trial.status === 'EXPIRED'
+              ? '新用户体验已到期'
+              : '新用户体验已结束';
+      const hint = ready
+        ? '选择酒店海报模板，开始第一次创作。'
+        : held
+          ? '任务结算后会更新可用积分。'
+          : '开通正式套餐后可继续生成，已保存的作品仍可查看。';
+      return (
+        <div
+          className={`ov-alert ${ready || held ? 'ov-alert-info' : 'ov-alert-warn'}`}
+          role="status"
+        >
+          <div className="ov-alert-body">
+            <strong>{title}</strong>
+            <p>{hint}</p>
+          </div>
+          <Link
+            className="ov-alert-cta"
+            href={
+              ready
+                ? '/dashboard/visual-factory?board=promo&template=promo-room-offer&trial=1'
+                : held
+                  ? '/dashboard/billing'
+                  : '/dashboard/billing?plans=1'
+            }
+          >
+            {ready ? '制作酒店海报' : held ? '查看积分' : '查看正式套餐'}{' '}
+            <Icon name="arrow" size={14} />
+          </Link>
+        </div>
+      );
+    }
+  }
+
   const creditStats = summary ? creditUsageStats(summary) : null;
   const matStats = overview ? materialUsageStats(overview.materials) : null;
-  const hasBillingWarn = Boolean(
-    creditStats && (creditStats.isLowCredits || creditStats.isExpiringSoon),
-  );
+  const lowCredits =
+    creditStats &&
+    (trialActive
+      ? creditStats.available * 100n <= creditStats.quota * 15n
+      : creditStats.isLowCredits);
+  const hasBillingWarn = Boolean(creditStats && (lowCredits || creditStats.isExpiringSoon));
   const hasStorageWarn = Boolean(matStats?.isNearlyFull);
 
   if (hasBillingWarn || hasStorageWarn) {
     const reasons: string[] = [];
-    if (creditStats?.isLowCredits) {
-      reasons.push(`本期可用积分仅剩 ${creditStats.remainingPercent}%`);
+    if (creditStats && lowCredits) {
+      reasons.push(
+        trialActive ? '体验可用积分较少' : `本期可用积分仅剩 ${creditStats.remainingPercent}%`,
+      );
     }
     if (creditStats?.isExpiringSoon && creditStats.daysUntilExpiry !== null) {
       reasons.push(
@@ -61,7 +115,9 @@ export default function StatusBanner({
           <strong>额度与资源提醒：{reasons.join('，')}</strong>
           <p>
             {hasBillingWarn
-              ? '为避免智能助手与图片创作任务中断，建议提前续订或核对余额。'
+              ? trialActive
+                ? '可查看积分明细，或按需开通正式套餐。'
+                : '为避免智能助手与图片创作任务中断，建议提前续订或核对余额。'
               : '建议清理不再使用的素材或联系管理员扩容存储空间。'}
           </p>
         </div>

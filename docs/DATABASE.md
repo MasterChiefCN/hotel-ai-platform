@@ -32,6 +32,8 @@
 
 `202611240001_promotion_product_image_storage` 新增 `PromotionProductImage`，总表数增至 101。商品最多关联一个文件，每件商品有一种有效图片来源。遗留内嵌图片由 Worker 迁移并校验外部文件后清除。文件记录保存实际存储位置、内容摘要和清理状态。
 
+`202611240002_registration_trials` 增加 `Plan.kind`、单例 `RegistrationTrialSettings` 和每用户唯一的 `RegistrationTrial` 记录，累计 103 张业务表。发放记录关联同一用户的订阅周期，校验零价、仅赠送类型和到账积分来源，禁止改写。发放事务在锁定配置后检查北京时间当日名额，再同时写入周期、积分、流水和记录。每日不限使用空上限值。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |

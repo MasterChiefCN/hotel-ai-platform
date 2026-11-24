@@ -29,7 +29,11 @@ export async function activeSubscription(tx: Tx, userId: string, now: Date) {
     include: {
       periods: {
         where: { voidedAt: null, terminatedAt: null, endsAt: { gt: now } },
-        include: { planVersion: true, gift: { select: { id: true } } },
+        include: {
+          planVersion: true,
+          gift: { select: { id: true } },
+          registrationTrial: { select: { userId: true } },
+        },
         orderBy: { startsAt: 'asc' },
       },
     },
@@ -47,7 +51,7 @@ export async function availablePlanVersion(tx: Tx, planVersionId: string) {
     where: { id: version.planId },
     include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
   });
-  if (!plan.enabled || plan.versions[0]?.id !== version.id)
+  if (plan.kind !== 'PAID' || !plan.enabled || plan.versions[0]?.id !== version.id)
     throw new BillingError(409, '套餐已下架或内容已更新，请刷新后重试');
   return version;
 }
@@ -143,7 +147,7 @@ export async function createOrder(
       kind = 'RENEW';
       startsAt = current.endsAt;
     } else {
-      if (!isUpgrade(current.planVersion, version))
+      if (!isUpgrade(upgradeSource(current), version))
         throw new BillingError(
           409,
           '有效期内只能升级到价格更高且积分更多的套餐，降级须等待套餐到期',
@@ -171,6 +175,15 @@ export async function createOrder(
   });
   await snapshotPromotion(tx, order.id, userId);
   return order;
+}
+
+function upgradeSource(
+  current: NonNullable<Awaited<ReturnType<typeof activeSubscription>>['current']>,
+) {
+  return {
+    ...current.planVersion,
+    source: current.registrationTrial ? ('REGISTRATION_TRIAL' as const) : undefined,
+  };
 }
 
 export async function confirmOrder(
@@ -215,7 +228,7 @@ export async function confirmOrder(
       409,
       next.gift ? '下期已获赠，请勿重复购买' : '已续订下一期，请勿重复购买',
     );
-  if (current && order.kind === 'UPGRADE' && !isUpgrade(current.planVersion, order.planVersion))
+  if (current && order.kind === 'UPGRADE' && !isUpgrade(upgradeSource(current), order.planVersion))
     throw new BillingError(409, '当前套餐不能降级');
   const startsAt = current && order.kind === 'RENEW' ? current.endsAt : now;
   const endsAt = periodEnd(startsAt);

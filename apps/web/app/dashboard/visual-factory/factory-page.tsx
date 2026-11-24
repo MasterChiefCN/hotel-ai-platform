@@ -27,7 +27,11 @@ import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
 import VisualHistory from './history';
 import { VisualBatchResults, RecentBatches } from './batch-results';
-import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
+import {
+  creditsString,
+  parseCredits,
+  parseCreditTotal,
+} from '../../../../../packages/contracts/src/credits';
 import type { VisualBatchView } from '../../../../../packages/contracts/src/visual-factory';
 import { BoardHeader, SceneBento, StudioHeader, VersionStrip, WallCard } from './parts';
 
@@ -380,7 +384,15 @@ export default function FactoryPage() {
     }
     const s = q.get('scene'),
       b = q.get('board');
-    if (pick) start(pick.scene, c, undefined, pick);
+    if (pick)
+      start(
+        pick.scene,
+        c,
+        q.get('trial') === '1' && pick.key === 'promo-room-offer'
+          ? { description: '为酒店制作一张周末住宿优惠海报，突出舒适的客房环境与周末出游氛围。' }
+          : undefined,
+        pick,
+      );
     else if (visualScenes.some((v) => v.id === s)) start(s as VisualScene, c);
     else {
       serial.current++;
@@ -1179,9 +1191,35 @@ export default function FactoryPage() {
                   )}
                   {!summary?.subscription && (
                     <p className="muted vf-sub-hint">
-                      请先在<Link href="/dashboard/billing">订阅与积分</Link>开通订阅套餐。
+                      {summary?.registrationTrial ? (
+                        <>
+                          新用户体验已结束。
+                          <Link href="/dashboard/billing?plans=1">查看正式套餐</Link>
+                        </>
+                      ) : (
+                        <>
+                          请先在<Link href="/dashboard/billing">订阅与积分</Link>开通订阅套餐。
+                        </>
+                      )}
                     </p>
                   )}
+                  {summary?.subscription?.source === 'REGISTRATION_TRIAL' &&
+                    parseCreditTotal(summary.available) === 0n &&
+                    cardCredits !== '' &&
+                    parseCredits(cardCredits) > 0n && (
+                      <p className="muted vf-sub-hint">
+                        {parseCreditTotal(summary.held) > 0n ? (
+                          <>
+                            积分正在使用中。<Link href="/dashboard/billing">查看积分</Link>
+                          </>
+                        ) : (
+                          <>
+                            当前可用积分为零。
+                            <Link href="/dashboard/billing">查看积分和正式套餐</Link>
+                          </>
+                        )}
+                      </p>
+                    )}
                 </div>
               </section>
               <div className="vf-results-column">

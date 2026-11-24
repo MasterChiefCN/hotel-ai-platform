@@ -247,9 +247,11 @@ export function User360Drawer({
                           <div className="panel-surface">
                             <p style={{ margin: 0, fontWeight: 500 }}>
                               当前周期：{summary.subscription.planName}（
-                              {summary.subscription.source === 'GIFT'
-                                ? '管理员赠送 / 30 天'
-                                : `${formatPriceYuan(summary.subscription.priceMinor)} / 30 天`}
+                              {summary.subscription.source === 'REGISTRATION_TRIAL'
+                                ? '注册赠送 / 30 天'
+                                : summary.subscription.source === 'GIFT'
+                                  ? '管理员赠送 / 30 天'
+                                  : `${formatPriceYuan(summary.subscription.priceMinor)} / 30 天`}
                               ，额度 {summary.subscription.periodCredits} 积分）
                             </p>
                             <p className="settings-note" style={{ marginTop: 4 }}>

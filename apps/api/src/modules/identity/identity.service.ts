@@ -19,6 +19,7 @@ import { emailSchema, parse, passwordSchema, usernameSchema, userSelect } from '
 import { SecurityService, type AuthRequest } from './security.service';
 import { VerificationService } from './verification.service';
 import { bindPromotion, readPromotionCode } from '../../../../../packages/promotion/src/referral';
+import { issueRegistrationTrial } from '../../../../../packages/billing/src/registration-trials';
 
 const credentialsSchema = z.object({ username: usernameSchema, password: passwordSchema });
 const registrationSchema = credentialsSchema
@@ -92,6 +93,7 @@ export class IdentityService {
         user.id,
         readPromotionCode(referral, this.infra.env.CHANNEL_ENCRYPTION_KEY),
       );
+    if (!administrator) await issueRegistrationTrial(tx, user.id);
     await tx.auditLog.create({
       data: {
         actorId: user.id,

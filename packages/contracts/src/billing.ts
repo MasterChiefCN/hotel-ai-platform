@@ -24,7 +24,23 @@ export interface PlanView {
   versions: PlanVersionView[];
 }
 export interface AdminPlanView extends PlanView {
+  kind: 'PAID' | 'GIFT_ONLY';
   versions: (PlanVersionView & { customBenefits: string[] | null })[];
+}
+export interface RegistrationTrialSettingsView {
+  planId: string | null;
+  dailyLimit: number | null;
+  revision: number;
+  issuedToday: number;
+}
+export interface AdminRegistrationTrialView {
+  userId: string;
+  username: string;
+  planName: string;
+  version: number;
+  periodCredits: string;
+  grantedAt: string;
+  expiresAt: string;
 }
 export interface OrderView {
   id: string;
@@ -56,8 +72,9 @@ export interface LedgerView {
   createdAt: string;
   checkInExpiresAt?: string;
   subscriptionGift?: true;
+  registrationTrial?: true;
 }
-export type SubscriptionPeriodSource = 'PURCHASE' | 'GIFT';
+export type SubscriptionPeriodSource = 'PURCHASE' | 'GIFT' | 'REGISTRATION_TRIAL';
 export const SUBSCRIPTION_GIFT_STATUSES = ['SCHEDULED', 'ACTIVE', 'ENDED', 'REVOKED'] as const;
 export type SubscriptionGiftStatus = (typeof SUBSCRIPTION_GIFT_STATUSES)[number];
 export const subscriptionGiftStatusLabel: Record<SubscriptionGiftStatus, string> = {
@@ -99,6 +116,13 @@ export interface BillingSummary {
   periodUsed: string;
   held: string;
   periodEndsAt: string | null;
+  registrationTrial?: {
+    planName: string;
+    amount: string;
+    expiresAt: string;
+    status: 'ACTIVE' | 'ENDED' | 'EXPIRED';
+    hasGenerated: boolean;
+  };
   subscription: {
     id: string;
     planId: string;
@@ -127,6 +151,7 @@ export interface BillingSummary {
     planName: string | null;
     currentPeriod: boolean;
     dailyCheckIn?: true;
+    registrationTrial?: true;
   }[];
 }
 export interface PageResult<T> {
@@ -140,6 +165,7 @@ export interface BillingPageResult<T> extends PageResult<T> {
 }
 export const DAILY_CHECK_IN_SOURCE = 'DAILY_CHECK_IN';
 export const SUBSCRIPTION_GIFT_SOURCE = 'SUBSCRIPTION_GIFT';
+export const REGISTRATION_TRIAL_SOURCE = 'REGISTRATION_TRIAL';
 
 export interface DailyCheckInSettingsView {
   enabled: boolean;
@@ -188,6 +214,7 @@ export const ledgerKindLabel: Record<string, string> = {
   ADJUST: '账务调整',
 };
 export function ledgerEntryLabel(entry: LedgerView) {
+  if (entry.registrationTrial) return '注册赠送';
   if (entry.subscriptionGift) return '赠送订阅';
   return entry.checkInExpiresAt ? '每日签到' : (ledgerKindLabel[entry.kind] ?? entry.kind);
 }

@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, messageOf } from '../../../../../packages/client/src';
+import { api, ApiError, messageOf } from '../../../../../packages/client/src';
+import Link from 'next/link';
 import { streamGeneration } from '../../../../../packages/client/src/generation';
 import { asReference } from '../../../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
@@ -35,7 +36,7 @@ import OtaWorkbenchHome from './workbench-home';
 
 export default function OtaWorkspace() {
   const limits = useGenerationLimits();
-  const { refresh } = useDashboard();
+  const { refresh, summary } = useDashboard();
   const [catalog, setCatalog] = useState<OtaCatalog>();
   const [tab, setTab] = useState<OtaTab>('home');
   const [form, setForm] = useState<OtaForm>();
@@ -50,6 +51,7 @@ export default function OtaWorkspace() {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [billingError, setBillingError] = useState('');
   const [notice, setNotice] = useState('');
   const [partial, setPartial] = useState('');
   const [progress, setProgress] = useState<{ id: string; phase: GenerationPhase }>();
@@ -104,11 +106,16 @@ export default function OtaWorkspace() {
     lock.current = true;
     setBusy(true);
     setError('');
+    setBillingError('');
     setNotice('');
     try {
       await fn();
     } catch (e) {
-      if (alive.current) setError(messageOf(e));
+      if (alive.current) {
+        const message = messageOf(e);
+        setError(message);
+        if (e instanceof ApiError && e.status === 402) setBillingError(message);
+      }
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);
@@ -585,6 +592,14 @@ export default function OtaWorkspace() {
       </nav>
 
       {error && <ErrorNotice message={error} />}
+      {error &&
+        error === billingError &&
+        summary?.registrationTrial &&
+        (!summary.subscription || summary.subscription.source === 'REGISTRATION_TRIAL') && (
+          <Link className="text-link" href="/dashboard/billing">
+            查看积分和正式套餐
+          </Link>
+        )}
       {notice && (
         <p className="ota-notice" role="status">
           {notice}

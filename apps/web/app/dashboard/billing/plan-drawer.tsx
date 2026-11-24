@@ -96,6 +96,7 @@ export default function PlanDrawer({
           {plans.map((plan) => {
             const version = plan.versions[0]!;
             const isCurrent = subscription?.planId === plan.id;
+            const fromTrial = subscription?.source === 'REGISTRATION_TRIAL';
             const upgradable = Boolean(
               subscription && !isCurrent && isUpgrade(subscription, version),
             );
@@ -106,7 +107,7 @@ export default function PlanDrawer({
               Boolean(isCurrent && subscription?.nextPeriod);
             const unitPrice = yuanPerHundredCredits(version.priceMinor, version.periodCredits);
             const extraCredits =
-              upgradable && subscription
+              upgradable && subscription && !fromTrial
                 ? creditDiff(version.periodCredits, subscription.periodCredits)
                 : null;
 
@@ -118,7 +119,7 @@ export default function PlanDrawer({
                   ? '下期已获赠'
                   : '下期已续订'
                 : '续订此套餐';
-            else if (upgradable) buttonLabel = '升级到此套餐';
+            else if (upgradable) buttonLabel = fromTrial ? '开通此套餐' : '升级到此套餐';
             else if (downgradeBlocked) buttonLabel = '暂不可切换';
 
             const cardClass = [
@@ -135,7 +136,7 @@ export default function PlanDrawer({
                   <div className="plan-title">
                     <h3>{plan.name}</h3>
                     {isCurrent && <span className="badge blue">使用中</span>}
-                    {upgradable && <span className="badge green">可升级</span>}
+                    {upgradable && !fromTrial && <span className="badge green">可升级</span>}
                     {extraCredits && (
                       <span className="badge green bl-num">+{number(extraCredits)} 积分</span>
                     )}
@@ -159,8 +160,9 @@ export default function PlanDrawer({
 
                 {upgradable && (
                   <p className="plan-drawer-hint">
-                    升级按新套餐全价支付。旧积分按原期限保留并优先使用，新发放{' '}
-                    {number(version.periodCredits)} 积分自开通起有效 30 天
+                    {fromTrial ? '付款成功后立即开通。体验积分' : '升级按新套餐全价支付。旧积分'}
+                    按原期限保留并优先使用，新发放 {number(version.periodCredits)} 积分自开通起有效
+                    30 天
                     {subscription?.nextPeriod
                       ? subscription.nextPeriod.source === 'GIFT'
                         ? '（获赠的下期顺延）'

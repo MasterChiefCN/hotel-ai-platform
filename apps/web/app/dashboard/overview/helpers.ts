@@ -57,7 +57,11 @@ export function creditBatchRows(grants: BillingSummary['grants']) {
     else {
       rows.set(key, {
         key,
-        label: grant.dailyCheckIn ? '签到积分' : (grant.planName ?? '套餐积分'),
+        label: grant.dailyCheckIn
+          ? '签到积分'
+          : grant.registrationTrial
+            ? '新用户体验积分'
+            : (grant.planName ?? '套餐积分'),
         available,
         expiresAt: grant.expiresAt,
       });

@@ -13,7 +13,7 @@ export const dailyCheckInGrantInclude = {
   grant: { select: { amount: true, expiresAt: true, revokedAt: true } },
 } as const;
 
-function businessDateAt(now: Date) {
+export function businessDateAt(now: Date) {
   return now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 }
 

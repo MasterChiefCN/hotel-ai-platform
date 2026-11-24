@@ -5,6 +5,7 @@ import { hotelProfileTypeLabel } from '../../../../../packages/contracts/src/age
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
@@ -302,7 +303,7 @@ function Execution({ run }: { run: Run }) {
 export default function AgentWorkspace() {
   const limits = useGenerationLimits();
   const router = useRouter();
-  const { refresh, user, agentView } = useDashboard();
+  const { refresh, user, agentView, summary } = useDashboard();
   const savedView = useRef(agentView.current),
     latestView = useRef(agentView.current);
   const [catalog, setCatalog] = useState<AgentCatalog>(),
@@ -327,6 +328,7 @@ export default function AgentWorkspace() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [billingError, setBillingError] = useState('');
   const [editor, setEditor] = useState(false),
     [target, setTarget] = useState(savedView.current.target),
     [selectedId, setSelectedId] = useState(savedView.current.selectedId),
@@ -657,6 +659,7 @@ export default function AgentWorkspace() {
     lock.current = true;
     setBusy(true);
     setError('');
+    setBillingError('');
     setNotice('');
     try {
       const body = {
@@ -693,7 +696,9 @@ export default function AgentWorkspace() {
       void loadHistory(page, historyQuery);
     } catch (e) {
       if (alive.current && currentTaskId.current === submittingId) {
-        setError(messageOf(e));
+        const message = messageOf(e);
+        setError(message);
+        if (e instanceof ApiError && e.status === 402) setBillingError(message);
         if (e instanceof ApiError && e.code === 'AGENT_PROFILE_INCOMPLETE') {
           void api<AgentMemoryView>('/agent/memory')
             .then((v) => {
@@ -1514,6 +1519,14 @@ export default function AgentWorkspace() {
                 retry={!memory ? () => window.location.reload() : undefined}
               />
             )}
+            {error &&
+              error === billingError &&
+              summary?.registrationTrial &&
+              (!summary.subscription || summary.subscription.source === 'REGISTRATION_TRIAL') && (
+                <Link className="text-link" href="/dashboard/billing">
+                  查看积分和正式套餐
+                </Link>
+              )}
             {selectedTarget && (
               <div className="agent-target">
                 <Icon name="edit" size={16} />

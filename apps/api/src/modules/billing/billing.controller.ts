@@ -69,6 +69,15 @@ export class AdminBillingController {
   @Get('plans') plans() {
     return this.billing.plans(true);
   }
+  @Get('registration-trial/settings')
+  @Header('Cache-Control', 'no-store')
+  registrationTrialSettings() {
+    return this.billing.registrationTrialSettings();
+  }
+  @Get('registration-trial/records')
+  registrationTrialRecords(@Query() query: unknown) {
+    return this.billing.registrationTrialRecords(query);
+  }
   @Get('check-in/settings') checkInSettings() {
     return this.billing.checkInSettings();
   }

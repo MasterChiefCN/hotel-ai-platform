@@ -561,6 +561,62 @@ describe('微信登录、永久关联及后台配置（真实 HTTP、Prisma、SM
     expect(await f.database.creditAccount.count({ where: { userId: winner } })).toBe(1);
     expect(await f.database.externalIdentity.count({ where: { userId: winner } })).toBe(1);
   });
+  it('微信新注册自动获赠体验，已有账号关联微信不补发', async () => {
+    await enable();
+    const older = await register();
+    const plans = (
+      await write(admin, '/admin/billing/plans', {
+        kind: 'GIFT_ONLY',
+        code: 'wechat-registration-trial',
+        name: '微信新用户体验',
+        enabled: false,
+        periodCredits: '15.00',
+        registrationTrial: { automatic: true, dailyLimit: null, expectedRevision: 1 },
+      })
+    ).body;
+    const plan = plans.find((item: { code: string }) => item.code === 'wechat-registration-trial');
+    try {
+      const a = agent(),
+        b = agent();
+      await identify(a);
+      const created = (
+        await write(a, '/auth/wechat/register', {
+          username: 'registered_wechat_trial',
+          password: fixturePassword,
+        })
+      ).body.user;
+      expect(
+        await f.database.registrationTrial.findUnique({ where: { userId: created.id } }),
+      ).toBeTruthy();
+      expect((await a.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
+        available: '15.00',
+        subscription: { source: 'REGISTRATION_TRIAL' },
+      });
+      await identify(b);
+      await write(b, '/auth/wechat/link', {
+        identifier: older.user.username,
+        password: fixturePassword,
+      });
+      expect(
+        await f.database.registrationTrial.findUnique({ where: { userId: older.user.id } }),
+      ).toBeNull();
+    } finally {
+      await write(
+        admin,
+        '/admin/billing/plans/' + plan.id,
+        {
+          kind: 'GIFT_ONLY',
+          name: '微信新用户体验',
+          enabled: false,
+          periodCredits: '15.00',
+          expectedVersion: 1,
+          registrationTrial: { automatic: false, dailyLimit: null, expectedRevision: 2 },
+        },
+        200,
+        'patch',
+      );
+    }
+  });
   it('SMTP 开启时已有账号凭用户名或邮箱和密码直接关联，不签发邮件证明且会话策略仍生效', async () => {
     await enable();
     const a = await register();

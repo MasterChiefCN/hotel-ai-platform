@@ -56,7 +56,7 @@ export async function subscriptionGiftOptions(
   const { current, blockedReason } = await giftTarget(tx, userId, now);
   if (blockedReason) return { blockedReason };
   const plans = await tx.plan.findMany({
-    where: { enabled: true, ...(current ? { id: current.planVersion.planId } : {}) },
+    where: { kind: 'PAID', enabled: true, ...(current ? { id: current.planVersion.planId } : {}) },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: {
       name: true,

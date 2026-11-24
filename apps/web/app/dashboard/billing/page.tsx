@@ -51,8 +51,9 @@ export default function Billing() {
   const rulesBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const initialTab = new URLSearchParams(window.location.search).get('tab');
-    if (initialTab === 'orders') setTab('orders');
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'orders') setTab('orders');
+    if (params.get('plans') === '1') setPlanDrawerOpen(true);
   }, []);
 
   useEffect(() => {

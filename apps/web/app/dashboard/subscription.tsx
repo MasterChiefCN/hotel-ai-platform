@@ -63,6 +63,7 @@ export default function Subscription({
     };
   }, [planId, revision]);
   const subscription = summary?.subscription;
+  const fromTrial = subscription?.source === 'REGISTRATION_TRIAL';
   const version = plan?.versions[0];
   const upgrading = Boolean(
     subscription && subscription.planId !== planId && version && isUpgrade(subscription, version),
@@ -81,6 +82,13 @@ export default function Subscription({
         : '';
   const startsAt = subscription && !upgrading ? subscription.endsAt : undefined;
   const endsAt = startsAt ? periodEnd(new Date(startsAt)).toISOString() : undefined;
+  const title = fromTrial
+    ? '确认开通正式套餐'
+    : upgrading
+      ? '确认升级'
+      : subscription
+        ? '确认续订'
+        : '确认订阅';
   async function submit() {
     if (!version || !accepted || blocked || busy) return;
     setBusy(true);
@@ -107,12 +115,8 @@ export default function Subscription({
     }
   }
   return (
-    <Modal
-      title={upgrading ? '确认升级' : subscription ? '确认续订' : '确认订阅'}
-      onClose={onClose}
-      busy={busy}
-    >
-      <h2>{upgrading ? '确认升级' : subscription ? '确认续订' : '确认订阅'}</h2>
+    <Modal title={title} onClose={onClose} busy={busy}>
+      <h2>{title}</h2>
       <p className="muted">{plan?.name ?? '正在查询套餐'} · 每期 30 天</p>
       {error && (
         <ErrorNotice
@@ -158,7 +162,9 @@ export default function Subscription({
           </div>
           <div className="billing-policy">
             {upgrading
-              ? '按新套餐全价支付。旧积分按原到期时间保留并优先扣除。新套餐的完整积分自开通起有效 30 天。'
+              ? fromTrial
+                ? '确认到账后立即开通正式套餐。体验积分按原到期时间保留并优先扣除，新积分有效 30 天。'
+                : '按新套餐全价支付。旧积分按原到期时间保留并优先扣除。新套餐的完整积分自开通起有效 30 天。'
               : subscription
                 ? '下期积分于本期结束时生效，不提前计入本期可用。'
                 : '确认到账并成功开通后发放完整积分，有效期固定为 30 天（720 小时）。'}

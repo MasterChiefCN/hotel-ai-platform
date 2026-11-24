@@ -127,7 +127,7 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(101);
+    expect(result.rows[0]?.count).toBe(103);
   });
   it('商城图片存储迁移保留旧图片，并且每件商品只能有一种图片来源', async () => {
     expect(

@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, Modal, Select, Space, Spin, Table, Tabs } from 'antd';
+import {
+  Alert,
+  Button,
+  Card,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Table,
+  Tabs,
+} from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
   BILLING_PAGE_SIZES,
@@ -11,6 +25,7 @@ import {
   type BillingSummary,
   type LedgerView,
   type OrderView,
+  type RegistrationTrialSettingsView,
 } from '../../../../../packages/contracts/src/billing';
 import type { UserView } from '../../../../../packages/contracts/src/identity';
 import { CopyableId } from '../../design-system/components/CopyableId';
@@ -22,6 +37,7 @@ import { toast } from '../../shared/toast';
 import { PlanBenefitsEditor, type PlanBenefitDraft } from './PlanBenefitsEditor';
 import { DailyCheckInSettings } from './DailyCheckInSettings';
 import { SubscriptionGiftRecords } from './SubscriptionGiftRecords';
+import { RegistrationTrialRecords } from './RegistrationTrialRecords';
 
 function yuanToMinor(input: string): string {
   const cleaned = input.trim();
@@ -34,7 +50,8 @@ function yuanToMinor(input: string): string {
   return minor.toString();
 }
 
-export type BillingSubTab = 'plans' | 'orders' | 'accounts' | 'check-in' | 'gifts';
+export type BillingSubTab =
+  'plans' | 'orders' | 'accounts' | 'check-in' | 'gifts' | 'registration-trials';
 
 export function BillingPage({
   subTab,
@@ -46,11 +63,16 @@ export function BillingPage({
   onNavigatePayments: () => void;
 }) {
   const activeTab: BillingSubTab =
-    subTab === 'orders' || subTab === 'accounts' || subTab === 'check-in' || subTab === 'gifts'
+    subTab === 'orders' ||
+    subTab === 'accounts' ||
+    subTab === 'check-in' ||
+    subTab === 'gifts' ||
+    subTab === 'registration-trials'
       ? subTab
       : 'plans';
 
   const [plans, setPlans] = useState<AdminPlanView[]>([]);
+  const [trialSettings, setTrialSettings] = useState<RegistrationTrialSettingsView>();
   const [ordersPage, setOrdersPage] = useState<BillingPageResult<OrderView>>({
     items: [],
     total: 0,
@@ -70,6 +92,10 @@ export function BillingPage({
   const [planPriceYuan, setPlanPriceYuan] = useState('99.00');
   const [planCredits, setPlanCredits] = useState('1000.00');
   const [planEnabled, setPlanEnabled] = useState(false);
+  const [planKind, setPlanKind] = useState<AdminPlanView['kind']>('PAID');
+  const [automaticTrial, setAutomaticTrial] = useState(false);
+  const [limitMode, setLimitMode] = useState<'unlimited' | 'limited'>('unlimited');
+  const [dailyLimit, setDailyLimit] = useState<number | null>(null);
   const [planBenefits, setPlanBenefits] = useState<PlanBenefitDraft[] | null>(null);
   const [planError, setPlanError] = useState('');
 
@@ -87,9 +113,18 @@ export function BillingPage({
   const [userLedger, setUserLedger] = useState<BillingPageResult<LedgerView> | null>(null);
   const [ledgerPage, setLedgerPage] = useState(1);
 
-  const loadPlans = useCallback(async () => {
-    setPlans(await api<AdminPlanView[]>('/admin/billing/plans'));
+  const loadTrialSettings = useCallback(async () => {
+    setTrialSettings(
+      await api<RegistrationTrialSettingsView>('/admin/billing/registration-trial/settings'),
+    );
   }, []);
+
+  const loadPlans = useCallback(async () => {
+    await Promise.all([
+      api<AdminPlanView[]>('/admin/billing/plans').then(setPlans),
+      loadTrialSettings(),
+    ]);
+  }, [loadTrialSettings]);
 
   const loadOrders = useCallback(
     async (page = orderPageNum, pageSize = orderPageSize) => {
@@ -149,6 +184,10 @@ export function BillingPage({
     setPlanPriceYuan('99.00');
     setPlanCredits('1000.00');
     setPlanEnabled(false);
+    setPlanKind('PAID');
+    setAutomaticTrial(false);
+    setLimitMode('unlimited');
+    setDailyLimit(null);
     setPlanBenefits(null);
     setPlanError('');
     setPlanModalOpen(true);
@@ -162,6 +201,12 @@ export function BillingPage({
     setPlanPriceYuan(current ? yuan(current.priceMinor) : '99.00');
     setPlanCredits(current?.periodCredits ?? '1000.00');
     setPlanEnabled(plan.enabled);
+    setPlanKind(plan.kind ?? 'PAID');
+    const isTrialActive = trialSettings?.planId === plan.id;
+    const limit = isTrialActive ? (trialSettings?.dailyLimit ?? null) : null;
+    setAutomaticTrial(isTrialActive);
+    setLimitMode(limit === null ? 'unlimited' : 'limited');
+    setDailyLimit(limit);
     setPlanBenefits(
       current?.customBenefits?.map((text, index) => ({ id: index + 1, text })) ?? null,
     );
@@ -177,11 +222,33 @@ export function BillingPage({
       if (!/^\d+(\.\d{1,2})?$/.test(creditsText)) {
         throw new Error('请输入非负积分，最多两位小数');
       }
+      let registrationTrial;
+      if (planKind === 'GIFT_ONLY') {
+        if (!trialSettings) throw new Error('自动赠送配置未加载，请刷新后重试');
+        if (
+          automaticTrial &&
+          limitMode === 'limited' &&
+          (!dailyLimit ||
+            dailyLimit < 1 ||
+            !Number.isInteger(dailyLimit) ||
+            dailyLimit > 2147483647)
+        ) {
+          throw new Error('请输入有效的每日发放上限');
+        }
+        registrationTrial = {
+          automatic: automaticTrial,
+          dailyLimit: automaticTrial && limitMode === 'limited' ? dailyLimit : null,
+          expectedRevision: trialSettings.revision,
+        };
+      }
       const fields = {
         name: planName.trim(),
-        enabled: planEnabled,
+        kind: planKind,
+        enabled: planKind === 'PAID' && planEnabled,
         periodCredits: creditsText,
-        priceMinor: yuanToMinor(planPriceYuan),
+        ...(planKind === 'PAID'
+          ? { priceMinor: yuanToMinor(planPriceYuan) }
+          : { registrationTrial }),
         customBenefits: planBenefits?.map((benefit) => benefit.text) ?? null,
       };
       if (editingPlan) {
@@ -204,6 +271,7 @@ export function BillingPage({
         toast.success(`已创建套餐「${planName.trim()}」`);
       }
       setPlanModalOpen(false);
+      if (registrationTrial) void loadTrialSettings().catch((cause) => setError(messageOf(cause)));
     } catch (e) {
       setPlanError(messageOf(e));
     } finally {
@@ -278,6 +346,8 @@ export function BillingPage({
                   <div className="plan-grid">
                     {plans.map((plan) => {
                       const current = plan.versions[0];
+                      const giftOnly = plan.kind === 'GIFT_ONLY';
+                      const automatic = giftOnly && trialSettings?.planId === plan.id;
                       const credits = current?.periodCredits ?? '0.00';
                       const [whole = '0', frac] = credits.split('.');
                       return (
@@ -290,13 +360,25 @@ export function BillingPage({
                               <h2>{plan.name}</h2>
                               <span className="plan-code">{plan.code}</span>
                             </div>
-                            <StatusBadge tone={plan.enabled ? 'success' : 'neutral'}>
-                              {plan.enabled ? '上架' : '下架'}
+                            <StatusBadge tone={automatic || plan.enabled ? 'success' : 'neutral'}>
+                              {giftOnly
+                                ? automatic
+                                  ? '自动赠送中'
+                                  : '仅赠送'
+                                : plan.enabled
+                                  ? '上架'
+                                  : '下架'}
                             </StatusBadge>
                           </div>
 
                           <div className="plan-price">
-                            <strong>{current ? formatPriceYuan(current.priceMinor) : '¥0'}</strong>
+                            <strong>
+                              {giftOnly
+                                ? '注册体验'
+                                : current
+                                  ? formatPriceYuan(current.priceMinor)
+                                  : '¥0'}
+                            </strong>
                             <span>/ 30 天</span>
                           </div>
 
@@ -311,8 +393,19 @@ export function BillingPage({
                           <dl className="plan-detail">
                             <dt>当前版本</dt>
                             <dd>V{current?.version ?? 1}</dd>
-                            <dt>币种</dt>
-                            <dd>人民币（CNY）</dd>
+                            {automatic && trialSettings ? (
+                              <>
+                                <dt>今日发放</dt>
+                                <dd>
+                                  {trialSettings.issuedToday} / {trialSettings.dailyLimit ?? '不限'}
+                                </dd>
+                              </>
+                            ) : !giftOnly ? (
+                              <>
+                                <dt>币种</dt>
+                                <dd>人民币（CNY）</dd>
+                              </>
+                            ) : null}
                           </dl>
 
                           <div className="plan-footer">
@@ -337,8 +430,9 @@ export function BillingPage({
                             </summary>
                             {p.versions.map((h) => (
                               <p key={h.id}>
-                                V{h.version} · {formatPriceYuan(h.priceMinor)} / {h.periodCredits}{' '}
-                                积分 · {formatBeijingTime(h.createdAt)}
+                                V{h.version} ·{' '}
+                                {p.kind === 'GIFT_ONLY' ? '仅赠送' : formatPriceYuan(h.priceMinor)}{' '}
+                                / {h.periodCredits} 积分 · {formatBeijingTime(h.createdAt)}
                               </p>
                             ))}
                           </details>
@@ -514,6 +608,11 @@ export function BillingPage({
             children: activeTab === 'gifts' ? <SubscriptionGiftRecords /> : null,
           },
           {
+            key: 'registration-trials',
+            label: '注册赠送',
+            children: activeTab === 'registration-trials' ? <RegistrationTrialRecords /> : null,
+          },
+          {
             key: 'check-in',
             label: '签到设置',
             children: activeTab === 'check-in' ? <DailyCheckInSettings /> : null,
@@ -635,15 +734,29 @@ export function BillingPage({
               onChange={(e) => setPlanName(e.target.value)}
             />
           </Form.Item>
+          <Form.Item label="套餐类型" htmlFor="billing-plan-kind">
+            <Select
+              id="billing-plan-kind"
+              value={planKind}
+              disabled={busy || Boolean(editingPlan)}
+              options={[
+                { value: 'PAID', label: '正式销售' },
+                { value: 'GIFT_ONLY', label: '仅赠送' },
+              ]}
+              onChange={setPlanKind}
+            />
+          </Form.Item>
           <div className="form-grid">
-            <Form.Item label="每期价格（人民币元）" required>
-              <Input
-                aria-label="每期价格（人民币元）"
-                value={planPriceYuan}
-                disabled={busy}
-                onChange={(e) => setPlanPriceYuan(e.target.value)}
-              />
-            </Form.Item>
+            {planKind === 'PAID' && (
+              <Form.Item label="每期价格（人民币元）" required>
+                <Input
+                  aria-label="每期价格（人民币元）"
+                  value={planPriceYuan}
+                  disabled={busy}
+                  onChange={(e) => setPlanPriceYuan(e.target.value)}
+                />
+              </Form.Item>
+            )}
             <Form.Item label="每期积分" required>
               <Input
                 aria-label="每期积分"
@@ -653,18 +766,70 @@ export function BillingPage({
               />
             </Form.Item>
           </div>
-          <Form.Item label="上架状态" htmlFor="billing-plan-enabled">
-            <Select
-              id="billing-plan-enabled"
-              value={planEnabled}
-              disabled={busy}
-              options={[
-                { value: true, label: '上架' },
-                { value: false, label: '下架' },
-              ]}
-              onChange={setPlanEnabled}
-            />
-          </Form.Item>
+          {planKind === 'PAID' ? (
+            <Form.Item label="上架状态" htmlFor="billing-plan-enabled">
+              <Select
+                id="billing-plan-enabled"
+                value={planEnabled}
+                disabled={busy}
+                options={[
+                  { value: true, label: '上架' },
+                  { value: false, label: '下架' },
+                ]}
+                onChange={setPlanEnabled}
+              />
+            </Form.Item>
+          ) : (
+            <>
+              <Form.Item
+                label="自动赠送给新注册用户"
+                htmlFor="billing-plan-registration-trial"
+                extra={
+                  automaticTrial &&
+                  trialSettings?.planId &&
+                  trialSettings.planId !== editingPlan?.id
+                    ? `保存后将替换当前启用的「${plans.find((plan) => plan.id === trialSettings.planId)?.name ?? '体验套餐'}」。`
+                    : '注册成功后开通 30 天，每个账号一次。'
+                }
+              >
+                <Switch
+                  id="billing-plan-registration-trial"
+                  checked={automaticTrial}
+                  disabled={busy}
+                  onChange={setAutomaticTrial}
+                />
+              </Form.Item>
+              {automaticTrial && (
+                <>
+                  <Form.Item label="每日发放上限" htmlFor="billing-plan-cap-mode">
+                    <Select
+                      id="billing-plan-cap-mode"
+                      value={limitMode}
+                      disabled={busy}
+                      options={[
+                        { value: 'unlimited', label: '不限' },
+                        { value: 'limited', label: '设置上限' },
+                      ]}
+                      onChange={setLimitMode}
+                    />
+                  </Form.Item>
+                  {limitMode === 'limited' && (
+                    <Form.Item label="每日最多发放人数" htmlFor="billing-plan-cap-value" required>
+                      <InputNumber
+                        id="billing-plan-cap-value"
+                        min={1}
+                        max={2147483647}
+                        precision={0}
+                        value={dailyLimit}
+                        disabled={busy}
+                        onChange={setDailyLimit}
+                      />
+                    </Form.Item>
+                  )}
+                </>
+              )}
+            </>
+          )}
           <PlanBenefitsEditor value={planBenefits} onChange={setPlanBenefits} disabled={busy} />
         </Form>
       </Modal>

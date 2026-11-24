@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { yuan, type BillingSummary } from '../../../../../packages/contracts/src/billing';
 import type { DashboardOverview } from '../../../../../packages/contracts/src/dashboard';
 import { storageSize } from '../../../../../packages/contracts/src/materials';
-import { ErrorNotice, Icon, number } from '../../ui';
+import { date, ErrorNotice, Icon, number } from '../../ui';
 import { compactDate } from '../billing/format';
 import {
   availableGrantCredits,
@@ -167,16 +167,24 @@ export default function AssetStrip({
           <div className="ov-plan-label-row">
             <span id="current-plan-label">当前套餐</span>
             <span className={`ov-pill ${subscription ? 'ov-pill-green' : 'ov-pill-neutral'}`}>
-              {subscription ? '使用中' : '未开通'}
+              {subscription?.source === 'REGISTRATION_TRIAL'
+                ? '体验中'
+                : subscription
+                  ? '使用中'
+                  : '未开通'}
             </span>
           </div>
           <strong>{subscription?.planName ?? '尚未订阅'}</strong>
           <small>
             {subscription
-              ? subscription.source === 'GIFT'
-                ? '管理员赠送 / 30 天'
-                : `¥${yuan(subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
-              : '开通后获得 30 天积分额度'}
+              ? subscription.source === 'REGISTRATION_TRIAL'
+                ? `注册赠送 · ${date(subscription.endsAt)} 到期`
+                : subscription.source === 'GIFT'
+                  ? '管理员赠送 / 30 天'
+                  : `¥${yuan(subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
+              : summary.registrationTrial
+                ? '新用户体验已结束'
+                : '开通后获得 30 天积分额度'}
           </small>
           {subscription?.nextPeriod && (
             <div className="ov-next-period">

@@ -338,11 +338,36 @@ model ModelRoute {
 }
 
 model Plan {
-  id       String        @id @default(uuid()) @db.Uuid
-  code     String        @unique @db.VarChar(80)
-  name     String        @db.VarChar(120)
-  enabled  Boolean       @default(false)
-  versions PlanVersion[]
+  id                        String                     @id @default(uuid()) @db.Uuid
+  code                      String                     @unique @db.VarChar(80)
+  name                      String                     @db.VarChar(120)
+  enabled                   Boolean                    @default(false)
+  kind                      PlanKind                   @default(PAID)
+  versions                  PlanVersion[]
+  registrationTrialSettings RegistrationTrialSettings?
+}
+
+enum PlanKind {
+  PAID
+  GIFT_ONLY
+}
+
+model RegistrationTrialSettings {
+  id         String  @id @default("default") @db.VarChar(20)
+  planId     String? @unique @db.Uuid
+  dailyLimit Int?
+  revision   Int     @default(1)
+  plan       Plan?   @relation(fields: [planId], references: [id], onDelete: Restrict)
+}
+
+model RegistrationTrial {
+  userId    String             @id @db.Uuid
+  periodId  String             @db.Uuid
+  grantedAt DateTime           @db.Timestamptz(3)
+  period    SubscriptionPeriod @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@unique([periodId, userId])
+  @@index([grantedAt, userId])
 }
 
 model PlanVersion {
@@ -384,20 +409,21 @@ model Subscription {
 }
 
 model SubscriptionPeriod {
-  id             String            @id @default(uuid()) @db.Uuid
-  userId         String            @db.Uuid
-  subscriptionId String            @db.Uuid
-  planVersionId  String            @db.Uuid
-  startsAt       DateTime          @db.Timestamptz(3)
-  endsAt         DateTime          @db.Timestamptz(3)
-  voidedAt       DateTime?         @db.Timestamptz(3)
-  terminatedAt   DateTime?         @db.Timestamptz(3)
-  subscription   Subscription      @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
-  planVersion    PlanVersion       @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
-  order          Order?
-  gift           SubscriptionGift?
-  grants         CreditGrant[]
-  dailyCheckIns  DailyCheckIn[]
+  id                String             @id @default(uuid()) @db.Uuid
+  userId            String             @db.Uuid
+  subscriptionId    String             @db.Uuid
+  planVersionId     String             @db.Uuid
+  startsAt          DateTime           @db.Timestamptz(3)
+  endsAt            DateTime           @db.Timestamptz(3)
+  voidedAt          DateTime?          @db.Timestamptz(3)
+  terminatedAt      DateTime?          @db.Timestamptz(3)
+  subscription      Subscription       @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
+  planVersion       PlanVersion        @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  order             Order?
+  gift              SubscriptionGift?
+  registrationTrial RegistrationTrial?
+  grants            CreditGrant[]
+  dailyCheckIns     DailyCheckIn[]
 
   @@unique([id, userId])
   @@index([subscriptionId, startsAt])

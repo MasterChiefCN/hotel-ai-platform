@@ -22,6 +22,7 @@ export default function BillingOverview({
   onOpenPlans(): void;
 }) {
   const subscription = summary.subscription;
+  const trialActive = subscription?.source === 'REGISTRATION_TRIAL';
   const stats = creditUsageStats(summary);
   const hasExtraCredits = hasAdditionalCreditBalance(summary.grants);
   const batches = hasExtraCredits
@@ -166,7 +167,7 @@ export default function BillingOverview({
             {subscription ? (
               <span className="bl-status-tag is-active">
                 <i className="bl-dot" aria-hidden="true" />
-                使用中
+                {trialActive ? '体验中' : '使用中'}
               </span>
             ) : (
               <span className="bl-status-tag">
@@ -182,9 +183,11 @@ export default function BillingOverview({
                 <h2 className="billing-plan-name">{subscription.planName}</h2>
                 <div className="bl-plan-price bl-num">
                   <strong>
-                    {subscription.source === 'GIFT'
-                      ? '管理员赠送'
-                      : shortYuan(subscription.priceMinor)}
+                    {trialActive
+                      ? '注册赠送'
+                      : subscription.source === 'GIFT'
+                        ? '管理员赠送'
+                        : shortYuan(subscription.priceMinor)}
                   </strong>
                   <span>/ 30 天</span>
                 </div>
@@ -208,7 +211,9 @@ export default function BillingOverview({
             <div className="bl-plan-empty">
               <h2 className="billing-plan-name">尚未订阅</h2>
               <p className="billing-plan-meta muted">
-                按需选择 30 天周期套餐，确认到账即刻发放完整积分，不自动扣费。
+                {summary.registrationTrial
+                  ? '新用户体验已结束。选择正式套餐后，确认到账即可继续使用付费生成功能。'
+                  : '按需选择 30 天周期套餐，确认到账即刻发放完整积分，不自动扣费。'}
               </p>
             </div>
           )}
@@ -232,7 +237,11 @@ export default function BillingOverview({
         </div>
 
         <div className="billing-plan-actions">
-          {subscription ? (
+          {trialActive ? (
+            <button type="button" onClick={onOpenPlans}>
+              查看正式套餐 <Icon name="arrow" size={16} />
+            </button>
+          ) : subscription ? (
             <>
               <button
                 disabled={Boolean(subscription.nextPeriod) || Boolean(pending)}
