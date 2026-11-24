@@ -9,7 +9,49 @@ import {
 import Modal from '../../modal';
 import { ErrorNotice, Icon } from '../../ui';
 
-export type FolderDialog = { mode: 'create' | 'manage' } | { mode: 'move'; items: MaterialView[] };
+type MoveDialog = { mode: 'move'; items: MaterialView[]; batch: boolean };
+export type FolderDialog = { mode: 'create' | 'manage' } | MoveDialog;
+type FolderChange = { deletedId: string } | { ids: string[]; folderId: string | null };
+
+export function materialFolderName(
+  id: MaterialView['folderId'],
+  folders: MaterialFolderView[] | undefined,
+) {
+  if (!id) return '未分类';
+  return folders?.find((folder) => folder.id === id)?.name ?? '文件夹暂不可用';
+}
+
+export function MaterialFolderLocation({
+  name,
+  busy,
+  onChange,
+}: {
+  name: string;
+  busy: boolean;
+  onChange?(): void;
+}) {
+  return (
+    <div className="mat-material-folder">
+      <div>
+        <span className="mat-lb-field-label">所在文件夹</span>
+        <span className="mat-material-folder-name">
+          <Icon name="folder" size={16} />
+          <span>{name}</span>
+        </span>
+      </div>
+      {onChange && (
+        <button
+          type="button"
+          className="mat-material-folder-edit"
+          disabled={busy}
+          onClick={onChange}
+        >
+          更改
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function useMaterialFolders(enabled = true) {
   const [folders, setFolders] = useState<MaterialFolderView[]>();
@@ -110,21 +152,25 @@ export function MaterialFolderDialog({
   folders,
   onClose,
   onSaved,
+  onMoveConflict,
 }: {
   dialog: FolderDialog;
   folders: MaterialFolderView[];
   onClose(): void;
-  onSaved(message: string, deletedId?: string): void;
+  onSaved(message: string, change?: FolderChange): void;
+  onMoveConflict(): Promise<boolean>;
 }) {
   const [name, setName] = useState('');
-  const [destination, setDestination] = useState('');
   const [removing, setRemoving] = useState<MaterialFolderView>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [moveBlocked, setMoveBlocked] = useState(false);
   const lock = useRef(false);
   const title =
     dialog.mode === 'move'
-      ? '移动到文件夹'
+      ? dialog.batch
+        ? '批量移动'
+        : '移动到文件夹'
       : dialog.mode === 'create'
         ? '新建文件夹'
         : removing
@@ -132,20 +178,26 @@ export function MaterialFolderDialog({
           : '管理文件夹';
   const className =
     dialog.mode === 'move'
-      ? ''
+      ? 'mat-folder-modal mat-folder-move-modal'
       : dialog.mode === 'manage'
         ? 'mat-folder-modal mat-folder-manage-modal'
         : 'mat-folder-modal';
 
-  async function save(action: () => Promise<unknown>, message: string, deletedId?: string) {
+  async function save(action: () => Promise<unknown>, message: string, change?: FolderChange) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
       await action();
-      onSaved(message, deletedId);
+      onSaved(message, change);
     } catch (e) {
+      if (change && 'ids' in change && e instanceof ApiError && e.status === 409) {
+        const refreshed = await onMoveConflict();
+        setMoveBlocked(!refreshed);
+        setError(refreshed ? e.message : '图片所在文件夹已变化。请关闭弹窗，刷新素材列表后重试。');
+        return 'conflict' as const;
+      }
       setError(messageOf(e));
     } finally {
       lock.current = false;
@@ -155,20 +207,20 @@ export function MaterialFolderDialog({
 
   return (
     <Modal title={title} className={className} busy={busy} onClose={onClose}>
-      {dialog.mode === 'move' ? (
-        <h2>{title}</h2>
-      ) : (
-        <header className="mat-folder-dialog-head">
-          <span className={`mat-folder-dialog-icon${removing ? ' is-danger' : ''}`}>
-            <Icon
-              name={dialog.mode === 'create' ? 'folderPlus' : removing ? 'trash' : 'folder'}
-              size={22}
-            />
-          </span>
+      <header className="mat-folder-dialog-head">
+        <span className={`mat-folder-dialog-icon${removing ? ' is-danger' : ''}`}>
+          <Icon
+            name={dialog.mode === 'create' ? 'folderPlus' : removing ? 'trash' : 'folder'}
+            size={22}
+          />
+        </span>
+        <div className="mat-folder-dialog-heading">
           <h2>{title}</h2>
-        </header>
-      )}
-      {error && dialog.mode === 'move' && <ErrorNotice message={error} />}
+          {dialog.mode === 'move' && (
+            <p>{dialog.batch ? `已选 ${dialog.items.length} 张` : dialog.items[0]?.name}</p>
+          )}
+        </div>
+      </header>
       {dialog.mode === 'create' && (
         <form
           onSubmit={(event) => {
@@ -232,7 +284,7 @@ export function MaterialFolderDialog({
                   void save(
                     () => api(`/materials/folders/${removing.id}`, 'DELETE'),
                     '已删除文件夹',
-                    removing.id,
+                    { deletedId: removing.id },
                   )
                 }
               >
@@ -274,40 +326,168 @@ export function MaterialFolderDialog({
           </>
         ))}
       {dialog.mode === 'move' && (
-        <form
-          className="mat-rename-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save(
-              () =>
-                api('/materials/folder', 'PATCH', {
-                  ids: dialog.items.map(({ id }) => id),
-                  folderId: destination === UNFILED_MATERIALS ? null : destination,
-                }),
-              `已移动 ${dialog.items.length} 张图片`,
+        <FolderMoveForm
+          dialog={dialog}
+          folders={folders}
+          busy={busy}
+          blocked={moveBlocked}
+          error={error}
+          onClose={onClose}
+          onMove={(items, folderId) => {
+            const ids = items.map(({ id }) => id);
+            const expectedFolderIds = Object.fromEntries(
+              items.map(({ id, folderId }) => [id, folderId ?? null]),
+            );
+            return save(
+              () => api('/materials/folder', 'PATCH', { ids, folderId, expectedFolderIds }),
+              `已移动 ${ids.length} 张图片`,
+              { ids, folderId },
             );
           }}
-        >
-          <label>
-            选择文件夹
-            <select
-              autoFocus
-              required
-              disabled={busy}
-              value={destination}
-              onChange={(event) => setDestination(event.target.value)}
-            >
-              <option value="" disabled>
-                请选择
-              </option>
-              <MaterialFolderOptions folders={folders} />
-            </select>
-          </label>
-          <button className="primary" type="submit" disabled={busy || !destination}>
-            确认移动
-          </button>
-        </form>
+        />
       )}
     </Modal>
+  );
+}
+
+function FolderMoveForm({
+  dialog,
+  folders,
+  busy,
+  blocked,
+  error,
+  onClose,
+  onMove,
+}: {
+  dialog: MoveDialog;
+  folders: MaterialFolderView[];
+  busy: boolean;
+  blocked: boolean;
+  error: string;
+  onClose(): void;
+  onMove(items: MaterialView[], folderId: string | null): Promise<'conflict' | undefined>;
+}) {
+  const [destination, setDestination] = useState('');
+  const [includeFiled, setIncludeFiled] = useState(false);
+  const { items, batch } = dialog;
+  const choices = [...folders, { id: UNFILED_MATERIALS, name: '未分类' }];
+  const target = choices.find((folder) => folder.id === destination);
+  const targetId = destination === UNFILED_MATERIALS ? null : destination;
+  const currentId = items[0]?.folderId ?? null;
+  const alreadyThere = items.filter((item) => (item.folderId ?? null) === targetId).length;
+  const unfiled = items.filter((item) => !item.folderId && targetId !== null);
+  const otherFolders = items.filter((item) => item.folderId && item.folderId !== targetId);
+  const moving = batch
+    ? includeFiled
+      ? [...unfiled, ...otherFolders]
+      : unfiled
+    : items.filter((item) => (item.folderId ?? null) !== targetId);
+  const canMove = Boolean(!blocked && target && moving.length);
+
+  return (
+    <form
+      className="mat-folder-move-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && canMove) {
+          void onMove(moving, targetId).then((result) => {
+            if (result === 'conflict') setIncludeFiled(false);
+          });
+        }
+      }}
+    >
+      <div className="mat-folder-dialog-body">
+        <fieldset className="mat-folder-move-options" disabled={busy || blocked || !items.length}>
+          <legend>目标文件夹</legend>
+          <div className="mat-folder-move-list">
+            {choices.map(({ id, name }) => {
+              const current = !batch && id === (currentId ?? UNFILED_MATERIALS);
+              const selected = id === destination;
+              return (
+                <label className="mat-folder-move-choice" key={id}>
+                  <input
+                    type="radio"
+                    name="material-folder-destination"
+                    value={id}
+                    checked={selected}
+                    disabled={current}
+                    onChange={() => {
+                      setDestination(id);
+                      setIncludeFiled(false);
+                    }}
+                  />
+                  <span className="mat-folder-move-option">
+                    <Icon name="folder" size={17} />
+                    <span>{name}</span>
+                    {current && <small>当前位置</small>}
+                    {selected && <Icon name="check" size={18} />}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+        {target &&
+          (batch ? (
+            <>
+              <ul className="mat-folder-move-summary" aria-label="移动预览" aria-live="polite">
+                {unfiled.length > 0 && (
+                  <li>
+                    <span>有 {unfiled.length} 张未分类</span>
+                  </li>
+                )}
+                {otherFolders.length > 0 && (
+                  <li>
+                    <span id="material-other-folder-count">
+                      有 {otherFolders.length} 张已在其他文件夹中
+                    </span>
+                  </li>
+                )}
+                {alreadyThere > 0 && (
+                  <li>
+                    <span>
+                      有 {alreadyThere} 张已在「{target.name}」中
+                    </span>
+                  </li>
+                )}
+              </ul>
+              {otherFolders.length > 0 && (
+                <label className="mat-folder-move-include">
+                  <input
+                    type="checkbox"
+                    checked={includeFiled}
+                    disabled={busy || blocked}
+                    aria-describedby="material-other-folder-count"
+                    onChange={(event) => setIncludeFiled(event.target.checked)}
+                  />
+                  依旧移动
+                </label>
+              )}
+            </>
+          ) : (
+            <p className="mat-folder-move-path" role="status">
+              <span>{materialFolderName(currentId, folders)}</span>
+              <span aria-hidden="true">→</span>
+              <span className="sr-only">移到</span>
+              <strong>{target.name}</strong>
+            </p>
+          ))}
+        {error && <ErrorNotice message={error} />}
+      </div>
+      <footer className="mat-folder-dialog-actions">
+        <button className="outline" type="button" disabled={busy} onClick={onClose}>
+          取消
+        </button>
+        <button className="primary" type="submit" disabled={busy || !canMove}>
+          {busy
+            ? '移动中…'
+            : !batch || !canMove
+              ? '确认移动'
+              : includeFiled
+                ? `移动 ${moving.length} 张`
+                : `归类 ${moving.length} 张未分类图片`}
+        </button>
+      </footer>
+    </form>
   );
 }

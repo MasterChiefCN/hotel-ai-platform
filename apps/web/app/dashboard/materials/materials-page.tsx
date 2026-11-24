@@ -32,6 +32,8 @@ import CameraModal from './camera-modal';
 import {
   MaterialFolderBar,
   MaterialFolderDialog,
+  MaterialFolderLocation,
+  materialFolderName,
   useMaterialFolders,
   type FolderDialog,
 } from './folders';
@@ -99,6 +101,7 @@ export default function MaterialsPage() {
       if (!list.items.length && page > 1) {
         setPage(Math.max(1, Math.ceil(list.total / pageSize)));
       }
+      return list;
     } catch (e) {
       if (version === sequence.current) setLoadError(messageOf(e));
     }
@@ -545,7 +548,9 @@ export default function MaterialsPage() {
           onSelectAllVisible={() => setSelected(selectableItems.map((m) => m.id))}
           onClear={() => setSelected([])}
           onMoveSelected={
-            folders ? () => setFolderDialog({ mode: 'move', items: selectedItems }) : undefined
+            folders
+              ? () => setFolderDialog({ mode: 'move', items: selectedItems, batch: true })
+              : undefined
           }
           onDeleteSelected={() => setPendingDelete(selectedItems)}
           onClose={() => {
@@ -555,11 +560,12 @@ export default function MaterialsPage() {
         />
       )}
 
-      {previewItem && (
+      {previewItem && folderDialog?.mode !== 'move' && (
         <LightboxModal
           material={previewItem}
           readyItems={readyItems}
           busy={busy}
+          folderName={materialFolderName(previewItem.folderId, folders)}
           onSelect={(next) => setPreviewId(next.id)}
           onRenamed={(updated) => {
             setNotice('已更新素材名称');
@@ -575,12 +581,7 @@ export default function MaterialsPage() {
           }}
           onDelete={(m) => setPendingDelete([m])}
           onMove={
-            folders
-              ? (m) => {
-                  setPreviewId(undefined);
-                  setFolderDialog({ mode: 'move', items: [m] });
-                }
-              : undefined
+            folders ? (m) => setFolderDialog({ mode: 'move', items: [m], batch: false }) : undefined
           }
           onClose={() => setPreviewId(undefined)}
         />
@@ -632,6 +633,20 @@ export default function MaterialsPage() {
               : ''}
             {storageSize(sheetItem.sizeBytes)}
           </p>
+          {sheetItem.state === 'READY' && (
+            <MaterialFolderLocation
+              name={materialFolderName(sheetItem.folderId, folders)}
+              busy={busy}
+              onChange={
+                folders
+                  ? () => {
+                      setFolderDialog({ mode: 'move', items: [sheetItem], batch: false });
+                      setSheetItem(undefined);
+                    }
+                  : undefined
+              }
+            />
+          )}
           <div className="mat-sheet-list">
             {sheetItem.state === 'READY' && (
               <>
@@ -668,20 +683,6 @@ export default function MaterialsPage() {
                   <span>重命名</span>
                   <Icon name="edit" size={16} />
                 </button>
-                {folders && (
-                  <button
-                    type="button"
-                    className="mat-sheet-item"
-                    disabled={busy}
-                    onClick={() => {
-                      setFolderDialog({ mode: 'move', items: [sheetItem] });
-                      setSheetItem(undefined);
-                    }}
-                  >
-                    <span>移动到文件夹</span>
-                    <Icon name="folder" size={16} />
-                  </button>
-                )}
               </>
             )}
             <button
@@ -715,14 +716,48 @@ export default function MaterialsPage() {
           dialog={folderDialog}
           folders={folders}
           onClose={() => setFolderDialog(undefined)}
-          onSaved={(message, deletedId) => {
+          onMoveConflict={async () => {
+            const [list] = await Promise.all([reload(), refreshFolders()]);
+            if (!list || folderDialog.mode !== 'move') return false;
+            const ready = new Map(
+              list.items.filter((item) => item.state === 'READY').map((item) => [item.id, item]),
+            );
+            const items = folderDialog.items.flatMap(({ id }) => ready.get(id) ?? []);
+            setFolderDialog((current) =>
+              current === folderDialog ? { ...folderDialog, items } : current,
+            );
+            return true;
+          }}
+          onSaved={(message, change) => {
             setFolderDialog(undefined);
             setNotice(message);
             setError('');
-            if (folderDialog.mode === 'move') setSelected([]);
-            if (deletedId && deletedId === folder) selectFolder('');
-            else void reload();
-            if (folderDialog.mode !== 'move') void refreshFolders();
+            if (change && 'ids' in change) {
+              const movedIds = new Set(change.ids);
+              const staysInFolder = !folder || folder === (change.folderId ?? UNFILED_MATERIALS);
+              setSelected([]);
+              if (!staysInFolder) {
+                setPreviewId((id) => (id && movedIds.has(id) ? undefined : id));
+              }
+              setData((previous) => {
+                if (!previous) return previous;
+                const items = staysInFolder
+                  ? previous.items.map((item) =>
+                      movedIds.has(item.id) ? { ...item, folderId: change.folderId } : item,
+                    )
+                  : previous.items.filter((item) => !movedIds.has(item.id));
+                return {
+                  ...previous,
+                  items,
+                  total: previous.total - previous.items.length + items.length,
+                };
+              });
+              void reload();
+            } else {
+              if (change?.deletedId === folder) selectFolder('');
+              else void reload();
+              void refreshFolders();
+            }
           }}
         />
       )}

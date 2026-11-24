@@ -151,3 +151,49 @@ it('各账号的文件夹独立，越权移动整体回滚，数据库拒绝跨�
     fixture.database.material.update({ where: { id: own.id }, data: { folderId: foreign!.id } }),
   ).rejects.toMatchObject({ code: 'P2003' });
 });
+
+it('待移动图片原归属变化时整批停止，按新归属确认后才能重试', async () => {
+  const folders = (await user.get(`${root}/folders`).expect(200)).body as MaterialFolderView[];
+  const dining = folders.find(({ name }) => name === '餐饮')!;
+  const ota = folders.find(({ name }) => name === 'OTA差评')!;
+  const writeHeaders = await headers(user);
+  async function uploadUnfiled(name: string): Promise<string> {
+    const response = await user
+      .post(root)
+      .set(writeHeaders)
+      .attach('file', Buffer.from(fixturePng, 'base64'), { filename: name })
+      .expect(201);
+    expect(response.body.folderId).toBeNull();
+    return response.body.id;
+  }
+  const changed = await uploadUnfiled('changed.png');
+  const unfiled = await uploadUnfiled('unfiled.png');
+  const ids = [changed, unfiled];
+  const batch = {
+    ids,
+    folderId: dining.id,
+    expectedFolderIds: { [changed]: null, [unfiled]: null },
+  };
+
+  await user
+    .patch(`${root}/folder`)
+    .set(writeHeaders)
+    .send({ ...batch, expectedFolderIds: { [changed]: null } })
+    .expect(400);
+  await user
+    .patch(`${root}/folder`)
+    .set(writeHeaders)
+    .send({ ids: [changed], folderId: ota.id, expectedFolderIds: { [changed]: null } })
+    .expect(200);
+  await user.patch(`${root}/folder`).set(writeHeaders).send(batch).expect(409);
+  expect((await user.get(`${root}/${changed}`).expect(200)).body.folderId).toBe(ota.id);
+  expect((await user.get(`${root}/${unfiled}`).expect(200)).body.folderId).toBeNull();
+  await user
+    .patch(`${root}/folder`)
+    .set(writeHeaders)
+    .send({ ...batch, expectedFolderIds: { ...batch.expectedFolderIds, [changed]: ota.id } })
+    .expect(200, { ids, folderId: dining.id });
+  for (const id of ids) {
+    expect((await user.get(`${root}/${id}`).expect(200)).body.folderId).toBe(dining.id);
+  }
+});
