@@ -13,11 +13,13 @@ import DownloadImageButton from '../../download-image-button';
 import Modal from '../../modal';
 import { ErrorNotice, Icon, date } from '../../ui';
 import { isLongMaterial, sourceLabel } from './asset-views';
+import { MaterialFolderLocation } from './folders';
 
 export default function LightboxModal({
   material,
   readyItems,
   busy,
+  folderName,
   onSelect,
   onRenamed,
   onMove,
@@ -27,6 +29,7 @@ export default function LightboxModal({
   material: MaterialView;
   readyItems: MaterialView[];
   busy: boolean;
+  folderName: string;
   onSelect(m: MaterialView): void;
   onRenamed(updated: MaterialView): void;
   onMove?(material: MaterialView): void;
@@ -294,6 +297,12 @@ export default function LightboxModal({
             )}
           </div>
 
+          <MaterialFolderLocation
+            name={folderName}
+            busy={busy || savingName}
+            onChange={onMove ? () => onMove(material) : undefined}
+          />
+
           <dl className="mat-lb-meta">
             <div>
               <dt>来源分类</dt>
@@ -342,16 +351,6 @@ export default function LightboxModal({
             >
               用作参考图
             </Link>
-            {onMove && (
-              <button
-                type="button"
-                className="outline full-width"
-                disabled={busy || savingName}
-                onClick={() => onMove(material)}
-              >
-                <Icon name="folder" size={16} /> 移动到文件夹
-              </button>
-            )}
           </div>
         </div>
 

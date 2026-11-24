@@ -115,3 +115,105 @@ test('切换文件夹加载中和失败后不能操作旧素材，重试后只�
   await expect(confirmation.getByTitle(diningPhoto.name)).toBeVisible();
   await expect(confirmation.getByTitle(roomPhoto.name)).toHaveCount(0);
 });
+
+test('显示单张归属，混合批量选择默认只移动未分类图片', async ({ page }) => {
+  const unfiledPhoto = {
+    ...roomPhoto,
+    id: '4e81c2ed-0f1b-4e91-8cb9-6ba3e9a01162',
+    name: '未分类图片.jpg',
+    folderId: null,
+  };
+  const moves: { ids: string[]; folderId: string | null }[] = [];
+  let items = [roomPhoto, diningPhoto, unfiledPhoto];
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/materials/folder' && route.request().method() === 'PATCH') {
+      const move = route.request().postDataJSON() as (typeof moves)[number];
+      moves.push(move);
+      items = items.map((item) =>
+        move.ids.includes(item.id) ? { ...item, folderId: move.folderId } : item,
+      );
+      return route.fulfill({ json: move });
+    }
+    const fixtures: Record<string, unknown> = {
+      '/api/v1/auth/me': { id: 'folder-user', username: 'folder_user', platformRole: 'USER' },
+      '/api/v1/auth/csrf': { csrfToken: 'test-token' },
+      '/api/v1/materials': { items, total: items.length, page: 1, pageSize: 20 },
+      '/api/v1/materials/folders': [room, dining],
+      '/api/v1/materials/summary': summary,
+      [`/api/v1/materials/${roomPhoto.id}/download`]: {
+        url: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
+      },
+    };
+    const json = fixtures[path];
+    return route.fulfill({ status: json ? 200 : 404, json: json ?? {} });
+  });
+
+  await page.goto('http://127.0.0.1:3000/dashboard/materials');
+  const previewButton = page.getByRole('button', { name: `预览 ${roomPhoto.name}`, exact: true });
+  const preview = page.getByRole('dialog', { name: '素材预览', exact: true });
+  await previewButton.click();
+  await expect(preview.getByText('所在文件夹')).toBeVisible();
+  await expect(preview.getByText(room.name, { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: '更改', exact: true }).click();
+  const single = page.getByRole('dialog', { name: '移动到文件夹' });
+  await expect(single.getByRole('radio', { name: '客房 当前位置' })).toBeDisabled();
+  await single.getByText(dining.name, { exact: true }).click();
+  await expect(single.getByRole('status')).toContainText(/客房.*餐饮/);
+  await single.getByRole('button', { name: '取消' }).click();
+  await expect(preview.getByText(room.name, { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: '关闭窗口' }).click();
+  expect(moves).toEqual([]);
+
+  await page.getByRole('button', { name: '批量选择', exact: true }).click();
+  const dock = page.getByRole('region', { name: '批量操作栏' });
+  const bulk = page.getByRole('dialog', { name: '批量移动' });
+  const moveSummary = bulk.getByLabel('移动预览');
+  const moveAnyway = bulk.getByRole('checkbox', { name: '依旧移动', exact: true });
+  const moveSelected = dock.getByRole('button', { name: '移动到文件夹' });
+  const selectAll = dock.getByRole('button', { name: '全选本页' });
+  await selectAll.click();
+  await moveSelected.click();
+  await bulk.getByText(dining.name, { exact: true }).click();
+  await expect(moveSummary.getByText('有 1 张未分类', { exact: true })).toBeVisible();
+  await expect(moveSummary.getByText('有 1 张已在其他文件夹中', { exact: true })).toBeVisible();
+  await expect(moveSummary.getByText('有 1 张已在「餐饮」中', { exact: true })).toBeVisible();
+  await expect(moveSummary.getByRole('checkbox')).toHaveCount(0);
+  await expect(moveAnyway).not.toBeChecked();
+  await bulk.getByRole('button', { name: '归类 1 张未分类图片' }).click();
+  await expect(bulk).toBeHidden();
+  expect(moves).toEqual([{ ids: [unfiledPhoto.id], folderId: dining.id }]);
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await selectAll.click();
+  await moveSelected.click();
+  await bulk.getByText('未分类', { exact: true }).click();
+  await expect(moveSummary.getByText(/已在「未分类」中$/)).toHaveCount(0);
+  await bulk.getByText(dining.name, { exact: true }).click();
+  await expect(moveSummary.getByText('有 2 张已在「餐饮」中', { exact: true })).toBeVisible();
+  await expect(moveSummary.getByText(/张未分类$/)).toHaveCount(0);
+  await expect(moveSummary.getByText(/^有 0 张/)).toHaveCount(0);
+  await expect(bulk.getByRole('button', { name: '确认移动' })).toBeDisabled();
+  await moveAnyway.check();
+  await bulk.getByRole('button', { name: '移动 1 张' }).click();
+  await expect(bulk).toBeHidden();
+  expect(moves[1]).toEqual({ ids: [roomPhoto.id], folderId: dining.id });
+
+  await selectAll.click();
+  await moveSelected.click();
+  await bulk.getByText(dining.name, { exact: true }).click();
+  await expect(moveSummary.getByText('有 3 张已在「餐饮」中', { exact: true })).toBeVisible();
+  await expect(moveSummary.getByText(/已在其他文件夹中$/)).toHaveCount(0);
+  await expect(moveAnyway).toHaveCount(0);
+  await expect(bulk.getByRole('button', { name: '确认移动' })).toBeDisabled();
+  await bulk.getByRole('button', { name: '取消' }).click();
+
+  await dock.getByRole('button', { name: '退出批量选择' }).click();
+  await previewButton.click();
+  await expect(preview.getByText(dining.name, { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: '更改', exact: true }).click();
+  await single.getByText(room.name, { exact: true }).click();
+  await single.getByRole('button', { name: '确认移动' }).click();
+  await expect(preview.getByText(room.name, { exact: true })).toBeVisible();
+  expect(moves[2]).toEqual({ ids: [roomPhoto.id], folderId: room.id });
+});

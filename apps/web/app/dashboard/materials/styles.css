@@ -2305,6 +2305,49 @@
   margin-bottom: 6px;
 }
 
+.mat-material-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid #dbe6fb;
+  border-radius: 9px;
+  background: #f3f7ff;
+}
+
+.mat-material-folder .mat-lb-field-label {
+  margin-bottom: 3px;
+}
+
+.mat-material-folder-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.mat-material-folder-name svg {
+  flex-shrink: 0;
+  color: #4b638b;
+}
+
+.mat-material-folder button.mat-material-folder-edit {
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.mat-material-folder button.mat-material-folder-edit:not(:disabled):hover {
+  background: #e5eeff;
+}
+
 .mat-lb-title-row {
   display: flex;
   align-items: flex-start;
@@ -2775,6 +2818,174 @@
   min-height: 44px;
   padding: 7px 14px;
   font-size: 14px;
+}
+
+.modal.mat-folder-move-modal {
+  max-width: 460px;
+  overflow: hidden;
+}
+
+.mat-folder-move-modal[open],
+.mat-folder-move-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.mat-folder-move-modal .mat-folder-dialog-head,
+.mat-folder-move-form .mat-folder-dialog-actions {
+  flex-shrink: 0;
+}
+
+.mat-folder-move-modal .modal-close:focus-visible {
+  outline-offset: -4px;
+}
+
+.mat-folder-dialog-heading {
+  min-width: 0;
+}
+
+.mat-folder-dialog-heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mat-folder-move-form {
+  min-height: 0;
+}
+
+.mat-folder-move-form .mat-folder-dialog-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mat-folder-move-options {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mat-folder-move-list {
+  display: grid;
+  gap: 6px;
+  max-height: min(234px, 40dvh);
+  margin: -3px;
+  padding: 3px;
+  overflow-y: auto;
+}
+
+.mat-folder-move-options legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.mat-folder-move-choice {
+  position: relative;
+}
+
+.mat-folder-move-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.mat-folder-move-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 44px;
+  gap: 9px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mat-folder-move-option small {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.mat-folder-move-choice input:not(:disabled) + span {
+  cursor: pointer;
+}
+
+.mat-folder-move-choice:hover input:not(:disabled) + span {
+  border-color: #bbc5d7;
+}
+
+.mat-folder-move-choice input:checked + span {
+  border-color: #b9cff9;
+  background: #eaf1ff;
+  color: #194aa2;
+}
+
+.mat-folder-move-choice input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.mat-folder-move-path,
+.mat-folder-move-summary {
+  margin: 12px 0 0;
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.mat-folder-move-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+
+.mat-folder-move-summary {
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.mat-folder-move-summary > li {
+  padding: 7px 11px;
+  overflow-wrap: anywhere;
+}
+
+.mat-folder-move-summary > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.mat-folder-move-include {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mat-folder-move-include input {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.mat-folder-move-form .mat-folder-dialog-actions button {
+  white-space: normal;
 }
 
 /* Breakpoints */
