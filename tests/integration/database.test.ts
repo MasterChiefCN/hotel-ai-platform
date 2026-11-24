@@ -20,6 +20,7 @@ describe('PostgreSQL 数据完整性', () => {
   const requestId = randomUUID();
   const sceneRequestId = randomUUID();
   const legacyProductId = randomUUID();
+  const legacyRedemptionId = randomUUID();
   const legacyPromoter = randomUUID();
   const legacyBuyer = randomUUID();
   const legacyPromotionOrder = randomUUID();
@@ -212,6 +213,15 @@ describe('PostgreSQL 数据完整性', () => {
           VALUES ($1, '旧现金奖励', 100, 100, decode('deada1', 'hex'), now())`,
           [legacyProductId],
         );
+      if (file === '202611240008_promotion_subscription_mall') {
+        await query('INSERT INTO "PromotionAccount" ("userId") VALUES ($1)', [userA]);
+        await query(
+          `INSERT INTO "PromotionRedemption" (id, "userId", "productId", "productRevision", "productName",
+              "pointCost", "cashMinor", "requestId", "encryptedAccount", "maskedAccount", "updatedAt")
+            VALUES ($1, $2, $3, 1, '旧现金奖励', 100, 100, repeat('a', 32), 'existing', '••••abc', now())`,
+          [legacyRedemptionId, userA, legacyProductId],
+        );
+      }
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
@@ -237,7 +247,7 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(102);
+    expect(result.rows[0]?.count).toBe(105);
   });
 
   it('套餐迁移仅留下最新配置，旧优惠订单和各期锁定的权益按原引用回填', async () => {
@@ -396,6 +406,57 @@ describe('PostgreSQL 数据完整性', () => {
         fileId,
       ]),
     ).rejects.toThrow(/promotion_product_image_source/);
+  });
+  it('商城订阅迁移保留旧现金并约束商品、履约积分来源和组成员', async () => {
+    expect(
+      (
+        await query(`SELECT kind, restricted, "planId" FROM "PromotionProduct" WHERE id = $1`, [
+          legacyProductId,
+        ])
+      ).rows,
+    ).toEqual([{ kind: 'CASH', restricted: false, planId: null }]);
+    expect(
+      (
+        await query(
+          `SELECT kind, status, "cashMinor", "encryptedAccount", "periodId"
+      FROM "PromotionRedemption" WHERE id = $1`,
+          [legacyRedemptionId],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        kind: 'CASH',
+        status: 'PENDING',
+        cashMinor: 100,
+        encryptedAccount: 'existing',
+        periodId: null,
+      },
+    ]);
+    await expect(
+      query('UPDATE "PromotionProduct" SET "cashMinor" = NULL WHERE id = $1', [legacyProductId]),
+    ).rejects.toThrow(/promotion_product_valid/);
+    await expect(
+      query(
+        `INSERT INTO "PromotionRedemption" (id, "userId", "productId", "productRevision", "productName",
+          "pointCost", kind, "requestId", status, "periodId", "updatedAt")
+        SELECT $1, "userId", $2, 1, '订阅兑换测试', 100, 'SUBSCRIPTION', repeat('b', 32),
+          'FULFILLED', id, now()
+        FROM "SubscriptionPeriod" WHERE id = $3`,
+        [randomUUID(), legacyProductId, legacyPeriods[1]],
+      ),
+    ).rejects.toThrow(/subscription redemption must reference its issued grant/);
+    await expect(
+      query(
+        `INSERT INTO "PromotionGroupMember" ("groupId", "userId")
+        SELECT id, $1 FROM "PromotionUserGroup" WHERE "builtIn"`,
+        [randomUUID()],
+      ),
+    ).rejects.toThrow(/PromotionGroupMember_userId_fkey/);
+    await expect(
+      query(`UPDATE "PromotionRedemption" SET "cashMinor" = 200 WHERE id = $1`, [
+        legacyRedemptionId,
+      ]),
+    ).rejects.toThrow(/immutable promotion redemption snapshot/);
   });
   it('升级只保留当前模型价格，同时保留普通和场景请求的锁价', async () => {
     expect(

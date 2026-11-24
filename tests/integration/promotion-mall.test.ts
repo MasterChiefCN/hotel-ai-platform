@@ -7,7 +7,11 @@ import { postPromotionEntry } from '../../packages/promotion/src/ledger';
 import { PromotionProductImages } from '../../packages/promotion/src/product-images';
 import { prepareUpload } from '../../packages/materials/src/images';
 import { CosObjectStore, MemoryObjectStore } from '../../packages/storage/src';
-import type { PromotionProduct } from '../../packages/contracts/src/promotion';
+import type {
+  AdminPromotionProduct,
+  PromotionProduct,
+  SubscriptionRedemptionQuote,
+} from '../../packages/contracts/src/promotion';
 
 type Agent = ReturnType<typeof request.agent>;
 const origin = 'http://localhost:3000';
@@ -24,7 +28,7 @@ describe('推广积分商城', () => {
   let outsider: Agent;
   let userId: string;
   let image: Buffer;
-  let product: PromotionProduct;
+  let product: Extract<PromotionProduct, { kind: 'CASH' }>;
 
   const agent = () => request.agent(f.app.getHttpServer());
   const csrf = async (client: Agent) =>
@@ -34,7 +38,7 @@ describe('推广积分商城', () => {
     return client.post(path).set('Origin', origin).set('x-csrf-token', token).send(body);
   }
 
-  async function save(client: Agent, data: PromotionProduct, file?: Buffer) {
+  async function save(client: Agent, data: object, file?: Buffer) {
     const token = await csrf(client);
     const req = client
       .post(adminMall + '/products/save')
@@ -50,7 +54,7 @@ describe('推广积分商城', () => {
       username,
       password: fixturePassword,
     });
-    expect(result.status).toBe(201);
+    expect(result.status, result.text).toBe(201);
     return result.body.user.id as string;
   }
 
@@ -86,6 +90,42 @@ describe('推广积分商城', () => {
       requestId: key,
       alipayAccount: account,
     });
+
+  async function createPlan(code: string, extra: object = {}) {
+    const result = await write(admin, '/api/v1/admin/billing/plans', {
+      code,
+      name: code,
+      enabled: true,
+      priceMinor: '9900',
+      periodCredits: '120.00',
+      materialQuotaBytes: '2147483648',
+      ...extra,
+    });
+    expect(result.status).toBe(201);
+    return f.database.plan.findUniqueOrThrow({ where: { code } });
+  }
+
+  async function preview(client: Agent, chosen: AdminPromotionProduct) {
+    const result = await client.get(mall + '/products/' + chosen.id + '/subscription').expect(200);
+    const quote: SubscriptionRedemptionQuote = result.body;
+    if (quote.blockedReason !== null) throw new Error(quote.blockedReason);
+    return quote;
+  }
+
+  function subscriptionRequest(
+    chosen: AdminPromotionProduct,
+    quote: Awaited<ReturnType<typeof preview>>,
+    key = requestId(),
+  ) {
+    return {
+      productId: chosen.id,
+      productRevision: chosen.revision,
+      requestId: key,
+      planRevision: quote.planRevision,
+      currentPeriodId: quote.currentPeriodId,
+      scheduledStart: quote.timing === 'NEXT' ? quote.startsAt : null,
+    };
+  }
 
   beforeAll(async () => {
     f = await testApplication({ storageProbe: { check: async () => {} } });
@@ -161,7 +201,9 @@ describe('推广积分商城', () => {
     expect(published.status).toBe(200);
     product = published.body;
     expect(product.revision).toBe(2);
-    expect((await user.get(mall + '/products').expect(200)).body.items).toEqual([product]);
+    expect((await user.get(mall + '/products').expect(200)).body.items).toEqual([
+      expect.objectContaining({ id: product.id, kind: 'CASH', cashAmount: '10.25' }),
+    ]);
     await user
       .get(mall + '/products/' + product.id + '/image')
       .expect('X-Content-Type-Options', 'nosniff')
@@ -511,5 +553,208 @@ describe('推广积分商城', () => {
       put.mockRestore();
       get.mockRestore();
     }
+  });
+
+  it('推广经理仍是普通用户，多组商品命中任一组可兑换，移出后列表、图片和兑换都受限', async () => {
+    const groups = '/api/v1/admin/user-groups';
+    const manager = agent();
+    const managerId = await register(manager, 'mall_manager');
+    const partner = agent();
+    await register(partner, 'mall_partner');
+    const managerGroup = (await admin.get(groups).expect(200)).body.find(
+      (group: { builtIn: boolean }) => group.builtIn,
+    );
+    expect(managerGroup.name).toBe('推广经理');
+    const partnerGroup = await write(admin, groups, { name: '商城合作伙伴' });
+    expect(partnerGroup.status).toBe(201);
+
+    async function membership(client: Agent, groupId: string, username: string, member: boolean) {
+      return client
+        .patch(groups + '/' + groupId + '/members')
+        .set('Origin', origin)
+        .set('x-csrf-token', await csrf(client))
+        .send({ username, member });
+    }
+    expect((await membership(manager, managerGroup.id, 'mall_manager', true)).status).toBe(403);
+    expect((await membership(admin, managerGroup.id, 'mall_manager', true)).status).toBe(200);
+    expect((await membership(admin, partnerGroup.body.id, 'mall_partner', true)).status).toBe(200);
+    await manager.get(groups).expect(403);
+    expect((await manager.get('/api/v1/auth/me').expect(200)).body.platformRole).toBe('USER');
+
+    const plan = await createPlan('mall_member_subscription');
+    const created = await save(
+      admin,
+      {
+        id: randomUUID(),
+        revision: 0,
+        name: '专享正式订阅',
+        pointCost: '12.00',
+        active: true,
+        kind: 'SUBSCRIPTION',
+        planId: plan.id,
+        groupIds: [managerGroup.id, partnerGroup.body.id],
+      },
+      image,
+    );
+    expect(created.status).toBe(200);
+    const chosen: AdminPromotionProduct = created.body;
+    const item = mall + '/products/' + chosen.id;
+    for (const member of [manager, partner]) {
+      const response = await member
+        .get(mall + '/products')
+        .expect('Cache-Control', 'private, no-store')
+        .expect(200);
+      const visible = response.body.items.find((row: { id: string }) => row.id === chosen.id);
+      expect(visible).toMatchObject({ kind: 'SUBSCRIPTION', planId: plan.id });
+      expect(visible).not.toHaveProperty('groupIds');
+      await member.get(item + '/image').expect(200);
+    }
+    expect((await outsider.get(mall + '/products').expect(200)).body.items).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: chosen.id })]),
+    );
+    await outsider.get(item + '/image').expect(404);
+    await outsider.get(item + '/subscription').expect(404);
+    const quote = await preview(manager, chosen);
+    const oldRequest = subscriptionRequest(chosen, quote);
+    expect((await write(outsider, mall + '/redemptions', oldRequest)).status).toBe(409);
+    await f.database.promotionAccount.create({ data: { userId: managerId, balance: 5000n } });
+    expect(quote).toMatchObject({ timing: 'NOW', materialQuotaBytes: '2147483648' });
+
+    await f.database.plan.update({
+      where: { id: plan.id },
+      data: { revision: { increment: 1 }, periodCredits: 15000n },
+    });
+    expect((await write(manager, mall + '/redemptions', oldRequest)).status).toBe(409);
+    const request = subscriptionRequest(chosen, await preview(manager, chosen));
+    const results = await Promise.all([
+      write(manager, mall + '/redemptions', request),
+      write(manager, mall + '/redemptions', request),
+    ]);
+    expect(results.map((result) => result.status)).toEqual([201, 201]);
+    expect(results[0]!.body).toEqual(results[1]!.body);
+    const receipt = results[0]!.body;
+    expect(receipt).toMatchObject({
+      status: 'FULFILLED',
+      cashAmount: null,
+      maskedAccount: null,
+      subscription: { planName: plan.name },
+    });
+    expect(
+      Date.parse(receipt.subscription.endsAt) - Date.parse(receipt.subscription.startsAt),
+    ).toBe(720 * 60 * 60 * 1000);
+    expect((await manager.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
+      available: '150.00',
+      subscription: { source: 'PROMOTION', nextPeriod: null, orderAmountMinor: null },
+    });
+    expect(await f.database.order.count({ where: { userId: managerId } })).toBe(0);
+    expect(await f.database.promotionLedger.count({ where: { redemptionId: receipt.id } })).toBe(1);
+
+    const renewal = await preview(manager, chosen);
+    expect(renewal).toMatchObject({ timing: 'NEXT', startsAt: receipt.subscription.endsAt });
+    const next = await write(manager, mall + '/redemptions', subscriptionRequest(chosen, renewal));
+    expect(next.status).toBe(201);
+    expect((await manager.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
+      available: '150.00',
+      subscription: { nextPeriod: { source: 'PROMOTION', startsAt: renewal.startsAt } },
+    });
+    const blocked = await manager.get(item + '/subscription').expect(200);
+    expect(blocked.body.blockedReason).toContain('下一期已安排');
+
+    expect((await membership(admin, managerGroup.id, 'mall_manager', false)).status).toBe(200);
+    await manager.get(item + '/image').expect(404);
+    await manager.get(item + '/subscription').expect(404);
+    expect(
+      (await write(manager, mall + '/redemptions', subscriptionRequest(chosen, renewal))).status,
+    ).toBe(409);
+    expect(
+      (await manager.get(mall + '/redemptions').expect(200)).body.items.map(
+        (row: { id: string }) => row.id,
+      ),
+    ).toEqual([next.body.id, receipt.id]);
+    expect((await write(manager, mall + '/redemptions', request)).body.id).toBe(receipt.id);
+
+    const canceled = await action(admin, next.body.id, {
+      action: 'close',
+      reason: '测试退回',
+      revision: 1,
+    });
+    expect(canceled.status).toBe(200);
+    expect(canceled.body.status).toBe('CLOSED');
+    expect(
+      (await action(admin, next.body.id, { action: 'close', reason: '测试退回', revision: 1 }))
+        .status,
+    ).toBe(409);
+    expect((await manager.get('/api/v1/promotion').expect(200)).body.balance).toBe('38.00');
+    expect(
+      (await manager.get('/api/v1/billing/summary').expect(200)).body.subscription.nextPeriod,
+    ).toBeNull();
+    expect(
+      (await action(admin, receipt.id, { action: 'close', reason: '已生效', revision: 1 })).status,
+    ).toBe(409);
+  });
+
+  it('体验转正式保留原批次，续订兑换与付费申请争用同一个下期名额', async () => {
+    const settings = await f.database.registrationTrialSettings.findUniqueOrThrow({
+      where: { id: 'default' },
+    });
+    await createPlan('mall_trial', {
+      kind: 'GIFT_ONLY',
+      enabled: false,
+      priceMinor: '0',
+      periodCredits: '30.00',
+      registrationTrial: { automatic: true, dailyLimit: null, expectedRevision: settings.revision },
+    });
+    const client = agent();
+    const id = await register(client, 'mall_trial_member');
+    const old = (await client.get('/api/v1/billing/summary').expect(200)).body;
+    expect(old.subscription.source).toBe('REGISTRATION_TRIAL');
+    await f.database.promotionAccount.create({ data: { userId: id, balance: 5000n } });
+    const plan = await createPlan('mall_trial_upgrade');
+    const created = await save(
+      admin,
+      {
+        id: randomUUID(),
+        revision: 0,
+        name: '体验转正式',
+        pointCost: '12.00',
+        active: true,
+        kind: 'SUBSCRIPTION',
+        planId: plan.id,
+      },
+      image,
+    );
+    expect(created.status).toBe(200);
+    const chosen: AdminPromotionProduct = created.body;
+    const quote = await preview(client, chosen);
+    expect(quote.timing).toBe('NOW');
+    expect(
+      (await write(client, mall + '/redemptions', subscriptionRequest(chosen, quote))).status,
+    ).toBe(201);
+    expect((await client.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
+      available: '150.00',
+      subscription: { source: 'PROMOTION' },
+      registrationTrial: { status: 'ENDED', expiresAt: old.registrationTrial.expiresAt },
+      grants: expect.arrayContaining([
+        expect.objectContaining({
+          registrationTrial: true,
+          remaining: '30.00',
+          expiresAt: old.registrationTrial.expiresAt,
+        }),
+      ]),
+    });
+    const renewal = await preview(client, chosen);
+    const [redemption, purchase] = await Promise.all([
+      write(client, mall + '/redemptions', subscriptionRequest(chosen, renewal)),
+      write(client, '/api/v1/billing/orders', {
+        planId: plan.id,
+        planRevision: plan.revision,
+        idempotencyKey: 'mall-racing-renewal',
+        acceptBillingRules: true,
+      }),
+    ]);
+    expect([redemption.status, purchase.status].sort()).toEqual([201, 409]);
+    expect((await client.get('/api/v1/promotion').expect(200)).body.balance).toBe(
+      redemption.status === 201 ? '26.00' : '38.00',
+    );
   });
 });

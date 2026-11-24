@@ -1,4 +1,5 @@
 import { parseCredits } from './credits';
+import type { SubscriptionPeriodSource } from './billing';
 
 export const BILLING_DAYS = 30;
 export const BILLING_PERIOD_MS = BILLING_DAYS * 24 * 60 * 60 * 1000;
@@ -11,7 +12,7 @@ export function isUpgrade(
   current: {
     priceMinor: string | bigint;
     periodCredits: string | bigint;
-    source?: 'PURCHASE' | 'GIFT' | 'REGISTRATION_TRIAL';
+    source?: SubscriptionPeriodSource;
   },
   next: { priceMinor: string | bigint; periodCredits: string | bigint },
 ): boolean {

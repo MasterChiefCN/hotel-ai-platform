@@ -22,6 +22,7 @@ import {
   MAX_PLAN_BENEFIT_LENGTH,
   MAX_PLAN_BENEFITS,
   REGISTRATION_TRIAL_SOURCE,
+  PROMOTION_REDEMPTION_SOURCE,
   SUBSCRIPTION_GIFT_SOURCE,
   SUBSCRIPTION_GIFT_STATUSES,
   type AdminSubscriptionGiftView,
@@ -561,12 +562,14 @@ export class BillingService {
                 { order: { status: 'PAID' } },
                 { gift: { is: { revokedAt: null } } },
                 { registrationTrial: { isNot: null } },
+                { promotionRedemption: { status: 'FULFILLED' } },
               ],
             },
             include: {
               gift: { select: { id: true } },
               order: { select: { amountMinor: true } },
               registrationTrial: { select: { userId: true } },
+              promotionRedemption: { select: { id: true } },
             },
             orderBy: { startsAt: 'asc' },
           },
@@ -640,14 +643,20 @@ export class BillingService {
                   ? 'REGISTRATION_TRIAL'
                   : current.gift
                     ? 'GIFT'
-                    : 'PURCHASE',
+                    : current.promotionRedemption
+                      ? 'PROMOTION'
+                      : 'PURCHASE',
                 nextPeriod: next
                   ? {
                       startsAt: next.startsAt,
                       endsAt: next.endsAt,
                       periodCredits: creditsString(next.periodCredits),
                       planName: next.planName,
-                      source: next.gift ? 'GIFT' : 'PURCHASE',
+                      source: next.gift
+                        ? 'GIFT'
+                        : next.promotionRedemption
+                          ? 'PROMOTION'
+                          : 'PURCHASE',
                     }
                   : null,
               }
@@ -722,6 +731,9 @@ export class BillingService {
           : {}),
         ...(l.kind === 'GRANT' && l.grant.source === REGISTRATION_TRIAL_SOURCE
           ? { registrationTrial: true as const }
+          : {}),
+        ...(l.grant.source === PROMOTION_REDEMPTION_SOURCE
+          ? { promotionRedemption: true as const }
           : {}),
       })),
       total,

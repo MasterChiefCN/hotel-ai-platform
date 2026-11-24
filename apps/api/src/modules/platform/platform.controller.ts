@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   HttpCode,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -12,6 +14,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { IdentityService } from '../identity/identity.service';
@@ -22,7 +25,8 @@ import {
   SessionGuard,
   type AuthRequest,
 } from '../identity/security.service';
-import { emailSchema, parse, userSelect, uuid } from '../validation';
+import { paymentActor } from '../../../../../packages/payments/src/engine';
+import { emailSchema, parse, usernameSchema, userSelect, uuid } from '../validation';
 import { MailService } from '../mail/mail.service';
 import { previewMail } from '../../../../../packages/mail/src/templates';
 import { mailTemplateOptions } from '../../../../../packages/contracts/src/mail';
@@ -45,6 +49,97 @@ export class PlatformController {
   ) {}
   @Get('overview') overview() {
     return this.overviewService.overview();
+  }
+  @Get('user-groups') async userGroups() {
+    const groups = await this.infra.database.promotionUserGroup.findMany({
+      orderBy: [{ builtIn: 'desc' }, { name: 'asc' }],
+      include: { _count: { select: { members: true } } },
+    });
+    return groups.map(({ id, name, builtIn, _count }) => ({
+      id,
+      name,
+      builtIn,
+      memberCount: _count.members,
+    }));
+  }
+  @Post('user-groups') async createUserGroup(@Req() req: AuthRequest, @Body() input: unknown) {
+    const { name } = parse(z.object({ name: z.string().trim().min(1).max(60) }).strict(), input);
+    try {
+      return await this.infra.database.$transaction(async (tx) => {
+        await paymentActor(tx, req.identity, true);
+        const group = await tx.promotionUserGroup.create({ data: { name } });
+        await tx.auditLog.create({
+          data: {
+            actorId: req.identity.user.id,
+            action: 'platform.user-group.create',
+            targetType: 'PromotionUserGroup',
+            targetId: group.id,
+            detail: { name },
+          },
+        });
+        return { ...group, memberCount: 0 };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+        throw new ConflictException('该用户组名称已存在');
+      throw error;
+    }
+  }
+  @Get('user-groups/:id/members') async userGroupMembers(
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ) {
+    const groupId = uuid(id);
+    const { page, search } = parse(pageSchema, query);
+    const where = { groupId, user: { username: { contains: search.toLowerCase() } } };
+    const [members, total] = await this.infra.database.$transaction(
+      [
+        this.infra.database.promotionGroupMember.findMany({
+          where,
+          select: { user: { select: { id: true, username: true } } },
+          orderBy: { user: { username: 'asc' } },
+          skip: (page - 1) * 20,
+          take: 20,
+        }),
+        this.infra.database.promotionGroupMember.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return { items: members.map(({ user }) => user), total, page };
+  }
+  @Patch('user-groups/:id/members') async setUserGroupMember(
+    @Param('id') id: string,
+    @Req() req: AuthRequest,
+    @Body() input: unknown,
+  ) {
+    const groupId = uuid(id);
+    const { username, member } = parse(
+      z.object({ username: usernameSchema, member: z.boolean() }).strict(),
+      input,
+    );
+    return this.infra.database.$transaction(async (tx) => {
+      await paymentActor(tx, req.identity, true);
+      if (!(await tx.promotionUserGroup.findUnique({ where: { id: groupId } })))
+        throw new NotFoundException('用户组不存在');
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE username = ${username} FOR NO KEY UPDATE`;
+      if (!user) throw new NotFoundException('用户名不存在');
+      const data = { groupId, userId: user.id };
+      const { count } = member
+        ? await tx.promotionGroupMember.createMany({ data, skipDuplicates: true })
+        : await tx.promotionGroupMember.deleteMany({ where: data });
+      if (count)
+        await tx.auditLog.create({
+          data: {
+            actorId: req.identity.user.id,
+            action: 'platform.user-group.membership',
+            targetType: 'PromotionUserGroup',
+            targetId: groupId,
+            detail: { userId: user.id, member },
+          },
+        });
+      return { id: user.id, username };
+    });
   }
   @Get('users') async users(@Query() query: unknown) {
     const { page, search } = parse(pageSchema, query);

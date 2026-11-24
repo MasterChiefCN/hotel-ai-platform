@@ -15,6 +15,7 @@ export const PROMOTION_REDEMPTION_STATUSES = [
   'PAID',
   'REJECTED',
   'CLOSED',
+  'FULFILLED',
 ] as const;
 
 export interface PromotionPublicRules {
@@ -69,14 +70,54 @@ export interface AdminPromotionOrder {
   rewards: { userId: string; username: string; level: number; rateBps: number; credited: string }[];
 }
 
-export interface PromotionProduct {
+interface PromotionProductBase {
   id: string;
   name: string;
   pointCost: string;
-  cashAmount: string;
   active: boolean;
   revision: number;
 }
+
+export type PromotionProduct = PromotionProductBase &
+  (
+    | { kind: 'CASH'; cashAmount: string }
+    | {
+        kind: 'SUBSCRIPTION';
+        planId: string;
+        planName: string;
+        planEnabled: boolean;
+        periodCredits: string;
+      }
+  );
+
+export type AdminPromotionProduct = PromotionProduct & { groupIds: string[] };
+
+export interface PromotionUserGroup {
+  id: string;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+}
+
+export interface PromotionGroupMember {
+  id: string;
+  username: string;
+}
+
+export type SubscriptionRedemptionQuote =
+  | { blockedReason: string }
+  | {
+      blockedReason: null;
+      productRevision: number;
+      planRevision: number;
+      planName: string;
+      periodCredits: string;
+      materialQuotaBytes: string;
+      currentPeriodId: string | null;
+      timing: 'NOW' | 'NEXT';
+      startsAt: string;
+      endsAt: string;
+    };
 
 export const redemptionStatusLabels = {
   PENDING: '待审核',
@@ -85,16 +126,31 @@ export const redemptionStatusLabels = {
   PAID: '已打款',
   REJECTED: '已拒绝',
   CLOSED: '已关闭',
+  FULFILLED: '已兑换',
 } as const;
 
 export type RedemptionStatus = keyof typeof redemptionStatusLabels;
+
+export const subscriptionRedemptionPhaseLabels = {
+  SCHEDULED: '待生效',
+  ACTIVE: '已生效',
+  ENDED: '已结束',
+  REVOKED: '已撤销',
+} as const;
 
 export interface PromotionRedemption {
   id: string;
   productName: string;
   pointCost: string;
-  cashAmount: string;
-  maskedAccount: string;
+  cashAmount: string | null;
+  maskedAccount: string | null;
+  subscription: {
+    planName: string;
+    phase: keyof typeof subscriptionRedemptionPhaseLabels;
+    startsAt: string;
+    endsAt: string;
+    terminatedAt: string | null;
+  } | null;
   status: RedemptionStatus;
   reason: string | null;
   createdAt: string;
@@ -108,6 +164,7 @@ export interface AdminPromotionRedemption extends PromotionRedemption {
   claimedAt: string | null;
   canProcess: boolean;
   canReveal: boolean;
+  canCancelSubscription: boolean;
   transactionNo: string | null;
 }
 

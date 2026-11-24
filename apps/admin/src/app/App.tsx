@@ -10,6 +10,7 @@ import { navigateAdmin, parseAdminHash, type AdminRoute } from './router';
 
 const Overview = lazy(() => import('../features/overview/OverviewPage'));
 const Users = lazy(() => import('../features/users/UsersPage'));
+const UserGroups = lazy(() => import('../features/users/UserGroupsPage'));
 const Smtp = lazy(() => import('../features/integrations/SmtpPage'));
 const Channels = lazy(() => import('../features/channels/ChannelsPage'));
 const Billing = lazy(() => import('../features/billing/BillingPage'));
@@ -123,7 +124,11 @@ export function App() {
         ) : route.module === 'agent' ? (
           <Agent subTab={route.sub} onSubTabChange={(sub) => navigate('agent', sub)} />
         ) : route.module === 'users' ? (
-          <Users currentUser={user} />
+          route.sub === 'groups' ? (
+            <UserGroups onBack={() => navigate('users')} />
+          ) : (
+            <Users currentUser={user} onGroups={() => navigate('users', 'groups')} />
+          )
         ) : route.module === 'smtp' ? (
           <Smtp user={user} onRefresh={reload} />
         ) : route.module === 'storage' ? (

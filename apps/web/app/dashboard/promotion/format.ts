@@ -34,7 +34,7 @@ export const REDEMPTION_FILTER_OPTIONS: readonly {
 }[] = [
   { key: 'ALL', label: '全部', statuses: '' },
   { key: 'ACTIVE', label: '处理中', statuses: 'PENDING,APPROVED,PROCESSING' },
-  { key: 'PAID', label: '已完成', statuses: 'PAID' },
+  { key: 'PAID', label: '已完成', statuses: 'PAID,FULFILLED' },
   { key: 'RETURNED', label: '已退回', statuses: 'REJECTED,CLOSED' },
 ];
 
@@ -64,6 +64,7 @@ export const REDEMPTION_STATUS_META: Record<
   PAID: { label: redemptionStatusLabels.PAID, tone: 'green', step: 4, pulse: false },
   REJECTED: { label: redemptionStatusLabels.REJECTED, tone: 'red', step: -1, pulse: false },
   CLOSED: { label: redemptionStatusLabels.CLOSED, tone: 'neutral', step: -1, pulse: false },
+  FULFILLED: { label: redemptionStatusLabels.FULFILLED, tone: 'green', step: 4, pulse: false },
 };
 
 export const REDEMPTION_STEPS = ['提交申请', '审核通过', '打款处理', '打款完成'] as const;

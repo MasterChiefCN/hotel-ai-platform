@@ -13,6 +13,7 @@ import {
   availablePlan,
   planTerms,
   issueSubscriptionPeriod,
+  pendingSubscriptionOrder,
   synchronize,
 } from './subscriptions';
 
@@ -24,25 +25,7 @@ async function giftTarget(tx: Tx, userId: string, now: Date) {
   const state = await activeSubscription(tx, userId, now);
   let blockedReason: string | null = null;
   if (user.status !== 'ACTIVE') blockedReason = '账号已停用，不能赠送订阅';
-  else if (
-    await tx.order.findFirst({
-      where: {
-        userId,
-        OR: [
-          { status: 'PENDING', expiresAt: { gt: now } },
-          {
-            wechatPayment: {
-              OR: [
-                { status: { in: ['CREATING', 'NOTPAY', 'USERPAYING', 'UNKNOWN'] } },
-                { status: 'SUCCESS', fulfillment: { not: 'FULFILLED' } },
-              ],
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    })
-  )
+  else if (await pendingSubscriptionOrder(tx, userId, now))
     blockedReason = '该账号有待付款或待核对的订单，请先处理订单';
   else if (state.next) blockedReason = '该账号的下一期已安排';
   return { ...state, blockedReason };

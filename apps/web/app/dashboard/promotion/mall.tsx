@@ -6,6 +6,7 @@ import { parseCredits } from '../../../../../packages/contracts/src/credits';
 import type {
   PromotionList,
   PromotionProduct,
+  PromotionRedemption,
 } from '../../../../../packages/contracts/src/promotion';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import { productProgress } from './format';
@@ -28,7 +29,7 @@ export function PromotionMall({
   error: string;
   loading: boolean;
   onLoadPage: (nextPage: number) => void;
-  onRedeemed: () => void;
+  onRedeemed: (redemption: PromotionRedemption) => void;
 }) {
   const [selected, setSelected] = useState<PromotionProduct>();
   const [onlyAffordable, setOnlyAffordable] = useState(false);
@@ -58,7 +59,7 @@ export function PromotionMall({
           <h2 id="promo-mall-title">积分商城</h2>
           <p>
             可用余额 <strong className="pr-num">{balance}</strong> 推广积分 ·
-            现金奖励由管理员审核后通过支付宝发放
+            可兑换平台订阅和现金奖励
           </p>
         </div>
         <div className="pr-mall-controls">
@@ -68,7 +69,7 @@ export function PromotionMall({
               checked={onlyAffordable}
               onChange={(event) => setOnlyAffordable(event.target.checked)}
             />
-            <span>只看当前可兑换</span>
+            <span>只看积分足够的商品</span>
           </label>
           <button
             type="button"
@@ -92,7 +93,6 @@ export function PromotionMall({
         <div className="pr-panel pr-empty-box">
           <Icon name="card" size={28} />
           <h3>暂无上架商品</h3>
-          <p>管理员上架现金奖励商品后，你可以在这里用已到账推广积分发起兑换。</p>
         </div>
       )}
 
@@ -100,7 +100,7 @@ export function PromotionMall({
         <div className="pr-panel pr-empty-box">
           <Icon name="search" size={26} />
           <h3>当前暂无满足余额条件的商品</h3>
-          <p>取消勾选“只看当前可兑换”即可浏览全部奖励目标。</p>
+          <p>可查看全部商品及所需积分。</p>
           <button type="button" className="pr-outline-btn" onClick={() => setOnlyAffordable(false)}>
             查看全部商品
           </button>
@@ -131,17 +131,28 @@ export function PromotionMall({
                     <span
                       className={`pr-product-badge pr-num ${status.canRedeem ? 'is-ready' : ''}`}
                     >
-                      {status.canRedeem ? '可兑换' : `${status.percent}%`}
+                      {status.canRedeem
+                        ? product.kind === 'CASH'
+                          ? '可兑换'
+                          : '积分足够'
+                        : `${status.percent}%`}
                     </span>
                   </div>
 
                   <div className="promo-product-body">
                     <div className="pr-product-copy">
                       <h3>{product.name}</h3>
-                      <div className="pr-product-cash pr-num">
-                        <strong>¥{product.cashAmount}</strong>
-                        <span>支付宝现金</span>
-                      </div>
+                      {product.kind === 'CASH' ? (
+                        <div className="pr-product-cash pr-num">
+                          <strong>¥{product.cashAmount}</strong>
+                          <span>支付宝现金</span>
+                        </div>
+                      ) : (
+                        <div className="pr-product-subscription">
+                          <strong>{product.planName} · 30 天</strong>
+                          <span>{product.periodCredits} 套餐积分</span>
+                        </div>
+                      )}
                       <div className="pr-product-cost">
                         <span>所需推广积分</span>
                         <strong className="pr-num">{product.pointCost}</strong>
@@ -210,13 +221,10 @@ export function PromotionMall({
           product={selected}
           balance={balance}
           onClose={() => setSelected(undefined)}
-          onProductConflict={() => {
+          onProductConflict={() => onLoadPage(page)}
+          onRedeemed={(redemption) => {
             setSelected(undefined);
-            onLoadPage(page);
-          }}
-          onRedeemed={() => {
-            setSelected(undefined);
-            onRedeemed();
+            onRedeemed(redemption);
           }}
         />
       )}

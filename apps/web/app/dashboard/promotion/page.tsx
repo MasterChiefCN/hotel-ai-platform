@@ -14,6 +14,7 @@ import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import {
   formatBpsPercent,
   formatHoldDuration,
+  compactDate,
   LEDGER_FILTER_OPTIONS,
   type LedgerFilterKey,
 } from './format';
@@ -47,7 +48,7 @@ export default function PromotionCenter() {
   const [posterError, setPosterError] = useState('');
 
   const [view, setView] = useState<PromotionView>('推广概览');
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState('');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -178,7 +179,7 @@ export default function PromotionCenter() {
 
   function switchView(nextView: PromotionView) {
     setView(nextView);
-    setSubmitted(false);
+    setSubmitted('');
     setRulesOpen(false);
     if (nextView === '推广概览') {
       void fetchSummary(summaryPage, ledgerFilter);
@@ -212,9 +213,16 @@ export default function PromotionCenter() {
     }
   }
 
-  function handleRedeemed() {
+  function handleRedeemed(redemption: PromotionRedemption) {
     setView('我的兑换');
-    setSubmitted(true);
+    const period = redemption.subscription;
+    setSubmitted(
+      period
+        ? period.phase === 'SCHEDULED'
+          ? `订阅兑换成功，将于 ${compactDate(period.startsAt)} 生效。`
+          : '订阅兑换成功，套餐已开通。'
+        : '兑换已提交，等待管理员审核。',
+    );
     setLedgerFilter('ALL');
     setSummaryPage(1);
     setHistoryRevision((value) => value + 1);
@@ -240,7 +248,7 @@ export default function PromotionCenter() {
             )}
           </div>
           <p className="pr-subtitle">
-            分享专属海报或链接邀请新用户注册并开通套餐即可获得推广积分，已到账积分永久有效，可在积分商城兑换支付宝现金。
+            邀请新用户注册并开通套餐即可获得推广积分。已到账积分永久有效，可兑换平台订阅或现金奖励。
           </p>
         </div>
 
@@ -307,7 +315,7 @@ export default function PromotionCenter() {
                 <div>
                   <strong>永久有效与现金兑换</strong>
                   <span>
-                    推广积分独立于套餐积分且永久有效；在积分商城填写支付宝收款账号即可申请兑换，审核拒绝或关闭将原路退回全部积分。
+                    推广积分独立于套餐积分且永久有效。订阅兑换成功后按确认的排期生效。现金兑换经审核后通过支付宝发放。
                   </span>
                 </div>
                 <div>
@@ -437,7 +445,7 @@ export default function PromotionCenter() {
             <div className="pr-history-wrap">
               {submitted && (
                 <p className="promo-submitted" role="status">
-                  兑换已提交，等待管理员审核。
+                  {submitted}
                 </p>
               )}
               <PromotionRedemptionHistory

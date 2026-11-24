@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建 102 张表，初始化推广、签到和注册赠送设置', async () => {
+  it('安装基线及追加迁移创建 105 张表，初始化推广、签到和注册赠送设置', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -40,10 +40,11 @@ describe('全新安装基线', () => {
       '202611240005_plan_sales',
       '202611240006_current_plans',
       '202611240007_current_promotion_rule',
+      '202611240008_promotion_subscription_mall',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(102);
+    expect(tables).toHaveLength(105);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -57,6 +58,9 @@ describe('全新安装基线', () => {
         'PromotionProduct',
         'PromotionProductImage',
         'PromotionRedemption',
+        'PromotionUserGroup',
+        'PromotionGroupMember',
+        'PromotionProductAudience',
         'DailyCheckIn',
         'DailyCheckInSettings',
         'SubscriptionGift',
@@ -67,6 +71,9 @@ describe('全新安装基线', () => {
     expect(
       await fixture.database.promotionRule.findUnique({ where: { id: 'default' } }),
     ).toMatchObject({ enabled: false, directBps: 0, manualEnabled: false, holdHours: 168 });
+    expect(await fixture.database.promotionUserGroup.findMany()).toEqual([
+      expect.objectContaining({ name: '推广经理', builtIn: true }),
+    ]);
     expect(
       await fixture.database.dailyCheckInSettings.findUnique({ where: { id: 'default' } }),
     ).toMatchObject({ enabled: false, rewardAmount: 1000n, revision: 1 });

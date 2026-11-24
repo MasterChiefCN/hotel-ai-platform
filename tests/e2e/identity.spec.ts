@@ -330,7 +330,8 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
   }
 });
 
-test('积分商城上架、手机兑换、审核及支付宝手工打款确认', async ({ page, browser }) => {
+test('积分商城现金打款与推广经理专享订阅兑换', async ({ page, browser }) => {
+  test.setTimeout(60000);
   expect(adminState).toBeDefined();
   await page.context().addCookies(adminState!.cookies);
   await page.goto(admin);
@@ -458,6 +459,66 @@ test('积分商城上架、手机兑换、审核及支付宝手工打款确认',
     await userPage.getByRole('button', { name: '推广概览' }).click();
     await expect(userPage.getByText('2.50', { exact: true })).toBeVisible();
     await expect(userPage.getByText('商城兑换', { exact: true })).toBeVisible();
+
+    await drawer.getByRole('button', { name: '关闭抽屉' }).click();
+    await page.getByRole('menuitem', { name: '用户管理', exact: true }).click();
+    await page.getByRole('button', { name: '用户组', exact: true }).click();
+    await page
+      .getByRole('row', { name: /推广经理/ })
+      .getByRole('button', { name: '管理成员' })
+      .click();
+    const members = page.getByRole('dialog', { name: '推广经理 · 成员' });
+    await members.getByLabel('添加成员').fill('mall_browser_user');
+    await members.getByRole('button', { name: '加入用户组' }).click();
+    await expect(members.getByRole('row', { name: /mall_browser_user/ })).toBeVisible();
+    await members.getByRole('button', { name: '关闭抽屉' }).click();
+
+    await page.getByRole('menuitem', { name: '推广管理', exact: true }).click();
+    await page.getByRole('tab', { name: '商城商品' }).click();
+    await page.getByRole('button', { name: '新增商品' }).click();
+    const subscription = page.getByRole('dialog', { name: '新增商城商品' });
+    await subscription.getByLabel('商品名').fill('浏览器专享订阅');
+    await subscription.getByLabel('所需积分').fill('2.00');
+    await subscription.getByLabel('商品类型').click();
+    await page.getByText('平台订阅', { exact: true }).click();
+    await subscription.getByLabel('正式套餐').click();
+    await page.getByText(billing.name, { exact: true }).click();
+    await subscription.getByLabel('可见范围').click();
+    await page.getByText('指定用户组', { exact: true }).click();
+    await subscription.getByLabel('可见用户组').click();
+    await page.getByText('推广经理', { exact: true }).click();
+    await subscription.getByLabel('商品名').click();
+    await subscription.getByLabel('商品图', { exact: true }).setInputFiles({
+      name: 'subscription-reward.png',
+      mimeType: 'image/png',
+      buffer: await sharp({
+        create: { width: 200, height: 160, channels: 3, background: '#697c89' },
+      })
+        .png()
+        .toBuffer(),
+    });
+    await subscription.getByRole('switch', { name: '上架' }).check();
+    await subscription.getByRole('button', { name: '保存商品' }).click();
+    await expect(page.getByRole('row', { name: /浏览器专享订阅/ })).toContainText('推广经理');
+
+    await buyerPage.goto(web + '/dashboard/promotion');
+    await buyerPage.getByRole('button', { name: '积分商城', exact: true }).click();
+    await expect(buyerPage.getByRole('heading', { name: '浏览器现金奖励' })).toBeVisible();
+    await expect(buyerPage.getByRole('heading', { name: '浏览器专享订阅' })).toHaveCount(0);
+
+    await userPage.getByRole('button', { name: '积分商城', exact: true }).click();
+    const offer = userPage.getByRole('listitem').filter({ hasText: '浏览器专享订阅' });
+    await expect(offer.getByText(billing.name + ' · 30 天')).toBeVisible();
+    await offer.getByRole('button', { name: '兑换', exact: true }).click();
+    const quote = userPage.getByRole('dialog', { name: '兑换 浏览器专享订阅' });
+    await expect(quote.getByText('兑换成功后立即生效。')).toBeVisible();
+    await expect(quote.getByText(/素材库容量/)).toBeVisible();
+    await expect(quote.getByLabel('支付宝收款账号')).toHaveCount(0);
+    await quote.getByRole('button', { name: '确认兑换' }).click();
+    await expect(userPage.getByText('订阅兑换成功，套餐已开通。')).toBeVisible();
+    await expect(userPage.getByText('浏览器专享订阅', { exact: true })).toBeVisible();
+    await userPage.goto(web + '/dashboard/billing');
+    await expect(userPage.getByText('推广积分兑换', { exact: true }).first()).toBeVisible();
   } finally {
     await customer.close();
     await referred.close();

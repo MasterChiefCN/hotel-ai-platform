@@ -88,9 +88,10 @@ export interface LedgerView {
   createdAt: string;
   checkInExpiresAt?: string;
   subscriptionGift?: true;
+  promotionRedemption?: true;
   registrationTrial?: true;
 }
-export type SubscriptionPeriodSource = 'PURCHASE' | 'GIFT' | 'REGISTRATION_TRIAL';
+export type SubscriptionPeriodSource = 'PURCHASE' | 'GIFT' | 'REGISTRATION_TRIAL' | 'PROMOTION';
 export const SUBSCRIPTION_GIFT_STATUSES = ['SCHEDULED', 'ACTIVE', 'ENDED', 'REVOKED'] as const;
 export type SubscriptionGiftStatus = (typeof SUBSCRIPTION_GIFT_STATUSES)[number];
 export const subscriptionGiftStatusLabel: Record<SubscriptionGiftStatus, string> = {
@@ -182,6 +183,7 @@ export interface BillingPageResult<T> extends PageResult<T> {
 }
 export const DAILY_CHECK_IN_SOURCE = 'DAILY_CHECK_IN';
 export const SUBSCRIPTION_GIFT_SOURCE = 'SUBSCRIPTION_GIFT';
+export const PROMOTION_REDEMPTION_SOURCE = 'PROMOTION_REDEMPTION';
 export const REGISTRATION_TRIAL_SOURCE = 'REGISTRATION_TRIAL';
 
 export interface DailyCheckInSettingsView {
@@ -231,6 +233,7 @@ export const ledgerKindLabel: Record<string, string> = {
   ADJUST: '账务调整',
 };
 export function ledgerEntryLabel(entry: LedgerView) {
+  if (entry.promotionRedemption) return '推广积分兑换';
   if (entry.registrationTrial) return '注册赠送';
   if (entry.subscriptionGift) return '赠送订阅';
   return entry.checkInExpiresAt ? '每日签到' : (ledgerKindLabel[entry.kind] ?? entry.kind);

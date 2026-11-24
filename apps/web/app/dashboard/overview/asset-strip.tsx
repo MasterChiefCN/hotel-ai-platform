@@ -181,15 +181,21 @@ export default function AssetStrip({
                 ? `注册赠送 · ${date(subscription.endsAt)} 到期`
                 : subscription.source === 'GIFT'
                   ? '管理员赠送 / 30 天'
-                  : `¥${yuan(subscription.orderAmountMinor ?? subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
+                  : subscription.source === 'PROMOTION'
+                    ? '推广积分兑换 / 30 天'
+                    : `¥${yuan(subscription.orderAmountMinor ?? subscription.priceMinor).replace(/\.00$/, '')} / 30 天`
               : summary.registrationTrial
                 ? '新用户体验已结束'
                 : '开通后获得 30 天积分额度'}
           </small>
           {subscription?.nextPeriod && (
             <div className="ov-next-period">
-              {subscription.nextPeriod.source === 'GIFT' ? '下期已获赠' : '下期已排期'}：
-              {subscription.nextPeriod.planName}（{compactDate(subscription.nextPeriod.startsAt)}{' '}
+              {subscription.nextPeriod.source === 'GIFT'
+                ? '下期已获赠'
+                : subscription.nextPeriod.source === 'PROMOTION'
+                  ? '下期已兑换'
+                  : '下期已排期'}
+              ：{subscription.nextPeriod.planName}（{compactDate(subscription.nextPeriod.startsAt)}{' '}
               起）
             </div>
           )}

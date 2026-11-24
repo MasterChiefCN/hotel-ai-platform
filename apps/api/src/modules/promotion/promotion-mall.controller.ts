@@ -31,15 +31,24 @@ export class PromotionMallController {
   constructor(@Inject(PromotionMallService) private readonly mall: PromotionMallService) {}
 
   @Get('products')
-  products(@Query('page') page: unknown) {
-    return this.mall.products(page);
+  @Header('Cache-Control', 'private, no-store')
+  products(@Req() req: AuthRequest, @Query('page') page: unknown) {
+    return this.mall.products(page, req.identity.user.id);
   }
 
   @Get('products/:id/image')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
-  async image(@Param('id') id: string) {
-    return new StreamableFile(await this.mall.image(uuid(id)), { type: 'image/webp' });
+  async image(@Req() req: AuthRequest, @Param('id') id: string) {
+    return new StreamableFile(await this.mall.image(uuid(id), req.identity.user.id), {
+      type: 'image/webp',
+    });
+  }
+
+  @Get('products/:id/subscription')
+  @Header('Cache-Control', 'private, no-store')
+  subscription(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.mall.subscriptionQuote(req.identity.user.id, uuid(id));
   }
 
   @Get('redemptions')
@@ -60,14 +69,19 @@ export class AdminPromotionMallController {
 
   @Get('products')
   products(@Query('page') page: unknown) {
-    return this.mall.products(page, true);
+    return this.mall.products(page);
+  }
+
+  @Get('subscription-plans')
+  subscriptionPlans() {
+    return this.mall.subscriptionPlans();
   }
 
   @Get('products/:id/image')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   async image(@Param('id') id: string) {
-    return new StreamableFile(await this.mall.image(uuid(id), true), { type: 'image/webp' });
+    return new StreamableFile(await this.mall.image(uuid(id)), { type: 'image/webp' });
   }
 
   @Post('products/save')

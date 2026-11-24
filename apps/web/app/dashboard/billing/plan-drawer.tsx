@@ -115,7 +115,9 @@ export default function PlanDrawer({
               buttonLabel = subscription?.nextPeriod
                 ? subscription.nextPeriod.source === 'GIFT'
                   ? '下期已获赠'
-                  : '下期已续订'
+                  : subscription.nextPeriod.source === 'PROMOTION'
+                    ? '下期已兑换'
+                    : '下期已续订'
                 : '续订此套餐';
             else if (upgradable) buttonLabel = fromTrial ? '开通此套餐' : '升级到此套餐';
             else if (downgradeBlocked) buttonLabel = '暂不可切换';
@@ -175,7 +177,9 @@ export default function PlanDrawer({
                     {subscription?.nextPeriod
                       ? subscription.nextPeriod.source === 'GIFT'
                         ? '（获赠的下期顺延）'
-                        : '（已付下期顺延）'
+                        : subscription.nextPeriod.source === 'PROMOTION'
+                          ? '（已兑换的下期顺延）'
+                          : '（已付下期顺延）'
                       : ''}
                     。
                   </p>

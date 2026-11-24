@@ -187,7 +187,9 @@ export default function BillingOverview({
                       ? '注册赠送'
                       : subscription.source === 'GIFT'
                         ? '管理员赠送'
-                        : shortYuan(subscription.orderAmountMinor ?? subscription.priceMinor)}
+                        : subscription.source === 'PROMOTION'
+                          ? '推广积分兑换'
+                          : shortYuan(subscription.orderAmountMinor ?? subscription.priceMinor)}
                   </strong>
                   <span>/ 30 天</span>
                 </div>
@@ -222,7 +224,11 @@ export default function BillingOverview({
             <div className="next-period">
               <span className="next-period-tag">
                 <i className="bl-dot" aria-hidden="true" />
-                {subscription.nextPeriod.source === 'GIFT' ? '下期已获赠' : '下期已排期'}
+                {subscription.nextPeriod.source === 'GIFT'
+                  ? '下期已获赠'
+                  : subscription.nextPeriod.source === 'PROMOTION'
+                    ? '下期已兑换'
+                    : '下期已排期'}
               </span>
               <strong>
                 {subscription.nextPeriod.planName} · {number(subscription.nextPeriod.periodCredits)}{' '}
@@ -250,7 +256,9 @@ export default function BillingOverview({
                 {subscription.nextPeriod
                   ? subscription.nextPeriod.source === 'GIFT'
                     ? '下期已获赠'
-                    : '下期已续订'
+                    : subscription.nextPeriod.source === 'PROMOTION'
+                      ? '下期已兑换'
+                      : '下期已续订'
                   : pending
                     ? '申请待确认'
                     : '续订下一期'}

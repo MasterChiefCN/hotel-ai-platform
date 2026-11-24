@@ -84,7 +84,9 @@ export default function Subscription({
       : subscription?.nextPeriod && !upgrading
         ? subscription.nextPeriod.source === 'GIFT'
           ? '你已获赠下一期，无需重复申请。'
-          : '你已续订下一期，无需重复申请。'
+          : subscription.nextPeriod.source === 'PROMOTION'
+            ? '你已兑换下一期，无需重复申请。'
+            : '你已续订下一期，无需重复申请。'
         : '';
   const startsAt = subscription && !upgrading ? subscription.endsAt : undefined;
   const endsAt = startsAt ? periodEnd(new Date(startsAt)).toISOString() : undefined;
@@ -201,10 +203,10 @@ export default function Subscription({
             )}
             {upgrading &&
               subscription?.nextPeriod &&
-              (subscription.nextPeriod.source === 'GIFT' ? (
+              (subscription.nextPeriod.source !== 'PURCHASE' ? (
                 <p>
-                  获赠的下期「{subscription.nextPeriod.planName}」将顺延至新套餐到期后生效，保留完整
-                  30 天。
+                  {subscription.nextPeriod.source === 'GIFT' ? '获赠' : '兑换'}的下期「
+                  {subscription.nextPeriod.planName}」将顺延至新套餐到期后生效，保留完整 30 天。
                 </p>
               ) : (
                 <p>

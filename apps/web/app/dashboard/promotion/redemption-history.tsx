@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
-import type {
-  PromotionList,
-  PromotionRedemption,
+import {
+  subscriptionRedemptionPhaseLabels,
+  type PromotionList,
+  type PromotionRedemption,
 } from '../../../../../packages/contracts/src/promotion';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import {
@@ -120,8 +121,8 @@ export function PromotionRedemptionHistory({
           <h3>{isFilteredEmpty ? '当前筛选下暂无兑换单' : '暂无兑换记录'}</h3>
           <p>
             {isFilteredEmpty
-              ? '切换上方状态筛选可查看其他阶段的现金兑换记录。'
-              : '在积分商城提交现金兑换后，可在此实时追踪审核与支付宝打款进度。'}
+              ? '切换上方状态筛选可查看其他阶段的兑换记录。'
+              : '在积分商城提交兑换后，可在此查看订阅排期或现金打款进度。'}
           </p>
           {isFilteredEmpty && (
             <button type="button" className="pr-outline-btn" onClick={() => load(1, 'ALL')}>
@@ -142,13 +143,15 @@ export function PromotionRedemptionHistory({
                       <div className="pr-redemption-info">
                         <div className="pr-redemption-title-row">
                           <strong>{item.productName}</strong>
-                          <span className="pr-redemption-cash pr-num">¥{item.cashAmount}</span>
+                          <span className="pr-redemption-cash pr-num">
+                            {item.subscription ? '平台订阅' : '¥' + item.cashAmount}
+                          </span>
                           <span className="pr-redemption-cost pr-num">
                             -{item.pointCost} 推广积分
                           </span>
                         </div>
                         <div className="pr-redemption-meta-row">
-                          <span>支付宝 {item.maskedAccount}</span>
+                          {item.maskedAccount && <span>支付宝 {item.maskedAccount}</span>}
                           <time dateTime={item.createdAt}>
                             申请于 {compactDate(item.createdAt)}
                           </time>
@@ -164,7 +167,9 @@ export function PromotionRedemptionHistory({
                           className={`pr-dot${statusMeta.pulse ? ' is-pulse' : ''}`}
                           aria-hidden="true"
                         />
-                        {statusMeta.label}
+                        {item.subscription
+                          ? subscriptionRedemptionPhaseLabels[item.subscription.phase]
+                          : statusMeta.label}
                       </span>
                     </div>
 
@@ -173,6 +178,12 @@ export function PromotionRedemptionHistory({
                         <span>{item.reason ? `原因：${item.reason}` : '管理员已关闭该兑换单'}</span>
                         <span className="pr-returned-tag">✓ 已退回积分</span>
                       </div>
+                    ) : item.subscription ? (
+                      <p className="pr-subscription-period">
+                        {item.subscription.planName} · 北京时间{' '}
+                        {compactDate(item.subscription.startsAt)} 至{' '}
+                        {compactDate(item.subscription.terminatedAt ?? item.subscription.endsAt)}
+                      </p>
                     ) : (
                       <div className="pr-stepper" aria-label="兑换进度">
                         {REDEMPTION_STEPS.map((label, index) => {

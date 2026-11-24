@@ -44,16 +44,16 @@ enum LedgerKind {
 }
 
 model User {
-  id                 String              @id @default(uuid()) @db.Uuid
-  username           String              @unique @db.VarChar(32)
-  email              String?             @unique @db.VarChar(254)
+  id                 String                 @id @default(uuid()) @db.Uuid
+  username           String                 @unique @db.VarChar(32)
+  email              String?                @unique @db.VarChar(254)
   passwordHash       String
-  displayName        String?             @db.VarChar(100)
-  status             UserStatus          @default(ACTIVE)
-  platformRole       String              @default("USER") @db.VarChar(30)
-  emailVerifiedAt    DateTime?           @db.Timestamptz(3)
-  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+  displayName        String?                @db.VarChar(100)
+  status             UserStatus             @default(ACTIVE)
+  platformRole       String                 @default("USER") @db.VarChar(30)
+  emailVerifiedAt    DateTime?              @db.Timestamptz(3)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
   sessions           Session[]
   requests           AiRequest[]
   visualCreations    VisualCreation[]
@@ -72,15 +72,16 @@ model User {
   orders             Order[]
   externalIdentities ExternalIdentity[]
   promotionCode      PromotionCode?
-  promotionReferral  PromotionReferral?  @relation("PromotionBuyer")
-  directReferrals    PromotionReferral[] @relation("PromotionDirect")
-  indirectReferrals  PromotionReferral[] @relation("PromotionIndirect")
+  promotionReferral  PromotionReferral?     @relation("PromotionBuyer")
+  directReferrals    PromotionReferral[]    @relation("PromotionDirect")
+  indirectReferrals  PromotionReferral[]    @relation("PromotionIndirect")
   promotionAccount   PromotionAccount?
   promotionRewards   PromotionReward[]
+  promotionGroups    PromotionGroupMember[]
   dailyCheckIns      DailyCheckIn[]
-  subscriptionGifts  SubscriptionGift[]  @relation("GiftRecipient")
-  giftsCreated       SubscriptionGift[]  @relation("GiftCreatedBy")
-  giftsRevoked       SubscriptionGift[]  @relation("GiftRevokedBy")
+  subscriptionGifts  SubscriptionGift[]     @relation("GiftRecipient")
+  giftsCreated       SubscriptionGift[]     @relation("GiftCreatedBy")
+  giftsRevoked       SubscriptionGift[]     @relation("GiftRevokedBy")
 }
 
 model Session {
@@ -359,6 +360,7 @@ model Plan {
   periods                   SubscriptionPeriod[]
   orders                    Order[]
   registrationTrialSettings RegistrationTrialSettings?
+  promotionProducts         PromotionProduct[]
 }
 
 enum PlanKind {
@@ -402,27 +404,28 @@ model Subscription {
 }
 
 model SubscriptionPeriod {
-  id                 String             @id @default(uuid()) @db.Uuid
-  userId             String             @db.Uuid
-  subscriptionId     String             @db.Uuid
-  planId             String             @db.Uuid
-  planRevision       Int
-  planName           String             @db.VarChar(120)
-  regularPriceMinor  BigInt
-  periodCredits      BigInt
-  materialQuotaBytes BigInt?
-  entitlements       Json
-  startsAt           DateTime           @db.Timestamptz(3)
-  endsAt             DateTime           @db.Timestamptz(3)
-  voidedAt           DateTime?          @db.Timestamptz(3)
-  terminatedAt       DateTime?          @db.Timestamptz(3)
-  subscription       Subscription       @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
-  plan               Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
-  order              Order?
-  gift               SubscriptionGift?
-  registrationTrial  RegistrationTrial?
-  grants             CreditGrant[]
-  dailyCheckIns      DailyCheckIn[]
+  id                  String               @id @default(uuid()) @db.Uuid
+  userId              String               @db.Uuid
+  subscriptionId      String               @db.Uuid
+  planId              String               @db.Uuid
+  planRevision        Int
+  planName            String               @db.VarChar(120)
+  regularPriceMinor   BigInt
+  periodCredits       BigInt
+  materialQuotaBytes  BigInt?
+  entitlements        Json
+  startsAt            DateTime             @db.Timestamptz(3)
+  endsAt              DateTime             @db.Timestamptz(3)
+  voidedAt            DateTime?            @db.Timestamptz(3)
+  terminatedAt        DateTime?            @db.Timestamptz(3)
+  subscription        Subscription         @relation(fields: [subscriptionId, userId], references: [id, userId], onDelete: Restrict)
+  plan                Plan                 @relation(fields: [planId], references: [id], onDelete: Restrict)
+  order               Order?
+  gift                SubscriptionGift?
+  registrationTrial   RegistrationTrial?
+  promotionRedemption PromotionRedemption?
+  grants              CreditGrant[]
+  dailyCheckIns       DailyCheckIn[]
 
   @@unique([id, userId])
   @@index([subscriptionId, startsAt])
@@ -985,18 +988,56 @@ model PromotionLedger {
   @@index([userId, createdAt, id])
 }
 
+enum PromotionProductKind {
+  CASH
+  SUBSCRIPTION
+}
+
+model PromotionUserGroup {
+  id       String                     @id @default(uuid()) @db.Uuid
+  name     String                     @unique @db.VarChar(60)
+  builtIn  Boolean                    @default(false)
+  members  PromotionGroupMember[]
+  products PromotionProductAudience[]
+}
+
+model PromotionGroupMember {
+  groupId String             @db.Uuid
+  userId  String             @db.Uuid
+  group   PromotionUserGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  user    User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([groupId, userId])
+  @@index([userId, groupId])
+}
+
+model PromotionProductAudience {
+  productId String             @db.Uuid
+  groupId   String             @db.Uuid
+  product   PromotionProduct   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  group     PromotionUserGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@id([productId, groupId])
+  @@index([groupId])
+}
+
 model PromotionProduct {
-  id          String                 @id @db.Uuid
-  name        String                 @db.VarChar(100)
+  id          String                     @id @db.Uuid
+  name        String                     @db.VarChar(100)
   pointCost   BigInt
-  cashMinor   Int
+  kind        PromotionProductKind       @default(CASH)
+  cashMinor   Int?
+  planId      String?                    @db.Uuid
+  plan        Plan?                      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  restricted  Boolean                    @default(false)
+  audience    PromotionProductAudience[]
   image       Bytes?
-  imageFileId String?                @unique @db.Uuid
-  imageFile   PromotionProductImage? @relation(fields: [imageFileId], references: [id], onDelete: Restrict)
-  active      Boolean                @default(false)
-  revision    Int                    @default(1)
-  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime               @updatedAt @db.Timestamptz(3)
+  imageFileId String?                    @unique @db.Uuid
+  imageFile   PromotionProductImage?     @relation(fields: [imageFileId], references: [id], onDelete: Restrict)
+  active      Boolean                    @default(false)
+  revision    Int                        @default(1)
+  createdAt   DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime                   @updatedAt @db.Timestamptz(3)
   redemptions PromotionRedemption[]
 
   @@index([active, createdAt, id])
@@ -1029,6 +1070,7 @@ enum PromotionRedemptionStatus {
   PAID
   REJECTED
   CLOSED
+  FULFILLED
 }
 
 model PromotionRedemption {
@@ -1038,10 +1080,13 @@ model PromotionRedemption {
   productRevision  Int
   productName      String                    @db.VarChar(100)
   pointCost        BigInt
-  cashMinor        Int
+  kind             PromotionProductKind      @default(CASH)
+  cashMinor        Int?
+  periodId         String?                   @db.Uuid
+  period           SubscriptionPeriod?       @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
   requestId        String                    @db.VarChar(32)
-  encryptedAccount String
-  maskedAccount    String                    @db.VarChar(32)
+  encryptedAccount String?
+  maskedAccount    String?                   @db.VarChar(32)
   status           PromotionRedemptionStatus @default(PENDING)
   revision         Int                       @default(1)
   reviewedBy       String?                   @db.Uuid
@@ -1059,6 +1104,7 @@ model PromotionRedemption {
   ledger           PromotionLedger[]
 
   @@unique([id, userId])
+  @@unique([periodId, userId])
   @@unique([userId, requestId])
   @@index([userId, createdAt, id])
   @@index([status, createdAt, id])

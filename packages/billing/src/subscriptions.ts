@@ -32,6 +32,7 @@ export async function activeSubscription(tx: Tx, userId: string, now: Date) {
         where: { voidedAt: null, terminatedAt: null, endsAt: { gt: now } },
         include: {
           gift: { select: { id: true } },
+          promotionRedemption: { select: { id: true } },
           registrationTrial: { select: { userId: true } },
         },
         orderBy: { startsAt: 'asc' },
@@ -73,6 +74,41 @@ export async function availablePlan(tx: Tx, { planId, planRevision }: PlanSelect
   if (plan.kind !== 'PAID' || !plan.enabled || plan.revision !== planRevision)
     throw new BillingError(409, '套餐已下架或内容已更新，请刷新后重试');
   return plan;
+}
+
+export function pendingSubscriptionOrder(tx: Tx, userId: string, now: Date) {
+  return tx.order.findFirst({
+    where: {
+      userId,
+      OR: [
+        { status: 'PENDING', expiresAt: { gt: now } },
+        {
+          wechatPayment: {
+            OR: [
+              { status: { in: ['CREATING', 'NOTPAY', 'USERPAYING', 'UNKNOWN'] } },
+              { status: 'SUCCESS', fulfillment: { not: 'FULFILLED' } },
+            ],
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+}
+
+export async function terminatePeriodForUpgrade(
+  tx: Tx,
+  userId: string,
+  periodId: string,
+  now: Date,
+) {
+  const { creditEpoch } = await tx.creditAccount.update({
+    where: { userId },
+    data: { creditEpoch: { increment: 1 } },
+  });
+  // The old grant keeps its original balance, expiry and issuance epoch.
+  await tx.subscriptionPeriod.update({ where: { id: periodId }, data: { terminatedAt: now } });
+  return creditEpoch;
 }
 
 export async function issueSubscriptionPeriod(
@@ -197,7 +233,11 @@ export async function createOrder(
       if (next)
         throw new BillingError(
           409,
-          next.gift ? '下期已获赠，请勿重复购买' : '已续订下一期，请勿重复购买',
+          next.gift
+            ? '下期已获赠，请勿重复购买'
+            : next.promotionRedemption
+              ? '下期已兑换，请勿重复购买'
+              : '已续订下一期，请勿重复购买',
         );
       kind = 'RENEW';
       startsAt = current.endsAt;
@@ -282,7 +322,11 @@ export async function confirmOrder(
   if (current && order.kind === 'RENEW' && next)
     throw new BillingError(
       409,
-      next.gift ? '下期已获赠，请勿重复购买' : '已续订下一期，请勿重复购买',
+      next.gift
+        ? '下期已获赠，请勿重复购买'
+        : next.promotionRedemption
+          ? '下期已兑换，请勿重复购买'
+          : '已续订下一期，请勿重复购买',
     );
   if (
     current &&
@@ -296,14 +340,7 @@ export async function confirmOrder(
   const startsAt = current && order.kind === 'RENEW' ? current.endsAt : now;
   const endsAt = periodEnd(startsAt);
   if (current && order.kind === 'UPGRADE') {
-    creditEpoch = (
-      await tx.creditAccount.update({
-        where: { userId: user.id },
-        data: { creditEpoch: { increment: 1 } },
-      })
-    ).creditEpoch;
-    await tx.subscriptionPeriod.update({ where: { id: current.id }, data: { terminatedAt: now } });
-    // The original grant keeps its balance, expiry and issuance epoch.
+    creditEpoch = await terminatePeriodForUpgrade(tx, user.id, current.id, now);
     if (next) {
       await tx.subscriptionPeriod.update({
         where: { id: next.id },
@@ -436,6 +473,15 @@ export async function refundOrder(
     where: { id: order.subscriptionId },
   });
   if (subscription.paidThrough.getTime() !== order.period!.endsAt.getTime()) {
+    const redemption = await tx.promotionRedemption.findFirst({
+      where: {
+        userId: order.userId,
+        status: 'FULFILLED',
+        period: { subscriptionId: subscription.id, startsAt: { gt: now }, voidedAt: null },
+      },
+      select: { id: true },
+    });
+    if (redemption) throw new BillingError(409, '请先撤销待生效的订阅兑换');
     const gift = await tx.subscriptionGift.findFirst({
       where: {
         userId: order.userId,

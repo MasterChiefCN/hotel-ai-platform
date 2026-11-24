@@ -18,7 +18,13 @@ interface UserPageResponse {
 
 type UserFilter = 'ALL' | 'ADMIN' | 'USER' | 'DISABLED';
 
-export function UsersPage({ currentUser }: { currentUser: UserView }) {
+export function UsersPage({
+  currentUser,
+  onGroups,
+}: {
+  currentUser: UserView;
+  onGroups: () => void;
+}) {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -89,6 +95,7 @@ export function UsersPage({ currentUser }: { currentUser: UserView }) {
     <PageShell
       title="用户管理"
       description="管理平台账号状态、管理员角色权限，并点击用户名查看积分订阅与素材配额档案。"
+      actions={<Button onClick={onGroups}>用户组</Button>}
     >
       {error && <Alert type="error" showIcon message={error} />}
 

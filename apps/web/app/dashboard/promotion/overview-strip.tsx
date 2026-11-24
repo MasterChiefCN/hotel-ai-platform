@@ -67,7 +67,7 @@ export function PromotionOverviewStrip({
                       ? `已可兑换 ${goal.affordableCount} 款奖励 · 距下一档「${goal.nextTarget.name}」还差 ${goal.shortfall} 积分`
                       : goal.affordableCount === goal.totalProducts
                         ? `余额充足，当前商城全部 ${goal.totalProducts} 款现金奖励均可直接兑换`
-                        : `距离解锁首档「${goal.nextTarget.name}（¥${goal.nextTarget.cashAmount}）」还差 ${goal.shortfall} 积分`}
+                        : `距离兑换「${goal.nextTarget.name}」还差 ${goal.shortfall} 积分`}
                 </span>
                 <span className="pr-goal-pct pr-num">{goal.progressPercent}%</span>
               </div>
@@ -86,9 +86,7 @@ export function PromotionOverviewStrip({
               </div>
             </>
           ) : (
-            <p className="pr-goal-empty">
-              已到账推广积分永久有效，待管理员上架现金奖励后即可前往商城兑换。
-            </p>
+            <p className="pr-goal-empty">已到账推广积分永久有效，可在积分商城兑换上架商品。</p>
           )}
         </div>
       </section>

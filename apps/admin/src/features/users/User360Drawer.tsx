@@ -252,7 +252,9 @@ export function User360Drawer({
                                 ? '注册赠送 / 30 天'
                                 : summary.subscription.source === 'GIFT'
                                   ? '管理员赠送 / 30 天'
-                                  : `${formatPriceYuan(summary.subscription.priceMinor)} / 30 天`}
+                                  : summary.subscription.source === 'PROMOTION'
+                                    ? '推广积分兑换 / 30 天'
+                                    : `${formatPriceYuan(summary.subscription.priceMinor)} / 30 天`}
                               ，额度 {summary.subscription.periodCredits} 积分）
                             </p>
                             <p className="settings-note" style={{ marginTop: 4 }}>
@@ -263,7 +265,9 @@ export function User360Drawer({
                               <p className="settings-note">
                                 {summary.subscription.nextPeriod.source === 'GIFT'
                                   ? '下期已获赠'
-                                  : '已预购下期'}
+                                  : summary.subscription.nextPeriod.source === 'PROMOTION'
+                                    ? '下期已兑换'
+                                    : '已预购下期'}
                                 ：{summary.subscription.nextPeriod.planName} ·{' '}
                                 {formatBeijingTime(summary.subscription.nextPeriod.startsAt, false)}
                                 {' 至 '}
