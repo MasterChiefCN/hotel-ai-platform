@@ -4,7 +4,7 @@ import type {
   DailyCheckInReceipt,
   DailyCheckInStatus,
 } from '../../../../../packages/contracts/src/billing';
-import { number } from '../../ui';
+import { Icon, number } from '../../ui';
 import { compactDate } from './format';
 
 export default function DailyCheckInCard({
@@ -57,29 +57,81 @@ export default function DailyCheckInCard({
   }
 
   const receipt = status.state === 'CLAIMED' ? status.receipt : null;
+  const revoked = Boolean(receipt?.revokedAt);
+  const stateClass =
+    status.state === 'AVAILABLE' ? 'is-available' : revoked ? 'is-revoked' : 'is-claimed';
+
   return (
-    <section className="panel bl-check-in" aria-labelledby="billing-check-in-title">
-      <div>
-        <h2 id="billing-check-in-title">每日签到</h2>
-        <p aria-live="polite">
-          {receipt?.revokedAt
-            ? '今日积分已随订阅退款撤回'
-            : receipt
-              ? `今日已领取 ${number(receipt.amount)} 积分 · ${compactDate(receipt.expiresAt)} 到期`
-              : '每天可领一次，北京时间 00:00 刷新。'}
-        </p>
-        {error && <p role="alert">{error}</p>}
+    <section
+      className={`bl-check-in bl-hub-checkin ${stateClass}`}
+      aria-labelledby="billing-check-in-title"
+    >
+      <div className="bl-ci-left">
+        <span className="bl-ci-icon" aria-hidden="true">
+          {status.state === 'AVAILABLE' ? (
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="8" width="18" height="4" rx="1" />
+              <path d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+              <path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5" />
+            </svg>
+          ) : revoked ? (
+            <Icon name="info" size={14} />
+          ) : (
+            <Icon name="check" size={14} />
+          )}
+        </span>
+        <div className="bl-ci-content">
+          <div className="bl-ci-inline">
+            <h2 id="billing-check-in-title" className="bl-ci-title">
+              每日签到
+            </h2>
+            <p className="bl-ci-copy bl-num" aria-live="polite">
+              {revoked
+                ? '今日积分已随订阅退款撤回'
+                : receipt
+                  ? `今日已领取 ${number(receipt.amount)} 积分 · ${compactDate(receipt.expiresAt)} 到期`
+                  : '每天可领一次，北京时间 00:00 刷新。'}
+            </p>
+          </div>
+          {error && (
+            <p className="bl-ci-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
-      {status.state === 'AVAILABLE' && (
-        <button
-          className="primary"
-          type="button"
-          disabled={busy}
-          onClick={() => void claim(status.businessDate, status.refreshAfterMs)}
-        >
-          {busy ? '正在领取…' : `领取 ${number(status.amount)} 积分`}
-        </button>
-      )}
+
+      <div className="bl-ci-right">
+        {status.state === 'AVAILABLE' ? (
+          <>
+            <span className="bl-ci-reward bl-num">+{number(status.amount)} 积分</span>
+            <button
+              className="primary bl-ci-btn"
+              type="button"
+              disabled={busy}
+              onClick={() => void claim(status.businessDate, status.refreshAfterMs)}
+            >
+              {busy ? '正在领取…' : `领取 ${number(status.amount)} 积分`}
+            </button>
+          </>
+        ) : revoked ? (
+          <span className="bl-pill bl-pill-amber">已随退款撤回</span>
+        ) : (
+          <>
+            <span className="bl-pill bl-pill-green">今日已签到</span>
+            <span className="bl-ci-refresh">明日 00:00 刷新</span>
+          </>
+        )}
+      </div>
     </section>
   );
 }

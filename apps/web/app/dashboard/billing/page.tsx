@@ -370,16 +370,17 @@ export default function Billing() {
           pending={pending}
           onRenew={(planId) => openSubscription(planId)}
           onOpenPlans={() => setPlanDrawerOpen(true)}
-        />
-      )}
-
-      {subscription && (
-        <DailyCheckInCard
-          revision={revision}
-          onClaim={async () => {
-            changeLedgerFilter('ALL');
-            await refresh();
-          }}
+          footer={
+            subscription ? (
+              <DailyCheckInCard
+                revision={revision}
+                onClaim={async () => {
+                  changeLedgerFilter('ALL');
+                  await refresh();
+                }}
+              />
+            ) : null
+          }
         />
       )}
 

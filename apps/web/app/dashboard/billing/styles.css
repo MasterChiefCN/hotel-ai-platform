@@ -17,6 +17,8 @@
   --bl-amber-border: #fde68a;
   --bl-red: #b42318;
   --bl-red-soft: #fef3f2;
+  --bl-mono-bg: #f6f6f2;
+  --bl-mono-line: #e2e2da;
   min-width: 0;
 }
 
@@ -159,38 +161,188 @@
   color: #1e3a8a;
 }
 
-/* Dual-Core Asset & Plan Overview */
-.billing-overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: stretch;
-}
-
-.billing-credits-card,
-.billing-plan-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 20px 22px;
-  border-radius: 11px;
+/* Unified Multi-Band Asset Hub */
+.billing-page .billing-overview.bl-hub {
+  display: block;
+  padding: 0;
+  border-radius: 12px;
   border-color: var(--bl-line);
   background: var(--bl-panel);
+  overflow: hidden;
 }
 
-.bl-credits-body,
-.bl-plan-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.billing-card-top {
+.bl-hub-sub {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--bl-line);
+}
+
+.bl-hub-sub-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.bl-hub-sub-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.bl-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bl-soft);
+  color: var(--bl-muted);
+  white-space: nowrap;
+}
+
+.bl-status-tag.is-active {
+  background: var(--bl-green-soft);
+  color: var(--bl-green);
+}
+
+.billing-page .billing-plan-name {
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+  margin: 0;
+  color: var(--bl-ink);
+}
+
+.bl-hub-sub-specs {
+  display: flex;
+  align-items: center;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--bl-muted);
+}
+
+.bl-hub-price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.bl-hub-price strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--bl-ink);
+}
+
+.bl-hub-price span {
+  font-size: 12px;
+  color: var(--bl-muted);
+}
+
+.bl-hub-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--bl-line-strong);
+  flex-shrink: 0;
+}
+
+.bl-hub-empty-copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--bl-muted);
+}
+
+.bl-hub-sub-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.billing-page .bl-hub-sub-actions button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.next-period.bl-hub-next {
+  padding: 9px 20px;
+  background: var(--bl-accent-soft);
+  border-bottom: 1px solid var(--bl-accent-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #1e3a8a;
+}
+
+.bl-hub-next-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+}
+
+.next-period-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--bl-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bl-hub-next-main strong {
+  font-weight: 600;
+}
+
+.next-period.bl-hub-next small {
+  font-size: 12px;
+  color: #2563eb;
+}
+
+.bl-hub-credits {
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.bl-hub-credits-main {
+  display: grid;
+  grid-template-columns: minmax(215px, 0.9fr) minmax(0, 1.35fr);
+  gap: 16px 28px;
+  align-items: center;
+}
+
+.bl-hub-hero-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bl-hub-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -229,6 +381,11 @@
   color: var(--bl-amber);
 }
 
+.bl-pill-green {
+  background: var(--bl-green-soft);
+  color: var(--bl-green);
+}
+
 .bl-pill-neutral {
   background: var(--bl-soft);
   color: var(--bl-muted);
@@ -243,7 +400,7 @@
 
 .bl-credits-hero strong {
   font-size: 36px;
-  line-height: 1.15;
+  line-height: 1.1;
   letter-spacing: -0.9px;
   font-weight: 650;
   color: var(--bl-ink);
@@ -256,43 +413,21 @@
   white-space: nowrap;
 }
 
-.bl-credit-batches {
+.bl-hub-usage-col {
   display: grid;
-  gap: 6px;
-  margin: 0;
-  font-size: 13px;
-}
-
-.bl-credit-batches > div,
-.bl-credit-batches dd {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: 8px;
-}
-
-.bl-credit-batches > div {
-  justify-content: space-between;
-}
-
-.bl-credit-batches dd {
-  margin: 0;
-}
-
-.bl-credit-batches dd span {
-  color: var(--bl-muted);
+  gap: 10px;
+  min-width: 0;
 }
 
 /* Dual Progress Tracks */
 .bl-tracks {
   display: grid;
-  gap: 12px;
-  margin-top: 2px;
+  gap: 10px;
 }
 
 .bl-track-block {
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
 
 .bl-track-meta {
@@ -352,211 +487,232 @@
   transition: width 0.25s;
 }
 
-/* 3-Column Sub-metrics */
-.bl-sub-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid var(--bl-line);
-}
-
-.bl-sub-metric {
+.bl-hub-kpis {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 18px;
+  padding-top: 2px;
 }
 
-.bl-sub-metric span {
+.bl-hub-kpi {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
   font-size: 12px;
   color: var(--bl-subtle);
+  white-space: nowrap;
 }
 
-.bl-sub-metric strong,
-.bl-sub-metric .bl-sub-metric-value {
-  font-size: 16px;
+.bl-hub-kpi-val {
+  font-size: 13.5px;
   line-height: 1.35;
   font-weight: 600;
   color: var(--bl-ink);
   white-space: nowrap;
 }
 
-.bl-sub-metric small {
+.bl-hub-kpi-val small {
   font-size: 12px;
   font-weight: 400;
   color: var(--bl-muted);
 }
 
-.bl-sub-metric .bl-metric-amber {
+.bl-hub-kpi-val.bl-metric-amber {
   color: var(--bl-amber);
 }
 
-.bl-sub-metric .bl-metric-muted {
+.bl-hub-kpi-val.bl-metric-muted {
   color: var(--bl-subtle);
 }
 
-/* Right Plan Card */
-.bl-status-tag {
+/* Horizontal Wrap Credit Batch Chips */
+.bl-credit-batches {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.bl-batch-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--bl-bg);
+  border: 1px solid var(--bl-line);
+}
+
+.bl-batch-chip dt {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--bl-soft);
   color: var(--bl-muted);
+  font-weight: 500;
 }
 
-.bl-status-tag.is-active {
+.bl-batch-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bl-ink);
+  flex-shrink: 0;
+}
+
+.bl-batch-dot.is-checkin {
+  background: var(--bl-green);
+}
+
+.bl-batch-dot.is-trial {
+  background: var(--bl-accent);
+}
+
+.bl-batch-chip dd {
+  margin: 0;
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.bl-batch-chip dd strong {
+  font-weight: 600;
+  color: var(--bl-ink);
+  white-space: nowrap;
+}
+
+.bl-batch-chip dd span {
+  color: var(--bl-subtle);
+  white-space: nowrap;
+}
+
+/* Docked Daily Check-In Footer (Band 3) */
+.bl-check-in.bl-hub-checkin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 0;
+  padding: 11px 20px;
+  border: 0;
+  border-top: 1px solid var(--bl-line);
+  border-radius: 0;
+  background: var(--bl-bg);
+}
+
+.bl-check-in.bl-hub-checkin.is-available {
+  background: var(--bl-mono-bg);
+  border-top-color: var(--bl-mono-line);
+}
+
+.bl-ci-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.bl-ci-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--bl-soft);
+  color: var(--bl-ink);
+}
+
+.bl-hub-checkin.is-available .bl-ci-icon {
+  background: var(--bl-ink);
+  color: #ffffff;
+}
+
+.bl-hub-checkin.is-claimed .bl-ci-icon {
   background: var(--bl-green-soft);
   color: var(--bl-green);
 }
 
-.bl-plan-headline {
+.bl-hub-checkin.is-revoked .bl-ci-icon {
+  background: var(--bl-amber-soft);
+  color: var(--bl-amber);
+}
+
+.bl-ci-content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bl-ci-inline {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 6px 10px;
   flex-wrap: wrap;
 }
 
-.billing-plan-name {
-  font-size: 23px;
-  font-weight: 650;
-  letter-spacing: -0.5px;
+.billing-page .bl-ci-title {
   margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 650;
   color: var(--bl-ink);
-}
-
-.bl-plan-price {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
   white-space: nowrap;
 }
 
-.bl-plan-price strong {
-  font-size: 20px;
-  font-weight: 650;
-  color: var(--bl-ink);
-}
-
-.bl-plan-price span {
-  font-size: 12px;
-  color: var(--bl-muted);
-}
-
-.bl-plan-specs {
+.bl-ci-copy {
   margin: 0;
-  padding: 11px 13px;
-  border-radius: 9px;
-  background: var(--bl-bg);
-  border: 1px solid var(--bl-line);
-  display: grid;
-  gap: 8px;
-}
-
-.bl-plan-specs > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 12px;
-}
-
-.bl-plan-specs dt {
   color: var(--bl-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
-.bl-plan-specs dd {
-  margin: 0;
-  color: var(--bl-ink);
-  font-weight: 500;
-  text-align: right;
-}
-
-.bl-plan-empty {
-  display: grid;
-  gap: 6px;
-  padding: 4px 0;
-}
-
-.billing-plan-meta {
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.next-period {
-  padding: 10px 12px;
-  background: var(--bl-accent-soft);
-  border: 1px solid var(--bl-accent-border);
-  border-radius: 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.bl-ci-error {
+  margin: 2px 0 0;
+  color: var(--bl-red);
   font-size: 12px;
-  color: #1e3a8a;
 }
 
-.next-period-tag {
+.bl-ci-right {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--bl-accent);
-  font-weight: 600;
-}
-
-.next-period strong {
-  font-weight: 600;
-}
-
-.next-period small {
-  font-size: 12px;
-  color: #2563eb;
-}
-
-.billing-plan-actions {
-  display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  margin-left: auto;
 }
 
-.billing-plan-actions button {
-  flex: 1 1 130px;
-  padding: 9px 14px;
-  min-height: 40px;
-  font-size: 13px;
-}
-
-.bl-check-in {
-  display: flex;
-  flex-wrap: wrap;
+.bl-ci-reward {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px 20px;
-  margin-top: 20px;
-  padding: 16px 20px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #ecece6;
+  color: #262624;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.bl-check-in h2 {
-  margin: 0 0 4px;
-  font-size: 16px;
+.billing-page .bl-ci-btn {
+  min-height: 34px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 
-.bl-check-in p {
-  margin: 0;
-  color: var(--bl-muted);
-  font-size: 13px;
-}
-
-.bl-check-in p[role='alert'] {
-  margin-top: 4px;
-  color: var(--bl-red);
+.bl-ci-refresh {
+  font-size: 12px;
+  color: var(--bl-subtle);
+  white-space: nowrap;
 }
 
 .bl-check-in-expiry {
@@ -1208,9 +1364,10 @@
   font-size: 12px;
 }
 
-@media (max-width: 960px) {
-  .billing-overview {
+@media (max-width: 860px) {
+  .bl-hub-credits-main {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 }
 
@@ -1266,22 +1423,37 @@
     font-size: 25px;
   }
 
+  .bl-hub-sub,
+  .bl-hub-credits,
+  .bl-check-in.bl-hub-checkin {
+    padding: 14px 16px;
+  }
+
+  .next-period.bl-hub-next {
+    padding: 9px 16px;
+  }
+
   .bl-credits-hero strong {
     font-size: 30px;
   }
 
-  .bl-sub-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .bl-hub-sub-actions {
+    width: 100%;
   }
 
-  .billing-plan-name {
-    font-size: 20px;
-  }
-
-  .billing-plan-actions button {
-    padding: 9px 14px;
+  .billing-page .bl-hub-sub-actions button {
+    flex: 1 1 120px;
     min-height: 44px;
-    font-size: 13px;
+  }
+
+  .bl-ci-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .billing-page .bl-ci-btn {
+    flex: 1 1 140px;
+    min-height: 44px;
   }
 
   .billing-tz {
@@ -1291,5 +1463,15 @@
   .modal.plan-drawer {
     width: 100vw;
     padding: 22px 18px;
+  }
+}
+
+@media (max-width: 360px) {
+  .bl-credits-hero strong {
+    font-size: 26px;
+  }
+
+  .bl-hub-sub-sep {
+    display: none;
   }
 }
