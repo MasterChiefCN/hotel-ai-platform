@@ -325,7 +325,7 @@ export function AgentSkillsTab() {
         rowKey="id"
         loading={loading}
         dataSource={filteredItems}
-        scroll={{ x: 650 }}
+        scroll={{ x: 720 }}
         pagination={{
           current: page,
           total: data.total,

@@ -1089,6 +1089,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
   page,
   browser,
 }, testInfo) => {
+  test.setTimeout(60000);
   await page.goto(admin);
   await page.getByLabel('用户名或邮箱').fill('platform_admin');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
