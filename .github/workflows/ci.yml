@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: [self-hosted, Linux, X64, bowen]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       redis:
@@ -92,7 +92,7 @@ jobs:
 
   browser:
     name: Browser tests
-    runs-on: [self-hosted, Linux, X64, bowen]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres: *test-postgres
@@ -131,7 +131,7 @@ jobs:
 
   containers:
     name: Compose verification
-    runs-on: [self-hosted, Linux, X64, bowen]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       COMPOSE_PROJECT_NAME: hotel-ai-ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -284,7 +284,7 @@ jobs:
   publish:
     name: Publish verified artifacts
     needs: [verify, browser, containers]
-    runs-on: [self-hosted, Linux, X64, bowen]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
