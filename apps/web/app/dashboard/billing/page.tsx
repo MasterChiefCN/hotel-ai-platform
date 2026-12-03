@@ -349,7 +349,7 @@ export default function Billing() {
             </button>
             <button
               type="button"
-              className="outline"
+              className="outline billing-refresh-btn"
               onClick={() =>
                 requireAuth({
                   actionLabel: '参与每日签到领取积分',

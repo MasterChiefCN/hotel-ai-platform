@@ -370,17 +370,12 @@ export default function PromotionCenter() {
 
       {isGuest && publicOverview && (
         <>
-          <div className="panel guest-unlock-card">
-            <span className="guest-unlock-badge">
-              {publicOverview.enabled ? '推广活动进行中' : '推广活动暂未开放新邀请'}
-            </span>
+          <div className="panel guest-empty-panel">
             <h2>
               直接邀请奖励比例：{formatBpsPercent(publicOverview.rules.directBps)}（核对期{' '}
               {formatHoldDuration(publicOverview.rules.holdHours)}）
             </h2>
-            <p className="muted">
-              邀请好友注册并开通或升级套餐后，按实付现金金额自动计算推广积分，到账后永久有效。
-            </p>
+            <p className="muted">邀请好友注册并开通或升级套餐后，按实付现金金额自动计算推广积分，到账后永久有效。</p>
             <div>
               <button
                 type="button"

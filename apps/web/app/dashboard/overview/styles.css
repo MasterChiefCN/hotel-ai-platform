@@ -251,6 +251,22 @@
   color: #b91c1c;
 }
 
+.ov-page button.ov-pill {
+  min-height: 0;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ov-page button.ov-pill.ov-pill-neutral:not(:disabled):hover {
+  background: #e6e6e0;
+  border-color: transparent;
+  color: var(--ov-ink);
+}
+
 /* Unified 3-Card Top Asset Strip */
 .ov-asset-strip {
   display: grid;

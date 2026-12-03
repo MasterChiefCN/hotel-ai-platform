@@ -669,12 +669,9 @@ export default function OtaWorkspace() {
       )}
 
       {tab === 'history' && isGuest && (
-        <div className="panel guest-unlock-card">
-          <span className="guest-unlock-badge">登录解锁 · 运营记录</span>
+        <div className="panel guest-empty-panel">
           <h2>保存你的 OTA 运营处理历史与详情页版本</h2>
-          <p className="muted">
-            登录后可管理差评回复、客诉方案与房型详情页的历史修订版本，随时继续优化或导出。
-          </p>
+          <p className="muted">登录后可管理差评回复、客诉方案与房型详情页的历史修订版本，随时继续优化或导出。</p>
           <div>
             <button
               type="button"
