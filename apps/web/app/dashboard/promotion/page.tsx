@@ -375,7 +375,9 @@ export default function PromotionCenter() {
               直接邀请奖励比例：{formatBpsPercent(publicOverview.rules.directBps)}（核对期{' '}
               {formatHoldDuration(publicOverview.rules.holdHours)}）
             </h2>
-            <p className="muted">邀请好友注册并开通或升级套餐后，按实付现金金额自动计算推广积分，到账后永久有效。</p>
+            <p className="muted">
+              邀请好友注册并开通或升级套餐后，按实付现金金额自动计算推广积分，到账后永久有效。
+            </p>
             <div>
               <button
                 type="button"
