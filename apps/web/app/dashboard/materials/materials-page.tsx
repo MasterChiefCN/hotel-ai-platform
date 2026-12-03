@@ -295,45 +295,28 @@ export default function MaterialsPage() {
               }
             >
               <Icon name="upload" size={15} />
-              <span>登录后上传图片</span>
+              <span>上传图片</span>
             </button>
           </div>
         </header>
-        <div className="panel guest-unlock-card">
-          <span className="guest-unlock-badge">L3 登录解锁 · 个人私有资产空间</span>
-          <h2>账号专属素材库能力概览</h2>
+        <div className="panel guest-empty-panel">
+          <Icon name="image" size={26} />
+          <h2>管理酒店实拍与 AI 生成素材</h2>
           <p className="muted">
-            为保障酒店实拍图与品牌 Logo 资产隐私，素材库严格按账号隔离存储，默认每人 1
-            GiB，不自动到期清理。
+            登录后可使用个人私有素材空间（默认 1 GiB），支持文件夹归档与跨工作台复用。
           </p>
-          <div className="guest-unlock-grid">
-            <div className="guest-unlock-item">
-              <strong>三段式容量与文件夹归档</strong>
-              <p>区分上传图片、AI 生成与排版占用，支持创建自定义文件夹分类。</p>
-            </div>
-            <div className="guest-unlock-item">
-              <strong>跨工作台零重复选图复用</strong>
-              <p>可在智能助手与视图工厂的选图弹窗中直接勾选，不重复扣占空间。</p>
-            </div>
-            <div className="guest-unlock-item">
-              <strong>灯箱预览与原图直下</strong>
-              <p>支持透明 PNG 棋盘底纹预览、OTA 长图 1:1 滚动检查与原位重命名。</p>
-            </div>
-          </div>
-          <div>
-            <button
-              type="button"
-              className="button"
-              onClick={() =>
-                requireAuth({
-                  actionLabel: '开启个人素材库',
-                  returnTo: '/dashboard/materials',
-                })
-              }
-            >
-              登录 / 注册解锁素材库 <Icon name="arrow" size={16} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button"
+            onClick={() =>
+              requireAuth({
+                actionLabel: '上传图片至个人素材库',
+                returnTo: '/dashboard/materials',
+              })
+            }
+          >
+            上传图片 <Icon name="arrow" size={16} />
+          </button>
         </div>
       </div>
     );

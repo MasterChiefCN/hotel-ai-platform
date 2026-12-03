@@ -78,10 +78,10 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
     await manager.getByRole('button', { name: '保存游客示例配置' }).click();
     await expect(manager.getByText('游客示例配置已保存')).toBeVisible();
 
-    // 3. Guest opens /dashboard directly, browses multiple modules and Agent showcase + built-in demo
+    // 3. Guest opens /dashboard directly, browses multiple modules and Agent Welcome + native sample chat
     await guest.goto(web + '/dashboard');
     await expect(guest).toHaveURL(/\/dashboard/);
-    await expect(guest.getByText('游客预览模式', { exact: true })).toBeVisible();
+    await expect(guest.getByRole('link', { name: '注册', exact: true })).toBeVisible();
 
     await guest.goto(web + '/dashboard/visual-factory');
     await expect(guest.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
@@ -90,9 +90,16 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
     await expect(guest.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
 
     await guest.goto(web + '/dashboard/agent');
-    await expect(guest.getByText('E2E 商务酒店淡季促活示例')).toBeVisible();
-    await guest.getByRole('button', { name: '平台内置精选案例' }).click();
-    await expect(guest.getByText('周末亲子度假套餐策划与全渠道营销方案')).toBeVisible();
+    await expect(guest.getByText('今天，为酒店创造些什么？')).toBeVisible();
+    await guest.getByRole('button', { name: /E2E 商务酒店淡季促活示例/ }).click();
+    await expect(guest.getByRole('heading', { name: 'E2E 商务酒店淡季促活示例' })).toBeVisible();
+    await guest.locator('.agent-toolbar-btn', { hasText: '示范对话' }).click();
+    await guest.getByRole('button', { name: /周末亲子度假套餐策划与全渠道营销方案/ }).click();
+    await expect(
+      guest.getByRole('heading', { name: '周末亲子度假套餐策划与全渠道营销方案' }),
+    ).toBeVisible();
+    await guest.locator('.agent-toolbar-btn', { hasText: '新建对话' }).click();
+    await expect(guest.getByText('今天，为酒店创造些什么？')).toBeVisible();
 
     // 4. Guest drafts a prompt in Agent composer -> AuthGateModal -> Register -> Auto-return with draft restored
     const draftText = '帮我写一份清明小长假亲子家庭房预热方案';

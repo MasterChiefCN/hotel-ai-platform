@@ -1283,7 +1283,7 @@ export default function FactoryPage() {
                       onClick={() => void submit()}
                     >
                       {isGuest
-                        ? '登录后生成图片'
+                        ? '生成图片'
                         : busy
                           ? '正在提交…'
                           : refining
@@ -1293,11 +1293,6 @@ export default function FactoryPage() {
                               : '生成图片'}{' '}
                       <span aria-hidden>→</span>
                     </button>
-                  )}
-                  {isGuest && (
-                    <p className="muted vf-sub-hint">
-                      游客模式可完整预览场景参数与前后对比；登录后可使用体验积分或套餐额度生成成图。
-                    </p>
                   )}
                   {!isGuest && !summary?.subscription && (
                     <p className="muted vf-sub-hint">

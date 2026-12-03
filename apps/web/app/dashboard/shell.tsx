@@ -60,25 +60,19 @@ export function useDashboard() {
 }
 
 const links = [
-  { href: '/dashboard', label: '概览', icon: 'chart' as const, guestTag: '预览' },
-  { href: '/dashboard/agent', label: '智能助手', icon: 'bulb' as const, guestTag: '体验' },
-  {
-    href: '/dashboard/announcements',
-    label: '系统公告',
-    icon: 'speaker' as const,
-    guestTag: '可读',
-  },
+  { href: '/dashboard', label: '概览', icon: 'chart' as const },
+  { href: '/dashboard/agent', label: '智能助手', icon: 'bulb' as const },
+  { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const },
   {
     href: '/dashboard/visual-factory',
     label: '视图工厂',
     icon: 'grid' as const,
     soon: false,
-    guestTag: '可读',
   },
-  { href: '/dashboard/ota', label: 'OTA 运营', icon: 'document' as const, guestTag: '可读' },
-  { href: '/dashboard/materials', label: '素材库', icon: 'image' as const, guestTag: '演示' },
-  { href: '/dashboard/billing', label: '订阅与积分', icon: 'card' as const, guestTag: '查套餐' },
-  { href: '/dashboard/promotion', label: '推广中心', icon: 'speaker' as const, guestTag: '规则' },
+  { href: '/dashboard/ota', label: 'OTA 运营', icon: 'document' as const },
+  { href: '/dashboard/materials', label: '素材库', icon: 'image' as const },
+  { href: '/dashboard/billing', label: '订阅与积分', icon: 'card' as const },
+  { href: '/dashboard/promotion', label: '推广中心', icon: 'speaker' as const },
 ];
 
 export default function DashboardShell({
@@ -271,10 +265,7 @@ export default function DashboardShell({
 
   const sidebar = () => (
     <>
-      <div className="sidebar-brand">
-        <Brand />
-        {isGuest && <span className="sidebar-guest-pill">游客</span>}
-      </div>
+      <Brand />
       <p className="sidebar-label">工作台</p>
       <nav className="sidebar-nav" aria-label="控制台导航">
         {links.map((link) => (
@@ -299,7 +290,6 @@ export default function DashboardShell({
           >
             <Icon name={link.icon} />
             <span>{link.label}</span>
-            {isGuest && <span className="nav-guest-tag">{link.guestTag}</span>}
             {link.soon && <ComingBadge />}
           </Link>
         ))}
@@ -313,7 +303,6 @@ export default function DashboardShell({
         >
           <Icon name="settings" />
           <span>账号设置</span>
-          {isGuest && <span className="nav-guest-tag">需登录</span>}
         </Link>
         {user?.platformRole === 'ADMIN' && adminUrl && (
           <a className="settings-link" href={adminUrl}>
@@ -339,23 +328,23 @@ export default function DashboardShell({
             </button>
           </div>
         ) : (
-          <div className="sidebar-guest-card">
-            <div className="sidebar-user">
-              <span className="avatar is-guest">G</span>
-              <div>
-                <strong>游客预览中</strong>
-                <small>仅浏览公开能力</small>
-              </div>
+          <div className="sidebar-user">
+            <span className="avatar">访</span>
+            <div>
+              <strong>未登录</strong>
+              <small>点击登录账号</small>
             </div>
             <button
               type="button"
-              className="button small-button full-width"
+              className="icon-button"
+              aria-label="登录或注册"
+              title="登录或注册"
               onClick={() => {
                 setDrawer(false);
                 requireAuth({ actionLabel: '登录或注册智宿AI账号' });
               }}
             >
-              登录 / 注册
+              <Icon name="arrow" size={18} />
             </button>
           </div>
         )}
@@ -408,40 +397,30 @@ export default function DashboardShell({
               控制台 <span>/</span>
               <strong>{label}</strong>
             </p>
-            <Link href="/" className="back-home">
-              返回首页 <Icon name="external" size={15} />
-            </Link>
-          </header>
-          {isGuest && (
-            <div className="guest-banner" role="region" aria-label="游客预览提示">
-              <div className="guest-banner-copy">
-                <span className="guest-banner-dot" aria-hidden="true" />
-                <span>
-                  当前处于<strong>游客预览模式</strong>
-                  ：可浏览公开功能与示例，创作、上传与保存需登录账号。
-                </span>
-                {registrationTrialEnabled && (
-                  <span className="guest-trial-pill">新用户注册即送体验积分</span>
-                )}
-              </div>
-              <div className="guest-banner-actions">
-                <Link
-                  href={`/register?returnTo=${encodedReturnTo}`}
-                  className="button small-button"
-                  onClick={() => rememberGuestReturnTo(currentReturnTo)}
-                >
-                  立即注册
-                </Link>
-                <Link
-                  href={`/login?returnTo=${encodedReturnTo}`}
-                  className="button outline small-button"
-                  onClick={() => rememberGuestReturnTo(currentReturnTo)}
-                >
-                  登录
-                </Link>
-              </div>
+            <div className="console-header-actions">
+              {isGuest && (
+                <>
+                  <Link
+                    href={`/login?returnTo=${encodedReturnTo}`}
+                    className="header-auth-link"
+                    onClick={() => rememberGuestReturnTo(currentReturnTo)}
+                  >
+                    登录
+                  </Link>
+                  <Link
+                    href={`/register?returnTo=${encodedReturnTo}`}
+                    className="button header-auth-cta"
+                    onClick={() => rememberGuestReturnTo(currentReturnTo)}
+                  >
+                    注册
+                  </Link>
+                </>
+              )}
+              <Link href="/" className="back-home">
+                返回首页 <Icon name="external" size={15} />
+              </Link>
             </div>
-          )}
+          </header>
           <main id="main-content" className="console-main">
             {error && <ErrorNotice message={error} retry={() => void refresh()} />}
             {children}
@@ -454,27 +433,19 @@ export default function DashboardShell({
       {gateIntent && (
         <Modal title="登录以继续" className="auth-gate-modal" onClose={() => setGateIntent(null)}>
           <div className="auth-gate-content">
-            <span className="auth-gate-eyebrow">游客预览 · 登录解锁</span>
             <h2>登录后继续：{gateIntent.actionLabel}</h2>
             <p className="muted">
-              为了保证你的酒店资料、素材空间、生成记录与积分账本严格隔离，需要登录后才能执行该操作。
+              登录账号后即可使用个人酒店档案、素材空间与完整 AI 创作能力。
             </p>
-            <div className="auth-gate-context">
-              <div>
-                <span>自动返回</span>
-                <code>{currentReturnTo}</code>
-              </div>
-              <p>
-                {gateIntent.preserveNote ??
-                  '登录或注册完成后将自动返回当前页面，无需重新寻找入口。'}
-              </p>
-            </div>
+            {gateIntent.preserveNote && (
+              <p className="auth-gate-preserve">{gateIntent.preserveNote}</p>
+            )}
             {registrationTrialEnabled && (
               <div className="auth-gate-trial" role="status">
                 <Icon name="sparkle" size={16} />
                 <div>
-                  <strong>已开启新用户注册体验积分</strong>
-                  <span>首次完成注册即可领取体验额度，直接尝试创作。</span>
+                  <strong>新用户注册即送体验积分</strong>
+                  <span>完成注册即可领取体验额度。</span>
                 </div>
               </div>
             )}
@@ -487,7 +458,7 @@ export default function DashboardShell({
                   setGateIntent(null);
                 }}
               >
-                注册账号并继续 <Icon name="arrow" size={16} />
+                注册账号 <Icon name="arrow" size={16} />
               </Link>
               <Link
                 href={`/login?returnTo=${encodedReturnTo}`}
@@ -516,7 +487,7 @@ export default function DashboardShell({
                 className="text-button auth-gate-dismiss"
                 onClick={() => setGateIntent(null)}
               >
-                继续以游客身份浏览
+                暂不登录
               </button>
             </div>
           </div>

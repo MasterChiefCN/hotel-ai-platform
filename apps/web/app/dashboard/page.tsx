@@ -68,74 +68,162 @@ export default function Dashboard() {
           <div className="ov-header-copy">
             <h1>你好，欢迎体验智宿AI</h1>
             <p className="ov-subtitle">
-              游客可自由浏览核心工作台、视图模板与最新公告；登录后启用个人酒店档案与 AI 创作。
+              浏览核心工作台、视图模板与最新公告，随时开启酒店 AI 创作。
             </p>
           </div>
           <div className="ov-header-actions">
-            <button
-              type="button"
-              className="ov-refresh-btn"
-              onClick={() => requireAuth({ actionLabel: '同步个人积分与资产概览' })}
-            >
-              <Icon name="shield" size={15} />
-              <span>登录查看个人资产</span>
-            </button>
             <Link href="/dashboard/agent" className="ov-primary-cta">
-              <Icon name="bulb" size={15} />
-              <span>体验智能助手</span>
+              <Icon name="plus" size={15} />
+              <span>新建助手对话</span>
             </Link>
           </div>
         </div>
 
         <div className="ov-asset-strip">
-          <article className="ov-card ov-asset-card">
-            <div className="ov-card-head">
-              <h2>可用积分</h2>
-              <span className="ov-section-note">未登录</span>
+          <div className="ov-asset-pair">
+            <article className="ov-card ov-credits-card">
+              <div>
+                <div className="ov-card-head ov-credits-head">
+                  <span className="ov-eyebrow">可用积分</span>
+                  <span className="ov-pill ov-pill-neutral">未登录</span>
+                </div>
+                <div className="ov-credits-main">
+                  <strong className="ov-credits-value ov-num">—</strong>
+                </div>
+                <div className="ov-track" aria-hidden="true">
+                  <div className="ov-bar-used" style={{ width: '0%' }} />
+                </div>
+              </div>
+              <div className="ov-credits-foot">
+                <span>
+                  {registrationTrialEnabled
+                    ? '新用户注册即送体验积分'
+                    : '账号独立持有积分与订阅权益'}
+                </span>
+                <div className="ov-credits-foot-right">
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => requireAuth({ actionLabel: '查看可用积分余额' })}
+                  >
+                    登录查看 <Icon name="arrow" size={14} />
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <article className="ov-card ov-assets-card">
+              <div>
+                <div className="ov-assets-row-top">
+                  <span className="ov-eyebrow">素材库空间</span>
+                  <Link href="/dashboard/materials" className="text-link ov-assets-count">
+                    查看 <Icon name="arrow" size={14} />
+                  </Link>
+                </div>
+                <div className="ov-assets-size ov-num">
+                  <strong>0 B</strong>
+                  <span>/ 1 GiB（默认容量）</span>
+                </div>
+                <div className="ov-track ov-track-thin" aria-hidden="true">
+                  <div className="ov-bar-mat" style={{ width: '0%' }} />
+                </div>
+              </div>
+              <div className="ov-hotel-row">
+                <div className="ov-hotel-meta">
+                  <span className="ov-eyebrow">酒店档案状态</span>
+                  <strong>尚未填写酒店档案</strong>
+                </div>
+                <button
+                  type="button"
+                  className="ov-pill ov-pill-neutral"
+                  onClick={() =>
+                    requireAuth({
+                      actionLabel: '配置专属酒店档案与创作偏好',
+                      returnTo: '/dashboard/agent?profile=1',
+                    })
+                  }
+                >
+                  去完善
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <article className="ov-card ov-plan-card" aria-labelledby="guest-current-plan-label">
+            <div className="ov-plan-details">
+              <div className="ov-plan-label-row">
+                <span id="guest-current-plan-label">当前套餐</span>
+                <span className="ov-pill ov-pill-neutral">未开通</span>
+              </div>
+              <strong>尚未订阅</strong>
+              <small>30 天滚动计期，升级保留旧积分</small>
             </div>
-            <strong className="ov-metric">—</strong>
-            <p className="ov-muted">
-              {registrationTrialEnabled
-                ? '平台已开启新用户注册体验积分，注册后即可免费试用创作。'
-                : '账号独立持有积分与订阅权益，支持透明按量扣费。'}
-            </p>
-          </article>
-          <article className="ov-card ov-asset-card">
-            <div className="ov-card-head">
-              <h2>素材库与酒店档案</h2>
-              <span className="ov-section-note">私有隔离</span>
-            </div>
-            <strong className="ov-metric">1 GiB 容量</strong>
-            <p className="ov-muted">上传实拍与 AI 成图长期保存，各账号独立隔离不互通。</p>
-          </article>
-          <article className="ov-card ov-asset-card">
-            <div className="ov-card-head">
-              <h2>当前套餐</h2>
-              <Link href="/dashboard/billing" className="text-link ov-head-link">
-                查看套餐 <Icon name="arrow" size={14} />
-              </Link>
-            </div>
-            <strong className="ov-metric">30 天滚动套餐</strong>
-            <p className="ov-muted">按 720 小时精确计期，升级保留旧积分至原到期时间。</p>
+            <Link href="/dashboard/billing" className="ov-plan-action text-link">
+              查看套餐 <Icon name="arrow" size={15} />
+            </Link>
           </article>
         </div>
 
         <div className="ov-workspace-grid">
           <div className="ov-col-stack">
             <WorkspaceTools />
-            <section className="ov-card">
+            <section className="ov-card" aria-labelledby="ov-guest-onboarding-heading">
               <div className="ov-card-head">
-                <h2>3 步快速开始</h2>
-                <span className="ov-section-note">游客引导</span>
+                <h2 id="ov-guest-onboarding-heading">快速上手指南</h2>
+                <span className="ov-section-note">3 步开始体验</span>
               </div>
-              <ol className="ov-guest-steps">
-                <li>先在「视图工厂」「OTA 运营」「智能助手」预览场景模板与示例交付。</li>
-                <li>
-                  点击页面右上或弹窗按钮注册账号
-                  {registrationTrialEnabled ? '（自动领取体验积分）' : ''}。
-                </li>
-                <li>完善酒店基础档案与品牌偏好后，即可一键生成海报与运营方案。</li>
-              </ol>
+              <div className="ov-step-list">
+                <div className="ov-step-row">
+                  <div className="ov-step-main">
+                    <span className="ov-step-badge" aria-hidden="true">
+                      1
+                    </span>
+                    <div className="ov-step-copy">
+                      <strong>浏览示范对话与场景模板</strong>
+                      <p>在智能助手、视图工厂与 OTA 运营查看完整方案与前后对比效果。</p>
+                    </div>
+                  </div>
+                  <Link href="/dashboard/agent" className="text-link ov-step-cta">
+                    去智能助手 <Icon name="arrow" size={14} />
+                  </Link>
+                </div>
+                <div className="ov-step-row">
+                  <div className="ov-step-main">
+                    <span className="ov-step-badge" aria-hidden="true">
+                      2
+                    </span>
+                    <div className="ov-step-copy">
+                      <strong>注册或登录工作台账号</strong>
+                      <p>
+                        {registrationTrialEnabled
+                          ? '完成注册即可领取体验积分，随时开启真实生成。'
+                          : '登录后自动启用独立素材库、生成记录与订阅账本。'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-link ov-step-cta"
+                    onClick={() => requireAuth({ actionLabel: '注册或登录工作台账号' })}
+                  >
+                    立即登录 <Icon name="arrow" size={14} />
+                  </button>
+                </div>
+                <div className="ov-step-row">
+                  <div className="ov-step-main">
+                    <span className="ov-step-badge" aria-hidden="true">
+                      3
+                    </span>
+                    <div className="ov-step-copy">
+                      <strong>完善酒店档案并生成作品</strong>
+                      <p>配置酒店名称、卖点与品牌 Logo 后，一键产出海报与运营文案。</p>
+                    </div>
+                  </div>
+                  <Link href="/dashboard/visual-factory" className="text-link ov-step-cta">
+                    视图工厂 <Icon name="arrow" size={14} />
+                  </Link>
+                </div>
+              </div>
             </section>
           </div>
           <div className="ov-col-stack">
@@ -156,14 +244,14 @@ export default function Dashboard() {
                 <h2>近期积分变动</h2>
                 <button
                   type="button"
-                  className="text-button"
+                  className="text-link ov-head-link"
                   onClick={() => requireAuth({ actionLabel: '查看个人积分流水明细' })}
                 >
-                  登录后查看 →
+                  登录后查看 <Icon name="arrow" size={14} />
                 </button>
               </div>
               <p className="ov-muted">
-                登录后可在此实时查看每笔模型用量、图片张数扣费与签到赠送流水。
+                登录后可在此查看模型用量、图片生成扣费与每日签到赠送流水。
               </p>
             </section>
           </div>

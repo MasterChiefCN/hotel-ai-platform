@@ -63,7 +63,7 @@ export function PromotionMall({
           <h2 id="promo-mall-title">积分商城</h2>
           <p>
             {isGuest ? (
-              '展示全平台公开兑换商品，登录后可使用推广积分兑换。'
+              '可兑换平台订阅套餐与现金奖励。'
             ) : (
               <>
                 可用余额 <strong className="pr-num">{balance}</strong> 推广积分 ·
@@ -187,7 +187,7 @@ export function PromotionMall({
                         className="pr-primary-btn pr-full-btn"
                         onClick={() => onRequireAuth?.()}
                       >
-                        登录后兑换
+                        立即兑换
                       </button>
                     ) : (
                       <button

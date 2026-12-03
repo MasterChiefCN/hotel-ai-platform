@@ -225,15 +225,6 @@ export function SkillSelector({
             </div>
           ) : (
             <div className="agent-skill-manual">
-              {isGuest && (
-                <p
-                  className="agent-skill-error"
-                  role="status"
-                  style={{ background: '#f5f5f3', color: '#444440', borderColor: '#e2e2dc' }}
-                >
-                  游客可浏览平台技能目录；登录后可自定义启用技能与保存个人偏好。
-                </p>
-              )}
               <div className="agent-skill-toolbar">
                 <div className={'agent-skill-quota' + (quotaFull ? ' is-full' : '')}>
                   <div className="agent-skill-quota-info">

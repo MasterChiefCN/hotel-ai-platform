@@ -1,8 +1,29 @@
+import type { AgentTaskView } from '../../../../../packages/contracts/src/agent';
 import type { PublicAgentSampleView } from '../../../../../packages/contracts/src/guest';
 
+const STATIC_SAMPLE_TIME = '2026-11-19T09:30:00.000Z';
+
+const STEP_TITLE_MAP: Record<string, string> = {
+  planner: '整理需求',
+  read_profile: '读取酒店资料',
+  find_materials: '查找素材',
+  read_creation: '读取创作版本',
+  load_skill: '加载业务技能',
+  propose_action: '提出创作建议',
+  generate_image: '制作配图',
+  revise_image: '调整图片',
+  get_job_result: '查询生成结果',
+  update_task_plan: '更新任务计划',
+  finish_run: '提交交付结果',
+  web_search: '联网搜索',
+  read_webpage: '阅读网页',
+  analyze_ota: '分析OTA业务',
+  read_ota: '读取OTA版本',
+  render_ota: '排版OTA长图',
+};
+
 /**
- * 平台内置精选酒店示范案例：当管理员未配置自定义/真实任务示例，
- * 或游客在配置示例与精选示范之间切换时用于只读预览。
+ * 平台内置精选酒店示范案例：作为游客示范对话与未配置自定义示例时的默认展示。
  */
 export const BUILTIN_AGENT_GUEST_DEMO: PublicAgentSampleView = {
   source: 'builtin',
@@ -84,3 +105,122 @@ export const BUILTIN_AGENT_GUEST_DEMO: PublicAgentSampleView = {
     size: '3:4',
   },
 };
+
+function sanitizeStepId(raw: string, fallbackIndex: number): string {
+  const safe = raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 50);
+  return safe || `step-${fallbackIndex + 1}`;
+}
+
+export function sampleToAgentTask(sample: PublicAgentSampleView, id: string): AgentTaskView {
+  const runId = `${id}-run-1`;
+  const steps = sample.steps.map((step) => ({
+    id: step.id,
+    name: step.name,
+    status: step.status || 'SUCCEEDED',
+    requestId: null,
+    errorCode: null,
+    preview: '',
+    detail: step.detail,
+  }));
+
+  const planItems = steps.length
+    ? steps.map((step, index) => {
+        const mappedTitle = STEP_TITLE_MAP[step.name];
+        const title = mappedTitle ?? step.name;
+        const criterion = step.detail || (mappedTitle ? '已完成处理' : '已完成');
+        const kind: 'text' | 'image' | 'ota' =
+          step.name === 'generate_image' ||
+          step.name === 'revise_image' ||
+          step.name === 'propose_action'
+            ? 'image'
+            : step.name.includes('ota')
+              ? 'ota'
+              : 'text';
+        return {
+          id: sanitizeStepId(step.id, index),
+          title: title.slice(0, 200),
+          criterion: criterion.slice(0, 500),
+          kind,
+          status: 'DONE' as const,
+          evidenceStepIds: [],
+          evidenceMessageIds: [],
+        };
+      })
+    : [
+        {
+          id: 'plan-1',
+          title: '完成酒店运营方案策划',
+          criterion: sample.planGoal || sample.title,
+          kind: 'text' as const,
+          status: 'DONE' as const,
+          evidenceStepIds: [],
+          evidenceMessageIds: [],
+        },
+      ];
+
+  const messages = sample.messages.map((m) => ({
+    id: m.id,
+    runId,
+    role: m.role,
+    content: m.content,
+    createdAt: STATIC_SAMPLE_TIME,
+  }));
+
+  const proposals: AgentTaskView['proposals'] = sample.proposal
+    ? [
+        {
+          id: `${id}-proposal-1`,
+          runId,
+          approvedRunId: null,
+          revision: 1,
+          status: 'PENDING',
+          title: sample.proposal.title,
+          reason: sample.proposal.description,
+          tool: 'generate_image',
+          direction: sample.proposal.description,
+          size: sample.proposal.size ?? '3:4',
+          materialCount: 0,
+          usesHotelLogo: false,
+          creditsPerImage: '',
+          unavailableReason: null,
+        },
+      ]
+    : [];
+
+  return {
+    id,
+    title: sample.title,
+    revision: 1,
+    updatedAt: STATIC_SAMPLE_TIME,
+    sources: [],
+    feedback: null,
+    artifacts: [],
+    otaResults: [],
+    plan: {
+      revision: 1,
+      goal: sample.planGoal || sample.title,
+      constraints: [],
+      missingInputs: [],
+      items: planItems,
+    },
+    messages,
+    proposals,
+    runs: [
+      {
+        id: runId,
+        status: 'SUCCEEDED',
+        execution: {
+          phase: 'done',
+          title: '已完成',
+          completedSteps: steps.length,
+          totalSteps: steps.length,
+          elapsedMs: 6000,
+        },
+        stopRequested: false,
+        errorCode: null,
+        createdAt: STATIC_SAMPLE_TIME,
+        steps,
+      },
+    ],
+  };
+}

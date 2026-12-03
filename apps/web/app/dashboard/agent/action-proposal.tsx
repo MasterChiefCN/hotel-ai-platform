@@ -8,12 +8,14 @@ export default function ActionProposal({
   proposal,
   executionStatus,
   disabled,
+  isGuest = false,
   onAction,
   onReplan,
 }: {
   proposal: AgentActionProposalView;
   executionStatus?: string;
   disabled: boolean;
+  isGuest?: boolean;
   onAction: (
     proposal: AgentActionProposalView,
     action: 'approve' | 'reject' | 'edit',
@@ -91,9 +93,15 @@ export default function ActionProposal({
               </dl>
               <div className="agent-proposal-price">
                 <span>图片积分</span>
-                <strong>
-                  {displayCredits(proposal.creditsPerImage)} <small>积分 / 张</small>
-                </strong>
+                {isGuest ? (
+                  <strong>
+                    按量计费 <small>登录后可用</small>
+                  </strong>
+                ) : (
+                  <strong>
+                    {displayCredits(proposal.creditsPerImage)} <small>积分 / 张</small>
+                  </strong>
+                )}
               </div>
             </div>
             {editing ? (
@@ -176,6 +184,10 @@ export default function ActionProposal({
                     className="outline"
                     disabled={disabled || !!submitting}
                     onClick={() => {
+                      if (isGuest) {
+                        void runAction('edit');
+                        return;
+                      }
                       setDirection(proposal.direction);
                       setEditing(true);
                     }}

@@ -34,7 +34,6 @@ export default function Billing() {
   const router = useRouter();
   const {
     isGuest,
-    registrationTrialEnabled,
     summary,
     summaryError,
     refresh,
@@ -334,10 +333,7 @@ export default function Billing() {
         <header className="bl-header">
           <div className="bl-header-copy">
             <h1>订阅与积分</h1>
-            <p className="bl-subtitle">
-              查看当前上架的 30
-              天周期套餐与计费规则；登录后可开通套餐、参与每日签到与查看个人积分明细。
-            </p>
+            <p className="bl-subtitle">每期 30 天，按需选择适合酒店团队的套餐额度。</p>
           </div>
           <div className="bl-header-actions" ref={rulesWrapRef}>
             <button
@@ -362,33 +358,11 @@ export default function Billing() {
               }
             >
               <Icon name="sparkle" size={16} />
-              每日签到（需登录）
+              每日签到
             </button>
             {rulesPopover}
           </div>
         </header>
-
-        {registrationTrialEnabled && (
-          <div className="info-notice" role="status">
-            <Icon name="sparkle" />
-            <div>
-              <strong>新用户注册体验积分已开启</strong>
-              <p>注册账号即可获得体验积分，无需先购买正式套餐即可试用生成功能。</p>
-            </div>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() =>
-                requireAuth({
-                  actionLabel: '注册领取新用户体验积分',
-                  returnTo: '/dashboard/billing',
-                })
-              }
-            >
-              注册领取 →
-            </button>
-          </div>
-        )}
 
         {publicPlansError && (
           <ErrorNotice message={publicPlansError} retry={() => void refresh()} />
@@ -452,7 +426,7 @@ export default function Billing() {
                     className={index === 1 ? '' : 'outline'}
                     onClick={() => openSubscription(plan.id)}
                   >
-                    选择此套餐（登录后开通）
+                    选择此套餐
                     <Icon name="arrow" size={17} />
                   </button>
                 </article>
