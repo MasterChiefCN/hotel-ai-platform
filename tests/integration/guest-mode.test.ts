@@ -323,6 +323,7 @@ describe('游客模式开关、公开白名单接口、智能助手示例配置�
         encryptedInput: seal(adminStepId, {}),
       },
     });
+    const messageCreatedAt = Date.now();
     await fixture.database.agentMessage.createMany({
       data: [
         {
@@ -332,6 +333,7 @@ describe('游客模式开关、公开白名单接口、智能助手示例配置�
           key: `${adminRunId}:user:1`,
           role: 'user',
           encryptedContent: seal(userMsgId, '帮我梳理房型升级亮点'),
+          createdAt: new Date(messageCreatedAt),
         },
         {
           id: assistantMsgId,
@@ -340,6 +342,7 @@ describe('游客模式开关、公开白名单接口、智能助手示例配置�
           key: `${adminRunId}:assistant:1`,
           role: 'assistant',
           encryptedContent: seal(assistantMsgId, '建议重点突出全景落地窗与零压床垫。'),
+          createdAt: new Date(messageCreatedAt + 1000),
         },
       ],
     });
