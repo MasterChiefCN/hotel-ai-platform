@@ -193,10 +193,11 @@ export default function OtaWorkspace() {
     setNotice('');
     setError('');
     pending.current = undefined;
-    if (catalog && otaScenes.some((s) => s.id === next)) {
+    const nextScene = otaScenes.find((s) => s.id === next);
+    if (catalog && nextScene) {
       try {
-        const fresh = blankForm(catalog, next as OtaScene);
-        const draft = isGuest ? null : takeGuestDraft<OtaForm>('ota-' + next);
+        const fresh = blankForm(catalog, nextScene.id);
+        const draft = isGuest ? null : takeGuestDraft<OtaForm>(`ota-${nextScene.id}`);
         setForm(
           draft
             ? { ...fresh, ...draft, templateVersionId: fresh.templateVersionId, materialIds: [] }
@@ -219,25 +220,27 @@ export default function OtaWorkspace() {
         setCatalog(c);
         if (serial.current !== token) return;
         const q = new URLSearchParams(window.location.search);
-        if (!isGuest && q.get('creation')) await open(q.get('creation')!, q.get('version') ?? undefined);
-        else if (q.get('tab')) {
-          const next = q.get('tab') as OtaTab;
-          if (['home', 'history', ...otaScenes.map((s) => s.id)].includes(next)) {
+        const next = q.get('tab');
+        if (!isGuest && q.get('creation'))
+          await open(q.get('creation')!, q.get('version') ?? undefined);
+        else if (next) {
+          const nextScene = otaScenes.find((s) => s.id === next);
+          if (nextScene) {
+            setTab(nextScene.id);
+            const fresh = blankForm(c, nextScene.id);
+            const draft = isGuest ? null : takeGuestDraft<OtaForm>(`ota-${nextScene.id}`);
+            setForm(
+              draft
+                ? {
+                    ...fresh,
+                    ...draft,
+                    templateVersionId: fresh.templateVersionId,
+                    materialIds: [],
+                  }
+                : fresh,
+            );
+          } else if (next === 'home' || next === 'history') {
             setTab(next);
-            if (otaScenes.some((s) => s.id === next)) {
-              const fresh = blankForm(c, next as OtaScene);
-              const draft = isGuest ? null : takeGuestDraft<OtaForm>('ota-' + next);
-              setForm(
-                draft
-                  ? {
-                      ...fresh,
-                      ...draft,
-                      templateVersionId: fresh.templateVersionId,
-                      materialIds: [],
-                    }
-                  : fresh,
-              );
-            }
           } else window.history.replaceState(null, '', window.location.pathname);
         }
       })
@@ -377,7 +380,7 @@ export default function OtaWorkspace() {
 
   function analyze(field?: ListingOptimizationField) {
     if (isGuest) {
-      if (form && scene) rememberGuestDraft('ota-' + scene.id, form);
+      if (form && scene) rememberGuestDraft(`ota-${scene.id}`, form);
       requireAuth({
         actionLabel: `执行「${scene?.name ?? 'OTA 运营'}」AI 分析`,
         returnTo: '/dashboard/ota?tab=' + (scene?.id ?? 'review'),

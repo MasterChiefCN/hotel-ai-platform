@@ -1,15 +1,21 @@
+import type { OtaScene } from '../../../packages/contracts/src/ota';
+
 const RETURN_TO_KEY = 'hotel-ai:guest-return-to';
 const DRAFT_KEY_PREFIX = 'hotel-ai:guest-draft:';
 const TTL_MS = 3600000;
 
-export type GuestDraftScope = 'agent' | 'ota-review' | 'ota-incident' | 'ota-listing';
+export type GuestDraftScope = 'agent' | `ota-${OtaScene}`;
 
 export function safeReturnTo(raw: string | null | undefined): string {
   if (!raw) return '/dashboard';
   const trimmed = raw.trim();
   if (!trimmed.startsWith('/dashboard')) return '/dashboard';
   if (trimmed.startsWith('//') || trimmed.includes('\\')) return '/dashboard';
-  if (trimmed === '/dashboard' || trimmed.startsWith('/dashboard/') || trimmed.startsWith('/dashboard?')) {
+  if (
+    trimmed === '/dashboard' ||
+    trimmed.startsWith('/dashboard/') ||
+    trimmed.startsWith('/dashboard?')
+  ) {
     return trimmed;
   }
   return '/dashboard';

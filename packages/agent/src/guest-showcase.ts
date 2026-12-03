@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import type {
-  AgentGuestCustomSample,
-  AgentGuestShowcaseConfig,
-} from '../../contracts/src/guest';
+import type { AgentGuestCustomSample, AgentGuestShowcaseConfig } from '../../contracts/src/guest';
 
 export const defaultAgentGuestShowcaseConfig: AgentGuestShowcaseConfig = {
   enabled: false,

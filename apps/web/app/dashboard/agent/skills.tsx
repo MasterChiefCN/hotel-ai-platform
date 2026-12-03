@@ -78,7 +78,6 @@ export function SkillSelector({
         items: paged,
         total: filtered.length,
         page,
-        pageSize: 20,
         selectedIds: [],
         maxSkills: guestSkills?.maxSkills ?? 2,
       });
@@ -227,7 +226,11 @@ export function SkillSelector({
           ) : (
             <div className="agent-skill-manual">
               {isGuest && (
-                <p className="agent-skill-error" role="status" style={{ background: '#f5f5f3', color: '#444440', borderColor: '#e2e2dc' }}>
+                <p
+                  className="agent-skill-error"
+                  role="status"
+                  style={{ background: '#f5f5f3', color: '#444440', borderColor: '#e2e2dc' }}
+                >
                   游客可浏览平台技能目录；登录后可自定义启用技能与保存个人偏好。
                 </p>
               )}

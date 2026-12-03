@@ -284,7 +284,7 @@ describe('游客模式开关、公开白名单接口、智能助手示例配置�
       where: { userId: ownerId },
     });
     const cfgVersion = await fixture.database.agentConfigVersion.create({
-      data: { version: 1, config: defaultConfig },
+      data: { version: 1, config: { ...defaultConfig } },
     });
     const adminTaskId = randomUUID();
     const adminRunId = randomUUID();

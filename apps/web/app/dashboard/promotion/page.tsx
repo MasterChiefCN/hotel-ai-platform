@@ -62,15 +62,34 @@ export default function PromotionCenter() {
   const rulesWrapRef = useRef<HTMLDivElement>(null);
   const rulesBtnRef = useRef<HTMLButtonElement>(null);
 
-  const fetchSummary = useCallback(async (page: number, filter: LedgerFilterKey) => {
-    const seq = ++summarySeq.current;
-    setSummaryLoading(true);
-    setLoadError('');
-    if (isGuest) {
+  const fetchSummary = useCallback(
+    async (page: number, filter: LedgerFilterKey) => {
+      const seq = ++summarySeq.current;
+      setSummaryLoading(true);
+      setLoadError('');
+      if (isGuest) {
+        try {
+          const result = await api<PublicPromotionOverview>('/public/promotion/overview');
+          if (seq === summarySeq.current) {
+            setPublicOverview(result);
+          }
+        } catch (error: unknown) {
+          if (seq === summarySeq.current) {
+            setLoadError(messageOf(error));
+          }
+        } finally {
+          if (seq === summarySeq.current) {
+            setSummaryLoading(false);
+          }
+        }
+        return;
+      }
+      const kinds = LEDGER_FILTER_OPTIONS.find((item) => item.key === filter)?.kinds ?? '';
+      const kindQuery = kinds ? `&kind=${kinds}` : '';
       try {
-        const result = await api<PublicPromotionOverview>('/public/promotion/overview');
+        const result = await api<PromotionSummary>(`/promotion?page=${page}${kindQuery}`);
         if (seq === summarySeq.current) {
-          setPublicOverview(result);
+          setSummary(result);
         }
       } catch (error: unknown) {
         if (seq === summarySeq.current) {
@@ -81,48 +100,35 @@ export default function PromotionCenter() {
           setSummaryLoading(false);
         }
       }
-      return;
-    }
-    const kinds = LEDGER_FILTER_OPTIONS.find((item) => item.key === filter)?.kinds ?? '';
-    const kindQuery = kinds ? `&kind=${kinds}` : '';
-    try {
-      const result = await api<PromotionSummary>(`/promotion?page=${page}${kindQuery}`);
-      if (seq === summarySeq.current) {
-        setSummary(result);
-      }
-    } catch (error: unknown) {
-      if (seq === summarySeq.current) {
-        setLoadError(messageOf(error));
-      }
-    } finally {
-      if (seq === summarySeq.current) {
-        setSummaryLoading(false);
-      }
-    }
-  }, [isGuest]);
+    },
+    [isGuest],
+  );
 
-  const fetchMall = useCallback(async (page: number) => {
-    const seq = ++mallSeq.current;
-    setMallLoading(true);
-    setMallError('');
-    try {
-      const endpoint = isGuest
-        ? `/public/promotion/mall/products?page=${page}`
-        : `/promotion/mall/products?page=${page}`;
-      const result = await api<PromotionList<PromotionProduct>>(endpoint);
-      if (seq === mallSeq.current) {
-        setMallProducts(result);
+  const fetchMall = useCallback(
+    async (page: number) => {
+      const seq = ++mallSeq.current;
+      setMallLoading(true);
+      setMallError('');
+      try {
+        const endpoint = isGuest
+          ? `/public/promotion/mall/products?page=${page}`
+          : `/promotion/mall/products?page=${page}`;
+        const result = await api<PromotionList<PromotionProduct>>(endpoint);
+        if (seq === mallSeq.current) {
+          setMallProducts(result);
+        }
+      } catch (error: unknown) {
+        if (seq === mallSeq.current) {
+          setMallError(messageOf(error));
+        }
+      } finally {
+        if (seq === mallSeq.current) {
+          setMallLoading(false);
+        }
       }
-    } catch (error: unknown) {
-      if (seq === mallSeq.current) {
-        setMallError(messageOf(error));
-      }
-    } finally {
-      if (seq === mallSeq.current) {
-        setMallLoading(false);
-      }
-    }
-  }, [isGuest]);
+    },
+    [isGuest],
+  );
 
   const fetchActiveRedemptionCount = useCallback(async () => {
     if (isGuest) return;
@@ -324,7 +330,9 @@ export default function PromotionCenter() {
                 <div>
                   <strong>直接邀请奖励</strong>
                   <span>
-                    {activeRules ? `当前奖励比例为 ${formatBpsPercent(activeRules.directBps)}。` : ''}
+                    {activeRules
+                      ? `当前奖励比例为 ${formatBpsPercent(activeRules.directBps)}。`
+                      : ''}
                     直接邀请的好友首次开通、续订和升级均按实付现金计奖（每实付 1
                     元按比例奖励积分）。
                   </span>

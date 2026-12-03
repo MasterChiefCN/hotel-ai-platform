@@ -11,11 +11,7 @@ import { Brand, ComingBadge, ErrorNotice, Icon, Skeleton } from '../ui';
 import Modal from '../modal';
 import WechatIcon from '../wechat-icon';
 import { rememberPlan, takePlan } from '../subscription-intent';
-import {
-  rememberGuestReturnTo,
-  safeReturnTo,
-  takeGuestReturnTo,
-} from '../guest-intent';
+import { rememberGuestReturnTo, safeReturnTo, takeGuestReturnTo } from '../guest-intent';
 import Subscription from './subscription';
 import NativePayment from './billing/payment';
 
@@ -66,7 +62,12 @@ export function useDashboard() {
 const links = [
   { href: '/dashboard', label: '概览', icon: 'chart' as const, guestTag: '预览' },
   { href: '/dashboard/agent', label: '智能助手', icon: 'bulb' as const, guestTag: '体验' },
-  { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const, guestTag: '可读' },
+  {
+    href: '/dashboard/announcements',
+    label: '系统公告',
+    icon: 'speaker' as const,
+    guestTag: '可读',
+  },
   {
     href: '/dashboard/visual-factory',
     label: '视图工厂',
@@ -207,9 +208,7 @@ export default function DashboardShell({
     (intent?: AuthGateIntent) => {
       if (user) return true;
       const fallbackPath =
-        typeof window !== 'undefined'
-          ? window.location.pathname + window.location.search
-          : path;
+        typeof window !== 'undefined' ? window.location.pathname + window.location.search : path;
       const target = safeReturnTo(intent?.returnTo ?? fallbackPath);
       rememberGuestReturnTo(target);
       setGateIntent({
@@ -453,11 +452,7 @@ export default function DashboardShell({
         </div>
       </div>
       {gateIntent && (
-        <Modal
-          title="登录以继续"
-          className="auth-gate-modal"
-          onClose={() => setGateIntent(null)}
-        >
+        <Modal title="登录以继续" className="auth-gate-modal" onClose={() => setGateIntent(null)}>
           <div className="auth-gate-content">
             <span className="auth-gate-eyebrow">游客预览 · 登录解锁</span>
             <h2>登录后继续：{gateIntent.actionLabel}</h2>

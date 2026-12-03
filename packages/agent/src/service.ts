@@ -21,10 +21,7 @@ import type {
   PublicAgentSampleView,
   PublicAgentShowcaseResponse,
 } from '../../contracts/src/guest';
-import {
-  parseAgentGuestShowcase,
-  saveAgentGuestShowcaseSchema,
-} from './guest-showcase';
+import { parseAgentGuestShowcase, saveAgentGuestShowcaseSchema } from './guest-showcase';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
 import { AgentSearch } from './search';
 import { DeepSeekSearchTransport } from './search-transport';

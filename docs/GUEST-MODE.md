@@ -28,17 +28,17 @@
 
 ## `/api/v1/public/*` 公开接口清单
 
-| 路径 | 用途 | 脱敏规则 |
-| ---- | ---- | -------- |
-| `GET /api/v1/public/announcements` | 公告与 OTA 平台信息列表 | 仅返回已发布且在北京时间有效窗口内的条目 |
-| `GET /api/v1/public/announcements/:id` | 公告详情与上下篇元数据 | 草稿/过期返回 `404` |
-| `GET /api/v1/public/announcements/:id/images/:assetId` | 公告正文内联图片 | 校验属于已发布且未过期公告后返回图片流 |
-| `GET /api/v1/public/visual-factory/templates` | 视图工厂 4 场景卡片目录 | 复用脱敏目录与能力摘要（无底层提示词或模型 ID） |
-| `GET /api/v1/public/ota/catalog` | OTA 三工具场景元数据与单价 | 不含内部规则原文与提示词 |
-| `GET /api/v1/public/agent/showcase` | 助手概览、快捷卡片、公开技能摘要与管理员示例 | 剥离技能正文与私有数据；未配置自定义/任务示例时 `sample` 返回 `null` |
-| `GET /api/v1/public/promotion/overview` | 推广活动开放状态与公开返佣/核对周期 | 不返回个人推广码、账本或下线统计 |
-| `GET /api/v1/public/promotion/mall/products` | 积分商城公开商品列表 | 仅 `active: true` 且 `restricted: false` |
-| `GET /api/v1/public/promotion/mall/products/:id/image` | 公开商城商品封面图 | 同上校验商品可见性 |
+| 路径                                                   | 用途                                         | 脱敏规则                                                             |
+| ------------------------------------------------------ | -------------------------------------------- | -------------------------------------------------------------------- |
+| `GET /api/v1/public/announcements`                     | 公告与 OTA 平台信息列表                      | 仅返回已发布且在北京时间有效窗口内的条目                             |
+| `GET /api/v1/public/announcements/:id`                 | 公告详情与上下篇元数据                       | 草稿/过期返回 `404`                                                  |
+| `GET /api/v1/public/announcements/:id/images/:assetId` | 公告正文内联图片                             | 校验属于已发布且未过期公告后返回图片流                               |
+| `GET /api/v1/public/visual-factory/templates`          | 视图工厂 4 场景卡片目录                      | 复用脱敏目录与能力摘要（无底层提示词或模型 ID）                      |
+| `GET /api/v1/public/ota/catalog`                       | OTA 三工具场景元数据与单价                   | 不含内部规则原文与提示词                                             |
+| `GET /api/v1/public/agent/showcase`                    | 助手概览、快捷卡片、公开技能摘要与管理员示例 | 剥离技能正文与私有数据；未配置自定义/任务示例时 `sample` 返回 `null` |
+| `GET /api/v1/public/promotion/overview`                | 推广活动开放状态与公开返佣/核对周期          | 不返回个人推广码、账本或下线统计                                     |
+| `GET /api/v1/public/promotion/mall/products`           | 积分商城公开商品列表                         | 仅 `active: true` 且 `restricted: false`                             |
+| `GET /api/v1/public/promotion/mall/products/:id/image` | 公开商城商品封面图                           | 同上校验商品可见性                                                   |
 
 ## 用户端体验与软拦截转化
 
@@ -50,14 +50,14 @@
 
 ## 各控制台模块游客行为对照
 
-| 模块 | 游客可见内容 | 软拦截触发时机 |
-| ---- | ------------ | -------------- |
-| 概览 `/dashboard` | 3 步快速开始引导、工具直达、系统公告 | 点击同步个人资产、查看个人积分流水 |
-| 智能助手 `/dashboard/agent` | 管理员配置示例 / 平台内置精选示范、快捷卡片、只读技能目录、自由输入草稿 | 点击历史对话、配置酒店档案、启用技能或发送提问 |
-| 系统公告 `/dashboard/announcements` | 完整列表、筛选、检索、双栏阅读与图片灯箱 | 无写操作 |
-| 视图工厂 `/dashboard/visual-factory` | 4 大场景卡片墙、积分价格、工作台参数预览、交互式修前后对比滑块 | 上传参考图、保存个人卡片、提交生成或查看创作记录 |
-| OTA 运营 `/dashboard/ota` | 差评/报备/详情页双栏结构预览、平台信息与打码上传示例 | 提交 AI 分析、保存详情页、导出排版或查看运营记录 |
-| 素材库 `/dashboard/materials` | 功能与 1 GiB 私有存储说明引导卡 | 上传素材、查看个人素材画廊 |
-| 订阅与积分 `/dashboard/billing` | 公开上架套餐、促销价对比、新用户体验积分提醒、计费规则 | 开通套餐、每日签到、查看个人账务 |
-| 推广中心 `/dashboard/promotion` | 公开佣金比例/核对期规则、非限购商城商品预览 | 生成专属海报或发起积分兑换 |
-| 账号设置 `/dashboard/settings` | 账号安全体系与微信/邮箱绑定说明引导卡 | 进入登录后设置流程 |
+| 模块                                 | 游客可见内容                                                            | 软拦截触发时机                                   |
+| ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------ |
+| 概览 `/dashboard`                    | 3 步快速开始引导、工具直达、系统公告                                    | 点击同步个人资产、查看个人积分流水               |
+| 智能助手 `/dashboard/agent`          | 管理员配置示例 / 平台内置精选示范、快捷卡片、只读技能目录、自由输入草稿 | 点击历史对话、配置酒店档案、启用技能或发送提问   |
+| 系统公告 `/dashboard/announcements`  | 完整列表、筛选、检索、双栏阅读与图片灯箱                                | 无写操作                                         |
+| 视图工厂 `/dashboard/visual-factory` | 4 大场景卡片墙、积分价格、工作台参数预览、交互式修前后对比滑块          | 上传参考图、保存个人卡片、提交生成或查看创作记录 |
+| OTA 运营 `/dashboard/ota`            | 差评/报备/详情页双栏结构预览、平台信息与打码上传示例                    | 提交 AI 分析、保存详情页、导出排版或查看运营记录 |
+| 素材库 `/dashboard/materials`        | 功能与 1 GiB 私有存储说明引导卡                                         | 上传素材、查看个人素材画廊                       |
+| 订阅与积分 `/dashboard/billing`      | 公开上架套餐、促销价对比、新用户体验积分提醒、计费规则                  | 开通套餐、每日签到、查看个人账务                 |
+| 推广中心 `/dashboard/promotion`      | 公开佣金比例/核对期规则、非限购商城商品预览                             | 生成专属海报或发起积分兑换                       |
+| 账号设置 `/dashboard/settings`       | 账号安全体系与微信/邮箱绑定说明引导卡                                   | 进入登录后设置流程                               |

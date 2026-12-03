@@ -501,7 +501,11 @@ export default function AgentWorkspace() {
       if (draft?.message && !savedView.current.message) setMessage(draft.message);
       if (urlTask !== null && urlTask !== savedView.current.taskId) switchTask(urlTask);
       else if (urlTask === null && savedView.current.taskId)
-        window.history.replaceState({}, '', '?task=' + encodeURIComponent(savedView.current.taskId));
+        window.history.replaceState(
+          {},
+          '',
+          '?task=' + encodeURIComponent(savedView.current.taskId),
+        );
       window.addEventListener('popstate', restore);
       void Promise.all([api<AgentCatalog>('/agent/catalog'), api<AgentMemoryView>('/agent/memory')])
         .then(([c, m]) => {

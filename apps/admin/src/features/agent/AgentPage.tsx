@@ -45,13 +45,7 @@ const TOOL_LABELS: Record<(typeof agentTools)[number], string> = {
 };
 
 export type AgentSubTab =
-  | 'settings'
-  | 'starters'
-  | 'guest-showcase'
-  | 'search'
-  | 'skills'
-  | 'runs'
-  | 'feedback';
+  'settings' | 'starters' | 'guest-showcase' | 'search' | 'skills' | 'runs' | 'feedback';
 
 export function AgentPage({
   subTab,

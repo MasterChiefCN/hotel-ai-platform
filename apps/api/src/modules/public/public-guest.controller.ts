@@ -53,11 +53,7 @@ export class PublicGuestController {
 
   @Get('announcements/:id')
   @Header('Cache-Control', 'no-store')
-  async announcementDetail(
-    @Req() req: Request,
-    @Param('id') id: string,
-    @Query() query: unknown,
-  ) {
+  async announcementDetail(@Req() req: Request, @Param('id') id: string, @Query() query: unknown) {
     await this.requireGuestAccess(req);
     return this.announcements.detail(uuid(id), query);
   }

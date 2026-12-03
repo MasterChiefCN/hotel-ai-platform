@@ -96,7 +96,9 @@ export default function VisualHistory({
         <div className="panel empty-state">
           <Icon name="image" size={28} />
           <h3>登录后查看个人视觉创作记录与多版本历史</h3>
-          <p className="muted">登录账号后提交的图片生成与修图精修版本均会保存在这里，支持随时回溯与下载。</p>
+          <p className="muted">
+            登录账号后提交的图片生成与修图精修版本均会保存在这里，支持随时回溯与下载。
+          </p>
           <button
             type="button"
             className="button"

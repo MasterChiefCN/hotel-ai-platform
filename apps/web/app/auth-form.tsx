@@ -123,7 +123,8 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             : {}),
         });
       else await api<LoginResult>('/auth/login', 'POST', { identifier: username, password });
-      const target = mode === 'setup' ? '/dashboard' : safeReturnTo(returnTo ?? takeGuestReturnTo());
+      const target =
+        mode === 'setup' ? '/dashboard' : safeReturnTo(returnTo ?? takeGuestReturnTo());
       router.replace(target);
       router.refresh();
     } catch (e) {

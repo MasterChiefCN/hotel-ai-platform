@@ -303,7 +303,8 @@ export default function MaterialsPage() {
           <span className="guest-unlock-badge">L3 登录解锁 · 个人私有资产空间</span>
           <h2>账号专属素材库能力概览</h2>
           <p className="muted">
-            为保障酒店实拍图与品牌 Logo 资产隐私，素材库严格按账号隔离存储，默认每人 1 GiB，不自动到期清理。
+            为保障酒店实拍图与品牌 Logo 资产隐私，素材库严格按账号隔离存储，默认每人 1
+            GiB，不自动到期清理。
           </p>
           <div className="guest-unlock-grid">
             <div className="guest-unlock-item">

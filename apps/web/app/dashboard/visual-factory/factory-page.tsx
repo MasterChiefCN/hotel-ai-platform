@@ -92,7 +92,11 @@ function GuestBeforeAfterPreview({
         {credits !== '' && <span className="badge">{credits} 积分 / 张</span>}
       </div>
       <div className="vf-guest-compare-stage">
-        <CompareImg key={afterSources[0]} sources={afterSources} alt={`${template.name} 修后效果`} />
+        <CompareImg
+          key={afterSources[0]}
+          sources={afterSources}
+          alt={`${template.name} 修后效果`}
+        />
         <div
           className="vf-guest-compare-before"
           style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
@@ -422,7 +426,8 @@ export default function FactoryPage() {
       }
       return;
     }
-    if (!isGuest && q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
+    if (!isGuest && q.get('creation'))
+      return open(q.get('creation')!, q.get('revision') ?? undefined);
     const multiMaterials = q.get('materials');
     const singleMaterial = q.get('material');
     if (!isGuest && (multiMaterials || singleMaterial)) {
@@ -509,7 +514,9 @@ export default function FactoryPage() {
   useEffect(() => {
     alive.current = true;
     const token = ++bootstrap.current;
-    void api<VisualCatalog>(isGuest ? '/public/visual-factory/templates' : '/visual-factory/templates')
+    void api<VisualCatalog>(
+      isGuest ? '/public/visual-factory/templates' : '/visual-factory/templates',
+    )
       .then((c) => {
         if (alive.current && token === bootstrap.current) {
           const active = {
@@ -1275,17 +1282,15 @@ export default function FactoryPage() {
                       disabled={isGuest ? !template : busy || uploading || savingCard || !valid}
                       onClick={() => void submit()}
                     >
-                      {isGuest ? (
-                        '登录后生成图片'
-                      ) : busy ? (
-                        '正在提交…'
-                      ) : refining ? (
-                        '生成新版本'
-                      ) : submitAsBatch ? (
-                        '批量修图（' + references.length + '张）'
-                      ) : (
-                        '生成图片'
-                      )}{' '}
+                      {isGuest
+                        ? '登录后生成图片'
+                        : busy
+                          ? '正在提交…'
+                          : refining
+                            ? '生成新版本'
+                            : submitAsBatch
+                              ? '批量修图（' + references.length + '张）'
+                              : '生成图片'}{' '}
                       <span aria-hidden>→</span>
                     </button>
                   )}

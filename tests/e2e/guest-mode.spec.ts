@@ -84,10 +84,10 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
     await expect(guest.getByText('游客预览模式', { exact: true })).toBeVisible();
 
     await guest.goto(web + '/dashboard/visual-factory');
-    await expect(guest.getByText('视图工厂')).toBeVisible();
+    await expect(guest.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
 
     await guest.goto(web + '/dashboard/ota');
-    await expect(guest.getByText('OTA 运营')).toBeVisible();
+    await expect(guest.getByRole('heading', { name: 'OTA 运营', exact: true })).toBeVisible();
 
     await guest.goto(web + '/dashboard/agent');
     await expect(guest.getByText('E2E 商务酒店淡季促活示例')).toBeVisible();

@@ -14,8 +14,16 @@ import { useDashboard } from './shell';
 import './overview/styles.css';
 
 export default function Dashboard() {
-  const { user, isGuest, registrationTrialEnabled, summary, summaryError, refresh, revision, requireAuth } =
-    useDashboard();
+  const {
+    user,
+    isGuest,
+    registrationTrialEnabled,
+    summary,
+    summaryError,
+    refresh,
+    revision,
+    requireAuth,
+  } = useDashboard();
   const [overview, setOverview] = useState<DashboardOverview>();
   const [overviewError, setOverviewError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -122,7 +130,10 @@ export default function Dashboard() {
               </div>
               <ol className="ov-guest-steps">
                 <li>先在「视图工厂」「OTA 运营」「智能助手」预览场景模板与示例交付。</li>
-                <li>点击页面右上或弹窗按钮注册账号{registrationTrialEnabled ? '（自动领取体验积分）' : ''}。</li>
+                <li>
+                  点击页面右上或弹窗按钮注册账号
+                  {registrationTrialEnabled ? '（自动领取体验积分）' : ''}。
+                </li>
                 <li>完善酒店基础档案与品牌偏好后，即可一键生成海报与运营方案。</li>
               </ol>
             </section>

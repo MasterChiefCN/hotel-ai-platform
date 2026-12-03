@@ -335,7 +335,8 @@ export default function Billing() {
           <div className="bl-header-copy">
             <h1>订阅与积分</h1>
             <p className="bl-subtitle">
-              查看当前上架的 30 天周期套餐与计费规则；登录后可开通套餐、参与每日签到与查看个人积分明细。
+              查看当前上架的 30
+              天周期套餐与计费规则；登录后可开通套餐、参与每日签到与查看个人积分明细。
             </p>
           </div>
           <div className="bl-header-actions" ref={rulesWrapRef}>
@@ -389,7 +390,9 @@ export default function Billing() {
           </div>
         )}
 
-        {publicPlansError && <ErrorNotice message={publicPlansError} retry={() => void refresh()} />}
+        {publicPlansError && (
+          <ErrorNotice message={publicPlansError} retry={() => void refresh()} />
+        )}
         {!publicPlans && !publicPlansError && <Skeleton label="正在加载公开套餐目录" />}
 
         {publicPlans && publicPlans.length === 0 && (
