@@ -250,9 +250,7 @@ export default function Dashboard() {
                   登录后查看 <Icon name="arrow" size={14} />
                 </button>
               </div>
-              <p className="ov-muted">
-                登录后可在此查看模型用量、图片生成扣费与每日签到赠送流水。
-              </p>
+              <p className="ov-muted">登录后可在此查看模型用量、图片生成扣费与每日签到赠送流水。</p>
             </section>
           </div>
         </div>

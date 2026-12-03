@@ -392,8 +392,7 @@ export default function AgentWorkspace() {
   const effectiveTask = isGuest
     ? guestSamples.find((item) => item.id === activeGuestSampleId)?.task
     : task;
-  const run =
-      effectiveTask?.runs.find((r) => active.includes(r.status)) ?? effectiveTask?.runs[0],
+  const run = effectiveTask?.runs.find((r) => active.includes(r.status)) ?? effectiveTask?.runs[0],
     running = !isGuest && !!run && active.includes(run.status);
   const showFeedback = !isGuest && !busy && feedbackReadyStates.includes(run?.status ?? '');
   const {
@@ -1015,7 +1014,11 @@ export default function AgentWorkspace() {
 
   const groupedHistory = history ? groupHistoryItems(history.items) : [];
   const historyPanel = (
-    <Modal title={isGuest ? '示范对话' : '历史对话'} className="agent-history-modal" onClose={closeHistory}>
+    <Modal
+      title={isGuest ? '示范对话' : '历史对话'}
+      className="agent-history-modal"
+      onClose={closeHistory}
+    >
       <div className="agent-history-heading">
         <h2>{isGuest ? '示范对话' : '历史对话'}</h2>
         {!isGuest && (

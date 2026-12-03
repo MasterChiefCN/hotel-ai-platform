@@ -434,9 +434,7 @@ export default function DashboardShell({
         <Modal title="登录以继续" className="auth-gate-modal" onClose={() => setGateIntent(null)}>
           <div className="auth-gate-content">
             <h2>登录后继续：{gateIntent.actionLabel}</h2>
-            <p className="muted">
-              登录账号后即可使用个人酒店档案、素材空间与完整 AI 创作能力。
-            </p>
+            <p className="muted">登录账号后即可使用个人酒店档案、素材空间与完整 AI 创作能力。</p>
             {gateIntent.preserveNote && (
               <p className="auth-gate-preserve">{gateIntent.preserveNote}</p>
             )}
