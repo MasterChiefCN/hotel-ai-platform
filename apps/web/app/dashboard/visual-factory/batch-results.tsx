@@ -11,10 +11,12 @@ import { date, ErrorNotice } from '../../ui';
 import { useDashboard } from '../shell';
 
 export function RecentBatches({ compact, onOpen }: { compact: boolean; onOpen(id: string): void }) {
+  const { isGuest } = useDashboard();
   const [rows, setRows] = useState<VisualBatchSummary[]>([]);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
+    if (isGuest) return;
     let live = true;
     void api<VisualBatchSummary[]>('/visual-factory/batches')
       .then((v) => {
@@ -26,8 +28,8 @@ export function RecentBatches({ compact, onOpen }: { compact: boolean; onOpen(id
     return () => {
       live = false;
     };
-  }, []);
-  if (!rows.length && !error) return null;
+  }, [isGuest]);
+  if (isGuest || (!rows.length && !error)) return null;
   const visibleRows = !compact && expanded ? rows : rows.slice(0, compact ? 3 : 6);
   return (
     <section className={compact ? 'vf-recent-batches-spaced' : undefined} aria-label="批量修图记录">

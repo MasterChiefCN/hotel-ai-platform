@@ -53,7 +53,8 @@ function InformationRows({ items }: { items: AnnouncementView[] }) {
 }
 
 function useInformation<T>(path: string) {
-  const { revision } = useDashboard();
+  const { isGuest, revision } = useDashboard();
+  const effectivePath = isGuest && path.startsWith('/announcements') ? '/public' + path : path;
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -61,7 +62,7 @@ function useInformation<T>(path: string) {
     let active = true;
     setData(undefined);
     setError('');
-    void api<T>(path)
+    void api<T>(effectivePath)
       .then((value) => {
         if (active) setData(value);
       })
@@ -71,7 +72,7 @@ function useInformation<T>(path: string) {
     return () => {
       active = false;
     };
-  }, [path, revision, reload]);
+  }, [effectivePath, revision, reload]);
   return { data, error, retry: () => setReload((value) => value + 1) };
 }
 

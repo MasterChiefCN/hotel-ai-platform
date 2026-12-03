@@ -10,7 +10,9 @@ import type {
   PromotionRedemption,
   PromotionSummary,
 } from '../../../../../packages/contracts/src/promotion';
+import type { PublicPromotionOverview } from '../../../../../packages/contracts/src/guest';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
+import { useDashboard } from '../shell';
 import {
   formatBpsPercent,
   formatHoldDuration,
@@ -29,7 +31,9 @@ const views = ['推广概览', '积分商城', '我的兑换'] as const;
 type PromotionView = (typeof views)[number];
 
 export default function PromotionCenter() {
+  const { isGuest, requireAuth } = useDashboard();
   const [summary, setSummary] = useState<PromotionSummary>();
+  const [publicOverview, setPublicOverview] = useState<PublicPromotionOverview>();
   const [summaryPage, setSummaryPage] = useState(1);
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterKey>('ALL');
   const [summaryLoading, setSummaryLoading] = useState(true);
@@ -62,6 +66,23 @@ export default function PromotionCenter() {
     const seq = ++summarySeq.current;
     setSummaryLoading(true);
     setLoadError('');
+    if (isGuest) {
+      try {
+        const result = await api<PublicPromotionOverview>('/public/promotion/overview');
+        if (seq === summarySeq.current) {
+          setPublicOverview(result);
+        }
+      } catch (error: unknown) {
+        if (seq === summarySeq.current) {
+          setLoadError(messageOf(error));
+        }
+      } finally {
+        if (seq === summarySeq.current) {
+          setSummaryLoading(false);
+        }
+      }
+      return;
+    }
     const kinds = LEDGER_FILTER_OPTIONS.find((item) => item.key === filter)?.kinds ?? '';
     const kindQuery = kinds ? `&kind=${kinds}` : '';
     try {
@@ -78,16 +99,17 @@ export default function PromotionCenter() {
         setSummaryLoading(false);
       }
     }
-  }, []);
+  }, [isGuest]);
 
   const fetchMall = useCallback(async (page: number) => {
     const seq = ++mallSeq.current;
     setMallLoading(true);
     setMallError('');
     try {
-      const result = await api<PromotionList<PromotionProduct>>(
-        `/promotion/mall/products?page=${page}`,
-      );
+      const endpoint = isGuest
+        ? `/public/promotion/mall/products?page=${page}`
+        : `/promotion/mall/products?page=${page}`;
+      const result = await api<PromotionList<PromotionProduct>>(endpoint);
       if (seq === mallSeq.current) {
         setMallProducts(result);
       }
@@ -100,9 +122,10 @@ export default function PromotionCenter() {
         setMallLoading(false);
       }
     }
-  }, []);
+  }, [isGuest]);
 
   const fetchActiveRedemptionCount = useCallback(async () => {
+    if (isGuest) return;
     const seq = ++activeCountSeq.current;
     try {
       const result = await api<PromotionList<PromotionRedemption>>(
@@ -114,7 +137,7 @@ export default function PromotionCenter() {
     } catch {
       // Badge count is supplemental; keep existing count on transient failure.
     }
-  }, []);
+  }, [isGuest]);
 
   useEffect(() => {
     void fetchSummary(summaryPage, ledgerFilter);
@@ -233,6 +256,8 @@ export default function PromotionCenter() {
 
   const balanceUnits = summary ? parseCreditTotal(summary.balance) : 0n;
   const isNegativeBalance = balanceUnits < 0n;
+  const activeEnabled = summary?.enabled ?? publicOverview?.enabled;
+  const activeRules = summary?.rules ?? publicOverview?.rules;
 
   return (
     <section className="promo-center">
@@ -240,10 +265,10 @@ export default function PromotionCenter() {
         <div className="pr-header-copy">
           <div className="pr-title-row">
             <h1>推广中心</h1>
-            {summary && (
-              <span className={`pr-status-tag${summary.enabled ? ' is-active' : ''}`}>
+            {activeEnabled !== undefined && (
+              <span className={`pr-status-tag${activeEnabled ? ' is-active' : ''}`}>
                 <i className="pr-dot" aria-hidden="true" />
-                {summary.enabled ? '活动进行中' : '暂未开放'}
+                {activeEnabled ? '活动进行中' : '暂未开放'}
               </span>
             )}
           </div>
@@ -299,7 +324,7 @@ export default function PromotionCenter() {
                 <div>
                   <strong>直接邀请奖励</strong>
                   <span>
-                    {summary ? `当前奖励比例为 ${formatBpsPercent(summary.rules.directBps)}。` : ''}
+                    {activeRules ? `当前奖励比例为 ${formatBpsPercent(activeRules.directBps)}。` : ''}
                     直接邀请的好友首次开通、续订和升级均按实付现金计奖（每实付 1
                     元按比例奖励积分）。
                   </span>
@@ -308,7 +333,7 @@ export default function PromotionCenter() {
                   <strong>核算与待到账周期</strong>
                   <span>
                     订单支付并确认开通后进入待核对期（
-                    {summary ? formatHoldDuration(summary.rules.holdHours) : '按平台规则核验'}
+                    {activeRules ? formatHoldDuration(activeRules.holdHours) : '按平台规则核验'}
                     ），到期核验无退款后自动发放至可用余额。
                   </span>
                 </div>
@@ -330,16 +355,60 @@ export default function PromotionCenter() {
         </div>
       </header>
 
-      {loadError && (
-        <ErrorNotice
-          message={loadError}
-          retry={() => void fetchSummary(summaryPage, ledgerFilter)}
-        />
+      {loadError && <ErrorNotice message={loadError} retry={() => void handleRefresh()} />}
+
+      {!isGuest && !summary && summaryLoading && <Skeleton label="正在加载推广中心数据" />}
+      {isGuest && !publicOverview && summaryLoading && <Skeleton label="正在加载推广规则" />}
+
+      {isGuest && publicOverview && (
+        <>
+          <div className="panel guest-unlock-card">
+            <span className="guest-unlock-badge">
+              {publicOverview.enabled ? '推广活动进行中' : '推广活动暂未开放新邀请'}
+            </span>
+            <h2>
+              直接邀请奖励比例：{formatBpsPercent(publicOverview.rules.directBps)}（核对期{' '}
+              {formatHoldDuration(publicOverview.rules.holdHours)}）
+            </h2>
+            <p className="muted">
+              邀请好友注册并开通或升级套餐后，按实付现金金额自动计算推广积分，到账后永久有效。
+            </p>
+            <div>
+              <button
+                type="button"
+                className="button"
+                onClick={() =>
+                  requireAuth({
+                    actionLabel: '生成个人专属推广海报与邀请链接',
+                    returnTo: '/dashboard/promotion',
+                  })
+                }
+              >
+                登录生成专属推广海报 <Icon name="arrow" size={16} />
+              </button>
+            </div>
+          </div>
+
+          <PromotionMall
+            balance="0.00"
+            products={mallProducts}
+            page={mallPage}
+            error={mallError}
+            loading={mallLoading}
+            isGuest
+            onRequireAuth={() =>
+              requireAuth({
+                actionLabel: '使用推广积分兑换商品',
+                returnTo: '/dashboard/promotion',
+              })
+            }
+            onLoadPage={handleMallPageChange}
+            onRedeemed={handleRedeemed}
+          />
+        </>
       )}
 
-      {!summary && summaryLoading && <Skeleton label="正在加载推广中心数据" />}
-
-      {summary && (
+      {!isGuest && summary && (
         <>
           {!summary.enabled && (
             <div className="pr-banner is-info" role="status">

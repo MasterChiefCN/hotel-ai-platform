@@ -8,10 +8,12 @@ import {
 } from '../../../../packages/contracts/src/announcements';
 import Modal from '../modal';
 import { Icon } from '../ui';
+import { useDashboard } from './shell';
 
-function imageSrc(announcementId: string, assetId: string, attempt: number) {
+function imageSrc(announcementId: string, assetId: string, attempt: number, isGuest: boolean) {
+  const prefix = isGuest ? '/api/v1/public/announcements/' : '/api/v1/announcements/';
   return (
-    '/api/v1/announcements/' +
+    prefix +
     encodeURIComponent(announcementId) +
     '/images/' +
     encodeURIComponent(assetId) +
@@ -84,6 +86,7 @@ export default function ArticleBody({
   body: AnnouncementBody | null;
   headingIdPrefix?: string;
 }) {
+  const { isGuest } = useDashboard();
   const images = useMemo(
     () => announcementImages(announcementDocument(body, content)),
     [body, content],
@@ -145,7 +148,7 @@ export default function ArticleBody({
           <ArticleImageTile
             key={`${image.assetId}-${index}`}
             src={
-              '/api/v1/announcements/' +
+              (isGuest ? '/api/v1/public/announcements/' : '/api/v1/announcements/') +
               encodeURIComponent(id) +
               '/images/' +
               encodeURIComponent(image.assetId)
@@ -214,7 +217,7 @@ export default function ArticleBody({
               </div>
             ) : (
               <img
-                src={imageSrc(id, activeImage.assetId, lightboxAttempt)}
+                src={imageSrc(id, activeImage.assetId, lightboxAttempt, isGuest)}
                 alt={activeImage.alt || activeImage.caption || '正文图片'}
                 onError={() => setLightboxFailed(true)}
               />

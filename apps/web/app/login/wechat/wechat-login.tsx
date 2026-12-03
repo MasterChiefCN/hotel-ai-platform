@@ -23,6 +23,7 @@ import {
 } from '../../auth-shell';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import WechatIcon from '../../wechat-icon';
+import { peekGuestReturnTo, safeReturnTo, takeGuestReturnTo } from '../../guest-intent';
 
 type Initial = { flow: WechatFlowView; qr?: WechatQr; username?: string; error?: string };
 
@@ -281,7 +282,9 @@ export default function WechatLogin() {
           ...(flow?.emailRequired ? { email, verificationToken: challenge, code } : {}),
         });
       else await api<WechatResult>('/auth/wechat/link', 'POST', { identifier: username, password });
-      window.location.assign(flow?.purpose === 'BIND' ? '/dashboard/settings' : '/dashboard');
+      const target =
+        flow?.purpose === 'BIND' ? '/dashboard/settings' : safeReturnTo(takeGuestReturnTo());
+      window.location.assign(target);
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -403,7 +406,7 @@ export default function WechatLogin() {
         ) : null}
 
         {!loading && flow?.state === 'DONE' && flow.purpose !== 'TEST' && (
-          <Link className="button full-width" href="/dashboard">
+          <Link className="button full-width" href={safeReturnTo(peekGuestReturnTo())}>
             进入控制台 <Icon name="arrow" size={17} />
           </Link>
         )}

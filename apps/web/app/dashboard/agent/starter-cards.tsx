@@ -65,13 +65,28 @@ function pickBatch(cards: AgentStarterCard[], current: AgentStarterCard[] = []) 
   return [...available, ...shuffle(current)].slice(0, batchSize);
 }
 
-export function AgentStarterCards({ onSelect }: { onSelect: (prompt: string) => void }) {
+export function AgentStarterCards({
+  onSelect,
+  isGuest = false,
+  guestItems,
+}: {
+  onSelect: (prompt: string) => void;
+  isGuest?: boolean;
+  guestItems?: AgentStarterCard[];
+}) {
   const [cards, setCards] = useState<AgentStarterCard[]>([]);
   const [batch, setBatch] = useState<AgentStarterCard[]>([]);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (isGuest) {
+      const items = guestItems ?? [];
+      setFailed(false);
+      setCards(items);
+      setBatch(pickBatch(items));
+      return;
+    }
     let active = true;
     void api<AgentStarterCard[]>('/agent/starters')
       .then((items) => {
@@ -85,7 +100,7 @@ export function AgentStarterCards({ onSelect }: { onSelect: (prompt: string) => 
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, isGuest, guestItems]);
 
   if (failed)
     return (

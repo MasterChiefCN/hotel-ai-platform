@@ -98,9 +98,13 @@ export function formatDeadline(endsAt: string | null): string | null {
   return `展示至 ${formatted}`;
 }
 
-export function announcementImageUrl(announcementId: string, assetId: string): string {
+export function announcementImageUrl(
+  announcementId: string,
+  assetId: string,
+  isGuest = false,
+): string {
   return (
-    '/api/v1/announcements/' +
+    (isGuest ? '/api/v1/public/announcements/' : '/api/v1/announcements/') +
     encodeURIComponent(announcementId) +
     '/images/' +
     encodeURIComponent(assetId)

@@ -30,7 +30,9 @@
   - 工作台：运营总览（`#overview`）。
   - AI 能力与内容：渠道与模型（`#channels`）、智能助手（`#agent`）、创作模板（`#visual-factory`）、OTA 运营（`#ota`）。
   - 用户与商业化：用户管理（`#users`）、套餐与积分（`#billing`）、微信支付与对账（`#payments`）、素材库管理（`#materials`）、系统公告（`#announcements`）。
-  - 系统设置：文件存储（`#storage`）、SMTP 与邮件验证（`#smtp`）、第三方登录（`#social-login`）。
+  - 系统设置：平台设置（`#platform-settings`）、文件存储（`#storage`）、SMTP 与邮件验证（`#smtp`）、第三方登录（`#social-login`）。
+- 平台设置（`#platform-settings`）：提供「允许游客预览控制台」开关（支持 `revision` 乐观锁与审计），实时控制用户端免登录只读预览与 `/api/v1/public/*` 访客目录开放状态。
+- 智能助手游客示例（`#agent/guest-showcase`）：管理员可配置是否开启自定义或脱敏后的名下已完成任务作为游客示范对话（详见 [游客模式](GUEST-MODE.md)）。
 - 微信支付与对账（`#payments`）已升级为独立一级菜单与页面；旧 `#billing/payments` 链接自动重定向至 `#payments`，套餐页顶部亦保留直达按钮。
 - 支持二级 URL Hash 路由（如 `#channels/models`、`#channels/reconciliation`、`#billing/orders`、`#payments/reconciliation`、`#agent/skills`、`#ota/rules` 等）与浏览器前进/后退；未知模块（含已移除的旧 `#generation`）回到 `#overview`。
 - 顶部与侧栏提供 `⌘K` / `Ctrl+K` 命令面板 `CommandPalette`（以及顶部 `快速跳转` 按钮），支持中文与英文关键词搜索直达所有模块及高频二级动作；底部显示当前管理员与退出按钮。

@@ -35,13 +35,13 @@ export function AnnouncementItem({ item }: { item: AnnouncementView }) {
 }
 
 export default function AnnouncementPreview({ showMoreLink = true }: { showMoreLink?: boolean }) {
-  const { revision } = useDashboard();
+  const { revision, isGuest } = useDashboard();
   const [data, setData] = useState<AnnouncementPage>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
-    api<AnnouncementPage>('/announcements')
+    api<AnnouncementPage>(isGuest ? '/public/announcements' : '/announcements')
       .then((result) => {
         if (active) {
           setData(result);
@@ -54,7 +54,7 @@ export default function AnnouncementPreview({ showMoreLink = true }: { showMoreL
     return () => {
       active = false;
     };
-  }, [revision, refresh]);
+  }, [revision, refresh, isGuest]);
   if (error) return <ErrorNotice message={error} retry={() => setRefresh((v) => v + 1)} />;
   if (!data) return <Skeleton label="正在加载系统公告" />;
   if (!data.items.length)

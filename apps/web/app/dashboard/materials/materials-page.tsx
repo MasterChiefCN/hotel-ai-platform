@@ -39,11 +39,13 @@ import {
 } from './folders';
 import LightboxModal from './lightbox-modal';
 import MaterialToolbar, { type MaterialViewMode } from './toolbar';
+import { useDashboard } from '../shell';
 
 export default function MaterialsPage() {
+  const { isGuest, requireAuth } = useDashboard();
   const [data, setData] = useState<MaterialPage>();
   const [summary, setSummary] = useState<MaterialSummary>();
-  const { folders, folderError, refreshFolders } = useMaterialFolders();
+  const { folders, folderError, refreshFolders } = useMaterialFolders(!isGuest);
   const [folder, setFolder] = useState('');
   const [folderDialog, setFolderDialog] = useState<FolderDialog>();
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -77,6 +79,7 @@ export default function MaterialsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
+    if (isGuest) return;
     // 上传或删除完成后，回调可能仍指向切换前的文件夹。
     if (folder !== activeFolder.current) return;
     const version = ++sequence.current;
@@ -108,11 +111,12 @@ export default function MaterialsPage() {
   }, [page, pageSize, query, sort, order, source, folder]);
 
   useEffect(() => {
+    if (isGuest) return;
     void reload();
     return () => {
       sequence.current++;
     };
-  }, [reload]);
+  }, [isGuest, reload]);
 
   useEffect(() => {
     if (
@@ -267,6 +271,71 @@ export default function MaterialsPage() {
     setFolder(id);
     setPage(1);
     setSelected([]);
+  }
+
+  if (isGuest) {
+    return (
+      <div className="mat-page">
+        <header className="mat-header">
+          <div className="mat-header-title">
+            <div className="mat-title-row">
+              <h1>素材库</h1>
+            </div>
+            <p>统一管理上传图片与 AI 生成作品，长期保存随时复用。</p>
+          </div>
+          <div className="mat-header-controls">
+            <button
+              type="button"
+              className="button small-button"
+              onClick={() =>
+                requireAuth({
+                  actionLabel: '上传图片至个人素材库',
+                  returnTo: '/dashboard/materials',
+                })
+              }
+            >
+              <Icon name="upload" size={15} />
+              <span>登录后上传图片</span>
+            </button>
+          </div>
+        </header>
+        <div className="panel guest-unlock-card">
+          <span className="guest-unlock-badge">L3 登录解锁 · 个人私有资产空间</span>
+          <h2>账号专属素材库能力概览</h2>
+          <p className="muted">
+            为保障酒店实拍图与品牌 Logo 资产隐私，素材库严格按账号隔离存储，默认每人 1 GiB，不自动到期清理。
+          </p>
+          <div className="guest-unlock-grid">
+            <div className="guest-unlock-item">
+              <strong>三段式容量与文件夹归档</strong>
+              <p>区分上传图片、AI 生成与排版占用，支持创建自定义文件夹分类。</p>
+            </div>
+            <div className="guest-unlock-item">
+              <strong>跨工作台零重复选图复用</strong>
+              <p>可在智能助手与视图工厂的选图弹窗中直接勾选，不重复扣占空间。</p>
+            </div>
+            <div className="guest-unlock-item">
+              <strong>灯箱预览与原图直下</strong>
+              <p>支持透明 PNG 棋盘底纹预览、OTA 长图 1:1 滚动检查与原位重命名。</p>
+            </div>
+          </div>
+          <div>
+            <button
+              type="button"
+              className="button"
+              onClick={() =>
+                requireAuth({
+                  actionLabel: '开启个人素材库',
+                  returnTo: '/dashboard/materials',
+                })
+              }
+            >
+              登录 / 注册解锁素材库 <Icon name="arrow" size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

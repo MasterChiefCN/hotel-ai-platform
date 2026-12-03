@@ -3,14 +3,24 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
-import type {
-  LedgerView,
-  OrderView,
-  BillingPageResult,
-  SubscriptionGiftView,
+import {
+  yuan,
+  type LedgerView,
+  type OrderView,
+  type BillingPageResult,
+  type PlanView,
+  type SubscriptionGiftView,
 } from '../../../../../packages/contracts/src/billing';
 import type { PaymentCapability } from '../../../../../packages/contracts/src/payments';
-import { ErrorNotice, Icon, Skeleton } from '../../ui';
+import { ErrorNotice, Icon, number, Skeleton } from '../../ui';
+import { PlanBenefits } from '../../plan-benefits';
+import {
+  PlanSaleBanner,
+  PlanSaleCompare,
+  PlanSaleSavingsPill,
+  planPrice,
+  usePlanTime,
+} from '../../plan-sale';
 import { creditUsageStats } from '../overview/helpers';
 import { useDashboard } from '../shell';
 import { compactDate, cycleProgress, LEDGER_FILTER_OPTIONS, type LedgerFilterKey } from './format';
@@ -22,9 +32,20 @@ import './styles.css';
 
 export default function Billing() {
   const router = useRouter();
-  const { summary, summaryError, refresh, revision, openSubscription, openPayment } =
-    useDashboard();
+  const {
+    isGuest,
+    registrationTrialEnabled,
+    summary,
+    summaryError,
+    refresh,
+    revision,
+    openSubscription,
+    openPayment,
+    requireAuth,
+  } = useDashboard();
   const [tab, setTab] = useState<BillingRecordsTab>('ledger');
+  const [publicPlans, setPublicPlans] = useState<PlanView[]>();
+  const [publicPlansError, setPublicPlansError] = useState('');
   const [orders, setOrders] = useState<BillingPageResult<OrderView>>();
   const [ledger, setLedger] = useState<BillingPageResult<LedgerView>>();
   const [gifts, setGifts] = useState<BillingPageResult<SubscriptionGiftView>>();
@@ -49,6 +70,26 @@ export default function Billing() {
 
   const rulesWrapRef = useRef<HTMLDivElement>(null);
   const rulesBtnRef = useRef<HTMLButtonElement>(null);
+  const now = usePlanTime(publicPlans);
+
+  useEffect(() => {
+    if (!isGuest) return;
+    let active = true;
+    api<PlanView[]>('/public/billing/plans')
+      .then((value) => {
+        if (!active) return;
+        setPublicPlans(
+          value.sort((a, b) => (BigInt(a.priceMinor) < BigInt(b.priceMinor) ? -1 : 1)),
+        );
+        setPublicPlansError('');
+      })
+      .catch((cause) => {
+        if (active) setPublicPlansError(messageOf(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isGuest, revision]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -78,6 +119,7 @@ export default function Billing() {
   }, [rulesOpen]);
 
   useEffect(() => {
+    if (isGuest) return;
     let active = true;
     api<PaymentCapability>('/billing/payments')
       .then((value) => {
@@ -89,9 +131,10 @@ export default function Billing() {
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [revision, isGuest]);
 
   useEffect(() => {
+    if (isGuest) return;
     let active = true;
     setOrdersLoading(true);
     api<BillingPageResult<OrderView>>(`/billing/orders?page=${orderPage}&pageSize=${orderPageSize}`)
@@ -113,9 +156,10 @@ export default function Billing() {
     return () => {
       active = false;
     };
-  }, [revision, orderPage, orderPageSize, router]);
+  }, [revision, orderPage, orderPageSize, router, isGuest]);
 
   useEffect(() => {
+    if (isGuest) return;
     let active = true;
     setLedgerLoading(true);
     const kinds = LEDGER_FILTER_OPTIONS.find((item) => item.key === ledgerFilter)?.kinds ?? '';
@@ -141,10 +185,10 @@ export default function Billing() {
     return () => {
       active = false;
     };
-  }, [revision, ledgerPage, ledgerPageSize, ledgerFilter, router]);
+  }, [revision, ledgerPage, ledgerPageSize, ledgerFilter, router, isGuest]);
 
   useEffect(() => {
-    if (tab !== 'gifts') return;
+    if (isGuest || tab !== 'gifts') return;
     let active = true;
     setGiftsLoading(true);
     setGiftError('');
@@ -165,7 +209,7 @@ export default function Billing() {
     return () => {
       active = false;
     };
-  }, [tab, revision, giftPage, giftPageSize, router]);
+  }, [tab, revision, giftPage, giftPageSize, router, isGuest]);
 
   async function cancel(order: OrderView) {
     setBusy(true);
@@ -231,6 +275,190 @@ export default function Billing() {
   function changeLedgerFilter(filter: LedgerFilterKey) {
     setLedgerFilter(filter);
     setLedgerPage(1);
+  }
+
+  const rulesPopover = rulesOpen && (
+    <div
+      id="billing-rules-popover"
+      className="billing-rules-popover"
+      role="region"
+      aria-label="计费规则说明"
+    >
+      <div className="billing-rules-popover-head">
+        <strong>计费与周期规则</strong>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="关闭计费规则"
+          onClick={() => {
+            setRulesOpen(false);
+            rulesBtnRef.current?.focus();
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      <div className="billing-rules-list">
+        <div>
+          <strong>周期与清零</strong>
+          <span>每期固定 30 天（720 小时），不自动扣费；未用完积分到期作废，不结转。</span>
+        </div>
+        <div>
+          <strong>续订与升级</strong>
+          <span>
+            升级保留旧积分至原到期时间，扣费时先用最早到期的积分。新额度从开通起算 30
+            天，已安排的下期顺延。
+          </span>
+        </div>
+        <div>
+          <strong>付款方式</strong>
+          <span>
+            {isGuest
+              ? '支持平台开通套餐流程（支持扫码或管理员核对开通，以结算页为准）。'
+              : capability?.wechat.enabled
+                ? '支持微信扫码支付，确认到账后自动开通套餐。'
+                : '当前需管理员核对线下收款后开通，微信支付暂未开放。'}
+          </span>
+        </div>
+        <div>
+          <strong>异常保护与时间标准</strong>
+          <span>模型或搜索失败调用免收积分；页面时间均以北京时间为准。</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (isGuest) {
+    return (
+      <section className="billing-page">
+        <header className="bl-header">
+          <div className="bl-header-copy">
+            <h1>订阅与积分</h1>
+            <p className="bl-subtitle">
+              查看当前上架的 30 天周期套餐与计费规则；登录后可开通套餐、参与每日签到与查看个人积分明细。
+            </p>
+          </div>
+          <div className="bl-header-actions" ref={rulesWrapRef}>
+            <button
+              ref={rulesBtnRef}
+              type="button"
+              className="outline billing-rules-toggle"
+              aria-expanded={rulesOpen}
+              aria-controls="billing-rules-popover"
+              onClick={() => setRulesOpen((open) => !open)}
+            >
+              <Icon name="info" size={16} />
+              计费规则
+            </button>
+            <button
+              type="button"
+              className="outline"
+              onClick={() =>
+                requireAuth({
+                  actionLabel: '参与每日签到领取积分',
+                  returnTo: '/dashboard/billing',
+                })
+              }
+            >
+              <Icon name="sparkle" size={16} />
+              每日签到（需登录）
+            </button>
+            {rulesPopover}
+          </div>
+        </header>
+
+        {registrationTrialEnabled && (
+          <div className="info-notice" role="status">
+            <Icon name="sparkle" />
+            <div>
+              <strong>新用户注册体验积分已开启</strong>
+              <p>注册账号即可获得体验积分，无需先购买正式套餐即可试用生成功能。</p>
+            </div>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() =>
+                requireAuth({
+                  actionLabel: '注册领取新用户体验积分',
+                  returnTo: '/dashboard/billing',
+                })
+              }
+            >
+              注册领取 →
+            </button>
+          </div>
+        )}
+
+        {publicPlansError && <ErrorNotice message={publicPlansError} retry={() => void refresh()} />}
+        {!publicPlans && !publicPlansError && <Skeleton label="正在加载公开套餐目录" />}
+
+        {publicPlans && publicPlans.length === 0 && (
+          <div className="panel empty-state">
+            <Icon name="card" size={28} />
+            <h3>暂无已上架套餐</h3>
+            <p>管理员上架套餐后将在这里实时展示真实价格与额度。</p>
+          </div>
+        )}
+
+        {publicPlans && publicPlans.length > 0 && (
+          <div className="pricing-grid">
+            {publicPlans.map((plan, index) => {
+              const price = planPrice(plan, now);
+              return (
+                <article
+                  aria-label={plan.name}
+                  key={plan.id}
+                  className={`pricing-card ${index === 1 ? 'featured' : ''}`}
+                >
+                  <div className="plan-card-head">
+                    <div className="plan-title">
+                      <h2>{plan.name}</h2>
+                      {index === 1 && <span className="badge">推荐</span>}
+                    </div>
+                    {price.sale && (
+                      <PlanSaleSavingsPill sale={price.sale} regularPriceMinor={plan.priceMinor} />
+                    )}
+                  </div>
+                  <div className="plan-price-block">
+                    <div className="plan-price-row">
+                      <p className="plan-price">
+                        <span>¥</span>
+                        <strong>{yuan(price.amountMinor).replace(/\.00$/, '')}</strong>
+                        <span>/ 30 天</span>
+                      </p>
+                      {price.sale && (
+                        <PlanSaleCompare
+                          sale={price.sale}
+                          regularPriceMinor={plan.priceMinor}
+                          showSavings={false}
+                          className="plan-price-compare"
+                        />
+                      )}
+                    </div>
+                    {price.sale && <PlanSaleBanner sale={price.sale} now={now} />}
+                  </div>
+                  <p className="plan-credits">
+                    <strong>{number(plan.periodCredits)}</strong> 积分 / 30 天
+                  </p>
+                  <PlanBenefits
+                    benefits={plan.benefits}
+                    materialQuotaBytes={plan.materialQuotaBytes}
+                  />
+                  <button
+                    type="button"
+                    className={index === 1 ? '' : 'outline'}
+                    onClick={() => openSubscription(plan.id)}
+                  >
+                    选择此套餐（登录后开通）
+                    <Icon name="arrow" size={17} />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    );
   }
 
   return (

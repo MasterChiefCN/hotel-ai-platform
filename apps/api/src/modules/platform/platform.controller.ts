@@ -48,6 +48,51 @@ export class PlatformController {
   @Get('overview') overview() {
     return this.overviewService.overview();
   }
+  @Get('platform-settings') async platformSettings() {
+    const policy = await this.infra.database.platformSettings.findUnique({
+      where: { id: 'default' },
+      select: { guestModeEnabled: true, guestModeRevision: true },
+    });
+    return {
+      guestModeEnabled: Boolean(policy?.guestModeEnabled),
+      revision: policy?.guestModeRevision ?? 0,
+    };
+  }
+  @Patch('platform-settings') async savePlatformSettings(
+    @Req() req: AuthRequest,
+    @Body() input: unknown,
+  ) {
+    const { revision, guestModeEnabled } = parse(
+      z.object({ revision: z.number().int().min(0), guestModeEnabled: z.boolean() }).strict(),
+      input,
+    );
+    return this.infra.database.$transaction(async (tx) => {
+      await paymentActor(tx, req.identity, true);
+      await tx.$queryRaw`SELECT id FROM "PlatformSettings" WHERE id = 'default' FOR UPDATE`;
+      const policy = await tx.platformSettings.findUniqueOrThrow({
+        where: { id: 'default' },
+        select: { guestModeRevision: true },
+      });
+      if (policy.guestModeRevision !== revision) {
+        throw new ConflictException('平台设置已更新，请刷新后重试');
+      }
+      const nextRevision = revision + 1;
+      await tx.platformSettings.update({
+        where: { id: 'default' },
+        data: { guestModeEnabled, guestModeRevision: nextRevision },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: req.identity.user.id,
+          action: 'platform.guest-mode.updated',
+          targetType: 'PlatformSettings',
+          targetId: 'default',
+          detail: { guestModeEnabled, revision: nextRevision },
+        },
+      });
+      return { guestModeEnabled, revision: nextRevision };
+    });
+  }
   @Get('user-groups') async userGroups() {
     const groups = await this.infra.database.promotionUserGroup.findMany({
       orderBy: [{ builtIn: 'desc' }, { name: 'asc' }],

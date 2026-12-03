@@ -23,7 +23,8 @@ import {
 } from '../../../../../packages/contracts/src/ota';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 import Modal from '../../modal';
-import { ErrorNotice, PageHeading, Skeleton } from '../../ui';
+import { ErrorNotice, Icon, PageHeading, Skeleton } from '../../ui';
+import { rememberGuestDraft, takeGuestDraft } from '../../guest-intent';
 import { useGenerationLimits } from '../content-limits';
 import ReferencePicker from '../reference-picker';
 import { useDashboard } from '../shell';
@@ -36,7 +37,7 @@ import OtaWorkbenchHome from './workbench-home';
 
 export default function OtaWorkspace() {
   const limits = useGenerationLimits();
-  const { refresh, summary } = useDashboard();
+  const { refresh, summary, isGuest, requireAuth } = useDashboard();
   const [catalog, setCatalog] = useState<OtaCatalog>();
   const [tab, setTab] = useState<OtaTab>('home');
   const [form, setForm] = useState<OtaForm>();
@@ -89,6 +90,7 @@ export default function OtaWorkspace() {
 
   const loadHistory = useCallback(
     async (targetPage = page, targetFilter = filter, targetSearch = searchQuery) => {
+      if (isGuest) return;
       const token = ++historySerial.current;
       const q = new URLSearchParams({
         page: String(targetPage),
@@ -98,7 +100,7 @@ export default function OtaWorkspace() {
       const r = await api<HistoryPage>('/ota/creations?' + q);
       if (alive.current && token === historySerial.current) setRecords(r);
     },
-    [page, filter, searchQuery],
+    [isGuest, page, filter, searchQuery],
   );
 
   async function action(fn: () => Promise<void>) {
@@ -193,7 +195,13 @@ export default function OtaWorkspace() {
     pending.current = undefined;
     if (catalog && otaScenes.some((s) => s.id === next)) {
       try {
-        setForm(blankForm(catalog, next as OtaScene));
+        const fresh = blankForm(catalog, next as OtaScene);
+        const draft = isGuest ? null : takeGuestDraft<OtaForm>('ota-' + next);
+        setForm(
+          draft
+            ? { ...fresh, ...draft, templateVersionId: fresh.templateVersionId, materialIds: [] }
+            : fresh,
+        );
       } catch (e) {
         setError(messageOf(e));
       }
@@ -205,18 +213,31 @@ export default function OtaWorkspace() {
   useEffect(() => {
     alive.current = true;
     const token = serial.current;
-    void api<OtaCatalog>('/ota/catalog')
+    void api<OtaCatalog>(isGuest ? '/public/ota/catalog' : '/ota/catalog')
       .then(async (c) => {
         if (!alive.current) return;
         setCatalog(c);
         if (serial.current !== token) return;
         const q = new URLSearchParams(window.location.search);
-        if (q.get('creation')) await open(q.get('creation')!, q.get('version') ?? undefined);
+        if (!isGuest && q.get('creation')) await open(q.get('creation')!, q.get('version') ?? undefined);
         else if (q.get('tab')) {
           const next = q.get('tab') as OtaTab;
           if (['home', 'history', ...otaScenes.map((s) => s.id)].includes(next)) {
             setTab(next);
-            if (otaScenes.some((s) => s.id === next)) setForm(blankForm(c, next as OtaScene));
+            if (otaScenes.some((s) => s.id === next)) {
+              const fresh = blankForm(c, next as OtaScene);
+              const draft = isGuest ? null : takeGuestDraft<OtaForm>('ota-' + next);
+              setForm(
+                draft
+                  ? {
+                      ...fresh,
+                      ...draft,
+                      templateVersionId: fresh.templateVersionId,
+                      materialIds: [],
+                    }
+                  : fresh,
+              );
+            }
           } else window.history.replaceState(null, '', window.location.pathname);
         }
       })
@@ -228,7 +249,7 @@ export default function OtaWorkspace() {
       serial.current++;
       historySerial.current++;
     };
-  }, []);
+  }, [isGuest]);
 
   useEffect(() => {
     const next = searchInput.trim();
@@ -241,10 +262,11 @@ export default function OtaWorkspace() {
   }, [searchInput, searchQuery]);
 
   useEffect(() => {
+    if (isGuest) return;
     void loadHistory(page, filter, searchQuery).catch((e) => {
       if (alive.current) setError(messageOf(e));
     });
-  }, [page, filter, searchQuery, tab, loadHistory]);
+  }, [isGuest, page, filter, searchQuery, tab, loadHistory]);
 
   useEffect(() => {
     if (!work || (!running && !activeRender)) return;
@@ -354,6 +376,15 @@ export default function OtaWorkspace() {
   }
 
   function analyze(field?: ListingOptimizationField) {
+    if (isGuest) {
+      if (form && scene) rememberGuestDraft('ota-' + scene.id, form);
+      requireAuth({
+        actionLabel: `执行「${scene?.name ?? 'OTA 运营'}」AI 分析`,
+        returnTo: '/dashboard/ota?tab=' + (scene?.id ?? 'review'),
+        preserveNote: '你在当前工具填写的表单草稿已暂存，登录后将自动恢复。',
+      });
+      return;
+    }
     if (!form || !catalog) return;
     void action(async () => {
       setAppliedAdvice(null);
@@ -410,6 +441,15 @@ export default function OtaWorkspace() {
   }
 
   function renderListing() {
+    if (isGuest) {
+      if (form) rememberGuestDraft('ota-listing', form);
+      requireAuth({
+        actionLabel: '免费排版导出酒店详情页',
+        returnTo: '/dashboard/ota?tab=listing',
+        preserveNote: '你编辑的详情页内容草稿已暂存，登录后将自动恢复。',
+      });
+      return;
+    }
     if (!form) return;
     void action(async () => {
       const cleanedForm = sanitizeListingForm(form);
@@ -613,12 +653,43 @@ export default function OtaWorkspace() {
           catalog={catalog}
           records={records}
           busy={busy}
+          isGuest={isGuest}
+          onRequireAuth={() =>
+            requireAuth({
+              actionLabel: '查看个人 OTA 运营记录',
+              returnTo: '/dashboard/ota?tab=history',
+            })
+          }
           onNavigate={navigate}
           onOpenRecord={(id) => void action(() => open(id))}
         />
       )}
 
-      {tab === 'history' && (
+      {tab === 'history' && isGuest && (
+        <div className="panel guest-unlock-card">
+          <span className="guest-unlock-badge">登录解锁 · 运营记录</span>
+          <h2>保存你的 OTA 运营处理历史与详情页版本</h2>
+          <p className="muted">
+            登录后可管理差评回复、客诉方案与房型详情页的历史修订版本，随时继续优化或导出。
+          </p>
+          <div>
+            <button
+              type="button"
+              className="button"
+              onClick={() =>
+                requireAuth({
+                  actionLabel: '查看个人 OTA 运营记录',
+                  returnTo: '/dashboard/ota?tab=history',
+                })
+              }
+            >
+              登录查看运营记录 <Icon name="arrow" size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'history' && !isGuest && (
         <OtaHistoryPanel
           records={records}
           page={page}
@@ -681,15 +752,24 @@ export default function OtaWorkspace() {
               setInstruction={setInstruction}
               format={format}
               setFormat={setFormat}
-              onSaveDraft={() =>
+              onSaveDraft={() => {
+                if (isGuest) {
+                  if (form) rememberGuestDraft('ota-listing', form);
+                  requireAuth({
+                    actionLabel: '保存酒店详情页草稿',
+                    returnTo: '/dashboard/ota?tab=listing',
+                    preserveNote: '你编辑的详情页内容草稿已暂存，登录后将自动恢复。',
+                  });
+                  return;
+                }
                 void action(async () => {
                   setAppliedAdvice(null);
                   const saved = await saveDraft();
                   await open(saved.creationId, saved.revisionId);
                   setNotice('已免费保存详情页');
                   await loadHistory(page, filter, searchQuery);
-                })
-              }
+                });
+              }}
               onAnalyze={analyze}
               onRender={renderListing}
               onResumePending={resumePending}

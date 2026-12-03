@@ -6,6 +6,12 @@ import { ErrorNotice, Icon } from './ui';
 import WechatIcon from './wechat-icon';
 import { hasPendingPlan } from './subscription-intent';
 import {
+  peekGuestReturnTo,
+  rememberGuestReturnTo,
+  safeReturnTo,
+  takeGuestReturnTo,
+} from './guest-intent';
+import {
   AuthPasswordToggle,
   AuthSplitShell,
   PasswordChecklist,
@@ -55,10 +61,19 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   const [cooldown, setCooldown] = useState(0);
   const [revision, setRevision] = useState(0);
   const [pendingPlan, setPendingPlan] = useState(false);
+  const [returnTo, setReturnTo] = useState<string>();
 
   useEffect(() => {
     if (mode === 'login' || mode === 'register') {
       setPendingPlan(hasPendingPlan());
+      const param = new URLSearchParams(window.location.search).get('returnTo');
+      if (param) {
+        const safe = safeReturnTo(param);
+        setReturnTo(safe);
+        rememberGuestReturnTo(safe);
+      } else {
+        setReturnTo(peekGuestReturnTo());
+      }
     }
   }, [mode]);
 
@@ -108,7 +123,8 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             : {}),
         });
       else await api<LoginResult>('/auth/login', 'POST', { identifier: username, password });
-      router.replace('/dashboard');
+      const target = mode === 'setup' ? '/dashboard' : safeReturnTo(returnTo ?? takeGuestReturnTo());
+      router.replace(target);
       router.refresh();
     } catch (e) {
       setError(messageOf(e));
@@ -294,7 +310,13 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
           {(mode === 'login' || mode === 'register') && options?.wechatLoginAvailable && (
             <div className="wechat-login-entry">
               <p className="auth-divider">{mode === 'login' ? '其他登录方式' : '或使用微信'}</p>
-              <Link className="button outline wechat-button" href="/login/wechat">
+              <Link
+                className="button outline wechat-button"
+                href="/login/wechat"
+                onClick={() => {
+                  if (returnTo) rememberGuestReturnTo(returnTo);
+                }}
+              >
                 <WechatIcon /> {mode === 'login' ? '微信登录' : '微信扫码注册 / 登录'}
               </Link>
               <p className="fine-print muted">
@@ -307,13 +329,27 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
 
           {mode === 'register' ? (
             <p className="auth-switch">
-              已有账号？ <Link href="/login">登录</Link>
+              已有账号？{' '}
+              <Link href={returnTo ? `/login?returnTo=${encodeURIComponent(returnTo)}` : '/login'}>
+                登录
+              </Link>
             </p>
           ) : mode === 'login' ? (
             <p className="auth-switch">
-              还没有账号？ <Link href="/register">创建账号</Link>
+              还没有账号？{' '}
+              <Link
+                href={returnTo ? `/register?returnTo=${encodeURIComponent(returnTo)}` : '/register'}
+              >
+                创建账号
+              </Link>
             </p>
           ) : null}
+
+          {(mode === 'login' || mode === 'register') && options?.guestModeEnabled && (
+            <p className="auth-guest-entry">
+              <Link href={returnTo ?? '/dashboard'}>暂不登录，以游客身份浏览控制台 →</Link>
+            </p>
+          )}
 
           {mode !== 'login' && (
             <p className="auth-note">

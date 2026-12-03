@@ -1055,3 +1055,36 @@
     padding-right: 4px;
   }
 }
+
+.ov-asset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-metric {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 650;
+  color: var(--ov-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-muted {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ov-muted);
+}
+
+.ov-guest-steps {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ov-muted);
+}

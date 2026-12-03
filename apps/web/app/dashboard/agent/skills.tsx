@@ -6,6 +6,7 @@ import type {
   UserSkillPage,
   UserSkillView,
 } from '../../../../../packages/contracts/src/agent-capabilities';
+import type { PublicAgentShowcaseResponse } from '../../../../../packages/contracts/src/guest';
 import Modal from '../../modal';
 import { Icon } from '../../ui';
 
@@ -14,11 +15,17 @@ export function SkillSelector({
   onModeChange,
   onChange,
   onReady,
+  isGuest = false,
+  guestSkills,
+  onRequireAuth,
 }: {
   mode: SkillMode;
   onModeChange: (mode: SkillMode) => void;
   onChange: (ids: string[]) => void;
   onReady: (ready: boolean) => void;
+  isGuest?: boolean;
+  guestSkills?: PublicAgentShowcaseResponse['skills'];
+  onRequireAuth?: () => void;
 }) {
   const requestSerial = useRef(0);
   const [open, setOpen] = useState(false);
@@ -38,6 +45,48 @@ export function SkillSelector({
     encodeURIComponent(category);
 
   useEffect(() => {
+    if (isGuest) {
+      const items = guestSkills?.items ?? [];
+      const categories = [...new Set(items.map((item) => item.category).filter(Boolean))];
+      setKnownCategories(categories);
+      const q = search.trim().toLowerCase();
+      const filtered = items.filter((item) => {
+        if (category && item.category !== category) return false;
+        if (
+          q &&
+          !item.name.toLowerCase().includes(q) &&
+          !item.description.toLowerCase().includes(q) &&
+          !item.code.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      const offset = (page - 1) * 20;
+      const paged: UserSkillView[] = filtered.slice(offset, offset + 20).map((item) => ({
+        id: item.id,
+        code: item.code,
+        name: item.name,
+        description: item.description,
+        category: item.category,
+        autoSelectable: item.autoSelectable,
+        status: 'ACTIVE',
+        revision: 0,
+        userEnabled: false,
+      }));
+      setData({
+        items: paged,
+        total: filtered.length,
+        page,
+        pageSize: 20,
+        selectedIds: [],
+        maxSkills: guestSkills?.maxSkills ?? 2,
+      });
+      onChange([]);
+      onReady(true);
+      setError('');
+      return;
+    }
     let alive = true;
     const serial = ++requestSerial.current;
     const timer = setTimeout(() => {
@@ -64,9 +113,13 @@ export function SkillSelector({
       alive = false;
       clearTimeout(timer);
     };
-  }, [open, path, onChange, onReady]);
+  }, [open, path, onChange, onReady, isGuest, guestSkills, search, category, page]);
 
   async function toggle(row: UserSkillView) {
+    if (isGuest) {
+      onRequireAuth?.();
+      return;
+    }
     ++requestSerial.current;
     const previous = data;
     setData((current) =>
@@ -173,6 +226,11 @@ export function SkillSelector({
             </div>
           ) : (
             <div className="agent-skill-manual">
+              {isGuest && (
+                <p className="agent-skill-error" role="status" style={{ background: '#f5f5f3', color: '#444440', borderColor: '#e2e2dc' }}>
+                  游客可浏览平台技能目录；登录后可自定义启用技能与保存个人偏好。
+                </p>
+              )}
               <div className="agent-skill-toolbar">
                 <div className={'agent-skill-quota' + (quotaFull ? ' is-full' : '')}>
                   <div className="agent-skill-quota-info">
@@ -346,27 +404,31 @@ export function SkillSelector({
                   共 {total} 项 · 第 {page} / {totalPages} 页
                 </span>
                 <div className="agent-skill-page-actions">
-                  <button
-                    type="button"
-                    className="outline"
-                    disabled={busy}
-                    onClick={() => {
-                      setBusy(true);
-                      void api<UserSkillPage>(path)
-                        .then((v) => {
-                          setData(v);
-                          onChange(v.selectedIds);
-                          onReady(true);
-                          setError('');
-                        })
-                        .catch((e) => setError(messageOf(e)))
-                        .finally(() => setBusy(false));
-                    }}
-                  >
-                    <Icon name="refresh" size={13} />
-                    刷新
-                  </button>
-                  <span className="agent-skill-page-sep" aria-hidden="true" />
+                  {!isGuest && (
+                    <>
+                      <button
+                        type="button"
+                        className="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true);
+                          void api<UserSkillPage>(path)
+                            .then((v) => {
+                              setData(v);
+                              onChange(v.selectedIds);
+                              onReady(true);
+                              setError('');
+                            })
+                            .catch((e) => setError(messageOf(e)))
+                            .finally(() => setBusy(false));
+                        }}
+                      >
+                        <Icon name="refresh" size={13} />
+                        刷新
+                      </button>
+                      <span className="agent-skill-page-sep" aria-hidden="true" />
+                    </>
+                  )}
                   <button
                     type="button"
                     className="outline"

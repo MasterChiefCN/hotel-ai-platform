@@ -41,6 +41,7 @@ describe('全新安装基线', () => {
       '202611240006_current_plans',
       '202611240007_current_promotion_rule',
       '202611240008_promotion_subscription_mall',
+      '202612030001_guest_mode',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
@@ -95,6 +96,21 @@ describe('全新安装基线', () => {
       WHERE table_schema=current_schema() AND table_name IN ('AgentArtifact','VisualCreation')`;
     expect(columns.some((c) => /operation/i.test(c.column_name))).toBe(false);
     expect(columns.find((c) => c.column_name === 'visualRevisionId')?.is_nullable).toBe('NO');
+    const guestColumns = await fixture.database.$queryRaw<
+      { table_name: string; column_name: string; column_default: string | null }[]
+    >`
+      SELECT table_name, column_name, column_default FROM information_schema.columns
+      WHERE table_schema=current_schema() AND table_name IN ('PlatformSettings', 'AgentSettings')`;
+    expect(
+      guestColumns.find(
+        (c) => c.table_name === 'PlatformSettings' && c.column_name === 'guestModeEnabled',
+      )?.column_default,
+    ).toBe('false');
+    expect(
+      guestColumns.some(
+        (c) => c.table_name === 'AgentSettings' && c.column_name === 'guestShowcase',
+      ),
+    ).toBe(true);
   });
 
   it('保留图片、OTA、账务及授权的跨表约束和不可变触发器', async () => {

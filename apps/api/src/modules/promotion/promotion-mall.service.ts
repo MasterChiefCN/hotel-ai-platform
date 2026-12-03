@@ -194,6 +194,14 @@ function visibleProducts(userId: string): Prisma.PromotionProductWhereInput {
   };
 }
 
+function publicVisibleProducts(): Prisma.PromotionProductWhereInput {
+  return {
+    active: true,
+    restricted: false,
+    OR: [{ kind: 'CASH' }, { plan: { enabled: true, kind: 'PAID' } }],
+  };
+}
+
 function redemptionView(
   row: Prisma.PromotionRedemptionGetPayload<{ select: typeof redemptionSelect }>,
 ): RedemptionView {
@@ -327,6 +335,26 @@ export class PromotionMallService {
     return { items: rows.map(userId ? productView : adminProductView), total };
   }
 
+  async publicProducts(input: unknown) {
+    const page = parse(pageInput, input);
+    const db = this.infra.database;
+    const where = publicVisibleProducts();
+    const [rows, total] = await db.$transaction(
+      [
+        db.promotionProduct.findMany({
+          where,
+          select: productSelect,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        }),
+        db.promotionProduct.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return { items: rows.map(productView), total };
+  }
+
   async subscriptionPlans() {
     return this.infra.database.plan.findMany({
       where: { kind: 'PAID' },
@@ -350,6 +378,20 @@ export class PromotionMallService {
     if (userId && !(await products.count({ where: { ...where, imageFileId: row.imageFile.id } })))
       throw new BillingError(404, '商品图片不存在或商品已下架');
     return bytes;
+  }
+
+  async publicImage(id: string) {
+    const products = this.infra.database.promotionProduct;
+    const where = { id, ...publicVisibleProducts() };
+    const row = await products.findFirst({
+      where,
+      select: { image: true, imageFile: true },
+    });
+    if (row?.image) return Buffer.from(row.image);
+    if (!row?.imageFile) throw new BillingError(404, '商品图片不存在或商品已下架');
+    return this.images.read(row.imageFile).catch(() => {
+      throw new BillingError(404, '商品图片无法读取');
+    });
   }
 
   async saveProduct(req: AuthRequest, metadata: unknown, bytes?: Buffer) {

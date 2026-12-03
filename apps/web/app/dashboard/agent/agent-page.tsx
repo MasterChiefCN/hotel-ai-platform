@@ -34,6 +34,12 @@ import {
   capabilityLabels,
   type SkillMode,
 } from '../../../../../packages/contracts/src/agent-capabilities';
+import type {
+  PublicAgentSampleView,
+  PublicAgentShowcaseResponse,
+} from '../../../../../packages/contracts/src/guest';
+import { rememberGuestDraft, takeGuestDraft } from '../../guest-intent';
+import { BUILTIN_AGENT_GUEST_DEMO } from './guest-demo';
 import ArtifactPreview, {
   ArtifactCard,
   artifactName,
@@ -303,7 +309,10 @@ function Execution({ run }: { run: Run }) {
 export default function AgentWorkspace() {
   const limits = useGenerationLimits();
   const router = useRouter();
-  const { refresh, user, agentView, summary } = useDashboard();
+  const { refresh, user, isGuest, requireAuth, agentView, summary } = useDashboard();
+  const [guestShowcase, setGuestShowcase] = useState<PublicAgentShowcaseResponse>();
+  const [guestViewMode, setGuestViewMode] = useState<'sample' | 'welcome'>('sample');
+  const [guestSampleChoice, setGuestSampleChoice] = useState<'admin' | 'builtin'>('admin');
   const savedView = useRef(agentView.current),
     latestView = useRef(agentView.current);
   const [catalog, setCatalog] = useState<AgentCatalog>(),
@@ -383,6 +392,7 @@ export default function AgentWorkspace() {
   const referenceLimit = Math.min(REFERENCE_MAX_FILES, catalog?.plannerReferenceLimit ?? 0);
 
   const loadHistory = useCallback(async (p: number, q = '') => {
+    if (isGuest) return;
     const serial = ++historySerial.current;
     const trimmed = q.trim();
     const url =
@@ -474,28 +484,44 @@ export default function AgentWorkspace() {
     }
     const restore = () => switchTask(new URLSearchParams(window.location.search).get('task') ?? '');
     const urlTask = params.get('task');
-    if (urlTask !== null && urlTask !== savedView.current.taskId) switchTask(urlTask);
-    else if (urlTask === null && savedView.current.taskId)
-      window.history.replaceState({}, '', '?task=' + encodeURIComponent(savedView.current.taskId));
-    window.addEventListener('popstate', restore);
-    void Promise.all([api<AgentCatalog>('/agent/catalog'), api<AgentMemoryView>('/agent/memory')])
-      .then(([c, m]) => {
-        if (alive.current) {
-          setCatalog(c);
-          setMemory((old) =>
-            !old || (m.revision >= old.revision && m.profileRevision >= old.profileRevision)
-              ? m
-              : old,
-          );
-          if (openProfileOnLoad.current) {
-            openProfileOnLoad.current = false;
-            setEditor(true);
+    if (isGuest) {
+      if (urlTask) window.history.replaceState({}, '', '/dashboard/agent');
+      void api<PublicAgentShowcaseResponse>('/public/agent/showcase')
+        .then((showcase) => {
+          if (alive.current) {
+            setGuestShowcase(showcase);
+            setCatalog(showcase.catalog);
           }
-        }
-      })
-      .catch((e) => {
-        if (alive.current) setError(messageOf(e));
-      });
+        })
+        .catch((e) => {
+          if (alive.current) setError(messageOf(e));
+        });
+    } else {
+      const draft = takeGuestDraft<{ message?: string }>('agent');
+      if (draft?.message && !savedView.current.message) setMessage(draft.message);
+      if (urlTask !== null && urlTask !== savedView.current.taskId) switchTask(urlTask);
+      else if (urlTask === null && savedView.current.taskId)
+        window.history.replaceState({}, '', '?task=' + encodeURIComponent(savedView.current.taskId));
+      window.addEventListener('popstate', restore);
+      void Promise.all([api<AgentCatalog>('/agent/catalog'), api<AgentMemoryView>('/agent/memory')])
+        .then(([c, m]) => {
+          if (alive.current) {
+            setCatalog(c);
+            setMemory((old) =>
+              !old || (m.revision >= old.revision && m.profileRevision >= old.profileRevision)
+                ? m
+                : old,
+            );
+            if (openProfileOnLoad.current) {
+              openProfileOnLoad.current = false;
+              setEditor(true);
+            }
+          }
+        })
+        .catch((e) => {
+          if (alive.current) setError(messageOf(e));
+        });
+    }
     const media = matchMedia('(max-width: 1100px)'),
       resize = () => setCompact(media.matches);
     resize();
@@ -520,7 +546,7 @@ export default function AgentWorkspace() {
       shell?.style.removeProperty('--agent-viewport');
       if (pulseTimer.current) clearTimeout(pulseTimer.current);
     };
-  }, []);
+  }, [isGuest]);
   useEffect(() => {
     if (!historyOpen || historySearch === historyQuery) return undefined;
     const timer = setTimeout(() => {
@@ -530,10 +556,11 @@ export default function AgentWorkspace() {
     return () => clearTimeout(timer);
   }, [historyOpen, historySearch, historyQuery]);
   useEffect(() => {
+    if (isGuest) return;
     void loadHistory(page, historyQuery);
-  }, [page, historyQuery, loadHistory]);
+  }, [isGuest, page, historyQuery, loadHistory]);
   useEffect(() => {
-    if (!taskId) return;
+    if (isGuest || !taskId) return;
     let current = true;
     let events: EventSource | null = null;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
@@ -608,8 +635,8 @@ export default function AgentWorkspace() {
     }
   }, [task?.id, run?.status]);
   useEffect(() => {
-    if (memory && !assistantAvailable && !readOnlyHistory.current) setEditor(true);
-  }, [memory?.revision, assistantAvailable]);
+    if (!isGuest && memory && !assistantAvailable && !readOnlyHistory.current) setEditor(true);
+  }, [isGuest, memory?.revision, assistantAvailable]);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
       if (follow.current && scroller.current)
@@ -641,6 +668,16 @@ export default function AgentWorkspace() {
   }, [notice]);
 
   async function submit() {
+    if (isGuest) {
+      if (!message.trim()) return;
+      rememberGuestDraft('agent', { message: message.trim() });
+      requireAuth({
+        actionLabel: '发送智能助手需求并生成方案',
+        returnTo: '/dashboard/agent',
+        preserveNote: '你刚才输入的需求草稿已暂存在本浏览器会话中，登录后将自动恢复到输入框。',
+      });
+      return;
+    }
     if (!assistantAvailable) {
       if (memory) setEditor(true);
       return;
@@ -1094,6 +1131,11 @@ export default function AgentWorkspace() {
     .filter(Boolean)
     .join(' · ');
   const recentItems = (recent?.items ?? history?.items ?? []).slice(0, 3);
+  const adminSample = guestShowcase?.sample ?? null;
+  const activeGuestSample: PublicAgentSampleView =
+    adminSample && guestSampleChoice === 'admin' ? adminSample : BUILTIN_AGENT_GUEST_DEMO;
+  const sampleFirstUserPrompt =
+    activeGuestSample.messages.find((m) => m.role === 'user')?.content ?? '';
   return (
     <section
       ref={root}
@@ -1110,7 +1152,14 @@ export default function AgentWorkspace() {
             type="button"
             className="agent-toolbar-btn"
             disabled={busy || uploading}
-            onClick={() => navigate()}
+            onClick={() => {
+              if (isGuest) {
+                setGuestViewMode('welcome');
+                requestAnimationFrame(() => input.current?.focus());
+                return;
+              }
+              navigate();
+            }}
           >
             <Icon name="edit" size={15} />
             新建对话
@@ -1120,6 +1169,13 @@ export default function AgentWorkspace() {
             className="agent-toolbar-btn"
             aria-expanded={historyOpen}
             onClick={() => {
+              if (isGuest) {
+                requireAuth({
+                  actionLabel: '查看个人历史对话记录',
+                  returnTo: '/dashboard/agent',
+                });
+                return;
+              }
               setPanel(false);
               setHistoryOpen(true);
             }}
@@ -1146,6 +1202,14 @@ export default function AgentWorkspace() {
             onModeChange={setSkillMode}
             onChange={setSelectedSkillIds}
             onReady={setSkillsReady}
+            isGuest={isGuest}
+            guestSkills={guestShowcase?.skills}
+            onRequireAuth={() =>
+              requireAuth({
+                actionLabel: '自定义启用智能助手技能',
+                returnTo: '/dashboard/agent',
+              })
+            }
           />
           {taskId && task && (
             <div className="agent-top-actions">
@@ -1192,8 +1256,17 @@ export default function AgentWorkspace() {
             type="button"
             className="agent-memory-trigger"
             aria-label="酒店资料与偏好"
-            onClick={() => setEditor(true)}
-            disabled={!memory}
+            onClick={() => {
+              if (isGuest) {
+                requireAuth({
+                  actionLabel: '配置专属酒店档案与创作偏好',
+                  returnTo: '/dashboard/agent?profile=1',
+                });
+                return;
+              }
+              setEditor(true);
+            }}
+            disabled={!isGuest && !memory}
           >
             <Icon name="document" size={15} />
             <span className="agent-memory-name">
@@ -1201,14 +1274,20 @@ export default function AgentWorkspace() {
                 ? hotelProfile.name
                 : '酒店资料与偏好'}
             </span>
-            {memory && (
-              <span
-                className="agent-memory-state"
-                data-ready={memory.readiness === 'READY' ? 'true' : 'false'}
-              >
-                <span className="agent-memory-dot" aria-hidden="true" />
-                {memory.readiness === 'READY' ? '已启用' : '待完善'}
+            {isGuest ? (
+              <span className="agent-memory-state" data-ready="false">
+                登录后配置
               </span>
+            ) : (
+              memory && (
+                <span
+                  className="agent-memory-state"
+                  data-ready={memory.readiness === 'READY' ? 'true' : 'false'}
+                >
+                  <span className="agent-memory-dot" aria-hidden="true" />
+                  {memory.readiness === 'READY' ? '已启用' : '待完善'}
+                </span>
+              )
             )}
           </button>
         </div>
@@ -1225,7 +1304,7 @@ export default function AgentWorkspace() {
             }}
           >
             <div className="agent-chat-content" ref={content}>
-              {catalog && !catalog.ready && (
+              {!isGuest && catalog && !catalog.ready && (
                 <p className="agent-info">
                   智能助手尚未配置就绪，请联系管理员。你仍可完善酒店资料。
                 </p>
@@ -1234,7 +1313,140 @@ export default function AgentWorkspace() {
               {taskError && (
                 <ErrorNotice message={taskError} retry={() => window.location.reload()} />
               )}
-              {taskId && !task && !taskError ? (
+              {isGuest && guestViewMode === 'sample' ? (
+                <section className="agent-guest-showcase" aria-label="智能助手示例对话">
+                  <div className="agent-guest-showcase-bar">
+                    <div className="agent-guest-badge-group">
+                      <span className="agent-guest-badge">
+                        {activeGuestSample.source === 'builtin'
+                          ? '平台内置精选案例'
+                          : '管理员配置示例'}
+                      </span>
+                      <span className="agent-guest-badge is-readonly">只读示例对话</span>
+                    </div>
+                    <div className="agent-guest-switcher">
+                      {adminSample && (
+                        <>
+                          <button
+                            type="button"
+                            className={guestSampleChoice === 'admin' ? 'is-active' : ''}
+                            onClick={() => setGuestSampleChoice('admin')}
+                          >
+                            管理员配置示例
+                          </button>
+                          <button
+                            type="button"
+                            className={guestSampleChoice === 'builtin' ? 'is-active' : ''}
+                            onClick={() => setGuestSampleChoice('builtin')}
+                          >
+                            平台内置精选案例
+                          </button>
+                        </>
+                      )}
+                      <button type="button" onClick={() => setGuestViewMode('welcome')}>
+                        切换到空白对话区
+                      </button>
+                    </div>
+                  </div>
+
+                  <h2 className="agent-guest-title">{activeGuestSample.title}</h2>
+
+                  {activeGuestSample.planGoal && (
+                    <div className="agent-guest-plan">
+                      <strong>任务目标与规划摘要</strong>
+                      <span>{activeGuestSample.planGoal}</span>
+                    </div>
+                  )}
+
+                  {activeGuestSample.steps.length > 0 && (
+                    <ol className="agent-guest-steps" aria-label="示例执行步骤">
+                      {activeGuestSample.steps.map((step) => (
+                        <li key={step.id}>
+                          <strong>{labels[step.name] ?? step.name}</strong>
+                          {step.detail ? `：${step.detail}` : ''}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+
+                  <div className="agent-timeline">
+                    {activeGuestSample.messages.map((m) => (
+                      <div key={m.id} className={'agent-message ' + m.role}>
+                        {m.role === 'user' ? (
+                          <p>{m.content}</p>
+                        ) : (
+                          <>
+                            <RichText text={m.content} sources={[]} />
+                            <div className="agent-message-actions">
+                              <button
+                                type="button"
+                                className="icon-button agent-copy-message"
+                                aria-label="复制示例回复"
+                                onClick={() => void copy(m.content)}
+                              >
+                                <Icon name="copy" size={14} />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {activeGuestSample.proposal && (
+                    <div className="agent-guest-proposal">
+                      <div className="agent-guest-proposal-copy">
+                        <h4>
+                          配套视觉提案：{activeGuestSample.proposal.title}
+                          {activeGuestSample.proposal.size
+                            ? `（${activeGuestSample.proposal.size}）`
+                            : ''}
+                        </h4>
+                        <p>{activeGuestSample.proposal.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() =>
+                          requireAuth({
+                            actionLabel: '生成示例方案对应的宣传图',
+                            returnTo: '/dashboard/agent',
+                          })
+                        }
+                      >
+                        登录后生成此宣传图
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="agent-guest-footer">
+                    {sampleFirstUserPrompt && (
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => {
+                          setMessage(sampleFirstUserPrompt);
+                          input.current?.focus();
+                        }}
+                      >
+                        将示例提示词填入输入框试写
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() =>
+                        requireAuth({
+                          actionLabel: '开启我的酒店专属 AI 对话',
+                          returnTo: '/dashboard/agent',
+                        })
+                      }
+                    >
+                      登录开始我的酒店专属对话
+                    </button>
+                  </div>
+                </section>
+              ) : taskId && !task && !taskError ? (
                 <Skeleton label="正在读取对话" />
               ) : !taskId ? (
                 <div className="agent-welcome">
@@ -1242,7 +1454,7 @@ export default function AgentWorkspace() {
                     <span className="agent-welcome-mark" aria-hidden="true">
                       <BrandMark size={18} />
                     </span>
-                    <span>你好，{user.displayName ?? user.username}</span>
+                    <span>你好，{user?.displayName ?? user?.username ?? '访客'}</span>
                     {memory?.readiness === 'READY' && hotelProfile?.name && (
                       <span className="agent-welcome-hotel" aria-hidden="true">
                         {hotelProfile.name}
@@ -1253,6 +1465,17 @@ export default function AgentWorkspace() {
                   <p className="agent-welcome-sub agent-stagger-item agent-stagger-3">
                     整合酒店档案、联网情报与视觉创作，从一句需求直接产出可执行方案与成图。
                   </p>
+                  {isGuest && (
+                    <div style={{ marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => setGuestViewMode('sample')}
+                      >
+                        查看精选酒店示例对话
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 task && (
@@ -1581,7 +1804,7 @@ export default function AgentWorkspace() {
                     composer
                     value={refs}
                     onChange={setRefs}
-                    maximum={referenceLimit}
+                    maximum={isGuest ? 1 : referenceLimit}
                     disabled={busy}
                     onBusyChange={setUploading}
                   />
@@ -1617,13 +1840,15 @@ export default function AgentWorkspace() {
                         aria-label={running ? '发送补充要求' : task ? '发送' : '开始创作'}
                         title={running ? '发送补充要求' : '发送'}
                         disabled={
-                          busy ||
-                          uploading ||
-                          !message.trim() ||
-                          !catalog?.ready ||
-                          !canUseSkills ||
-                          !assistantAvailable ||
-                          !!(taskId && !task)
+                          isGuest
+                            ? !message.trim()
+                            : busy ||
+                              uploading ||
+                              !message.trim() ||
+                              !catalog?.ready ||
+                              !canUseSkills ||
+                              !assistantAvailable ||
+                              !!(taskId && !task)
                         }
                         onClick={() => void submit()}
                       >
@@ -1642,7 +1867,9 @@ export default function AgentWorkspace() {
             )}
             <div className="agent-composer-caption">
               <span>
-                {memory?.readiness === 'READY' ? (
+                {isGuest ? (
+                  '游客可自由编辑需求或点击快捷卡片预填，发送时登录后自动恢复草稿'
+                ) : memory?.readiness === 'READY' ? (
                   <>
                     <Icon name="check" size={13} />
                     酒店资料与创作偏好已启用
@@ -1658,6 +1885,8 @@ export default function AgentWorkspace() {
             {!taskId && (
               <>
                 <AgentStarterCards
+                  isGuest={isGuest}
+                  guestItems={guestShowcase?.starters}
                   onSelect={(prompt) => {
                     setMessage(prompt);
                     input.current?.focus();
@@ -1725,7 +1954,26 @@ export default function AgentWorkspace() {
                     )}
                   </section>
                   <section className="agent-dock-card agent-brain-card" aria-label="酒店大脑摘要">
-                    {memory && memory.readiness !== 'READY' ? (
+                    {isGuest ? (
+                      <div className="agent-onboarding">
+                        <div>
+                          <h3>登录后开启专属酒店记忆</h3>
+                          <p>录入酒店位置、客群定位、核心卖点与品牌 Logo，每次创作自动引用。</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() =>
+                            requireAuth({
+                              actionLabel: '配置专属酒店档案与创作偏好',
+                              returnTo: '/dashboard/agent?profile=1',
+                            })
+                          }
+                        >
+                          登录完善资料
+                        </button>
+                      </div>
+                    ) : memory && memory.readiness !== 'READY' ? (
                       <div className="agent-onboarding">
                         <div>
                           <h3>让助手更了解你的酒店</h3>

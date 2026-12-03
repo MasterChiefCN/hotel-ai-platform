@@ -49,6 +49,85 @@ function imageCredits(c?: VisualCatalog) {
   return c?.generation?.rates.kind === 'image-generation' ? c.generation.rates.creditsPerImage : '';
 }
 
+function CompareImg({ sources, alt }: { sources: string[]; alt: string }) {
+  const [index, setIndex] = useState(0);
+  return (
+    <img
+      src={sources[index]}
+      alt={alt}
+      onError={() => setIndex((i) => Math.min(i + 1, sources.length - 1))}
+    />
+  );
+}
+
+function GuestBeforeAfterPreview({
+  template,
+  credits,
+  comparePos,
+  onCompareChange,
+}: {
+  template: VisualTemplateView;
+  credits: string;
+  comparePos: number;
+  onCompareChange: (value: number) => void;
+}) {
+  const afterSources = [
+    template.coverAfterUrl,
+    `/visual-factory/${template.key}.webp`,
+    `/visual-factory/${template.scene}.webp`,
+  ].filter((v): v is string => !!v);
+  const beforeSources = [
+    template.coverBeforeUrl,
+    `/visual-factory/${template.key}-before.webp`,
+    `/visual-factory/${template.scene}.webp`,
+  ].filter((v): v is string => !!v);
+
+  return (
+    <section className="panel vf-guest-compare" aria-label="效果前后对比预览">
+      <div className="vf-guest-compare-head">
+        <div>
+          <h3>{template.name} · 效果预览</h3>
+          <p className="muted">拖动下方滑块对比「修前原图」与「修后成图」参考效果。</p>
+        </div>
+        {credits !== '' && <span className="badge">{credits} 积分 / 张</span>}
+      </div>
+      <div className="vf-guest-compare-stage">
+        <CompareImg key={afterSources[0]} sources={afterSources} alt={`${template.name} 修后效果`} />
+        <div
+          className="vf-guest-compare-before"
+          style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
+        >
+          <CompareImg
+            key={beforeSources[0]}
+            sources={beforeSources}
+            alt={`${template.name} 修前原图`}
+          />
+        </div>
+        <div
+          className="vf-guest-compare-divider"
+          style={{ left: `${comparePos}%` }}
+          aria-hidden="true"
+        />
+        <div className="vf-guest-compare-labels" aria-hidden="true">
+          <span>修前</span>
+          <span>修后</span>
+        </div>
+      </div>
+      <label className="vf-guest-compare-slider">
+        <span>左右滑动对比（{comparePos}%）</span>
+        <input
+          type="range"
+          min={5}
+          max={95}
+          value={comparePos}
+          aria-label="拖动对比修前与修后效果"
+          onChange={(e) => onCompareChange(Number(e.target.value))}
+        />
+      </label>
+    </section>
+  );
+}
+
 export default function FactoryPage() {
   const limits = useGenerationLimits();
   const [batchId, setBatchId] = useState('');
@@ -58,7 +137,8 @@ export default function FactoryPage() {
   const [cardTouched, setCardTouched] = useState({ name: false, description: false });
   const [savingCard, setSavingCard] = useState(false);
   const [cardNotice, setCardNotice] = useState('');
-  const { refresh, summary } = useDashboard();
+  const { refresh, summary, isGuest, requireAuth } = useDashboard();
+  const [comparePos, setComparePos] = useState(50);
   const [catalog, setCatalog] = useState<VisualCatalog>(),
     [scene, setScene] = useState<VisualScene>(),
     // 第 1 层是四个板块卡，第 2 层是 board 选中的那个板块的卡片墙，scene 一旦有值就是第 3 层表单。
@@ -168,12 +248,20 @@ export default function FactoryPage() {
     setTablewareReference(undefined);
     setEditing(false);
     setScene(s);
+    setComparePos(50);
     setMobileTab('settings');
     submitKey.current = '';
     const t = pick ?? c.templates.find((t) => t.scene === s);
     setForm(t ? { ...baseForm(t, c), ...keep } : blank);
   }
   async function savePersonalCard() {
+    if (isGuest) {
+      requireAuth({
+        actionLabel: '保存自由创作个人卡片',
+        returnTo: window.location.pathname + window.location.search,
+      });
+      return;
+    }
     if (savingCard || !newCard) return;
     setCardTouched({ name: true, description: true });
     if (!cardName.trim() || !form.description.trim()) return;
@@ -312,7 +400,7 @@ export default function FactoryPage() {
   }
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
-    if (q.get('batch')) {
+    if (!isGuest && q.get('batch')) {
       setBatchId(q.get('batch')!);
       return;
     }
@@ -320,7 +408,7 @@ export default function FactoryPage() {
     const pick = q.get('template')
       ? c.templates.find((t) => t.key === q.get('template'))
       : undefined;
-    if (q.get('card')) {
+    if (!isGuest && q.get('card')) {
       const token = ++serial.current;
       try {
         const cards = await api<VisualSavedCard[]>('/visual-factory/cards');
@@ -334,10 +422,10 @@ export default function FactoryPage() {
       }
       return;
     }
-    if (q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
+    if (!isGuest && q.get('creation')) return open(q.get('creation')!, q.get('revision') ?? undefined);
     const multiMaterials = q.get('materials');
     const singleMaterial = q.get('material');
-    if (multiMaterials || singleMaterial) {
+    if (!isGuest && (multiMaterials || singleMaterial)) {
       start('free', c);
       const version = serial.current;
       try {
@@ -405,6 +493,7 @@ export default function FactoryPage() {
     }
   }
   useEffect(() => {
+    if (isGuest) return;
     let current = true;
     void api<VisualSavedCard[]>('/visual-factory/cards')
       .then((rows) => {
@@ -416,11 +505,11 @@ export default function FactoryPage() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [isGuest]);
   useEffect(() => {
     alive.current = true;
     const token = ++bootstrap.current;
-    void api<VisualCatalog>('/visual-factory/templates')
+    void api<VisualCatalog>(isGuest ? '/public/visual-factory/templates' : '/visual-factory/templates')
       .then((c) => {
         if (alive.current && token === bootstrap.current) {
           const active = {
@@ -445,7 +534,7 @@ export default function FactoryPage() {
       serial.current++;
       window.removeEventListener('popstate', pop);
     };
-  }, [reload]);
+  }, [reload, isGuest]);
   useEffect(() => {
     if (!work?.revisions.some((r) => ['PENDING', 'RUNNING'].includes(r.generation.status))) return;
     const id = work.id,
@@ -513,6 +602,14 @@ export default function FactoryPage() {
     start(t.scene, c, undefined, t);
   }
   async function submit() {
+    if (isGuest) {
+      requireAuth({
+        actionLabel: template ? `使用「${template.name}」生成图片` : '提交图片生成任务',
+        returnTo: window.location.pathname + window.location.search,
+        preserveNote: '登录后将自动返回当前模板工作台继续上传参考图与生成。',
+      });
+      return;
+    }
     if (submitLock.current || busy || uploading || !template) return;
     submitLock.current = true;
     setBusy(true);
@@ -914,9 +1011,8 @@ export default function FactoryPage() {
                         busy ||
                         uploading ||
                         savingCard ||
-                        !cardName.trim() ||
-                        !form.description.trim() ||
-                        !form.templateVersionId
+                        (!isGuest &&
+                          (!cardName.trim() || !form.description.trim() || !form.templateVersionId))
                       }
                       onClick={() => void savePersonalCard()}
                     >
@@ -1176,20 +1272,29 @@ export default function FactoryPage() {
                     <button
                       type="button"
                       className="vf-submit"
-                      disabled={busy || uploading || savingCard || !valid}
+                      disabled={isGuest ? !template : busy || uploading || savingCard || !valid}
                       onClick={() => void submit()}
                     >
-                      {busy
-                        ? '正在提交…'
-                        : refining
-                          ? '生成新版本'
-                          : submitAsBatch
-                            ? '批量修图（' + references.length + '张）'
-                            : '生成图片'}{' '}
+                      {isGuest ? (
+                        '登录后生成图片'
+                      ) : busy ? (
+                        '正在提交…'
+                      ) : refining ? (
+                        '生成新版本'
+                      ) : submitAsBatch ? (
+                        '批量修图（' + references.length + '张）'
+                      ) : (
+                        '生成图片'
+                      )}{' '}
                       <span aria-hidden>→</span>
                     </button>
                   )}
-                  {!summary?.subscription && (
+                  {isGuest && (
+                    <p className="muted vf-sub-hint">
+                      游客模式可完整预览场景参数与前后对比；登录后可使用体验积分或套餐额度生成成图。
+                    </p>
+                  )}
+                  {!isGuest && !summary?.subscription && (
                     <p className="muted vf-sub-hint">
                       {summary?.registrationTrial ? (
                         <>
@@ -1203,7 +1308,8 @@ export default function FactoryPage() {
                       )}
                     </p>
                   )}
-                  {summary?.subscription?.source === 'REGISTRATION_TRIAL' &&
+                  {!isGuest &&
+                    summary?.subscription?.source === 'REGISTRATION_TRIAL' &&
                     parseCreditTotal(summary.available) === 0n &&
                     cardCredits !== '' &&
                     parseCredits(cardCredits) > 0n && (
@@ -1223,12 +1329,21 @@ export default function FactoryPage() {
                 </div>
               </section>
               <div className="vf-results-column">
-                <VisualResult
-                  revision={revision}
-                  onRefine={() => void refine()}
-                  onRetry={() => void retryGeneration()}
-                  disabled={busy || uploading || !!active}
-                />
+                {isGuest && !work && template ? (
+                  <GuestBeforeAfterPreview
+                    template={template}
+                    credits={cardCredits}
+                    comparePos={comparePos}
+                    onCompareChange={setComparePos}
+                  />
+                ) : (
+                  <VisualResult
+                    revision={revision}
+                    onRefine={() => void refine()}
+                    onRetry={() => void retryGeneration()}
+                    disabled={busy || uploading || !!active}
+                  />
+                )}
                 {work && (
                   <VersionStrip
                     work={work}

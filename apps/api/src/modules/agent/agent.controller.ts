@@ -313,6 +313,16 @@ export class AdminAgentController {
       body,
     );
   }
+  @Get('guest-showcase') guestShowcase(@Req() req: AuthRequest) {
+    return this.service.platform.adminGuestShowcase(req.identity.user.id);
+  }
+  @Patch('guest-showcase') saveGuestShowcase(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.service.platform.saveGuestShowcase(
+      req.identity.user.id,
+      req.identity.session.id,
+      body,
+    );
+  }
   @Get('search/settings') searchSettings() {
     return this.service.platform.search.settings();
   }

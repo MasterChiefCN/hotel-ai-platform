@@ -4,10 +4,13 @@ import type {
   GenerationLimits,
   GenerationPolicy,
 } from '../../../../packages/contracts/src/generation-limits';
+import { useDashboard } from './shell';
 
 export function useGenerationLimits() {
+  const { isGuest } = useDashboard();
   const [limits, setLimits] = useState<GenerationLimits>();
   useEffect(() => {
+    if (isGuest) return;
     let active = true;
     const refresh = () => {
       void api<GenerationPolicy>('/generations/limits')
@@ -26,7 +29,7 @@ export function useGenerationLimits() {
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [isGuest]);
   return limits;
 }
 export function ContentTextarea(props: ComponentProps<'textarea'>) {

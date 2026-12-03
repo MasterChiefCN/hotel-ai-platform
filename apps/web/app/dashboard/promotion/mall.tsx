@@ -20,6 +20,8 @@ export function PromotionMall({
   page,
   error,
   loading,
+  isGuest = false,
+  onRequireAuth,
   onLoadPage,
   onRedeemed,
 }: {
@@ -28,6 +30,8 @@ export function PromotionMall({
   page: number;
   error: string;
   loading: boolean;
+  isGuest?: boolean;
+  onRequireAuth?: () => void;
   onLoadPage: (nextPage: number) => void;
   onRedeemed: (redemption: PromotionRedemption) => void;
 }) {
@@ -58,28 +62,36 @@ export function PromotionMall({
         <div className="pr-mall-toolbar-meta">
           <h2 id="promo-mall-title">积分商城</h2>
           <p>
-            可用余额 <strong className="pr-num">{balance}</strong> 推广积分 ·
-            可兑换平台订阅和现金奖励
+            {isGuest ? (
+              '展示全平台公开兑换商品，登录后可使用推广积分兑换。'
+            ) : (
+              <>
+                可用余额 <strong className="pr-num">{balance}</strong> 推广积分 ·
+                可兑换平台订阅和现金奖励
+              </>
+            )}
           </p>
         </div>
-        <div className="pr-mall-controls">
-          <label className="pr-check-pill">
-            <input
-              type="checkbox"
-              checked={onlyAffordable}
-              onChange={(event) => setOnlyAffordable(event.target.checked)}
-            />
-            <span>只看积分足够的商品</span>
-          </label>
-          <button
-            type="button"
-            className={`pr-outline-btn${sortAsc ? ' is-active' : ''}`}
-            aria-pressed={sortAsc}
-            onClick={() => setSortAsc((prev) => !prev)}
-          >
-            {sortAsc ? '按积分低→高 ✓' : '按积分排序'}
-          </button>
-        </div>
+        {!isGuest && (
+          <div className="pr-mall-controls">
+            <label className="pr-check-pill">
+              <input
+                type="checkbox"
+                checked={onlyAffordable}
+                onChange={(event) => setOnlyAffordable(event.target.checked)}
+              />
+              <span>只看积分足够的商品</span>
+            </label>
+            <button
+              type="button"
+              className={`pr-outline-btn${sortAsc ? ' is-active' : ''}`}
+              aria-pressed={sortAsc}
+              onClick={() => setSortAsc((prev) => !prev)}
+            >
+              {sortAsc ? '按积分低→高 ✓' : '按积分排序'}
+            </button>
+          </div>
+        )}
       </div>
 
       {error && <ErrorNotice message={error} retry={() => onLoadPage(page)} />}
@@ -118,7 +130,9 @@ export function PromotionMall({
                     <Image
                       className="promo-product-image"
                       src={
-                        '/api/v1/promotion/mall/products/' +
+                        (isGuest
+                          ? '/api/v1/public/promotion/mall/products/'
+                          : '/api/v1/promotion/mall/products/') +
                         product.id +
                         '/image?v=' +
                         product.revision
@@ -128,15 +142,17 @@ export function PromotionMall({
                       height={360}
                       unoptimized
                     />
-                    <span
-                      className={`pr-product-badge pr-num ${status.canRedeem ? 'is-ready' : ''}`}
-                    >
-                      {status.canRedeem
-                        ? product.kind === 'CASH'
-                          ? '可兑换'
-                          : '积分足够'
-                        : `${status.percent}%`}
-                    </span>
+                    {!isGuest && (
+                      <span
+                        className={`pr-product-badge pr-num ${status.canRedeem ? 'is-ready' : ''}`}
+                      >
+                        {status.canRedeem
+                          ? product.kind === 'CASH'
+                            ? '可兑换'
+                            : '积分足够'
+                          : `${status.percent}%`}
+                      </span>
+                    )}
                   </div>
 
                   <div className="promo-product-body">
@@ -165,22 +181,32 @@ export function PromotionMall({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      className={
-                        status.canRedeem
-                          ? 'pr-primary-btn pr-full-btn'
-                          : 'pr-disabled-btn pr-full-btn'
-                      }
-                      disabled={!status.canRedeem}
-                      onClick={() => setSelected(product)}
-                    >
-                      {status.canRedeem
-                        ? '兑换'
-                        : status.isNegative
-                          ? '余额为负暂不可兑'
-                          : `还差 ${status.shortfall} 积分`}
-                    </button>
+                    {isGuest ? (
+                      <button
+                        type="button"
+                        className="pr-primary-btn pr-full-btn"
+                        onClick={() => onRequireAuth?.()}
+                      >
+                        登录后兑换
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={
+                          status.canRedeem
+                            ? 'pr-primary-btn pr-full-btn'
+                            : 'pr-disabled-btn pr-full-btn'
+                        }
+                        disabled={!status.canRedeem}
+                        onClick={() => setSelected(product)}
+                      >
+                        {status.canRedeem
+                          ? '兑换'
+                          : status.isNegative
+                            ? '余额为负暂不可兑'
+                            : `还差 ${status.shortfall} 积分`}
+                      </button>
+                    )}
                   </div>
                 </li>
               );

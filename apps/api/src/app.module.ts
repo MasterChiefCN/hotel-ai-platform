@@ -30,6 +30,7 @@ import { WechatLoginTransport } from './modules/identity/wechat.transport';
 import { MailService } from './modules/mail/mail.service';
 import { PlatformController } from './modules/platform/platform.controller';
 import { AdminOverviewService } from './modules/platform/admin-overview.service';
+import { PublicGuestController } from './modules/public/public-guest.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
 import { ChannelsService } from './modules/channels/channels.service';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
@@ -101,6 +102,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     SocialLoginController,
     AdminSocialLoginController,
     PlatformController,
+    PublicGuestController,
     ChannelsController,
     BillingController,
     PublicBillingController,

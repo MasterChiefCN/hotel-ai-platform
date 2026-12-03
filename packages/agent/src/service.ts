@@ -16,6 +16,15 @@ import {
   type AgentTaskFeedbackView,
   type AgentTaskView,
 } from '../../contracts/src/agent';
+import type {
+  AdminAgentGuestShowcaseResponse,
+  PublicAgentSampleView,
+  PublicAgentShowcaseResponse,
+} from '../../contracts/src/guest';
+import {
+  parseAgentGuestShowcase,
+  saveAgentGuestShowcaseSchema,
+} from './guest-showcase';
 import { configSchema, defaultConfig, memorySchema, submitSchema } from './config';
 import { AgentSearch } from './search';
 import { DeepSeekSearchTransport } from './search-transport';
@@ -1277,6 +1286,198 @@ export class AgentPlatform {
         name: row.name,
         count: Number(row.count),
       })),
+    };
+  }
+  async adminGuestShowcase(actorId: string): Promise<AdminAgentGuestShowcaseResponse> {
+    const [settings, tasks] = await Promise.all([
+      this.db.agentSettings.findUnique({
+        where: { id: 'default' },
+        select: { guestShowcase: true, guestShowcaseRevision: true },
+      }),
+      this.db.agentTask.findMany({
+        where: {
+          userId: actorId,
+          deletedAt: null,
+          runs: { some: { status: { in: ['SUCCEEDED', 'PARTIAL'] } } },
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: 30,
+        select: {
+          id: true,
+          title: true,
+          updatedAt: true,
+          _count: { select: { messages: true } },
+          runs: {
+            where: { status: { in: ['SUCCEEDED', 'PARTIAL'] } },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { status: true },
+          },
+        },
+      }),
+    ]);
+    return {
+      revision: settings?.guestShowcaseRevision ?? 0,
+      config: parseAgentGuestShowcase(settings?.guestShowcase),
+      taskOptions: tasks.map((task) => ({
+        id: task.id,
+        title: task.title,
+        updatedAt: task.updatedAt.toISOString(),
+        messageCount: task._count.messages,
+        status: task.runs[0]?.status ?? 'SUCCEEDED',
+      })),
+    };
+  }
+  async saveGuestShowcase(
+    userId: string,
+    sessionId: string,
+    body: unknown,
+  ): Promise<AdminAgentGuestShowcaseResponse> {
+    const { revision, config } = parse(saveAgentGuestShowcaseSchema, body);
+    await this.db.$transaction(async (tx) => {
+      await this.engine.authorize(tx, userId, sessionId, true);
+      await lockAccount(tx, userId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(715022)`;
+      const settings = await tx.agentSettings.findUnique({
+        where: { id: 'default' },
+        select: { guestShowcaseRevision: true },
+      });
+      if ((settings?.guestShowcaseRevision ?? 0) !== revision) {
+        fail('游客示例配置已更新，请刷新后重试', 409);
+      }
+      if (config.enabled && config.mode === 'task' && config.taskId) {
+        const owned = await tx.agentTask.findFirst({
+          where: {
+            id: config.taskId,
+            userId,
+            deletedAt: null,
+            runs: { some: { status: { in: ['SUCCEEDED', 'PARTIAL'] } } },
+          },
+          select: { id: true },
+        });
+        if (!owned) fail('仅可选择当前管理员名下已完成的助手任务作为游客示例', 400);
+      }
+      const nextRevision = revision + 1;
+      await tx.agentSettings.upsert({
+        where: { id: 'default' },
+        create: {
+          id: 'default',
+          draft: { ...defaultConfig } as unknown as Prisma.InputJsonValue,
+          guestShowcase: config as unknown as Prisma.InputJsonValue,
+          guestShowcaseRevision: nextRevision,
+        },
+        update: {
+          guestShowcase: config as unknown as Prisma.InputJsonValue,
+          guestShowcaseRevision: nextRevision,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: 'agent.guest-showcase.saved',
+          targetType: 'AgentSettings',
+          targetId: 'default',
+          detail: {
+            revision: nextRevision,
+            enabled: config.enabled,
+            mode: config.mode,
+            taskId: config.taskId,
+          },
+        },
+      });
+    });
+    return this.adminGuestShowcase(userId);
+  }
+  async publicShowcase(): Promise<PublicAgentShowcaseResponse> {
+    const [catalog, starters, skills, settings] = await Promise.all([
+      this.catalog(),
+      this.starterSettings(),
+      this.skills.publicList(),
+      this.db.agentSettings.findUnique({
+        where: { id: 'default' },
+        select: { guestShowcase: true },
+      }),
+    ]);
+    const config = parseAgentGuestShowcase(settings?.guestShowcase);
+    let sample: PublicAgentSampleView | null = null;
+    if (config.enabled && config.mode === 'custom' && config.customSample) {
+      const custom = config.customSample;
+      sample = {
+        source: 'custom',
+        title: custom.title,
+        planGoal: custom.planSummary,
+        steps: custom.steps.map((step, index) => ({
+          id: `custom-step-${index + 1}`,
+          name: step,
+          status: 'SUCCEEDED',
+        })),
+        messages: [
+          { id: 'custom-user', role: 'user', content: custom.userPrompt },
+          { id: 'custom-assistant', role: 'assistant', content: custom.assistantReply },
+        ],
+        proposal: custom.proposalTitle
+          ? {
+              title: custom.proposalTitle,
+              description: custom.proposalDescription || custom.proposalTitle,
+            }
+          : null,
+      };
+    } else if (config.enabled && config.mode === 'task' && config.taskId) {
+      const task = await this.db.agentTask.findFirst({
+        where: { id: config.taskId, deletedAt: null },
+        include: {
+          messages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 12 },
+          runs: {
+            where: { status: { in: ['SUCCEEDED', 'PARTIAL'] } },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            include: { steps: { orderBy: { createdAt: 'asc' }, take: 12 } },
+          },
+        },
+      });
+      if (task) {
+        const [plan, proposals] = await Promise.all([
+          this.taskState.read(task.userId, task.id).catch(() => null),
+          this.proposals.views(task.userId, task.id).catch(() => []),
+        ]);
+        const messages = task.messages
+          .filter((m) => m.role === 'user' || m.role === 'assistant')
+          .map((m) => ({
+            id: m.id,
+            role: m.role as 'user' | 'assistant',
+            content: this.open<string>(m.id, m.encryptedContent),
+          }));
+        if (messages.length > 0) {
+          const latestRun = task.runs[0];
+          const firstProposal = proposals[0];
+          sample = {
+            source: 'task',
+            title: task.title,
+            planGoal: plan?.goal ?? task.title,
+            steps: (latestRun?.steps ?? [])
+              .filter((s) => !(s.name === 'planner' && s.status === 'SUCCEEDED'))
+              .map((s) => ({
+                id: s.id,
+                name: executionLabels[s.name] ?? s.name,
+                status: s.status,
+              })),
+            messages,
+            proposal: firstProposal
+              ? {
+                  title: firstProposal.title,
+                  description: firstProposal.direction || firstProposal.reason,
+                  size: firstProposal.size,
+                }
+              : null,
+          };
+        }
+      }
+    }
+    return {
+      catalog,
+      starters: starters.cards,
+      skills,
+      sample,
     };
   }
 }

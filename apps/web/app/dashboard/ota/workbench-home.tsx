@@ -13,12 +13,16 @@ export default function OtaWorkbenchHome({
   catalog,
   records,
   busy,
+  isGuest = false,
+  onRequireAuth,
   onNavigate,
   onOpenRecord,
 }: {
   catalog: OtaCatalog;
   records?: HistoryPage;
   busy: boolean;
+  isGuest?: boolean;
+  onRequireAuth?: () => void;
   onNavigate(next: 'history' | OtaScene): void;
   onOpenRecord(id: string): void;
 }) {
@@ -65,11 +69,19 @@ export default function OtaWorkbenchHome({
         <section className="panel ota-recent-card" aria-label="最近运营记录">
           <div className="ota-recent-header">
             <h2>最近运营记录</h2>
-            <button type="button" className="text-button" onClick={() => onNavigate('history')}>
-              全部记录 <Icon name="arrow" size={14} />
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => (isGuest && onRequireAuth ? onRequireAuth() : onNavigate('history'))}
+            >
+              {isGuest ? '登录后查看' : '全部记录'} <Icon name="arrow" size={14} />
             </button>
           </div>
-          {records?.items.length ? (
+          {isGuest ? (
+            <div className="ota-information-empty">
+              <p>登录后可保存差评回复、客诉处理与房型详情页的多版本记录。</p>
+            </div>
+          ) : records?.items.length ? (
             <div className="ota-recent-list">
               {records.items.slice(0, 5).map((r) => {
                 const meta = SCENE_META[r.scene];

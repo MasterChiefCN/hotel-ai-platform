@@ -303,6 +303,30 @@ export class AgentSkills {
       maxSkills: (await this.p.published())?.config.maxSkills ?? 2,
     };
   }
+  async publicList() {
+    const [skills, published] = await Promise.all([
+      this.p.db.agentSkill.findMany({
+        where: { enabled: true },
+        orderBy: [{ code: 'asc' }],
+      }),
+      this.p.published(),
+    ]);
+    return {
+      items: skills.map((s) => {
+        const config = readSkillDefinition(s.config);
+        return {
+          id: s.id,
+          code: s.code,
+          name: config.name,
+          description: config.description,
+          category: config.category,
+          autoSelectable: s.autoSelectable,
+        };
+      }),
+      total: skills.length,
+      maxSkills: published?.config.maxSkills ?? 2,
+    };
+  }
   async preference(userId: string, sessionId: string, skillId: string, body: unknown) {
     const q = parse(
       z.object({ enabled: z.boolean(), revision: z.number().int().min(0) }).strict(),

@@ -28,6 +28,12 @@ export interface AuthOptions {
   emailVerificationRequired: boolean;
   passwordResetAvailable: boolean;
   wechatLoginAvailable?: boolean;
+  guestModeEnabled?: boolean;
+  registrationTrialEnabled?: boolean;
+}
+export interface PlatformGuestSettingsView {
+  guestModeEnabled: boolean;
+  revision: number;
 }
 export interface VerificationChallenge {
   verificationToken: string;

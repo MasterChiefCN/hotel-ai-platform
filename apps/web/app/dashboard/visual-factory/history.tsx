@@ -6,7 +6,8 @@ import {
   type VisualCreationPage,
 } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
-import { BrandMark, ErrorNotice, Skeleton, date } from '../../ui';
+import { BrandMark, ErrorNotice, Icon, Skeleton, date } from '../../ui';
+import { useDashboard } from '../shell';
 
 export default function VisualHistory({
   onOpen,
@@ -19,6 +20,7 @@ export default function VisualHistory({
   compact?: boolean;
   refresh?: number;
 }) {
+  const { isGuest, requireAuth } = useDashboard();
   const [data, setData] = useState<VisualCreationPage>();
   const [page, setPage] = useState(1),
     [scene, setScene] = useState(''),
@@ -56,6 +58,7 @@ export default function VisualHistory({
     }
   }
   useEffect(() => {
+    if (isGuest) return;
     let alive = true;
     setLoading(true);
     setError('');
@@ -85,7 +88,31 @@ export default function VisualHistory({
     return () => {
       alive = false;
     };
-  }, [page, scene, status, refresh, retry]);
+  }, [isGuest, page, scene, status, refresh, retry]);
+  if (isGuest) {
+    if (compact) return null;
+    return (
+      <section className="vf-history" aria-label="创作记录">
+        <div className="panel empty-state">
+          <Icon name="image" size={28} />
+          <h3>登录后查看个人视觉创作记录与多版本历史</h3>
+          <p className="muted">登录账号后提交的图片生成与修图精修版本均会保存在这里，支持随时回溯与下载。</p>
+          <button
+            type="button"
+            className="button"
+            onClick={() =>
+              requireAuth({
+                actionLabel: '查看个人视觉创作记录',
+                returnTo: '/dashboard/visual-factory?history=1',
+              })
+            }
+          >
+            登录解锁创作记录
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="vf-history" aria-label="创作记录">
       <div className="vf-section-heading">

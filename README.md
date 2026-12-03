@@ -28,6 +28,7 @@ Agent 技能由管理员在后台导入或编辑 `.md` 文件，每项技能只�
 - [实施顺序和验收](docs/ROADMAP.md)
 - [当前验证结果](docs/STATUS.md)
 - [用户端页面与订阅交互](docs/USER-UI.md)
+- [游客模式：无状态只读预览与软拦截转化](docs/GUEST-MODE.md)
 - [管理后台界面规范](docs/ADMIN-UI.md)
 - [系统公告、平台信息与富文本图片](docs/ANNOUNCEMENTS.md)
 - [CI 检查流程与覆盖范围](docs/CI.md)

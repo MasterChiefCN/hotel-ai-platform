@@ -19,6 +19,7 @@ const Promotion = lazy(() => import('../features/promotion/PromotionPage'));
 const Storage = lazy(() => import('../features/integrations/StoragePage'));
 const Announcements = lazy(() => import('../features/announcements/AnnouncementsPage'));
 const SocialLogin = lazy(() => import('../features/integrations/SocialLoginPage'));
+const PlatformSettings = lazy(() => import('../features/integrations/PlatformSettingsPage'));
 const Materials = lazy(() => import('../features/materials/MaterialsPage'));
 const VisualFactory = lazy(() => import('../features/visual-factory/CreationTemplatesPage'));
 const Agent = lazy(() => import('../features/agent/AgentPage'));
@@ -139,6 +140,8 @@ export function App() {
           <VisualFactory />
         ) : route.module === 'social-login' ? (
           <SocialLogin />
+        ) : route.module === 'platform-settings' ? (
+          <PlatformSettings onNavigate={navigate} />
         ) : route.module === 'channels' ? (
           <Channels subTab={route.sub} onSubTabChange={(sub) => navigate('channels', sub)} />
         ) : route.module === 'announcements' ? (

@@ -13,6 +13,7 @@ import Modal from '../../modal';
 import { PlanBenefits } from '../../plan-benefits';
 import { PlanSaleBanner, PlanSaleCompare, planPrice, usePlanTime } from '../../plan-sale';
 import { ErrorNotice, Icon, number, Skeleton } from '../../ui';
+import { useDashboard } from '../shell';
 import { creditDiff, shortYuan } from './format';
 
 export default function PlanDrawer({
@@ -29,6 +30,7 @@ export default function PlanDrawer({
   onViewPending(): void;
 }) {
   const router = useRouter();
+  const { isGuest } = useDashboard();
   const [plans, setPlans] = useState<PlanView[]>();
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -37,7 +39,7 @@ export default function PlanDrawer({
   useEffect(() => {
     let active = true;
     setError('');
-    api<PlanView[]>('/billing/plans')
+    api<PlanView[]>(isGuest ? '/public/billing/plans' : '/billing/plans')
       .then((value) => {
         if (!active) return;
         setPlans(
@@ -49,13 +51,13 @@ export default function PlanDrawer({
       })
       .catch((cause) => {
         if (!active) return;
-        if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+        if (cause instanceof ApiError && cause.status === 401 && !isGuest) router.replace('/login');
         else setError(messageOf(cause));
       });
     return () => {
       active = false;
     };
-  }, [reloadKey, router]);
+  }, [reloadKey, router, isGuest]);
 
   return (
     <Modal title="套餐与升级" onClose={onClose} className="plan-drawer">

@@ -21,6 +21,7 @@ import { AgentRunsTab } from './AgentRunsTab';
 import { AgentSearchTab } from './AgentSearchTab';
 import { AgentSkillsTab } from './AgentSkillsTab';
 import { AgentStartersTab } from './AgentStartersTab';
+import { AgentGuestShowcaseTab } from './AgentGuestShowcaseTab';
 
 interface AdminAgentSettingsResponse {
   revision: number;
@@ -43,7 +44,14 @@ const TOOL_LABELS: Record<(typeof agentTools)[number], string> = {
   render_ota: '免费生成 OTA 长图',
 };
 
-export type AgentSubTab = 'settings' | 'starters' | 'search' | 'skills' | 'runs' | 'feedback';
+export type AgentSubTab =
+  | 'settings'
+  | 'starters'
+  | 'guest-showcase'
+  | 'search'
+  | 'skills'
+  | 'runs'
+  | 'feedback';
 
 export function AgentPage({
   subTab,
@@ -54,6 +62,7 @@ export function AgentPage({
 }) {
   const activeTab: AgentSubTab =
     subTab === 'starters' ||
+    subTab === 'guest-showcase' ||
     subTab === 'search' ||
     subTab === 'skills' ||
     subTab === 'runs' ||
@@ -274,6 +283,11 @@ export function AgentPage({
             key: 'starters',
             label: '快捷卡片',
             children: <AgentStartersTab />,
+          },
+          {
+            key: 'guest-showcase',
+            label: '游客示例',
+            children: <AgentGuestShowcaseTab />,
           },
           {
             key: 'search',

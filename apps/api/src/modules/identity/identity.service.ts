@@ -45,13 +45,17 @@ export class IdentityService {
     @Inject(VerificationService) private readonly verification: VerificationService,
   ) {}
   async options() {
-    const [policy, smtp, social] = await Promise.all([
+    const [policy, smtp, social, trial] = await Promise.all([
       this.infra.database.platformSettings.findUnique({ where: { id: 'default' } }),
       this.infra.database.smtpSettings.findUnique({
         where: { id: 'default' },
         select: { enabled: true },
       }),
       this.infra.database.socialLoginSettings.findUnique({ where: { id: 'wechat' } }),
+      this.infra.database.registrationTrialSettings.findUnique({
+        where: { id: 'default' },
+        select: { planId: true },
+      }),
     ]);
     return {
       setupRequired: !policy?.initializedAt,
@@ -60,6 +64,8 @@ export class IdentityService {
       wechatLoginAvailable: Boolean(
         policy?.initializedAt && social?.enabled && social.testedAt && social.encryptedSecret,
       ),
+      guestModeEnabled: Boolean(policy?.initializedAt && policy.guestModeEnabled),
+      registrationTrialEnabled: Boolean(policy?.initializedAt && trial?.planId),
     };
   }
   async lockPolicy(tx: Prisma.TransactionClient, initialized = true) {

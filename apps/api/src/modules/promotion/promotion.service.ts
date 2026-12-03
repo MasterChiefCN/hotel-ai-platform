@@ -13,6 +13,7 @@ import {
   type PromotionRules,
   type PromotionSummary,
 } from '../../../../../packages/contracts/src/promotion';
+import type { PublicPromotionOverview } from '../../../../../packages/contracts/src/guest';
 import {
   currentPromotionRule,
   lockPromotionOrder,
@@ -173,6 +174,14 @@ export class PromotionService {
 
   async settings(): Promise<PromotionRules> {
     return currentPromotionRule(this.infra.database);
+  }
+
+  async publicOverview(): Promise<PublicPromotionOverview> {
+    const rule = await currentPromotionRule(this.infra.database);
+    return {
+      enabled: rule.enabled,
+      rules: { directBps: rule.directBps, holdHours: rule.holdHours },
+    };
   }
 
   async account(input: unknown): Promise<PromotionSummary & { username: string }> {

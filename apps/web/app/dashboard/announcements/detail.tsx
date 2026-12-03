@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import type { AnnouncementDetailView } from '../../../../../packages/contracts/src/announcements';
 import { ErrorNotice, Icon } from '../../ui';
+import { useDashboard } from '../shell';
 import AnnouncementReader from './announcement-reader';
 import { buildBackQuery, parseAnnouncementQuery } from './helpers';
 
 export default function AnnouncementDetail({ id }: { id: string }) {
+  const { isGuest } = useDashboard();
   const [data, setData] = useState<AnnouncementDetailView>();
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -29,7 +31,8 @@ export default function AnnouncementDetail({ id }: { id: string }) {
     let active = true;
     setData(undefined);
     setError(null);
-    api<AnnouncementDetailView>('/announcements/' + encodeURIComponent(id))
+    const endpoint = isGuest ? '/public/announcements/' : '/announcements/';
+    api<AnnouncementDetailView>(endpoint + encodeURIComponent(id))
       .then((value) => {
         if (active) setData(value);
       })
@@ -43,7 +46,7 @@ export default function AnnouncementDetail({ id }: { id: string }) {
     return () => {
       active = false;
     };
-  }, [id, revision]);
+  }, [id, revision, isGuest]);
 
   const backHref = `/dashboard/announcements${backQuery}`;
 

@@ -3,22 +3,42 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../../../packages/client/src';
-import type { UserView } from '../../../packages/contracts/src/identity';
+import type { AuthOptions, UserView } from '../../../packages/contracts/src/identity';
 import { Brand, Icon } from './ui';
 
-const PublicSessionContext = createContext<UserView | undefined>(undefined);
+interface PublicSessionState {
+  user?: UserView;
+  options?: AuthOptions;
+}
+
+const PublicSessionContext = createContext<PublicSessionState>({});
 export function HomePrimaryAction() {
-  const user = useContext(PublicSessionContext);
+  const { user, options } = useContext(PublicSessionContext);
+  if (user) {
+    return (
+      <Link className="button" href="/dashboard">
+        进入控制台 <Icon name="arrow" size={19} />
+      </Link>
+    );
+  }
   return (
-    <Link className="button" href={user ? '/dashboard' : '/login'}>
-      {user ? '进入控制台' : '登录账号'} <Icon name="arrow" size={19} />
-    </Link>
+    <>
+      <Link className="button" href="/login">
+        登录账号 <Icon name="arrow" size={19} />
+      </Link>
+      {options?.guestModeEnabled && (
+        <Link className="button outline" href="/dashboard">
+          免注册预览控制台
+        </Link>
+      )}
+    </>
   );
 }
 
 export default function Chrome({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [user, setUser] = useState<UserView>();
+  const [options, setOptions] = useState<AuthOptions>();
   const [menu, setMenu] = useState(false);
   const isDashboard = path.startsWith('/dashboard');
   const isAuth =
@@ -34,13 +54,21 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
       .catch(() => {
         if (active) setUser(undefined);
       });
+    api<AuthOptions>('/auth/options')
+      .then((opts) => {
+        if (active) setOptions(opts);
+      })
+      .catch(() => {
+        if (active) setOptions(undefined);
+      });
     return () => {
       active = false;
     };
   }, [path, isDashboard]);
   if (isDashboard) return children;
+  const guestEnabled = Boolean(!user && options?.guestModeEnabled);
   return (
-    <PublicSessionContext.Provider value={user}>
+    <PublicSessionContext.Provider value={{ user, options }}>
       <div className="public-shell">
         <a href="#main-content" className="skip-link">
           跳至主内容
@@ -61,6 +89,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
                   <Link href="/pricing" aria-current={path === '/pricing' ? 'page' : undefined}>
                     套餐订阅
                   </Link>
+                  {guestEnabled && <Link href="/dashboard">体验控制台</Link>}
                 </nav>
                 <div className="header-actions">
                   {user ? (
@@ -93,6 +122,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
               {[
                 ['/', '首页'],
                 ['/pricing', '套餐订阅'],
+                ...(guestEnabled ? [['/dashboard', '体验控制台']] : []),
                 [user ? '/dashboard' : '/login', user ? '进入控制台' : '登录'],
                 ...(!user ? [['/register', '创建账号']] : []),
               ].map(([href, label]) => (

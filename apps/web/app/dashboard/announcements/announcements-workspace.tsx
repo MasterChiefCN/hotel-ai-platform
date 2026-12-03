@@ -11,6 +11,7 @@ import {
   type AnnouncementView,
 } from '../../../../../packages/contracts/src/announcements';
 import { BrandMark, ErrorNotice, Icon } from '../../ui';
+import { useDashboard } from '../shell';
 import AnnouncementReader, { HighlightText } from './announcement-reader';
 import {
   announcementImageUrl,
@@ -32,6 +33,7 @@ const FILTER_OPTIONS: { key: AnnouncementFilter; label: string }[] = [
 ];
 
 export default function AnnouncementsWorkspace() {
+  const { isGuest } = useDashboard();
   const [hydrated, setHydrated] = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
   const [page, setPage] = useState(1);
@@ -111,7 +113,8 @@ export default function AnnouncementsWorkspace() {
       ...(committedQuery ? { search: committedQuery } : {}),
     });
     try {
-      const result = await api<AnnouncementPage>(`/announcements?${params.toString()}`);
+      const endpoint = isGuest ? '/public/announcements' : '/announcements';
+      const result = await api<AnnouncementPage>(`${endpoint}?${params.toString()}`);
       if (token !== listSeq.current) return;
       if (!result.items.length && page > 1) {
         setPage((prev) => Math.max(1, prev - 1));
@@ -131,7 +134,7 @@ export default function AnnouncementsWorkspace() {
         setRefreshing(false);
       }
     }
-  }, [page, pageSize, filter, committedQuery]);
+  }, [page, pageSize, filter, committedQuery, isGuest]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -147,7 +150,8 @@ export default function AnnouncementsWorkspace() {
     }
     const token = ++detailSeq.current;
     setDetailLoading(true);
-    api<AnnouncementDetailView>(`/announcements/${encodeURIComponent(selectedId)}`)
+    const detailEndpoint = isGuest ? '/public/announcements/' : '/announcements/';
+    api<AnnouncementDetailView>(`${detailEndpoint}${encodeURIComponent(selectedId)}`)
       .then((detail) => {
         if (token === detailSeq.current) setActiveDetail(detail);
       })
@@ -160,7 +164,7 @@ export default function AnnouncementsWorkspace() {
       .finally(() => {
         if (token === detailSeq.current) setDetailLoading(false);
       });
-  }, [hydrated, isDesktop, selectedId, revision]);
+  }, [hydrated, isDesktop, selectedId, revision, isGuest]);
 
   const backQuery = useMemo(
     () => buildBackQuery({ page, pageSize, q: committedQuery, filter }),
@@ -255,7 +259,7 @@ export default function AnnouncementsWorkspace() {
           {showThumb && media.firstAssetId && (
             <div className="ann-card-thumb" aria-hidden="true">
               <img
-                src={announcementImageUrl(item.id, media.firstAssetId)}
+                src={announcementImageUrl(item.id, media.firstAssetId, isGuest)}
                 alt=""
                 loading="lazy"
                 onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}

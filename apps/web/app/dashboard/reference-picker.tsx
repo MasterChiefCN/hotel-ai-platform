@@ -19,6 +19,7 @@ import UploadProgress from '../upload-progress';
 import { BrandMark, Icon } from '../ui';
 import { useMaterialFolders } from './materials/folders';
 import MaterialPickerModal from './material-picker-modal';
+import { useDashboard } from './shell';
 
 export default function ReferencePicker({
   value,
@@ -41,11 +42,12 @@ export default function ReferencePicker({
   label?: string;
   replaceSingle?: boolean;
 }) {
+  const { isGuest, requireAuth } = useDashboard();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SelectedReference[]>([]);
   const [library, setLibrary] = useState<MaterialPage>();
   const [summary, setSummary] = useState<MaterialSummary>();
-  const { folders, folderError } = useMaterialFolders(open);
+  const { folders, folderError } = useMaterialFolders(open && !isGuest);
   const [folder, setFolder] = useState('');
   const [source, setSource] = useState('');
   const [search, setSearch] = useState('');
@@ -125,6 +127,10 @@ export default function ReferencePicker({
   }
 
   async function upload(files: FileList) {
+    if (isGuest) {
+      requireAuth({ actionLabel: '上传参考图片' });
+      return;
+    }
     if (disabled || lock.current || !files.length) return;
     const queue = Array.from(files);
     const selected = replaceSingle && maximum === 1 ? [] : open ? draft : value;
@@ -198,6 +204,10 @@ export default function ReferencePicker({
 
   function openModal() {
     menuRef.current?.removeAttribute('open');
+    if (isGuest) {
+      requireAuth({ actionLabel: '从素材库选择参考图片' });
+      return;
+    }
     setDraft([...value]);
     setError('');
     setOpen(true);
@@ -233,6 +243,10 @@ export default function ReferencePicker({
         disabled={disabled || uploading || value.length >= maximum}
         onClick={() => {
           menuRef.current?.removeAttribute('open');
+          if (isGuest) {
+            requireAuth({ actionLabel: '上传参考图片' });
+            return;
+          }
           fileRef.current?.click();
         }}
       >
@@ -344,7 +358,13 @@ export default function ReferencePicker({
                   type="button"
                   className="outline rp-action-btn"
                   disabled={!replaceSingle && value.length >= maximum}
-                  onClick={() => fileRef.current?.click()}
+                  onClick={() => {
+                    if (isGuest) {
+                      requireAuth({ actionLabel: '上传参考图片' });
+                      return;
+                    }
+                    fileRef.current?.click();
+                  }}
                 >
                   <Icon name="upload" size={15} />
                   <span>{replaceSingle && value.length ? '更换图片' : '上传图片'}</span>
@@ -352,7 +372,17 @@ export default function ReferencePicker({
                 {!open && fileInput}
               </>
             ) : (
-              <label className="reference-drop">上传参考图{!open && fileInput}</label>
+              <label
+                className="reference-drop"
+                onClick={(e) => {
+                  if (isGuest) {
+                    e.preventDefault();
+                    requireAuth({ actionLabel: '上传参考图片' });
+                  }
+                }}
+              >
+                上传参考图{!open && fileInput}
+              </label>
             )}
             <button type="button" className="outline rp-action-btn" onClick={openModal}>
               <Icon name="image" size={15} />
