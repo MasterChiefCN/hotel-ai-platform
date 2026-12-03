@@ -12,6 +12,9 @@ interface PublicSessionState {
 }
 
 const PublicSessionContext = createContext<PublicSessionState>({});
+export function usePublicSession() {
+  return useContext(PublicSessionContext);
+}
 export function HomePrimaryAction() {
   const { user, options } = useContext(PublicSessionContext);
   if (user) {
