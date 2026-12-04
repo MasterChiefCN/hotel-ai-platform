@@ -2,7 +2,9 @@
 import { useId, useState } from 'react';
 import type { AgentActionProposalView } from '../../../../../packages/contracts/src/agent';
 import { displayCredits } from '../../../../../packages/contracts/src/credits';
+import { videoTools } from '../../../../../packages/contracts/src/video-tools';
 import { Icon } from '../../ui';
+import CreativeDisclaimer from '../visual-factory/disclaimer';
 
 export default function ActionProposal({
   proposal,
@@ -29,6 +31,8 @@ export default function ActionProposal({
     [descOpen, setDescOpen] = useState(false),
     [submitting, setSubmitting] = useState<'approve' | 'reject' | 'edit' | null>(null);
   const pending = proposal.status === 'PENDING';
+  const isVideo = proposal.tool === 'generate_video';
+  const video = isVideo ? proposal.video : null;
   const failed = ['FAILED', 'PARTIAL', 'STOPPED'].includes(executionStatus ?? '');
   const status =
     proposal.status === 'REJECTED'
@@ -54,7 +58,7 @@ export default function ActionProposal({
     return (
       <div className="agent-proposal-skipped">
         <Icon name="check" size={16} />
-        已略过这次图片建议
+        已略过这次{isVideo ? '视频' : '图片'}建议
       </div>
     );
   return (
@@ -62,7 +66,7 @@ export default function ActionProposal({
       <div className="agent-proposal-heading">
         <span className="agent-proposal-badge">
           <span className="agent-proposal-icon" aria-hidden="true">
-            <Icon name="image" size={16} />
+            <Icon name={isVideo ? 'video' : 'image'} size={16} />
           </span>
           {pending ? '建议下一步' : '创作建议'}
         </span>
@@ -79,38 +83,45 @@ export default function ActionProposal({
               <dl className="agent-proposal-scope">
                 <dt>生成内容</dt>
                 <dd>
-                  1 张{proposal.tool === 'revise_image' ? '调整后的图片' : '宣传配图'} ·{' '}
-                  {proposal.size === 'auto' ? '自动尺寸' : proposal.size}
+                  {isVideo
+                    ? `${video!.source === 'text' ? '文生视频' : videoTools[video!.tool].name} · ${video!.duration} 秒 · ${video!.ratio}`
+                    : `1 张${proposal.tool === 'revise_image' ? '调整后的图片' : '宣传配图'} · ${proposal.size === 'auto' ? '自动尺寸' : proposal.size}`}
                 </dd>
                 <dt>使用素材</dt>
                 <dd>
-                  {proposal.materialCount
-                    ? proposal.materialCount + ' 张已选素材'
-                    : '依据酒店资料创作'}
-                  {proposal.usesHotelLogo ? '、已保存的真实 Logo' : ''}
+                  {isVideo
+                    ? video!.materialNames.join('、') || '使用文字描述'
+                    : proposal.materialCount
+                      ? proposal.materialCount + ' 张已选素材'
+                      : '依据酒店资料创作'}
+                  {!isVideo && proposal.usesHotelLogo ? '、已保存的真实 Logo' : ''}
                   {proposal.tool === 'revise_image' ? '，沿用选中图片作为基准' : ''}
                 </dd>
               </dl>
               <div className="agent-proposal-price">
-                <span>图片积分</span>
-                {isGuest ? (
-                  <strong>
-                    按量计费 <small>登录后可用</small>
-                  </strong>
-                ) : (
-                  <strong>
-                    {displayCredits(proposal.creditsPerImage)} <small>积分 / 张</small>
-                  </strong>
-                )}
+                <span>{isVideo ? '视频积分' : '图片积分'}</span>
+                <strong>
+                  {isGuest ? (
+                    <>
+                      按量计费 <small>登录后可用</small>
+                    </>
+                  ) : (
+                    <>
+                      {displayCredits(isVideo ? video!.credits : proposal.creditsPerImage)}{' '}
+                      <small>积分 / {isVideo ? '条' : '张'}</small>
+                    </>
+                  )}
+                </strong>
               </div>
             </div>
+            {video?.disclaimer && <CreativeDisclaimer text={video.disclaimer} />}
             {editing ? (
               <div className="agent-proposal-editor">
                 <label htmlFor={editorId}>调整画面方向</label>
                 <textarea
                   id={editorId}
                   rows={5}
-                  maxLength={proposal.tool === 'revise_image' ? 1200 : 2000}
+                  maxLength={isVideo ? 4000 : proposal.tool === 'revise_image' ? 1200 : 2000}
                   value={direction}
                   onChange={(e) => setDirection(e.target.value)}
                   disabled={disabled}
@@ -179,21 +190,23 @@ export default function ActionProposal({
                       </>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    className="outline"
-                    disabled={disabled || !!submitting}
-                    onClick={() => {
-                      if (isGuest) {
-                        void runAction('edit');
-                        return;
-                      }
-                      setDirection(proposal.direction);
-                      setEditing(true);
-                    }}
-                  >
-                    调整方向
-                  </button>
+                  {(!video || video.tool === 'prompt') && (
+                    <button
+                      type="button"
+                      className="outline"
+                      disabled={disabled || !!submitting}
+                      onClick={() => {
+                        if (isGuest) {
+                          void runAction('edit');
+                          return;
+                        }
+                        setDirection(proposal.direction);
+                        setEditing(true);
+                      }}
+                    >
+                      调整方向
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="agent-proposal-skip"
@@ -219,13 +232,24 @@ export default function ActionProposal({
           </div>
         )}
         {proposal.status === 'APPROVED' && (
-          <p className="agent-proposal-ended" role="status">
-            {executionStatus === 'SUCCEEDED'
-              ? '图片已完成，可在下方成果中预览和继续调整。'
-              : failed
-                ? '请查看后续执行批次的状态；失败调用可选择重试。'
-                : '已按确认的方案开始制作，结果会显示在对话中。'}
-          </p>
+          <div className="agent-proposal-ended" role="status">
+            <p>
+              {executionStatus === 'SUCCEEDED'
+                ? isVideo
+                  ? '视频已完成，可以在对话中播放和下载。'
+                  : '图片已完成，可在下方成果中预览和继续调整。'
+                : failed
+                  ? isVideo
+                    ? '视频生成未完成，可以重新整理方案。'
+                    : '请查看后续执行批次的状态；失败调用可选择重试。'
+                  : '已按确认的方案开始制作，结果会显示在对话中。'}
+            </p>
+            {isVideo && failed && (
+              <button type="button" className="outline" disabled={disabled} onClick={onReplan}>
+                重新整理方案
+              </button>
+            )}
+          </div>
         )}
       </div>
     </section>

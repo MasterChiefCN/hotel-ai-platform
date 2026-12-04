@@ -22,6 +22,7 @@ import {
 import { ErrorNotice, Skeleton, date, Icon, BrandMark } from '../../ui';
 import Modal from '../../modal';
 import ReferencePicker from '../reference-picker';
+import { VideoResult } from '../visual-factory/video/video-result';
 import { useDashboard } from '../shell';
 import { AttachmentLightbox, UserAttachments } from './attachments';
 import MemoryEditor from './memory-editor';
@@ -63,6 +64,7 @@ const labels: Record<string, string> = {
   read_creation: '读取创作版本',
   generate_image: '制作配图',
   revise_image: '调整图片',
+  generate_video: '生成视频',
   get_job_result: '查询生成结果',
   update_profile: '更新酒店资料',
   update_preferences: '更新创作偏好',
@@ -412,6 +414,7 @@ export default function AgentWorkspace() {
         );
   // Copy tasks retain the planner's full image capability, independently of the image tool.
   const referenceLimit = Math.min(REFERENCE_MAX_FILES, catalog?.plannerReferenceLimit ?? 0);
+  const waitingForReferenceSettings = !isGuest && !catalog;
 
   const loadHistory = useCallback(async (p: number, q = '') => {
     if (isGuest) return;
@@ -1186,6 +1189,7 @@ export default function AgentWorkspace() {
       artifacts={effectiveTask?.artifacts ?? []}
       docs={deliverableDocs}
       otaResults={effectiveTask?.otaResults ?? []}
+      videos={effectiveTask?.videos ?? []}
       plan={effectiveTask?.plan ?? null}
       sources={effectiveTask?.sources ?? []}
       activeTab={studioTab}
@@ -1549,8 +1553,10 @@ export default function AgentWorkspace() {
                                 onAction={proposalAction}
                                 onReplan={() => {
                                   setMessage(
-                                    '请先建议一张适合当前需求的宣传图，整理具体方案后等我确认。画面方向：' +
-                                      proposal.direction,
+                                    proposal.tool === 'generate_video'
+                                      ? `请重新整理${proposal.video.source === 'text' ? '文生' : '图生'}视频方案，使用 ${proposal.video.duration} 秒、${proposal.video.ratio}，先等我确认。${proposal.video.source === 'image' ? '沿用上一个方案的参考照片。' : ''}画面方向：${proposal.direction}`
+                                      : '请先建议一张适合当前需求的宣传图，整理具体方案后等我确认。画面方向：' +
+                                          proposal.direction,
                                   );
                                   setTarget('');
                                 }}
@@ -1575,6 +1581,11 @@ export default function AgentWorkspace() {
                                 <ArtifactCard key={a.id} artifact={a} onOpen={openArtifact} />
                               ))}
                           </div>
+                          {effectiveTask.videos
+                            ?.filter((video) => video.runId === r.id)
+                            .map((video) => (
+                              <VideoResult key={video.id} id={video.id} embedded />
+                            ))}
                         </section>
                       );
                     })}
@@ -1663,7 +1674,7 @@ export default function AgentWorkspace() {
             {error && (
               <ErrorNotice
                 message={error}
-                retry={!memory ? () => window.location.reload() : undefined}
+                retry={!catalog || !memory ? () => window.location.reload() : undefined}
               />
             )}
             {error &&
@@ -1729,9 +1740,14 @@ export default function AgentWorkspace() {
                     value={refs}
                     onChange={setRefs}
                     maximum={isGuest ? 1 : referenceLimit}
-                    disabled={busy}
+                    disabled={busy || waitingForReferenceSettings}
                     onBusyChange={setUploading}
                   />
+                  {waitingForReferenceSettings && !error && (
+                    <span className="muted" role="status">
+                      正在加载参考图设置…
+                    </span>
+                  )}
                   {catalog?.searchEnabled && (
                     <label className={'agent-search-toggle' + (webSearch ? ' selected' : '')}>
                       <input

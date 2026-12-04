@@ -6,10 +6,12 @@ export default function DownloadImageButton({
   download,
   className,
   disabled = false,
+  label = '下载原图',
 }: {
   download(): Promise<void>;
   className?: string;
   disabled?: boolean;
+  label?: string;
 }) {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -36,7 +38,7 @@ export default function DownloadImageButton({
         disabled={disabled || busy}
         onClick={() => void save()}
       >
-        {busy ? '正在下载…' : '下载原图'}
+        {busy ? '正在下载…' : label}
       </button>
       {error && <span role="alert">{error}</span>}
     </>

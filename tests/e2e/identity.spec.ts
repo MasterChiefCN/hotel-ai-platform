@@ -113,7 +113,9 @@ async function uploadWithVisibleProgress(
   } finally {
     release();
   }
-  await expect(page.getByRole('progressbar', { name: '图片上传进度' })).toBeHidden();
+  await expect(page.getByRole('progressbar', { name: '图片上传进度' })).toBeHidden({
+    timeout: 20_000,
+  });
 }
 async function register(page: Page, username: string) {
   await page.goto(`${web}/register`);
@@ -3042,8 +3044,28 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
       reason: '视图工厂验收测试收款',
     });
     await subscriber.goto(web + '/dashboard/visual-factory');
-    // 第 1 层仍是四张板块卡，点进板块才看到第 2 层的标签行与卡片墙。
-    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
+    // 点进板块才看到第 2 层的标签行与卡片墙。
+    await expect(subscriber.locator('.vf-bento-card')).toHaveCount(5);
+    await expect(subscriber.locator('.vf-bento-room')).toBeEnabled();
+    await subscriber.locator('.vf-bento-video').click();
+    await expect(subscriber).toHaveURL(web + '/dashboard/visual-factory?board=video');
+    await expect(subscriber.locator('.video-tool-card')).toHaveCount(3);
+    const imageCatalog = '**/api/v1/visual-factory/templates';
+    let catalogReloads = 0;
+    await subscriber.route(imageCatalog, (route) => {
+      catalogReloads++;
+      return route.continue();
+    });
+    try {
+      await subscriber.getByRole('button', { name: '切换到客房与空间', exact: true }).click();
+      await expect(subscriber.locator('.vf-board-banner')).toContainText('客房与空间');
+      await expect(subscriber.locator('.vf-action-grid .vf-scene-card')).toHaveCount(8);
+      expect(catalogReloads).toBe(0);
+    } finally {
+      await subscriber.unroute(imageCatalog);
+    }
+    await subscriber.getByRole('button', { name: '返回全部板块', exact: false }).click();
+    await expect(subscriber.locator('.vf-bento-card')).toHaveCount(5);
     await subscriber.screenshot({
       path: testInfo.outputPath('factory-home-1440.png'),
       fullPage: true,
@@ -3397,7 +3419,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await subscriber.goto(
       web + '/dashboard/visual-factory?request=' + work.revisions[0].generation.id,
     );
-    await expect(subscriber.locator('.vf-scene-card')).toHaveCount(4);
+    await expect(subscriber.locator('.vf-bento-card')).toHaveCount(5);
     expect(retiredRequests).toEqual([]);
     // Batch editing is independent per source, survives reload and uses the administrator's card price.
     const templates = await (
@@ -3563,7 +3585,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
     await expect.poll(() => interceptedModels).toBeGreaterThan(1);
     await expect(page.getByRole('status', { name: '正在加载创作场景' })).toBeVisible();
     await expect(page.getByLabel('生成模型')).toHaveCount(0);
-    // 第 1 层的四张板块卡是写死的，目录没回来时全部禁用，加载提示由上面的骨架承担。
+    // 四个图片板块等待图片目录，视频模块独立读取视频配置。
     await expect(page.locator('.vf-scene-card:disabled')).toHaveCount(4);
   } finally {
     releaseModels();

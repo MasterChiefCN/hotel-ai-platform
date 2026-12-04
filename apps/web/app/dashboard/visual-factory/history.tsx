@@ -2,28 +2,40 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
+  visualHistoryPageSize,
   visualScenes,
-  type VisualCreationPage,
+  visualVideoScene,
+  type VisualHistoryItem,
+  type VisualHistoryPage,
 } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { BrandMark, ErrorNotice, Icon, Skeleton, date } from '../../ui';
 import { useDashboard } from '../shell';
+import { VideoResult } from './video/video-result';
 
 export default function VisualHistory({
   onOpen,
+  onOpenVideo,
+  onBackFromVideo,
+  videoJobId,
+  initialScene = '',
   onViewAll,
   compact = false,
   refresh = 0,
 }: {
   onOpen(id: string): void;
+  onOpenVideo(id: string): void;
+  onBackFromVideo(): void;
+  videoJobId?: string;
+  initialScene?: string;
   onViewAll?(): void;
   compact?: boolean;
   refresh?: number;
 }) {
   const { isGuest, requireAuth } = useDashboard();
-  const [data, setData] = useState<VisualCreationPage>();
+  const [data, setData] = useState<VisualHistoryPage>();
   const [page, setPage] = useState(1),
-    [scene, setScene] = useState(''),
+    [scene, setScene] = useState(initialScene),
     [status, setStatus] = useState(''),
     [error, setError] = useState('');
   const [loading, setLoading] = useState(false),
@@ -38,14 +50,16 @@ export default function VisualHistory({
       alive.current = false;
     };
   }, []);
-  async function remove(id: string) {
+  async function remove(item: VisualHistoryItem) {
     if (deleteLock.current) return;
     deleteLock.current = true;
-    setDeleting(id);
+    setDeleting(item.id);
     setError('');
     setNotice('');
     try {
-      const result = await api<{ message: string }>('/visual-factory/creations/' + id, 'DELETE');
+      const path =
+        item.scene === visualVideoScene.id ? '/video-jobs/' : '/visual-factory/creations/';
+      const result = await api<{ message: string }>(path + item.id, 'DELETE');
       if (alive.current) {
         setNotice(result.message);
         setRetry((v) => v + 1);
@@ -60,33 +74,43 @@ export default function VisualHistory({
   useEffect(() => {
     if (isGuest) return;
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
     setError('');
     const path =
-      '/visual-factory/creations?' +
+      '/visual-factory/history?' +
       new URLSearchParams({
         page: String(page),
         ...(scene ? { scene } : {}),
         ...(status ? { status } : {}),
       });
-    void api<VisualCreationPage>(path)
-      .then((v) => {
-        if (alive) {
-          if (!v.items.length && page > 1) {
-            setPage((p) => p - 1);
-            return;
-          }
-          setData(v);
+    async function load() {
+      try {
+        const next = await api<VisualHistoryPage>(path);
+        if (!alive) return;
+        if (!next.items.length && page > 1) {
+          setPage((p) => p - 1);
+          return;
         }
-      })
-      .catch((e) => {
+        setData(next);
+        if (
+          next.items.some(
+            (item) =>
+              item.scene === visualVideoScene.id &&
+              (item.thumbnailPending || item.status === 'PENDING' || item.status === 'RUNNING'),
+          )
+        )
+          timer = setTimeout(() => void load(), 4000);
+      } catch (e) {
         if (alive) setError(messageOf(e));
-      })
-      .finally(() => {
+      } finally {
         if (alive) setLoading(false);
-      });
+      }
+    }
+    void load();
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, [isGuest, page, scene, status, refresh, retry]);
   if (isGuest) {
@@ -96,9 +120,7 @@ export default function VisualHistory({
         <div className="panel empty-state">
           <Icon name="image" size={28} />
           <h3>登录后查看个人视觉创作记录与多版本历史</h3>
-          <p className="muted">
-            登录账号后提交的图片生成与修图精修版本均会保存在这里，支持随时回溯与下载。
-          </p>
+          <p className="muted">登录后可查看图片作品、精修版本和生成的视频。</p>
           <button
             type="button"
             className="button"
@@ -113,6 +135,16 @@ export default function VisualHistory({
           </button>
         </div>
       </section>
+    );
+  }
+  if (videoJobId) {
+    return (
+      <VideoResult
+        key={videoJobId}
+        id={videoJobId}
+        onBack={onBackFromVideo}
+        backLabel="返回创作记录"
+      />
     );
   }
   return (
@@ -140,7 +172,7 @@ export default function VisualHistory({
               }}
             >
               <option value="">全部场景</option>
-              {visualScenes.map((s) => (
+              {[...visualScenes, visualVideoScene].map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
@@ -181,7 +213,11 @@ export default function VisualHistory({
           )}
           {(compact ? data?.items.slice(0, 4) : data?.items)?.map((w) => (
             <article className="vf-work-item" key={w.id} aria-label={w.title}>
-              <button type="button" className="vf-work-card" onClick={() => onOpen(w.id)}>
+              <button
+                type="button"
+                className="vf-work-card"
+                onClick={() => (w.scene === visualVideoScene.id ? onOpenVideo(w.id) : onOpen(w.id))}
+              >
                 {w.thumbnailUrl ? (
                   <img src={w.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
                 ) : (
@@ -192,7 +228,9 @@ export default function VisualHistory({
                 <span className="vf-work-body">
                   <strong>{w.title}</strong>
                   <small>
-                    {visualScenes.find((s) => s.id === w.scene)?.name} · {w.versionCount} 个版本
+                    {w.scene === visualVideoScene.id
+                      ? `${visualVideoScene.name} · ${w.duration} 秒 · ${w.ratio}`
+                      : `${visualScenes.find((s) => s.id === w.scene)?.name} · ${w.versionCount} 个版本`}
                   </small>
                   <span className="vf-work-meta-row">
                     <small>{date(w.updatedAt)}</small>
@@ -208,7 +246,7 @@ export default function VisualHistory({
                   className="text-link vf-delete"
                   disabled={!!deleting}
                   aria-label={'删除创作：' + w.title}
-                  onClick={() => void remove(w.id)}
+                  onClick={() => void remove(w)}
                 >
                   {deleting === w.id ? '正在删除…' : '删除记录'}
                 </button>
@@ -231,7 +269,7 @@ export default function VisualHistory({
           <button
             type="button"
             className="outline"
-            disabled={loading || !!deleting || page * 12 >= (data?.total ?? 0)}
+            disabled={loading || !!deleting || page * visualHistoryPageSize >= (data?.total ?? 0)}
             onClick={() => setPage((p) => p + 1)}
           >
             下一页

@@ -85,12 +85,12 @@ export function artifactGroups(artifacts: Artifact[]) {
 
 /** Compute canonical deliverable groups, docs, and totals shared across topbar, summary, and Studio. */
 export function summarizeTaskDeliverables(
-  task?: Pick<AgentTaskView, 'artifacts' | 'otaResults' | 'messages'> | null,
+  task?: Pick<AgentTaskView, 'artifacts' | 'otaResults' | 'messages' | 'videos'> | null,
 ): TaskDeliverableSummary {
   const groups = artifactGroups(task?.artifacts ?? []);
   const docs = task ? extractDeliverableDocs(task.messages) : [];
   const otaCount = task?.otaResults?.length ?? 0;
-  const visualCount = groups.length + otaCount;
+  const visualCount = groups.length + otaCount + (task?.videos?.length ?? 0);
   const docCount = docs.length;
   return {
     groups,

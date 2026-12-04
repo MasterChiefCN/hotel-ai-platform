@@ -1,4 +1,5 @@
 import type { GenerationCapabilities, GenerationView } from './generation';
+import type { VideoTaskView } from './video-tools';
 
 export const visualScenes = [
   {
@@ -146,6 +147,23 @@ export interface VisualCreationPage {
   page: number;
   total: number;
 }
+export const visualHistoryPageSize = 12;
+export const visualVideoScene = { id: 'video', name: '视频生成' } as const;
+
+export interface VisualVideoHistorySummary
+  extends
+    Omit<VisualCreationSummary, 'scene' | 'versionCount'>,
+    Pick<VideoTaskView, 'tool' | 'duration' | 'ratio'> {
+  scene: typeof visualVideoScene.id;
+  thumbnailPending?: boolean;
+}
+
+export type VisualHistoryItem = VisualCreationSummary | VisualVideoHistorySummary;
+
+export interface VisualHistoryPage extends Omit<VisualCreationPage, 'items'> {
+  items: VisualHistoryItem[];
+}
+
 export const visualCoverSlots = ['before', 'after'] as const;
 export type VisualCoverSlot = (typeof visualCoverSlots)[number];
 export const visualDisclaimerMaxLength = 4000;

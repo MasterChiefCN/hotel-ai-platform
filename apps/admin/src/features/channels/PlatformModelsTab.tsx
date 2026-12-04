@@ -4,7 +4,7 @@ import { api, messageOf } from '../../../../../packages/client/src';
 import type {
   ChannelDetail,
   CreditRates,
-  ModelKind,
+  PlatformModelKind,
   PlatformModelView,
 } from '../../../../../packages/contracts/src/channels';
 import { FilterBar } from '../../design-system/components/FilterBar';
@@ -30,12 +30,12 @@ export function PlatformModelsTab({
   channels: ChannelDetail[];
   onRefresh(): Promise<void>;
 }) {
-  const [kindFilter, setKindFilter] = useState<'ALL' | ModelKind>('ALL');
+  const [kindFilter, setKindFilter] = useState<'ALL' | PlatformModelKind>('ALL');
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [slug, setSlug] = useState('');
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<ModelKind>('text');
+  const [kind, setKind] = useState<PlatformModelKind>('text');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [drawerModelId, setDrawerModelId] = useState<string | null>(null);
@@ -104,9 +104,14 @@ export function PlatformModelsTab({
             label: '图片模型',
             count: models.filter((m) => m.kind === 'image-generation').length,
           },
+          {
+            key: 'video-generation',
+            label: '视频模型',
+            count: models.filter((m) => m.kind === 'video-generation').length,
+          },
         ]}
         activePill={kindFilter}
-        onPillChange={(k) => setKindFilter(k as 'ALL' | ModelKind)}
+        onPillChange={(k) => setKindFilter(k as 'ALL' | PlatformModelKind)}
         controls={
           <Space size={8} wrap>
             <Input
@@ -153,8 +158,10 @@ export function PlatformModelsTab({
             dataIndex: 'kind',
             key: 'kind',
             width: 120,
-            render: (k: ModelKind) => (
-              <StatusBadge tone="neutral">{k === 'text' ? '文本对话' : '图片生成'}</StatusBadge>
+            render: (k: PlatformModelKind) => (
+              <StatusBadge tone="neutral">
+                {k === 'text' ? '文本对话' : k === 'video-generation' ? '视频生成' : '图片生成'}
+              </StatusBadge>
             ),
           },
           {
@@ -173,7 +180,8 @@ export function PlatformModelsTab({
           {
             title: '当前价格',
             key: 'price',
-            render: (_, m) => priceSummary(m.creditRates),
+            render: (_, m) =>
+              m.kind === 'video-generation' ? '按视频工具定价' : priceSummary(m.creditRates),
           },
           {
             title: '启用',
@@ -194,7 +202,7 @@ export function PlatformModelsTab({
             width: 180,
             render: (_, m) => (
               <Button size="small" onClick={() => setDrawerModelId(m.id)}>
-                路由与价格 {m.name}
+                {m.kind === 'video-generation' ? '路由设置' : '路由与价格'} {m.name}
               </Button>
             ),
           },
@@ -245,6 +253,7 @@ export function PlatformModelsTab({
               options={[
                 { value: 'text', label: '文本对话' },
                 { value: 'image-generation', label: '图片生成' },
+                { value: 'video-generation', label: '视频生成' },
               ]}
               onChange={setKind}
             />

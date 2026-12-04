@@ -86,6 +86,7 @@ export default function ReferencePicker({
   async function reload() {
     const version = ++serial.current;
     const params = new URLSearchParams({
+      media: 'image',
       page: String(page),
       search: query,
       sort,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tabs } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
+import { matchesModelProtocol } from '../../../../../packages/contracts/src/channels';
 import type {
   ChannelDetail,
   CreditRates,
@@ -68,11 +69,12 @@ export function RoutePriceDrawer({
 
   const channelOptions = useMemo(() => {
     if (!platform) return [];
-    const expectedProtocol = platform.kind === 'text' ? 'chat_completions' : 'images_generations';
     return channels
       .filter((ch) =>
         ch.models.some(
-          (m) => m.protocol === expectedProtocol && m.capabilities.includes(platform.kind),
+          (m) =>
+            matchesModelProtocol(platform.kind, m.protocol) &&
+            m.capabilities.includes(platform.kind),
         ),
       )
       .map((ch) => ({ value: ch.id, label: ch.name }));
@@ -80,13 +82,15 @@ export function RoutePriceDrawer({
 
   const candidateModels = useMemo(() => {
     if (!platform) return [];
-    const expectedProtocol = platform.kind === 'text' ? 'chat_completions' : 'images_generations';
     const targetChannel = selectedChannelId
       ? channels.find((c) => c.id === selectedChannelId)
       : undefined;
     if (!targetChannel) return [];
     return targetChannel.models
-      .filter((m) => m.protocol === expectedProtocol && m.capabilities.includes(platform.kind))
+      .filter(
+        (m) =>
+          matchesModelProtocol(platform.kind, m.protocol) && m.capabilities.includes(platform.kind),
+      )
       .map((m) => ({ value: m.id, label: m.upstreamId }));
   }, [channels, platform, selectedChannelId]);
 
@@ -184,7 +188,11 @@ export function RoutePriceDrawer({
   return (
     <WorkDrawer
       open={Boolean(platform)}
-      title={platform ? `路由与价格 · ${platform.name}` : '路由与价格'}
+      title={
+        platform
+          ? `${platform.kind === 'video-generation' ? '路由设置' : '路由与价格'} · ${platform.name}`
+          : '路由与价格'
+      }
       width={880}
       className="model-settings-drawer"
       busy={busy}
@@ -329,70 +337,78 @@ export function RoutePriceDrawer({
                   </section>
                 ),
               },
-              {
-                key: 'prices',
-                label: '积分价格',
-                children: (
-                  <section className="dialog-section">
-                    <p className="dialog-description">保存后，新提交的请求立即使用此价格。</p>
-                    {platform.creditRates?.kind === 'image-generation' &&
-                      platform.creditRates.schemaVersion === 1 && (
-                        <Alert type="warning" showIcon message="请设置每张图片积分以启用图片生成" />
-                      )}
-                    <Form layout="vertical" component="div">
-                      {platform.kind === 'image-generation' ? (
-                        <div className="price-form-grid">
-                          <Form.Item label="每张图片积分">
-                            <Input
-                              aria-label="每张图片积分"
-                              placeholder="如 12.00（支持 0 或最多两位小数）"
-                              value={creditsPerImage}
+              ...(platform.kind !== 'video-generation'
+                ? [
+                    {
+                      key: 'prices',
+                      label: '积分价格',
+                      children: (
+                        <section className="dialog-section">
+                          <p className="dialog-description">保存后，新提交的请求立即使用此价格。</p>
+                          {platform.creditRates?.kind === 'image-generation' &&
+                            platform.creditRates.schemaVersion === 1 && (
+                              <Alert
+                                type="warning"
+                                showIcon
+                                message="请设置每张图片积分以启用图片生成"
+                              />
+                            )}
+                          <Form layout="vertical" component="div">
+                            {platform.kind === 'image-generation' ? (
+                              <div className="price-form-grid">
+                                <Form.Item label="每张图片积分">
+                                  <Input
+                                    aria-label="每张图片积分"
+                                    placeholder="如 12.00（支持 0 或最多两位小数）"
+                                    value={creditsPerImage}
+                                    disabled={busy}
+                                    onChange={(e) => setCreditsPerImage(e.target.value)}
+                                  />
+                                </Form.Item>
+                              </div>
+                            ) : (
+                              <div className="price-form-grid">
+                                <Form.Item label="每百万输入 Token 积分">
+                                  <Input
+                                    aria-label="每百万输入 Token 积分"
+                                    value={inputPerMillion}
+                                    disabled={busy}
+                                    onChange={(e) => setInputPerMillion(e.target.value)}
+                                  />
+                                </Form.Item>
+                                <Form.Item label="每百万缓存输入 Token 积分">
+                                  <Input
+                                    aria-label="每百万缓存输入 Token 积分"
+                                    value={cachedInputPerMillion}
+                                    disabled={busy}
+                                    onChange={(e) => setCachedInputPerMillion(e.target.value)}
+                                  />
+                                </Form.Item>
+                                <Form.Item label="每百万输出 Token 积分">
+                                  <Input
+                                    aria-label="每百万输出 Token 积分"
+                                    value={outputPerMillion}
+                                    disabled={busy}
+                                    onChange={(e) => setOutputPerMillion(e.target.value)}
+                                  />
+                                </Form.Item>
+                              </div>
+                            )}
+                            <Button
+                              type="primary"
+                              loading={busy}
+                              aria-busy={busy}
                               disabled={busy}
-                              onChange={(e) => setCreditsPerImage(e.target.value)}
-                            />
-                          </Form.Item>
-                        </div>
-                      ) : (
-                        <div className="price-form-grid">
-                          <Form.Item label="每百万输入 Token 积分">
-                            <Input
-                              aria-label="每百万输入 Token 积分"
-                              value={inputPerMillion}
-                              disabled={busy}
-                              onChange={(e) => setInputPerMillion(e.target.value)}
-                            />
-                          </Form.Item>
-                          <Form.Item label="每百万缓存输入 Token 积分">
-                            <Input
-                              aria-label="每百万缓存输入 Token 积分"
-                              value={cachedInputPerMillion}
-                              disabled={busy}
-                              onChange={(e) => setCachedInputPerMillion(e.target.value)}
-                            />
-                          </Form.Item>
-                          <Form.Item label="每百万输出 Token 积分">
-                            <Input
-                              aria-label="每百万输出 Token 积分"
-                              value={outputPerMillion}
-                              disabled={busy}
-                              onChange={(e) => setOutputPerMillion(e.target.value)}
-                            />
-                          </Form.Item>
-                        </div>
-                      )}
-                      <Button
-                        type="primary"
-                        loading={busy}
-                        aria-busy={busy}
-                        disabled={busy}
-                        onClick={() => void savePrice()}
-                      >
-                        保存价格
-                      </Button>
-                    </Form>
-                  </section>
-                ),
-              },
+                              onClick={() => void savePrice()}
+                            >
+                              保存价格
+                            </Button>
+                          </Form>
+                        </section>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         </Space>

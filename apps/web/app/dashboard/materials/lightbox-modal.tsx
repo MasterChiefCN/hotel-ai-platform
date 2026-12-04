@@ -95,7 +95,7 @@ export default function LightboxModal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'VIDEO') return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         step(-1);
@@ -129,6 +129,7 @@ export default function LightboxModal({
 
   const isLong = isLongMaterial(material);
   const isPng = material.contentType === 'image/png';
+  const isVideo = material.contentType === 'video/mp4';
   const aspectRatio =
     material.width && material.height
       ? material.width >= material.height
@@ -149,30 +150,32 @@ export default function LightboxModal({
           <span className="mat-tabular">
             {currentIndex >= 0 ? `${currentIndex + 1} / ${readyItems.length}` : '1 / 1'}
           </span>
-          <div className="mat-lb-zoom" role="group" aria-label="缩放模式">
-            <button
-              type="button"
-              className={'mat-lb-zoom-btn' + (zoom === 'fit' ? ' is-active' : '')}
-              aria-pressed={zoom === 'fit'}
-              onClick={() => setZoom('fit')}
-            >
-              适应窗口
-            </button>
-            <button
-              type="button"
-              className={'mat-lb-zoom-btn' + (zoom === 'actual' ? ' is-active' : '')}
-              aria-pressed={zoom === 'actual'}
-              onClick={() => setZoom('actual')}
-            >
-              {isLong ? '1:1 长图滚动' : '1:1 原寸'}
-            </button>
-          </div>
+          {!isVideo && (
+            <div className="mat-lb-zoom" role="group" aria-label="缩放模式">
+              <button
+                type="button"
+                className={'mat-lb-zoom-btn' + (zoom === 'fit' ? ' is-active' : '')}
+                aria-pressed={zoom === 'fit'}
+                onClick={() => setZoom('fit')}
+              >
+                适应窗口
+              </button>
+              <button
+                type="button"
+                className={'mat-lb-zoom-btn' + (zoom === 'actual' ? ' is-active' : '')}
+                aria-pressed={zoom === 'actual'}
+                onClick={() => setZoom('actual')}
+              >
+                {isLong ? '1:1 长图滚动' : '1:1 原寸'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className={'mat-lb-viewport' + (zoom === 'actual' ? ' is-actual' : '')}>
           {loadingUrl ? (
             <div className="mat-lb-stage-status" role="status">
-              <span>正在加载原图…</span>
+              <span>{isVideo ? '正在加载视频…' : '正在加载原图…'}</span>
             </div>
           ) : loadError ? (
             <div className="mat-lb-stage-status">
@@ -189,6 +192,16 @@ export default function LightboxModal({
                       setLoadingUrl(false);
                     });
                 }}
+              />
+            </div>
+          ) : isVideo ? (
+            <div className="mat-lb-frame">
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                src={imageUrl}
+                onError={() => setLoadError('视频暂时无法播放，请重新读取播放地址。')}
               />
             </div>
           ) : (
@@ -309,7 +322,7 @@ export default function LightboxModal({
               <dd>{sourceLabel(material.source)}</dd>
             </div>
             <div>
-              <dt>原图体积</dt>
+              <dt>{isVideo ? '视频体积' : '原图体积'}</dt>
               <dd>{storageSize(material.sizeBytes)}</dd>
             </div>
             <div>
@@ -326,7 +339,7 @@ export default function LightboxModal({
             </div>
             <div>
               <dt>文件格式</dt>
-              <dd>{material.contentType.replace('image/', '').toUpperCase()}</dd>
+              <dd>{material.contentType.split('/').at(-1)?.toUpperCase()}</dd>
             </div>
             <div>
               <dt>创建时间</dt>
@@ -343,14 +356,19 @@ export default function LightboxModal({
           <div className="mat-lb-actions">
             <DownloadImageButton
               className="primary full-width"
-              download={() => downloadMaterial(material.id, material.name)}
+              label={isVideo ? '下载 MP4' : '下载原图'}
+              download={() =>
+                downloadMaterial(material.id, material.name, isVideo ? 'video' : 'image')
+              }
             />
-            <Link
-              className="outline button full-width"
-              href={`/dashboard/visual-factory?material=${material.id}`}
-            >
-              用作参考图
-            </Link>
+            {!isVideo && (
+              <Link
+                className="outline button full-width"
+                href={`/dashboard/visual-factory?material=${material.id}`}
+              >
+                用作参考图
+              </Link>
+            )}
           </div>
         </div>
 

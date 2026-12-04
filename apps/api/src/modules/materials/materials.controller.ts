@@ -86,6 +86,7 @@ export class MaterialsController {
           search: z.string().trim().max(MATERIAL_NAME_MAX).default(''),
           order: z.enum(['asc', 'desc']).default('desc'),
           sort: z.enum(['createdAt', 'size']).default('createdAt'),
+          media: z.literal('image').optional(),
         })
         .strict(),
       query,
@@ -99,6 +100,7 @@ export class MaterialsController {
       q.sort,
       q.pageSize,
       q.folder,
+      q.media === 'image',
     );
   }
   @Post()

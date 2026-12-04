@@ -186,8 +186,10 @@ model PlatformSettings {
   imageModelId       String?        @db.Uuid
   guestModeEnabled   Boolean        @default(false)
   guestModeRevision  Int            @default(0)
+  videoModelId       String?        @db.Uuid
   textModel          PlatformModel? @relation("GlobalTextModel", fields: [textModelId], references: [id], onDelete: Restrict)
   imageModel         PlatformModel? @relation("GlobalImageModel", fields: [imageModelId], references: [id], onDelete: Restrict)
+  videoModel         PlatformModel? @relation("GlobalVideoModel", fields: [videoModelId], references: [id], onDelete: Restrict)
 }
 
 model Announcement {
@@ -299,6 +301,7 @@ model ProviderModel {
   upstreamId         String       @db.VarChar(200)
   protocol           String       @default("chat_completions") @db.VarChar(40)
   capabilities       Json         @default("[]")
+  videoProfiles      Json         @default("[]")
   imageInput         String       @default("none") @db.VarChar(20)
   maxReferenceImages Int          @default(9)
   imageSizes         String[]     @default(["1024x1024", "1824x1024", "1024x1824", "1360x1024", "1024x1360", "1536x1024", "1024x1536", "1024x1280", "1280x1024", "2048x878"])
@@ -317,6 +320,7 @@ model ProviderModel {
 model PlatformModel {
   globalTextSettings  PlatformSettings[]    @relation("GlobalTextModel")
   globalImageSettings PlatformSettings[]    @relation("GlobalImageModel")
+  globalVideoSettings PlatformSettings[]    @relation("GlobalVideoModel")
   id                  String                @id @default(uuid()) @db.Uuid
   slug                String                @unique @db.VarChar(100)
   name                String                @db.VarChar(120)
@@ -644,6 +648,17 @@ model VisualBatchItem {
   @@index([materialId, creationId])
 }
 
+model VideoToolSettings {
+  id                String  @id @db.VarChar(16)
+  revision          Int     @default(1)
+  credits5          BigInt?
+  credits10         BigInt?
+  credits15         BigInt?
+  disclaimerEnabled Boolean @default(false)
+  disclaimerText    String  @default("") @db.VarChar(4000)
+  promptTemplate    String?
+}
+
 model VisualTemplate {
   id                String                  @id @default(uuid()) @db.Uuid
   key               String                  @unique @db.VarChar(40)
@@ -774,18 +789,22 @@ model UsageRecord {
 }
 
 model GenerationJob {
-  id         String        @id @default(uuid()) @db.Uuid
-  userId     String        @db.Uuid
-  requestId  String        @unique @db.Uuid
-  queueJobId String        @unique
-  status     RequestStatus @default(PENDING)
-  parameters Json
-  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
-  request    AiRequest     @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
-  assets     Asset[]
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @db.Uuid
+  requestId         String        @unique @db.Uuid
+  queueJobId        String        @unique
+  status            RequestStatus @default(PENDING)
+  parameters        Json
+  nextVideoActionAt DateTime?     @db.Timestamptz(3)
+  videoPhase        String?       @db.VarChar(12)
+  videoCredential   String?
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  request           AiRequest     @relation(fields: [requestId, userId], references: [id, userId], onDelete: Restrict)
+  assets            Asset[]
 
   @@unique([id, userId])
   @@unique([requestId, userId])
+  @@index([nextVideoActionAt])
 }
 
 model Asset {
@@ -1372,7 +1391,7 @@ model AgentActionProposal {
   step             AgentStep     @relation(fields: [id, userId], references: [id, userId], onDelete: Restrict)
   modelId          String        @db.Uuid
   model            PlatformModel @relation(fields: [modelId], references: [id], onDelete: Restrict)
-  creditsPerImage  BigInt
+  quotedCredits    BigInt        @map("creditsPerImage")
   encryptedContent String
   revision         Int           @default(1)
   status           String        @default("PENDING") @db.VarChar(20)
@@ -1561,6 +1580,8 @@ model Material {
   cleanupToken           String?           @db.Uuid
   leaseUntil             DateTime?         @db.Timestamptz(3)
   cleanupError           String?           @db.VarChar(60)
+  videoCoverNextAt       DateTime?         @db.Timestamptz(3)
+  videoCoverAttempts     Int               @default(0)
   createdAt              DateTime          @default(now()) @db.Timestamptz(3)
   deletedAt              DateTime?         @db.Timestamptz(3)
   files                  MaterialFile[]
@@ -1575,6 +1596,7 @@ model Material {
   @@index([userId, createdAt, id])
   @@index([userId, folderId, createdAt, id])
   @@index([state, leaseUntil])
+  @@index([state, videoCoverNextAt])
 }
 
 model MaterialFolder {

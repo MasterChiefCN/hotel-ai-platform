@@ -108,7 +108,7 @@ export default function MaterialsPage() {
     } catch (e) {
       if (version === sequence.current) setLoadError(messageOf(e));
     }
-  }, [page, pageSize, query, sort, order, source, folder]);
+  }, [isGuest, page, pageSize, query, sort, order, source, folder]);
 
   useEffect(() => {
     if (isGuest) return;
@@ -117,6 +117,12 @@ export default function MaterialsPage() {
       sequence.current++;
     };
   }, [isGuest, reload]);
+
+  useEffect(() => {
+    if (isGuest || !data?.items.some((item) => item.thumbnailPending)) return;
+    const timer = setTimeout(() => void reload(), 4000);
+    return () => clearTimeout(timer);
+  }, [data, isGuest, reload]);
 
   useEffect(() => {
     if (
@@ -516,7 +522,7 @@ export default function MaterialsPage() {
       {data && (
         <div className="mat-pagination">
           <span className="mat-tabular">
-            共 {data.total} 张素材 · 第 {page} / {totalPages} 页
+            共 {data.total} 项素材 · 第 {page} / {totalPages} 页
           </span>
           <div className="mat-pagination-controls">
             <label className="mat-page-size-label">

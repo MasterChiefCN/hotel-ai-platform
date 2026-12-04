@@ -4,6 +4,21 @@ import { join } from 'node:path';
 import { keyedHash, safeEqual } from '../../security/src';
 import { assertObjectKey, type ObjectStore } from './index';
 
+export class InvalidVideoRange extends Error {
+  constructor(readonly size: number) {
+    super('无效视频范围');
+  }
+}
+
+function videoRange(value: string, size: number) {
+  const match = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(value);
+  if (!match || (!match[1] && !match[2]) || size === 0) throw new InvalidVideoRange(size);
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  if (start > end) throw new InvalidVideoRange(size);
+  return { start, end };
+}
+
 // 单文件封装元数据和内容，通过同目录 rename 原子替换；从不暴露静态文件目录。
 export class LocalObjectStore implements ObjectStore {
   constructor(
@@ -82,7 +97,7 @@ export class LocalObjectStore implements ObjectStore {
       return false;
     }
   }
-  async read(key: string) {
+  async read(key: string, range?: string) {
     const handle = await open(await this.file(key), 'r');
     try {
       const length = Buffer.alloc(4);
@@ -95,7 +110,13 @@ export class LocalObjectStore implements ObjectStore {
       if (!/^[\w.+-]+\/[\w.+-]+$/.test(contentType)) throw new Error('无效素材');
       const sizeBytes = (await handle.stat()).size - 4 - size;
       if (sizeBytes < 0) throw new Error('无效素材');
-      return { contentType, sizeBytes, stream: handle.createReadStream({ start: 4 + size }) };
+      const selected = range && contentType === 'video/mp4' ? videoRange(range, sizeBytes) : null;
+      const stream = handle.createReadStream(
+        selected
+          ? { start: 4 + size + selected.start, end: 4 + size + selected.end }
+          : { start: 4 + size },
+      );
+      return { contentType, sizeBytes, stream, range: selected };
     } catch (error) {
       await handle.close();
       throw error;

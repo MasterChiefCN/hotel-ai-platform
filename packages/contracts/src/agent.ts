@@ -1,6 +1,7 @@
 import type { VisualRevisionView } from './visual-factory';
 import type { AgentMemoryDetails } from './agent-memory';
 import type { TaskPlan, OtaResultLink } from './agent-capabilities';
+import type { VideoDuration, VideoRatio, VideoSource, VideoToolId } from './video-tools';
 
 export const agentTools = [
   'read_profile',
@@ -8,6 +9,7 @@ export const agentTools = [
   'read_creation',
   'generate_image',
   'revise_image',
+  'generate_video',
   'get_job_result',
   'update_profile',
   'update_preferences',
@@ -116,6 +118,7 @@ export interface AgentTaskView {
       durationMs?: number;
     }[];
   }[];
+  videos?: { id: string; runId: string }[];
   artifacts: {
     id: string;
     runId: string;
@@ -123,7 +126,7 @@ export interface AgentTaskView {
     visualCreationId: string | null;
   }[];
 }
-export interface AgentActionProposalView {
+interface AgentActionProposalBase {
   id: string;
   runId: string;
   approvedRunId: string | null;
@@ -131,14 +134,31 @@ export interface AgentActionProposalView {
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'STALE';
   title: string;
   reason: string;
-  tool: 'generate_image' | 'revise_image';
   direction: string;
-  size: string;
   materialCount: number;
-  usesHotelLogo: boolean;
-  creditsPerImage: string;
   unavailableReason: string | null;
 }
+export type AgentActionProposalView = AgentActionProposalBase &
+  (
+    | {
+        tool: 'generate_image' | 'revise_image';
+        size: string;
+        usesHotelLogo: boolean;
+        creditsPerImage: string;
+      }
+    | {
+        tool: 'generate_video';
+        video: {
+          tool: VideoToolId;
+          source: VideoSource;
+          duration: VideoDuration;
+          ratio: VideoRatio;
+          credits: string;
+          materialNames: string[];
+          disclaimer?: string;
+        };
+      }
+  );
 export interface SearchSource {
   id: string;
   number: number;

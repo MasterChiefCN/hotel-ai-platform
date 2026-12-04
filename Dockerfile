@@ -30,6 +30,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     && pnpm db:generate
 
 FROM base AS server
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production API_HOST=0.0.0.0 API_PORT=4000 API_DOCS_ENABLED=false
 RUN mkdir -p /app/data/storage && chown -R node:node /app/data
 COPY --from=server-dependencies --chown=node:node /app/node_modules ./node_modules

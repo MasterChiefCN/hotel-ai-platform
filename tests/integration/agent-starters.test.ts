@@ -52,6 +52,7 @@ it('快捷卡片由管理员维护，普通用户读取最新版，清空列表�
     '内容改写',
     '图片创作',
     '短视频脚本',
+    '视频生成',
     '小红书种草',
     '直播话术',
     '朋友圈宣传',
@@ -61,7 +62,7 @@ it('快捷卡片由管理员维护，普通用户读取最新版，清空列表�
   await user.get(publicPath).expect(200, defaultSettings.cards);
 
   const card = {
-    id: 'local-promotion',
+    id: 'video-generation',
     title: ' 庭院推广 ',
     description: '写一段庭院宣传文案',
     prompt: '帮我写一段酒店庭院的宣传文案。',

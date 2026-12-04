@@ -17,6 +17,10 @@ async function proxy(request: Request) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (incoming.pathname === '/api/v1/storage/local-download') {
+    const range = request.headers.get('range');
+    if (range) headers.set('Range', range);
+  }
   if (/\/payments\/wechat\/notify\/[a-f0-9-]+$/.test(incoming.pathname)) {
     for (const name of [
       'wechatpay-timestamp',
@@ -105,9 +109,19 @@ async function proxy(request: Request) {
       outgoing.set('Referrer-Policy', 'no-referrer');
     }
     // 保留私有素材的下载约束，防止用户内容作为同源 HTML/SVG 被执行。
-    for (const name of ['content-disposition', 'x-content-type-options', 'x-accel-buffering']) {
+    for (const name of [
+      'content-disposition',
+      'x-content-type-options',
+      'x-accel-buffering',
+      'accept-ranges',
+      'content-range',
+    ]) {
       const value = response.headers.get(name);
       if (value) outgoing.set(name, value);
+    }
+    if (response.headers.get('content-type') === 'video/mp4') {
+      const length = response.headers.get('content-length');
+      if (length) outgoing.set('Content-Length', length);
     }
     for (const cookie of response.headers.getSetCookie()) outgoing.append('Set-Cookie', cookie);
     return new Response(response.body, { status: response.status, headers: outgoing });

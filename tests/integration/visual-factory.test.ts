@@ -1227,4 +1227,94 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     expect(upstream.state.calls).toHaveLength(count + 2);
     expect((await user.get('/api/v1/billing/summary')).body.available).toBe('0.00');
   });
+  it('图片与视频统一按时间分页，场景和状态筛选适用于全部作品', async () => {
+    const db = f.database;
+    const videoModel = await db.platformModel.create({
+      data: { kind: 'video-generation', slug: 'history-video', name: '记录测试视频模型' },
+    });
+    const base = Date.UTC(2030, 0, 20);
+    const day = 24 * 60 * 60 * 1000;
+    const videoIds = await Promise.all(
+      Array.from({ length: 12 }, async (_, index) => {
+        const id = randomUUID();
+        const createdAt = new Date(base - index * day);
+        const status = index === 1 ? 'FAILED' : 'SUCCEEDED';
+        await db.aiRequest.create({
+          data: {
+            id,
+            userId,
+            createdAt,
+            status,
+            platformModelId: videoModel.id,
+            creditRates: {},
+            purpose: 'visual-video',
+            idempotencyKey: id,
+            payloadHash: '0'.repeat(64),
+          },
+        });
+        await db.generationJob.create({
+          data: {
+            userId,
+            requestId: id,
+            queueJobId: id,
+            createdAt,
+            status,
+            parameters: { tool: 'prompt', source: 'text', duration: 5, ratio: '16:9' },
+          },
+        });
+        return id;
+      }),
+    );
+    const imageRequestId = randomUUID();
+    await db.aiRequest.create({
+      data: {
+        id: imageRequestId,
+        userId,
+        platformModelId: modelId,
+        creditRates: {},
+        idempotencyKey: imageRequestId,
+        payloadHash: '0'.repeat(64),
+      },
+    });
+    const image = await db.visualCreation.create({
+      data: {
+        userId,
+        scene: 'room',
+        title: '混排历史测试图片',
+        updatedAt: new Date(base - day / 2),
+      },
+    });
+    await db.visualRevision.create({
+      data: {
+        userId,
+        creationId: image.id,
+        requestId: imageRequestId,
+        sequence: 1,
+        templateVersionId: catalog.templates.find((item) => item.key === 'room-daylight')!
+          .versionId,
+        encryptedForm: 'history-list-does-not-read-form',
+      },
+    });
+    const path = '/api/v1/visual-factory/history';
+    const first = (await user.get(path).expect(200)).body;
+    expect(first.items).toHaveLength(12);
+    expect(first.items.slice(0, 3)).toMatchObject([
+      { id: videoIds[0], scene: 'video', status: 'SUCCEEDED', thumbnailUrl: null },
+      { id: image.id, scene: 'room', versionCount: 1 },
+      { id: videoIds[1], scene: 'video', status: 'FAILED' },
+    ]);
+    const second = (await user.get(path + '?page=2').expect(200)).body;
+    expect(second.total).toBe(first.total);
+    expect(second.items[0].id).toBe(videoIds[11]);
+    expect((await user.get(path + '?scene=video&status=FAILED').expect(200)).body).toMatchObject({
+      total: 1,
+      items: [{ id: videoIds[1], scene: 'video' }],
+    });
+    expect((await user.get(path + '?scene=video&page=10').expect(200)).body).toEqual({
+      total: 12,
+      items: [],
+      page: 10,
+    });
+    expect((await other.get(path + '?scene=video').expect(200)).body.total).toBe(0);
+  });
 });

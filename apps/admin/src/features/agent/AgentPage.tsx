@@ -33,6 +33,7 @@ const TOOL_LABELS: Record<(typeof agentTools)[number], string> = {
   find_materials: '检索个人素材',
   read_creation: '查看已生成作品',
   generate_image: '生成新图片（提案后执行）',
+  generate_video: '视频生成（提案后执行）',
   revise_image: '改图调整（提案后执行）',
   get_job_result: '读取异步生图结果',
   update_profile: '保存酒店资料',

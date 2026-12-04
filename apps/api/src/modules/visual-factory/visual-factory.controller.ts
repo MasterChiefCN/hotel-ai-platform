@@ -70,6 +70,9 @@ export class VisualFactoryController {
     await this.service.security.limit('visual-batch-create', req.identity.user.id, 20, 3600);
     return this.service.batches.create(req.identity.user.id, req.identity.session.id, body);
   }
+  @Get('history') history(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.service.factory.history(req.identity.user.id, query);
+  }
   @Get('creations') list(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.service.factory.list(req.identity.user.id, query);
   }

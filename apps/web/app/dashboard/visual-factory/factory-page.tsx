@@ -2,15 +2,16 @@
 import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import { asReference } from '../../../../../packages/client/src/materials';
 import type { MaterialView } from '../../../../../packages/contracts/src/materials';
-import { visualDisclaimerParts } from '../../../../../packages/contracts/src/visual-disclaimer';
 import {
   visualScenes,
+  visualVideoScene,
   retiredVisualTemplateKeys,
   type VisualCatalog,
   type VisualCreationView,
@@ -21,7 +22,7 @@ import {
   type VisualSavedCard,
 } from '../../../../../packages/contracts/src/visual-factory';
 import { imageSizeLabel } from '../../../../../packages/contracts/src/images';
-import { ErrorNotice, PageHeading, Skeleton } from '../../ui';
+import { ErrorNotice, Skeleton } from '../../ui';
 import { useDashboard } from '../shell';
 import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
@@ -33,7 +34,17 @@ import {
   parseCreditTotal,
 } from '../../../../../packages/contracts/src/credits';
 import type { VisualBatchView } from '../../../../../packages/contracts/src/visual-factory';
-import { BoardHeader, SceneBento, StudioHeader, VersionStrip, WallCard } from './parts';
+import {
+  BoardHeader,
+  FactoryHeader,
+  SceneBento,
+  StudioHeader,
+  VersionStrip,
+  WallCard,
+} from './parts';
+import CreativeDisclaimer from './disclaimer';
+import VideoWorkspace from './video/video-page';
+import { openVisualFactoryBoard, visualFactoryPath } from './paths';
 
 const blank: VisualForm = {
   templateVersionId: '',
@@ -133,6 +144,13 @@ function GuestBeforeAfterPreview({
 }
 
 export default function FactoryPage() {
+  const query = useSearchParams();
+  const board = visualScenes.find((item) => item.id === query.get('board'))?.id ?? '';
+  const videoBoard = query.get('board') === visualVideoScene.id;
+  const tab = query.get('history') ? 'history' : 'start';
+  const isVideo = videoBoard && tab === 'start';
+  const job = tab === 'history' ? query.get('job') : null;
+  const videoJobId = job && /^[\da-f-]{36}$/i.test(job) ? job : undefined;
   const limits = useGenerationLimits();
   const [batchId, setBatchId] = useState('');
   const [savedCards, setSavedCards] = useState<VisualSavedCard[]>([]);
@@ -145,9 +163,6 @@ export default function FactoryPage() {
   const [comparePos, setComparePos] = useState(50);
   const [catalog, setCatalog] = useState<VisualCatalog>(),
     [scene, setScene] = useState<VisualScene>(),
-    // 第 1 层是四个板块卡，第 2 层是 board 选中的那个板块的卡片墙，scene 一旦有值就是第 3 层表单。
-    [board, setBoard] = useState<VisualScene | ''>(''),
-    [tab, setTab] = useState('start'),
     [category, setCategory] = useState('');
   const [work, setWork] = useState<VisualCreationView>(),
     [selected, setSelected] = useState(''),
@@ -178,10 +193,15 @@ export default function FactoryPage() {
     (revision?.template.versionId === form.templateVersionId ? revision.template : undefined);
   const model = catalog?.generation;
   const sceneCopy = visualScenes.find((s) => s.id === scene);
+  const categoriesByBoard = new Map<VisualScene, Set<string>>();
+  for (const { scene, category } of catalog?.templates ?? []) {
+    const categories = categoriesByBoard.get(scene) ?? new Set<string>();
+    categories.add(category);
+    categoriesByBoard.set(scene, categories);
+  }
   const boardCards =
       board && board !== 'free' ? (catalog?.templates ?? []).filter((t) => t.scene === board) : [],
-    // 标签行由卡片自带的板块生成，顺序跟着卡片的显示顺序；只有一个板块时不画标签行。
-    boardTabs = Array.from(new Set(boardCards.map((t) => t.category))),
+    boardTabs = board && board !== 'free' ? Array.from(categoriesByBoard.get(board) ?? []) : [],
     shownCategory = boardTabs.includes(category) ? category : '',
     shownCards = shownCategory
       ? boardCards.filter((t) => t.category === shownCategory)
@@ -216,7 +236,11 @@ export default function FactoryPage() {
     setForm((f) => ({ ...f, ...p }));
   }
   function url(query: string) {
-    window.history.pushState(null, '', '/dashboard/visual-factory' + (query ? '?' + query : ''));
+    window.history.pushState(null, '', visualFactoryPath + (query ? '?' + query : ''));
+  }
+  function selectBoard(next: Parameters<typeof openVisualFactoryBoard>[0]) {
+    openVisualFactoryBoard(next);
+    setCategory('');
   }
   // 切「开始创作 / 最近创作」时留住板块，回到这一页还在刚才那面墙前面。
   function wallUrl(boardId: VisualScene | '', history: boolean) {
@@ -402,8 +426,17 @@ export default function FactoryPage() {
     url('creation=' + encodeURIComponent(id));
     void open(id);
   }
+  const clearImageSelection = useCallback(() => {
+    serial.current++;
+    setScene(undefined);
+    setPersonalCard(undefined);
+    setWork(undefined);
+    setLoading(false);
+  }, []);
+
   async function restore(c: VisualCatalog) {
     const q = new URLSearchParams(window.location.search);
+    if (q.get('board') === visualVideoScene.id && !q.get('history')) return;
     if (!isGuest && q.get('batch')) {
       setBatchId(q.get('batch')!);
       return;
@@ -475,8 +508,7 @@ export default function FactoryPage() {
       }
       return;
     }
-    const s = q.get('scene'),
-      b = q.get('board');
+    const s = q.get('scene');
     if (pick)
       start(
         pick.scene,
@@ -487,16 +519,15 @@ export default function FactoryPage() {
         pick,
       );
     else if (visualScenes.some((v) => v.id === s)) start(s as VisualScene, c);
-    else {
-      serial.current++;
-      setScene(undefined);
-      setPersonalCard(undefined);
-      setWork(undefined);
-      setLoading(false);
-      setTab(q.get('history') ? 'history' : 'start');
-      setBoard(visualScenes.some((v) => v.id === b) ? (b as VisualScene) : '');
-    }
+    else clearImageSelection();
   }
+  useEffect(() => {
+    if (isVideo) {
+      clearImageSelection();
+      setBatchId('');
+      setCategory('');
+    }
+  }, [isVideo, clearImageSelection]);
   useEffect(() => {
     if (isGuest) return;
     let current = true;
@@ -745,6 +776,21 @@ export default function FactoryPage() {
       : scene === 'free' || scene === 'promo'
         ? !!form.description.trim()
         : true);
+  if (isVideo) {
+    if (!isGuest) return <VideoWorkspace query={query} />;
+    return (
+      <section className="vf-page">
+        <FactoryHeader history={false} onStart={() => url('')} onHistory={() => url('history=1')} />
+        <button
+          type="button"
+          className="button"
+          onClick={() => requireAuth({ actionLabel: '使用视频生成' })}
+        >
+          登录后使用视频生成
+        </button>
+      </section>
+    );
+  }
   if (batchId)
     return (
       <VisualBatchResults
@@ -752,7 +798,6 @@ export default function FactoryPage() {
         onBack={() => {
           setBatchId('');
           setScene(undefined);
-          setTab('history');
           url('history=1');
           setReload((v) => v + 1);
         }}
@@ -762,49 +807,20 @@ export default function FactoryPage() {
     <section className="vf-page">
       {!scene ? (
         <>
-          <PageHeading
-            title="视图工厂"
-            description="从酒店实景到营销物料，开始一次创作。"
-            children={
-              <div className="vf-heading-controls">
-                <div className="vf-segmented-switch">
-                  <button
-                    type="button"
-                    className={tab === 'start' ? 'active' : ''}
-                    onClick={() => {
-                      wallUrl(board, false);
-                      setTab('start');
-                    }}
-                  >
-                    开始创作
-                  </button>
-                  <button
-                    type="button"
-                    className={tab === 'history' ? 'active' : ''}
-                    onClick={() => {
-                      wallUrl(board, true);
-                      setTab('history');
-                    }}
-                  >
-                    创作记录
-                  </button>
-                </div>
-              </div>
-            }
+          <FactoryHeader
+            history={tab === 'history'}
+            onStart={() => (videoBoard ? url('board=video') : wallUrl(board, false))}
+            onHistory={() => wallUrl(board, true)}
           />
           {tab === 'start' && !board && (
             <div className="vf-home-hero">
               <div className="vf-home-bar">
                 <h2 className="vf-start-title">今天，想创作什么？</h2>
-                <span className="vf-home-sub">选择专业场景模板，或使用自由创作建立个人卡片</span>
               </div>
               <SceneBento
                 catalog={catalog}
-                onSelect={(id) => {
-                  url('board=' + id);
-                  setCategory('');
-                  setBoard(id);
-                }}
+                categoriesByBoard={categoriesByBoard}
+                onSelect={selectBoard}
               />
             </div>
           )}
@@ -815,15 +831,8 @@ export default function FactoryPage() {
                 catalog={catalog}
                 boardTabs={boardTabs}
                 shownCategory={shownCategory}
-                onBack={() => {
-                  url('');
-                  setBoard('');
-                }}
-                onSelectBoard={(next) => {
-                  url('board=' + next);
-                  setCategory('');
-                  setBoard(next);
-                }}
+                onBack={() => selectBoard('')}
+                onSelectBoard={selectBoard}
                 onSelectCategory={setCategory}
               />
               {!!catalog && board !== 'free' && !boardCards.length && (
@@ -902,7 +911,7 @@ export default function FactoryPage() {
               )}
             </>
           )}
-          {catalog && (
+          {catalog && !videoJobId && (
             <RecentBatches
               key={'batches-' + settled}
               compact={tab === 'start'}
@@ -912,20 +921,17 @@ export default function FactoryPage() {
               }}
             />
           )}
-          {catalog && (
+          {(catalog || tab === 'history') && (
             // reload 会重跑整个 bootstrap 冲掉表单，所以列表用独立计数，两者只增
             <VisualHistory
               key={tab}
               compact={tab === 'start'}
               onOpen={openWork}
-              onViewAll={
-                tab === 'start'
-                  ? () => {
-                      wallUrl(board, true);
-                      setTab('history');
-                    }
-                  : undefined
-              }
+              initialScene={videoBoard ? visualVideoScene.id : ''}
+              videoJobId={videoJobId}
+              onOpenVideo={(id) => url('history=1&job=' + encodeURIComponent(id))}
+              onBackFromVideo={() => url(videoBoard ? 'board=video&history=1' : 'history=1')}
+              onViewAll={tab === 'start' ? () => wallUrl(board, true) : undefined}
               refresh={reload + settled}
             />
           )}
@@ -981,14 +987,7 @@ export default function FactoryPage() {
                   {readonly && <span className="vf-readonly-pill">版本快照</span>}
                 </div>
                 {!readonly && template?.disclaimer && (
-                  <details className="vf-disclaimer" key={template.id}>
-                    <summary>声明</summary>
-                    <p>
-                      {visualDisclaimerParts(template.disclaimer).map((part, index) =>
-                        part.bold ? <strong key={index}>{part.text}</strong> : part.text,
-                      )}
-                    </p>
-                  </details>
+                  <CreativeDisclaimer key={template.id} text={template.disclaimer} />
                 )}
                 {readonly && <p className="muted vf-readonly-note">以下为本版提交时的设置。</p>}
                 {newCard && (

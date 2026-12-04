@@ -17,18 +17,23 @@ import type {
   ChannelDetail,
   ChannelView,
   ConnectionTestResult,
-  ModelKind,
+  PlatformModelKind,
   ModelProtocol,
   UpstreamModelView,
 } from '../../../../../packages/contracts/src/channels';
 import { defaultImageSizes } from '../../../../../packages/contracts/src/images';
 import type { ImageInput } from '../../../../../packages/contracts/src/references';
+import {
+  isVideoProtocol,
+  type VideoProfile,
+} from '../../../../../packages/contracts/src/video-tools';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { Icon } from '../../design-system/icons';
 import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { ImageSizeFields } from './ImageSizeFields';
 import { ModelImportDialog } from './ModelImportDialog';
+import { VideoProfileFields } from './VideoProfileFields';
 
 interface ChannelFormState {
   name: string;
@@ -44,18 +49,22 @@ interface UpstreamModelFormState {
   imageInput: ImageInput;
   maxReferenceImages: number;
   imageSizes: string[];
+  videoProfiles: VideoProfile[];
   enabled: boolean;
 }
 
-function capabilitiesFor(protocol: ModelProtocol): ModelKind[] {
+function capabilitiesFor(protocol: ModelProtocol): PlatformModelKind[] {
   if (protocol === 'chat_completions') return ['text'];
   if (protocol === 'images_generations') return ['image-generation'];
+  if (isVideoProtocol(protocol)) return ['video-generation'];
   return [];
 }
 
 function protocolLabel(protocol: ModelProtocol): string {
   if (protocol === 'chat_completions') return '文本对话（chat_completions）';
   if (protocol === 'images_generations') return '图片生成（images_generations）';
+  if (protocol === 'ark_video') return '视频生成 · 火山方舟';
+  if (protocol === 'dashscope_video') return '视频生成 · 百炼万相 3';
   return '暂不配置';
 }
 
@@ -104,6 +113,7 @@ export function ProviderWorkspace({
     imageInput: 'auto',
     maxReferenceImages: 9,
     imageSizes: [...defaultImageSizes],
+    videoProfiles: [],
     enabled: false,
   });
   const [modelError, setModelError] = useState('');
@@ -226,6 +236,7 @@ export function ProviderWorkspace({
       imageInput: 'auto',
       maxReferenceImages: 9,
       imageSizes: [...defaultImageSizes],
+      videoProfiles: [],
       enabled: false,
     });
     setModelError('');
@@ -240,6 +251,7 @@ export function ProviderWorkspace({
       imageInput: model.imageInput,
       maxReferenceImages: model.maxReferenceImages || 9,
       imageSizes: model.imageSizes?.length ? [...model.imageSizes] : [...defaultImageSizes],
+      videoProfiles: model.videoProfiles ?? [],
       enabled: model.enabled,
     });
     setModelError('');
@@ -253,7 +265,7 @@ export function ProviderWorkspace({
     try {
       const capabilities = capabilitiesFor(modelForm.protocol);
       const imageInput: ImageInput =
-        modelForm.protocol === 'unconfigured'
+        modelForm.protocol === 'unconfigured' || isVideoProtocol(modelForm.protocol)
           ? 'none'
           : modelForm.protocol === 'chat_completions' && modelForm.imageInput === 'multipart'
             ? 'auto'
@@ -268,6 +280,9 @@ export function ProviderWorkspace({
           maxReferenceImages: modelForm.maxReferenceImages,
           imageSizes: modelForm.imageSizes,
           defaultImageSize: 'auto' as const,
+          ...(isVideoProtocol(modelForm.protocol)
+            ? { videoProfiles: modelForm.videoProfiles }
+            : {}),
           enabled: modelForm.protocol === 'unconfigured' ? false : modelForm.enabled,
         },
       };
@@ -475,7 +490,12 @@ export function ProviderWorkspace({
                         </Button>
                         <Button
                           size="small"
-                          disabled={busy || !row.available || row.protocol === 'unconfigured'}
+                          disabled={
+                            busy ||
+                            !row.available ||
+                            row.protocol === 'unconfigured' ||
+                            isVideoProtocol(row.protocol)
+                          }
                           onClick={() => void runTest(row)}
                         >
                           测试连接
@@ -599,6 +619,8 @@ export function ProviderWorkspace({
                   value: 'images_generations',
                   label: 'Images Generations · 图片生成',
                 },
+                { value: 'ark_video', label: '火山方舟 · 视频生成' },
+                { value: 'dashscope_video', label: '百炼万相 3 · 视频生成' },
               ]}
               onChange={(protocol: ModelProtocol) =>
                 setModelForm((prev) => ({
@@ -606,7 +628,7 @@ export function ProviderWorkspace({
                   protocol,
                   enabled: protocol === 'unconfigured' ? false : prev.enabled,
                   imageInput:
-                    protocol === 'unconfigured'
+                    protocol === 'unconfigured' || isVideoProtocol(protocol)
                       ? 'none'
                       : protocol === 'chat_completions' && prev.imageInput === 'multipart'
                         ? 'auto'
@@ -617,7 +639,7 @@ export function ProviderWorkspace({
               }
             />
           </Form.Item>
-          {modelForm.protocol !== 'unconfigured' && (
+          {modelForm.protocol !== 'unconfigured' && !isVideoProtocol(modelForm.protocol) && (
             <div className="form-grid">
               <Form.Item label="参考图传输方式" htmlFor="provider-model-image-input">
                 <Select
@@ -664,6 +686,17 @@ export function ProviderWorkspace({
                 sizes={modelForm.imageSizes}
                 disabled={busy}
                 onChange={(imageSizes) => setModelForm((prev) => ({ ...prev, imageSizes }))}
+              />
+            </Form.Item>
+          )}
+          {isVideoProtocol(modelForm.protocol) && (
+            <Form.Item label="视频规格" required>
+              <VideoProfileFields
+                profiles={modelForm.videoProfiles}
+                disabled={busy}
+                onChange={(videoProfiles) =>
+                  setModelForm((previous) => ({ ...previous, videoProfiles }))
+                }
               />
             </Form.Item>
           )}

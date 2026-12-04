@@ -247,7 +247,16 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(105);
+    expect(result.rows[0]?.count).toBe(106);
+  });
+
+  it('拒绝视频工具不存在的时长价格和负数积分', async () => {
+    await expect(
+      query(`UPDATE "VideoToolSettings" SET "credits5" = 100 WHERE id = 'room'`),
+    ).rejects.toThrow(/VideoToolSettings_valid_prices/);
+    await expect(
+      query(`UPDATE "VideoToolSettings" SET "credits10" = -1 WHERE id = 'room'`),
+    ).rejects.toThrow(/VideoToolSettings_valid_prices/);
   });
 
   it('套餐迁移仅留下最新配置，旧优惠订单和各期锁定的权益按原引用回填', async () => {

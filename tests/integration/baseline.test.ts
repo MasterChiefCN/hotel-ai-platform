@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建 105 张表，初始化推广、签到和注册赠送设置', async () => {
+  it('安装基线及追加迁移创建 106 张表，初始化默认配置', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -41,11 +41,15 @@ describe('全新安装基线', () => {
       '202611240006_current_plans',
       '202611240007_current_promotion_rule',
       '202611240008_promotion_subscription_mall',
+      '202612010001_video_tool_settings',
+      '202612020001_video_models',
       '202612030001_guest_mode',
+      '202612030002_video_covers',
+      '202612040001_video_tool_prompts',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(105);
+    expect(tables).toHaveLength(106);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -67,6 +71,7 @@ describe('全新安装基线', () => {
         'SubscriptionGift',
         'RegistrationTrial',
         'RegistrationTrialSettings',
+        'VideoToolSettings',
       ]),
     );
     expect(
@@ -81,6 +86,18 @@ describe('全新安装基线', () => {
     expect(
       await fixture.database.registrationTrialSettings.findUnique({ where: { id: 'default' } }),
     ).toMatchObject({ planId: null, dailyLimit: null, revision: 1 });
+    expect(await fixture.database.videoToolSettings.findMany({ orderBy: { id: 'asc' } })).toEqual(
+      ['highlights', 'prompt', 'room'].map((id) => ({
+        id,
+        revision: 1,
+        credits5: null,
+        credits10: null,
+        credits15: null,
+        disclaimerEnabled: false,
+        disclaimerText: '',
+        promptTemplate: null,
+      })),
+    );
     expect(tables.some((t) => t.tablename === 'MaterialFolder')).toBe(true);
     expect(tables.some((t) => t.tablename === 'AgentExperience')).toBe(false);
     expect(tables.some((t) => t.tablename === 'AgentSkillVersion')).toBe(false);

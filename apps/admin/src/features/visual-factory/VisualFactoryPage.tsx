@@ -3,6 +3,11 @@ import { Alert, Button, Card, Empty, Form, Input, Modal, Select, Space, Spin, Sw
 import { api, getCsrfToken, messageOf } from '../../../../../packages/client/src';
 import type { PlatformModelView } from '../../../../../packages/contracts/src/channels';
 import {
+  videoToolIds,
+  videoTools,
+  type VideoToolId,
+} from '../../../../../packages/contracts/src/video-tools';
+import {
   visualCategoryName,
   visualDisclaimerMaxLength,
   visualDisplayConfig,
@@ -21,6 +26,9 @@ import { Icon } from '../../design-system/icons';
 import { toast } from '../../shared/toast';
 import { FreeCreationPricing } from './FreeCreationPricing';
 import { DisclaimerEditor } from './DisclaimerEditor';
+import { VideoToolEditor } from './VideoToolEditor';
+
+type TemplateSection = VisualScene | 'video';
 
 function editableConfigOf(template: AdminVisualTemplate): VisualConfig {
   const base = template.draft ?? template.published;
@@ -95,14 +103,16 @@ async function uploadCover(
   return payload as AdminVisualTemplate[];
 }
 
-export function VisualFactoryPage() {
+export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boolean }) {
   const [templates, setTemplates] = useState<AdminVisualTemplate[]>([]);
   const [models, setModels] = useState<PlatformModelView[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const [sceneFilter, setSceneFilter] = useState<VisualScene>('room');
+  const [sceneFilter, setSceneFilter] = useState<TemplateSection>(initialVideo ? 'video' : 'room');
+  const [selectedVideoId, setSelectedVideoId] = useState<VideoToolId>('prompt');
+  const showingVideo = sceneFilter === 'video';
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -150,6 +160,7 @@ export function VisualFactoryPage() {
       ]);
       setTemplates(list);
       setModels(modelList);
+      if (sceneFilter === 'video') return;
       const cats = categoryListForScene(list, sceneFilter);
       const activeCat = cats.some((c) => c.category === categoryFilter)
         ? categoryFilter
@@ -218,7 +229,7 @@ export function VisualFactoryPage() {
   }
 
   const categoryCounts = useMemo(
-    () => categoryListForScene(templates, sceneFilter),
+    () => (sceneFilter === 'video' ? [] : categoryListForScene(templates, sceneFilter)),
     [templates, sceneFilter],
   );
 
@@ -230,7 +241,7 @@ export function VisualFactoryPage() {
   }, [sceneFilter, categoryCounts, categoryFilter]);
 
   const clusterItems = useMemo(() => {
-    if (sceneFilter === 'free') return [];
+    if (sceneFilter === 'free' || sceneFilter === 'video') return [];
     const term = search.trim().toLowerCase();
     return templates.filter((t) => {
       if (t.scene !== sceneFilter) return false;
@@ -242,10 +253,10 @@ export function VisualFactoryPage() {
     });
   }, [templates, sceneFilter, effectiveCategory, search]);
 
-  function handleSceneChange(nextScene: VisualScene) {
+  function handleSceneChange(nextScene: TemplateSection) {
     setSceneFilter(nextScene);
     setSearch('');
-    if (nextScene === 'free') {
+    if (nextScene === 'free' || nextScene === 'video') {
       setCategoryFilter('');
       return;
     }
@@ -485,7 +496,7 @@ export function VisualFactoryPage() {
 
   function openCreateModal() {
     setCreateError('');
-    setCreateScene(sceneFilter === 'free' ? 'room' : sceneFilter);
+    setCreateScene(sceneFilter === 'free' || sceneFilter === 'video' ? 'room' : sceneFilter);
     setCreateCategory('');
     setCreateName('');
     setCreateDesc('');
@@ -545,17 +556,24 @@ export function VisualFactoryPage() {
   }
 
   const imageModels = models.filter((m) => m.kind === 'image-generation');
+  const videoSearch = search.trim().toLowerCase();
+  const visibleVideoIds = videoToolIds.filter((id) => {
+    const { name, description } = videoTools[id];
+    return `${name} ${description}`.toLowerCase().includes(videoSearch);
+  });
   const beforeUrl = selected?.covers.before ?? null;
   const afterUrl = selected?.covers.after ?? null;
 
   return (
     <PageShell
       title="创作模板"
-      description="配置视图工厂动作卡片、修前后示例对照图、可选要求和积分单价。"
+      description="管理视图工厂的图片与视频动作卡片。"
       actions={
-        <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={openCreateModal}>
-          新建卡片
-        </Button>
+        !showingVideo && (
+          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={openCreateModal}>
+            新建卡片
+          </Button>
+        )
       }
     >
       {loading && !templates.length ? (
@@ -568,7 +586,7 @@ export function VisualFactoryPage() {
           <Card
             className="visual-template-sidebar"
             size="small"
-            title={`动作卡片列表（${templates.length}）`}
+            title={`动作卡片列表（${templates.length + videoToolIds.length}）`}
           >
             <div className="visual-template-filters">
               <div className="vf-filter-item">
@@ -582,29 +600,32 @@ export function VisualFactoryPage() {
                       label: `${s.name}（${templates.filter((t) => t.scene === s.id).length}）`,
                     })),
                     { value: 'free', label: '自由创作' },
+                    { value: 'video', label: `视频生成（${videoToolIds.length}）` },
                   ]}
                   onChange={handleSceneChange}
                 />
               </div>
               {sceneFilter !== 'free' && (
                 <>
-                  <div className="vf-filter-item">
-                    <label htmlFor="vf-filter-category">筛选分类</label>
-                    <Select
-                      id="vf-filter-category"
-                      value={effectiveCategory}
-                      options={categoryCounts.map((c) => ({
-                        value: c.category,
-                        label: `${c.category}（${c.count}）`,
-                      }))}
-                      onChange={handleCategoryChange}
-                    />
-                  </div>
+                  {!showingVideo && (
+                    <div className="vf-filter-item">
+                      <label htmlFor="vf-filter-category">筛选分类</label>
+                      <Select
+                        id="vf-filter-category"
+                        value={effectiveCategory}
+                        options={categoryCounts.map((c) => ({
+                          value: c.category,
+                          label: `${c.category}（${c.count}）`,
+                        }))}
+                        onChange={handleCategoryChange}
+                      />
+                    </div>
+                  )}
                   <label>
-                    <span>搜索当前分类卡片</span>
+                    <span>{showingVideo ? '搜索视频卡片' : '搜索当前分类卡片'}</span>
                     <Input
                       type="search"
-                      aria-label="搜索当前分类卡片"
+                      aria-label={showingVideo ? '搜索视频卡片' : '搜索当前分类卡片'}
                       placeholder="输入卡片名称…"
                       prefix={<Icon name="search" size={14} />}
                       allowClear
@@ -620,6 +641,39 @@ export function VisualFactoryPage() {
               <p className="settings-note">
                 自由创作卡片由用户自主保存和管理，平台仅按右侧统一定价单张计费。
               </p>
+            ) : showingVideo ? (
+              visibleVideoIds.length ? (
+                <div className="visual-template-groups">
+                  <div className="visual-template-cluster">
+                    <h4>视频生成</h4>
+                    <div className="visual-template-list">
+                      {visibleVideoIds.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`visual-template-item${id === selectedVideoId ? ' selected' : ''}`}
+                          aria-pressed={id === selectedVideoId}
+                          onClick={() => setSelectedVideoId(id)}
+                        >
+                          <span className="visual-template-item-main">
+                            <span className="visual-template-thumb" aria-hidden="true">
+                              <Icon name="template" size={14} />
+                            </span>
+                            <span className="visual-template-meta">
+                              <strong>{videoTools[id].name}</strong>
+                              <small>{videoTools[id].durations.join(' / ')} 秒</small>
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div role="status" className="settings-note">
+                  没有匹配的视频卡片
+                </div>
+              )
             ) : clusterItems.length === 0 ? (
               <div role="status" className="settings-note">
                 当前分类没有匹配的卡片
@@ -670,7 +724,9 @@ export function VisualFactoryPage() {
           <Space direction="vertical" size={16} className="module-stack">
             {error && <Alert type="error" showIcon message={error} />}
 
-            {sceneFilter === 'free' ? (
+            {showingVideo ? (
+              <VideoToolEditor toolId={selectedVideoId} />
+            ) : sceneFilter === 'free' ? (
               <FreeCreationPricing />
             ) : !selected || !form ? (
               <Card>

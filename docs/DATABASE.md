@@ -44,6 +44,12 @@
 
 `202611240008_promotion_subscription_mall` 新增 `PromotionUserGroup`、`PromotionGroupMember` 和 `PromotionProductAudience`，总表数为 105。初始化空的「推广经理」组。旧商品和兑换单迁移为现金类型，商品默认对所有登录用户开放。订阅兑换通过含 `userId` 的唯一复合外键关联周期，保持商品、金额或权益快照及每单唯一扣分、退分流水。现金与订阅各自适用对应的字段和状态约束。
 
+`202612010001_video_tool_settings` 新增 `VideoToolSettings`，总表数为 106。三条内置记录各自保存时长单价、声明开关和正文，使用独立修订号防止覆盖并发修改。单价沿用百分之一积分，空值表示待定价。
+
+`202612020001_video_models` 扩展现有表。`PlatformSettings.videoModelId` 引用视频平台模型，并纳入全局配置修订检查。`ProviderModel.videoProfiles` 存放已配置规格，`GenerationJob` 的视频阶段和下次执行时间支撑提交及查单恢复。素材文件约束增加 MP4 原件及 64 MiB 上限。总表数仍为 106。
+
+`202612030002_video_covers` 为素材记录增加视频封面的调度时间和尝试次数。新视频发布时登记首帧任务，成片封面复用现有 `MaterialFile` 的缩略图角色。
+
 ## 实体
 
 | 领域       | 表                                                                                                                                   |

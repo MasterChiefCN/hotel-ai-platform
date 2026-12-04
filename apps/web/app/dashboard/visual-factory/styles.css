@@ -69,7 +69,9 @@
   border-radius: 10px;
   gap: 4px;
 }
-.vf-segmented-switch button {
+.vf-segmented-switch :is(button, a) {
+  display: inline-flex;
+  align-items: center;
   min-height: 36px;
   padding: 6px 16px;
   border: 0;
@@ -80,12 +82,12 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.vf-segmented-switch button:not(:disabled):hover {
+.vf-segmented-switch :is(button, a):not(:disabled):hover {
   background: rgba(23, 23, 23, 0.05);
   color: #171717;
 }
-.vf-segmented-switch button.active,
-.vf-segmented-switch button.active:not(:disabled):hover {
+.vf-segmented-switch :is(button, a).active,
+.vf-segmented-switch :is(button, a).active:not(:disabled):hover {
   background: #fff;
   color: #171717;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
@@ -94,6 +96,7 @@
 /* Home Hero & Bento Scene Cards */
 .vf-home-hero {
   margin-top: 8px;
+  container: vf-home / inline-size;
 }
 .vf-home-bar {
   display: flex;
@@ -108,33 +111,33 @@
   font-size: 22px;
   letter-spacing: -0.4px;
 }
-.vf-home-sub {
-  font-size: 13px;
-  color: #73736e;
-}
 .vf-scene-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px;
 }
 .vf-bento-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: minmax(210px, auto);
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.42fr) minmax(0, 0.18fr) minmax(0, 0.4fr);
+  grid-template-rows: repeat(2, minmax(210px, 1fr));
+  grid-template-areas:
+    'room food food promo'
+    'room free video video';
   gap: 18px;
 }
 .vf-bento-room {
-  grid-column: span 2;
-  grid-row: span 2;
-  min-height: 438px;
+  grid-area: room;
 }
-.vf-bento-food,
+.vf-bento-food {
+  grid-area: food;
+}
 .vf-bento-promo {
-  grid-column: span 1;
-  min-height: 210px;
+  grid-area: promo;
 }
 .vf-bento-free {
-  grid-column: span 2;
-  min-height: 210px;
+  grid-area: free;
+}
+.vf-bento-video {
+  grid-area: video;
 }
 .vf-scene-card {
   gap: 0;
@@ -162,6 +165,7 @@
   transform: translateY(-2px);
 }
 .vf-bento-card {
+  container-type: inline-size;
   border-color: #262624;
   background: #171717;
   color: #fff;
@@ -222,6 +226,7 @@
 }
 .vf-bento-copy {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
@@ -239,10 +244,36 @@
   font-size: 14px;
   line-height: 1.5;
 }
+:is(.vf-bento-promo, .vf-bento-free) .vf-bento-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title title'
+    'description action';
+  row-gap: 6px;
+}
+:is(.vf-bento-promo, .vf-bento-free) .vf-bento-copy {
+  display: contents;
+}
+:is(.vf-bento-promo, .vf-bento-free) .vf-bento-copy > strong {
+  grid-area: title;
+  white-space: nowrap;
+}
+:is(.vf-bento-promo, .vf-bento-free) .vf-bento-copy > .muted {
+  grid-area: description;
+  min-width: 0;
+}
+:is(.vf-bento-promo, .vf-bento-free) .vf-bento-bottom > .vf-card-action {
+  grid-area: action;
+}
 .vf-bento-card .vf-scene-tags {
   margin-top: 0;
+  max-width: 100%;
+  min-width: 0;
 }
 .vf-bento-card .vf-scene-tags > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: rgba(20, 20, 20, 0.52);
   border-color: rgba(255, 255, 255, 0.22);
   color: #f3f3ef;
@@ -258,6 +289,22 @@
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+@container (max-width: 280px) {
+  .vf-bento-card .vf-bento-body {
+    padding: 14px;
+    gap: 10px;
+  }
+  .vf-bento-bottom {
+    gap: 8px;
+  }
+  .vf-bento-copy > strong {
+    font-size: 20px;
+  }
+  .vf-bento-card .vf-card-action {
+    padding: 7px 10px;
+  }
 }
 
 /* Board Header & Action Card Wall */
@@ -1521,21 +1568,28 @@
     transition: none;
   }
 }
-@media (max-width: 1250px) {
+@container vf-home (max-width: 870px) {
   .vf-bento-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .vf-bento-room,
-  .vf-bento-food,
-  .vf-bento-promo,
-  .vf-bento-free {
-    grid-column: span 1;
-    grid-row: span 1;
-    min-height: 240px;
+    grid-template-rows: repeat(3, minmax(210px, auto));
+    grid-template-areas:
+      'room room'
+      'food promo'
+      'free video';
   }
   .vf-bento-room .vf-bento-copy > strong {
     font-size: 22px;
   }
+}
+@container vf-home (max-width: 480px) {
+  .vf-bento-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(5, minmax(200px, auto));
+    grid-template-areas: 'room' 'food' 'promo' 'free' 'video';
+    gap: 14px;
+  }
+}
+@media (max-width: 1250px) {
   .vf-action-grid.vf-scene-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1579,17 +1633,10 @@
   }
 }
 @media (max-width: 560px) {
-  .vf-bento-grid,
   .vf-action-grid.vf-scene-grid,
   .vf-work-grid {
     grid-template-columns: 1fr;
     gap: 14px;
-  }
-  .vf-bento-room,
-  .vf-bento-food,
-  .vf-bento-promo,
-  .vf-bento-free {
-    min-height: 210px;
   }
   .vf-bento-body {
     padding: 16px;

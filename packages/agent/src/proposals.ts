@@ -1,5 +1,8 @@
 import { generationPolicy, runPolicy, checkChars } from '../../generation/src/limits';
 import { globalModels } from '../../generation/src/settings';
+import { resolveVideoQuote } from '../../generation/src/video-quote';
+import { videoPromptDirection } from '../../generation/src/video';
+import { videoDurations, videoRatios } from '../../contracts/src/video-tools';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentActionProposal, AgentRun, AgentStep, Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -8,7 +11,8 @@ import { creditsString, parseCredits } from '../../contracts/src/credits';
 import { currentCreditRatesSchema } from '../../contracts/src/prices';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
 import { lockAccount } from '../../billing/src/credits';
-import { proposalSchema, submitSchema, type ImageAction } from './config';
+import { BillingError } from '../../billing/src/calendar';
+import { proposalSchema, submitSchema, type ProposalAction } from './config';
 import { declinesImage } from './image-intent';
 import { omitsHotelLogo } from './image-references';
 import { agentMemoryContext, requireAgentMemory } from './memory';
@@ -19,13 +23,31 @@ type Tx = Prisma.TransactionClient;
 const storedSchema = proposalSchema.extend({
   materialIds: z.array(z.uuid()),
   referenceMaterialIds: z.array(z.uuid()),
-  templateVersionId: z.uuid(),
+  templateVersionId: z.uuid().optional(),
+  video: z
+    .object({
+      token: z.string(),
+      modelRevision: z.int().nonnegative(),
+      duration: z.literal(videoDurations),
+      ratio: z.enum(videoRatios),
+      materialNames: z.array(z.string()),
+      disclaimer: z.string().optional(),
+    })
+    .optional(),
 });
 const decisionSchema = z
   .object({ revision: z.number().int().positive(), idempotencyKey: z.uuid() })
   .strict();
-const directionOf = (action: ImageAction) =>
-  action.tool === 'generate_image' ? action.args.description : action.args.instruction;
+function directionOf(data: z.infer<typeof storedSchema>) {
+  const { action } = data;
+  if (action.tool === 'generate_video')
+    return videoPromptDirection({
+      ...action.args,
+      duration: data.video!.duration,
+      materialIds: data.materialIds,
+    });
+  return action.tool === 'generate_image' ? action.args.description : action.args.instruction;
+}
 
 export class AgentProposals {
   constructor(readonly p: AgentPlatform) {}
@@ -38,7 +60,8 @@ export class AgentProposals {
   async create(run: AgentRun, lease: string, step: AgentStep, raw: unknown) {
     const value = proposalSchema.parse(raw),
       input = submitSchema.parse(this.p.open(run.id, run.encryptedInput));
-    if (declinesImage(input.message)) fail('用户本轮不需要图片，不提出图片建议');
+    if (value.action.tool !== 'generate_video' && declinesImage(input.message))
+      fail('用户本轮不需要图片，不提出图片建议');
     const memory = agentMemoryContext(await this.p.memory(run.userId));
     const template =
       value.action.tool === 'generate_image'
@@ -52,6 +75,14 @@ export class AgentProposals {
         where: { id: run.configVersionId },
       });
       const config = this.p.runConfig(run, original.config);
+      if (await this.pending(run.taskId, tx)) fail('请先处理当前建议', 409);
+      if (value.action.tool === 'generate_video') {
+        if (!current.tools.includes('generate_video') || !config.tools.includes('generate_video'))
+          fail('助手的「视频生成」工具尚未启用', 409);
+        await this.createVideo(tx, run, step.id, value, value.action.args, input);
+        await this.p.touch(tx, run.taskId);
+        return { status: 'AWAITING_APPROVAL', proposalId: step.id };
+      }
       if (
         !current.tools.includes(value.action.tool) ||
         !config.tools.includes(value.action.tool) ||
@@ -60,7 +91,6 @@ export class AgentProposals {
         latest.imageCount >= config.maxImages
       )
         fail('图片工具未启用或本批次图片次数已用完', 409);
-      if (await this.pending(run.taskId, tx)) fail('请先处理当前建议', 409);
       const model = (await this.p.engine.models(tx)).find(
         (m) => m.id === config.imageModelId && m.kind === 'image-generation',
       );
@@ -119,7 +149,7 @@ export class AgentProposals {
           taskId: run.taskId,
           runId: run.id,
           modelId: model.id,
-          creditsPerImage: parseCredits(model.rates.creditsPerImage),
+          quotedCredits: parseCredits(model.rates.creditsPerImage),
           encryptedContent: this.p.seal(step.id + ':proposal', {
             ...value,
             materialIds: selected,
@@ -132,15 +162,82 @@ export class AgentProposals {
       return { status: 'AWAITING_APPROVAL', proposalId: step.id };
     });
   }
+  private async createVideo(
+    tx: Tx,
+    run: AgentRun,
+    id: string,
+    value: z.infer<typeof proposalSchema>,
+    args: Extract<ProposalAction, { tool: 'generate_video' }>['args'],
+    input: z.infer<typeof submitSchema>,
+  ) {
+    const artifactId =
+      args.artifactId ??
+      (args.materialIds || input.materialIds.length ? undefined : input.targetArtifactId);
+    let materialIds = args.materialIds ?? input.materialIds;
+    if (args.source === 'text') {
+      if (args.materialIds || args.artifactId || args.tool !== 'prompt')
+        fail('文生视频仅使用提示词');
+      materialIds = [];
+    } else if (artifactId) {
+      if (args.materialIds || (input.targetArtifactId && input.targetArtifactId !== artifactId))
+        fail('请明确选择参考图片');
+      const artifact = await tx.agentArtifact.findFirst({
+        where: { id: artifactId, taskId: run.taskId, userId: run.userId },
+      });
+      const revision =
+        artifact?.visualRevisionId &&
+        (await tx.visualRevision.findFirst({
+          where: {
+            id: artifact.visualRevisionId,
+            userId: run.userId,
+            creation: { deletedAt: null },
+          },
+        }));
+      const material =
+        revision &&
+        (await tx.material.findFirst({
+          where: { requestId: revision.requestId, userId: run.userId, state: 'READY' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }));
+      if (!material) fail('请选择本对话中可用的图片成果');
+      materialIds = [material.id];
+      args.artifactId = artifactId;
+    }
+    const quote = await resolveVideoQuote(tx, { ...args, materialIds });
+    videoPromptDirection({ ...args, duration: quote.duration, materialIds });
+    const materials = await this.p.engine.materials.check(tx, run.userId, materialIds);
+    await tx.agentActionProposal.create({
+      data: {
+        id,
+        userId: run.userId,
+        taskId: run.taskId,
+        runId: run.id,
+        modelId: quote.selected.model.id,
+        quotedCredits: quote.credits,
+        encryptedContent: this.p.seal(id + ':proposal', {
+          ...value,
+          materialIds,
+          referenceMaterialIds: materialIds,
+          video: {
+            duration: quote.duration,
+            ratio: quote.ratio,
+            modelRevision: quote.modelRevision,
+            token: quote.token,
+            disclaimer: quote.disclaimer,
+            materialNames: materials.map((item) => item.name),
+          },
+        } satisfies z.infer<typeof storedSchema>),
+      },
+    });
+  }
   async issue(
     row: AgentActionProposal,
     db: Tx | typeof this.p.db = this.p.db,
   ): Promise<string | null> {
-    const [run, memory, published, models] = await Promise.all([
+    const [run, memory, published] = await Promise.all([
       db.agentRun.findUniqueOrThrow({ where: { id: row.runId } }),
       db.agentMemory.findUnique({ where: { userId: row.userId } }),
       this.p.published(db),
-      this.p.engine.models(db),
     ]);
     if (run.skillContextPurged) return '方案使用的技能已更新或删除，请重新提出需求';
     const data = this.content(row);
@@ -174,15 +271,40 @@ export class AgentProposals {
     if (
       !published?.config.enabled ||
       published.id !== run.configVersionId ||
-      published.config.imageModelId !== row.modelId ||
-      !published.config.tools.includes(data.action.tool) ||
-      published.config.maxImages < 1
+      !published.config.tools.includes(data.action.tool)
     )
       return '助手配置已变化，请重新整理方案';
-    const model = models.find((m) => m.id === row.modelId && m.kind === 'image-generation');
+    if (data.action.tool === 'generate_video') {
+      const { args } = data.action;
+      const { duration, ratio, token } = data.video!;
+      try {
+        const quote = await resolveVideoQuote(db, {
+          ...args,
+          materialIds: data.materialIds,
+          duration,
+          ratio,
+        });
+        if (
+          quote.token !== token ||
+          quote.selected.model.id !== row.modelId ||
+          quote.credits !== row.quotedCredits
+        )
+          return '视频配置已更新，请重新整理方案';
+        await this.p.engine.materials.check(db, row.userId, data.materialIds);
+      } catch (error) {
+        if (!(error instanceof BillingError)) throw error;
+        return '视频规格或参考图已不可用，请重新整理方案';
+      }
+      return null;
+    }
+    if (published.config.imageModelId !== row.modelId || published.config.maxImages < 1)
+      return '助手配置已变化，请重新整理方案';
+    const model = (await this.p.engine.models(db)).find(
+      (m) => m.id === row.modelId && m.kind === 'image-generation',
+    );
     if (
       model?.rates.kind !== 'image-generation' ||
-      parseCredits(model.rates.creditsPerImage) !== row.creditsPerImage
+      parseCredits(model.rates.creditsPerImage) !== row.quotedCredits
     )
       return '图片服务或价格已更新，请重新整理方案';
     if (
@@ -193,7 +315,7 @@ export class AgentProposals {
     )
       return '参考素材已不可用或超出数量上限，请重新整理方案';
     const version = await db.visualTemplateVersion.findUnique({
-      where: { id: data.templateVersionId },
+      where: { id: data.templateVersionId! },
       include: { template: true },
     });
     if (!version?.template.enabled || version.template.currentVersionId !== data.templateVersionId)
@@ -399,14 +521,19 @@ export class AgentProposals {
         if (row.status !== 'PENDING') fail('该建议已处理', 409);
         const data = this.content(row);
         const limits = (await generationPolicy(tx)).limits;
-        checkChars(
-          q.direction,
-          data.action.tool === 'generate_image'
-            ? limits.imageDescriptionChars
-            : limits.imageInstructionChars,
-          '方案方向',
-        );
-        if (row.revision === q.revision + 1 && directionOf(data.action) === q.direction) return {};
+        if (data.action.tool === 'generate_video') {
+          if (data.action.args.tool !== 'prompt') fail('请通过新要求重新整理视频方案');
+          checkChars(q.direction, 4000, '视频提示词');
+        } else {
+          checkChars(
+            q.direction,
+            data.action.tool === 'generate_image'
+              ? limits.imageDescriptionChars
+              : limits.imageInstructionChars,
+            '方案方向',
+          );
+        }
+        if (row.revision === q.revision + 1 && directionOf(data) === q.direction) return {};
         if (row.revision !== q.revision) fail('方案已更新，请查看最新版本', 409);
         const issue = await this.issue(row, tx);
         if (issue) {
@@ -415,7 +542,8 @@ export class AgentProposals {
           return { error: issue };
         }
         if (data.action.tool === 'generate_image') data.action.args.description = q.direction;
-        else data.action.args.instruction = q.direction;
+        else if (data.action.tool === 'revise_image') data.action.args.instruction = q.direction;
+        else data.action.args.prompt = q.direction;
         parse(storedSchema, data);
         await tx.agentActionProposal.update({
           where: { id },
@@ -490,7 +618,7 @@ export class AgentProposals {
     if (
       request.platformModelId !== row.modelId ||
       rates.kind !== 'image-generation' ||
-      parseCredits(rates.creditsPerImage) !== row.creditsPerImage
+      parseCredits(rates.creditsPerImage) !== row.quotedCredits
     )
       fail('图片服务或价格已更新，请重新整理方案', 409);
   }
@@ -504,7 +632,7 @@ export class AgentProposals {
       rows.map(async (row) => {
         const data = this.content(row),
           issue = row.status === 'PENDING' ? await this.issue(row) : null;
-        return {
+        const base = {
           id: row.id,
           runId: row.runId,
           approvedRunId: row.approvedRunId,
@@ -512,13 +640,32 @@ export class AgentProposals {
           status: (issue ? 'STALE' : row.status) as AgentActionProposalView['status'],
           title: data.title,
           reason: data.reason,
-          tool: data.action.tool,
-          direction: directionOf(data.action),
-          size: data.action.args.size,
+          direction: directionOf(data),
           materialCount: data.materialIds.length,
-          usesHotelLogo: !!data.action.args.useHotelLogo,
-          creditsPerImage: creditsString(row.creditsPerImage),
           unavailableReason: issue,
+        };
+        if (data.action.tool === 'generate_video') {
+          const { duration, ratio, materialNames, disclaimer } = data.video!;
+          return {
+            ...base,
+            tool: data.action.tool,
+            video: {
+              tool: data.action.args.tool,
+              source: data.action.args.source,
+              duration,
+              ratio,
+              materialNames,
+              disclaimer,
+              credits: creditsString(row.quotedCredits),
+            },
+          };
+        }
+        return {
+          ...base,
+          tool: data.action.tool,
+          size: data.action.args.size,
+          usesHotelLogo: !!data.action.args.useHotelLogo,
+          creditsPerImage: creditsString(row.quotedCredits),
         };
       }),
     );

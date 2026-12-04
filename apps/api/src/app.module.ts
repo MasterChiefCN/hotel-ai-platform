@@ -9,6 +9,12 @@ import {
   AdminVisualFactoryController,
 } from './modules/visual-factory/visual-factory.controller';
 import { VisualFactoryService } from './modules/visual-factory/visual-factory.service';
+import {
+  AdminVideoToolsController,
+  VideoJobsController,
+  VideoToolsController,
+  VideoToolsService,
+} from './modules/visual-factory/video-tools.controller';
 import { HealthController } from './health.controller';
 import { InfrastructureService } from './infrastructure.service';
 import { IdentityController } from './modules/identity/identity.controller';
@@ -91,6 +97,9 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     AdminAgentController,
     VisualFactoryController,
     AdminVisualFactoryController,
+    VideoToolsController,
+    AdminVideoToolsController,
+    VideoJobsController,
     MaterialsController,
     AdminMaterialsController,
     HealthController,
@@ -121,6 +130,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     DeepSeekSearchTransport,
     AgentService,
     VisualFactoryService,
+    VideoToolsService,
     MaterialsService,
     InfrastructureService,
     GenerationService,

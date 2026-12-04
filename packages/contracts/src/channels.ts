@@ -1,5 +1,13 @@
-export type ModelProtocol = 'unconfigured' | 'chat_completions' | 'images_generations';
+import { isVideoProtocol, type VideoProfile, type VideoProtocol } from './video-tools';
+export type ModelProtocol =
+  'unconfigured' | 'chat_completions' | 'images_generations' | VideoProtocol;
 export type ModelKind = 'text' | 'image-generation';
+export type PlatformModelKind = ModelKind | 'video-generation';
+export function matchesModelProtocol(kind: string, protocol: string) {
+  if (kind === 'video-generation') return isVideoProtocol(protocol);
+  if (kind === 'text') return protocol === 'chat_completions';
+  return kind === 'image-generation' && protocol === 'images_generations';
+}
 export interface ChannelView {
   id: string;
   name: string;
@@ -18,11 +26,12 @@ export interface UpstreamModelView {
   providerId: string;
   upstreamId: string;
   protocol: ModelProtocol;
-  capabilities: ModelKind[];
+  capabilities: PlatformModelKind[];
   imageInput: import('./references').ImageInput;
   maxReferenceImages: number;
   imageSizes: string[];
   defaultImageSize: string;
+  videoProfiles?: VideoProfile[];
   enabled: boolean;
   available: boolean;
   source: 'manual' | 'sync';
@@ -66,7 +75,7 @@ export interface PlatformModelView {
   id: string;
   slug: string;
   name: string;
-  kind: ModelKind;
+  kind: PlatformModelKind;
   enabled: boolean;
   routes: {
     id: string;

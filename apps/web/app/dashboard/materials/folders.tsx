@@ -114,7 +114,7 @@ export function MaterialFolderBar({
   onManage(): void;
 }) {
   const filters = [
-    { id: '', name: '全部图片' },
+    { id: '', name: '全部素材' },
     ...(folders ?? []),
     ...(folders ? [{ id: UNFILED_MATERIALS, name: '未分类' }] : []),
   ];

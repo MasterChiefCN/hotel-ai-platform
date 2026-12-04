@@ -38,6 +38,13 @@ import {
 } from '../../../../../packages/visual-factory/src/templates';
 import { globalModels } from '../../../../../packages/generation/src/settings';
 import { generationLimitsSchema } from '../../../../../packages/contracts/src/generation-limits';
+import { matchesModelProtocol } from '../../../../../packages/contracts/src/channels';
+import { isVideoProtocol, videoProtocols } from '../../../../../packages/contracts/src/video-tools';
+import { videoProfilesSchema } from '../../../../../packages/contracts/src/video-schemas';
+import {
+  availableVideoModels,
+  videoModelRoute,
+} from '../../../../../packages/generation/src/video-models';
 type Actor = { userId: string; sessionId: string };
 type Tx = Prisma.TransactionClient;
 const version = z.number().int().positive();
@@ -56,8 +63,13 @@ const providerSchema = z
     enabled: z.boolean().default(false),
   })
   .strict();
-const capability = z.enum(['text', 'image-generation']);
-const protocol = z.enum(['unconfigured', 'chat_completions', 'images_generations']);
+const capability = z.enum(['text', 'image-generation', 'video-generation']);
+const protocol = z.enum([
+  'unconfigured',
+  'chat_completions',
+  'images_generations',
+  ...videoProtocols,
+]);
 const modelSchema = z
   .object({
     upstreamId: modelIdsSchema.element,
@@ -67,6 +79,7 @@ const modelSchema = z
     maxReferenceImages: z.number().int().min(1).max(REFERENCE_MAX_FILES).default(9),
     imageSizes: imageSizesSchema.default(defaultImageSizes),
     defaultImageSize: z.literal('auto').default('auto'),
+    videoProfiles: videoProfilesSchema.default([]),
     enabled: z.boolean().default(false),
   })
   .strict()
@@ -78,15 +91,20 @@ const modelSchema = z
         v.capabilities[0] === 'text') ||
       (v.protocol === 'images_generations' &&
         v.capabilities.length === 1 &&
-        v.capabilities[0] === 'image-generation'),
+        v.capabilities[0] === 'image-generation') ||
+      (isVideoProtocol(v.protocol) && v.capabilities[0] === 'video-generation'),
     '协议与能力不匹配',
   )
   .refine(
     (v) =>
       v.imageInput === 'none' ||
-      (v.protocol !== 'unconfigured' &&
+      ((v.protocol === 'chat_completions' || v.protocol === 'images_generations') &&
         (v.imageInput !== 'multipart' || v.protocol === 'images_generations')),
     '图片输入方式与协议不匹配',
+  )
+  .refine(
+    (v) => isVideoProtocol(v.protocol) === v.videoProfiles.length > 0,
+    '视频模型至少需要一个视频规格',
   );
 const channelView = (p: Provider & { _count?: { models: number } }) => ({
   id: p.id,
@@ -125,7 +143,9 @@ export class ChannelsService {
       limits: generationLimitsSchema.parse(s.generationLimits),
       textModelId: s.textModelId,
       imageModelId: s.imageModelId,
+      videoModelId: s.videoModelId,
       models: await this.generationEngine().models(),
+      videoModels: await availableVideoModels(this.infra.database),
     };
   }
   async saveGenerationSettings(actor: Actor, input: unknown) {
@@ -135,6 +155,7 @@ export class ChannelsService {
           revision: z.number().int().min(0),
           textModelId: z.uuid().nullable(),
           imageModelId: z.uuid().nullable(),
+          videoModelId: z.uuid().nullable().optional(),
           limits: generationLimitsSchema.optional(),
         })
         .strict(),
@@ -170,12 +191,20 @@ export class ChannelsService {
           }
         }
       }
-      const previous = { ...(await globalModels(tx)), limits: current.generationLimits };
+      if (q.videoModelId && !(await videoModelRoute(tx, q.videoModelId))) {
+        throw new BadRequestException('请选择已启用且具有可用渠道和视频规格的视频模型');
+      }
+      const previous = {
+        ...(await globalModels(tx)),
+        videoModelId: current.videoModelId,
+        limits: current.generationLimits,
+      };
       await tx.platformSettings.update({
         where: { id: 'default' },
         data: {
           textModelId: q.textModelId,
           imageModelId: q.imageModelId,
+          videoModelId: q.videoModelId,
           generationLimits: q.limits,
           generationRevision: { increment: 1 },
         },
@@ -184,6 +213,7 @@ export class ChannelsService {
         previous,
         textModelId: q.textModelId,
         imageModelId: q.imageModelId,
+        videoModelId: q.videoModelId === undefined ? current.videoModelId : q.videoModelId,
         limits: q.limits ?? current.generationLimits,
       });
     });
@@ -682,9 +712,16 @@ export class ChannelsService {
             },
           },
         });
-        if (!route || m.creditRates === null)
-          throw new BadRequestException('启用前请配置可用渠道路由和积分价格');
-        if (!currentCreditRatesSchema.safeParse(m.creditRates).success)
+        if (!route || (m.kind !== 'video-generation' && m.creditRates === null))
+          throw new BadRequestException(
+            m.kind === 'video-generation'
+              ? '启用前请配置可用视频渠道路由'
+              : '启用前请配置可用渠道路由和积分价格',
+          );
+        if (
+          m.kind !== 'video-generation' &&
+          !currentCreditRatesSchema.safeParse(m.creditRates).success
+        )
           throw new BadRequestException('请先保存按张计费的图片单价');
       }
       await tx.platformModel.update({ where: { id }, data });
@@ -712,11 +749,10 @@ export class ChannelsService {
         where: { id: data.providerModelId },
         include: { provider: true },
       });
-      const expected = model.kind === 'text' ? 'chat_completions' : 'images_generations';
       if (
         !upstream ||
         upstream.provider.archivedAt ||
-        upstream.protocol !== expected ||
+        !matchesModelProtocol(model.kind, upstream.protocol) ||
         !Array.isArray(upstream.capabilities) ||
         !upstream.capabilities.includes(model.kind)
       )

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { SearchSource } from '../../../../../packages/contracts/src/agent';
+import type { AgentTaskView, SearchSource } from '../../../../../packages/contracts/src/agent';
 import type {
   OtaResultLink,
   TaskPlan,
@@ -9,6 +9,7 @@ import type {
 import { messageOf } from '../../../../../packages/client/src';
 import { BrandMark, Icon, date } from '../../ui';
 import DownloadImageButton from '../../download-image-button';
+import { VideoResult } from '../visual-factory/video/video-result';
 import {
   artifactGroups,
   artifactKey,
@@ -80,6 +81,7 @@ export default function ArtifactPreview({
   artifacts,
   docs = [],
   otaResults = [],
+  videos = [],
   plan = null,
   sources = [],
   activeTab = 'visual',
@@ -97,6 +99,7 @@ export default function ArtifactPreview({
   artifacts: Artifact[];
   docs?: DeliverableDoc[];
   otaResults?: OtaResultLink[];
+  videos?: AgentTaskView['videos'];
   plan?: TaskPlan | null;
   sources?: SearchSource[];
   activeTab?: StudioTab;
@@ -129,7 +132,7 @@ export default function ArtifactPreview({
     ? (groups.find((g) => artifactKey(g[0]!) === artifactKey(selected)) ?? [])
     : [];
   const activeDoc = docs.find((d) => d.id === selectedDocId) ?? docs[0];
-  const visualCount = groups.length + otaResults.length;
+  const visualCount = groups.length + otaResults.length + videos.length;
   const contextCount = (plan ? 1 : 0) + sources.length;
   const currentThumb = selected?.visual?.thumbnailUrl ?? '';
 
@@ -288,10 +291,10 @@ export default function ArtifactPreview({
 
       {activeTab === 'visual' && (
         <>
-          {!selected && !otaResults.length ? (
+          {!selected && !otaResults.length && !videos.length ? (
             <div className={'agent-preview-empty ' + slideDir}>
               <BrandMark size={40} />
-              <p>图片与 OTA 长图成果将在生成后显示在这里。</p>
+              <p>图片、视频和 OTA 长图成果会显示在这里。</p>
             </div>
           ) : (
             <>
@@ -382,6 +385,9 @@ export default function ArtifactPreview({
                     )}
                   </div>
                 )}
+                {videos.map(({ id }) => (
+                  <VideoResult key={id} id={id} embedded />
+                ))}
                 {otaResults.length > 0 && (
                   <div className="agent-studio-ota">
                     {otaError && <p role="alert">{otaError}</p>}

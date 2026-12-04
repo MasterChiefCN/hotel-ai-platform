@@ -148,6 +148,34 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
         .click();
     };
     await expect(cards).toHaveCount(3);
+    await expect(manager.getByRole('button', { name: '视频工具设置', exact: true })).toHaveCount(0);
+    await choose('筛选板块', '视频生成（3）');
+    await expect(manager).toHaveURL(admin + '/#visual-factory');
+    await expect(cards.locator('strong')).toHaveText([
+      '提示词全能视频',
+      '单图房型视频',
+      '列表／亮点视频',
+    ]);
+    const videoEditor = imagePanel.locator('.visual-admin-layout > .module-stack');
+    await expect(videoEditor.getByLabel('5 秒积分', { exact: true })).toBeVisible();
+    await cards.getByText('单图房型视频', { exact: true }).click();
+    await expect(videoEditor.getByLabel('5 秒积分', { exact: true })).toHaveCount(0);
+    await videoEditor.getByLabel('10 秒积分', { exact: true }).fill('3.25');
+    const cardPrompt = videoEditor.getByRole('textbox', { name: '卡片提示词', exact: true });
+    await expect(cardPrompt).toHaveValue(/酒店实景/);
+    await cardPrompt.fill('广角入镜，保持客房原有格局。');
+    await videoEditor.getByRole('switch', { name: '单图房型视频启用声明' }).click();
+    await videoEditor.getByRole('textbox', { name: '声明正文' }).fill('发布前核对房型。');
+    await videoEditor.getByRole('button', { name: '保存配置', exact: true }).click();
+    await expect(manager.getByText('单图房型视频设置已保存', { exact: true })).toBeVisible();
+    await cards.getByText('列表／亮点视频', { exact: true }).click();
+    await expect(videoEditor.getByLabel('10 秒积分', { exact: true })).toHaveValue('');
+    await cards.getByText('单图房型视频', { exact: true }).click();
+    await expect(videoEditor.getByLabel('10 秒积分', { exact: true })).toHaveValue('3.25');
+    await expect(cardPrompt).toHaveValue('广角入镜，保持客房原有格局。');
+    await expect(videoEditor.getByRole('textbox', { name: '声明正文' })).toHaveText(
+      '发布前核对房型。',
+    );
     await choose('筛选板块', '餐饮美食（10）');
     await expect(cards).toHaveCount(5);
     await expect(cards.locator('strong')).toContainText([
@@ -178,7 +206,7 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await manager.getByRole('searchbox', { name: '搜索当前分类卡片' }).fill('反光');
     await expect(cards.locator('strong')).toHaveText(['玻璃桌面去反光']);
     await manager.getByRole('searchbox', { name: '搜索当前分类卡片' }).fill('不存在的卡片');
-    await expect(manager.getByRole('status')).toHaveText('当前分类没有匹配的卡片');
+    await expect(sidebar.getByRole('status')).toHaveText('当前分类没有匹配的卡片');
     await choose('筛选板块', '营销宣传（12）');
     await expect(cards).toHaveCount(5);
     await choose('筛选分类', '节日营销（3）');
@@ -253,6 +281,8 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(manager.getByRole('option', { name: /餐具/ })).toHaveCount(0);
     await manager.keyboard.press('Escape');
     await manager.getByLabel('单张积分价格', { exact: true }).fill('1.25');
+    const addedCategory = '会场灯光';
+    await manager.getByLabel('所属分类', { exact: true }).fill(addedCategory);
     await manager.getByRole('switch', { name: '允许批量修图', exact: true }).click();
     await manager.getByRole('button', { name: '添加可选要求', exact: true }).click();
     await manager.getByLabel('按钮名称', { exact: true }).fill('移除车辆');
@@ -261,6 +291,10 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(
       manager.getByText('草稿已保存，发布后对新创作生效', { exact: true }),
     ).toBeVisible();
+    await user.goto(web + '/dashboard/visual-factory');
+    const roomTags = user.locator('.vf-bento-room .vf-scene-tags > span');
+    await expect(roomTags.first()).toBeVisible();
+    await expect(roomTags.filter({ hasText: addedCategory })).toHaveCount(0);
     await manager.getByRole('button', { name: '发布已保存草稿', exact: true }).click();
     await expect(manager.getByText('卡片配置已发布', { exact: true })).toBeVisible();
     await manager.getByRole('switch', { name: '启用此卡片' }).click();
@@ -269,6 +303,11 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       'true',
     );
     await expect(manager.getByText('模板已启用', { exact: true })).toBeVisible();
+    await user.reload();
+    await expect(roomTags.filter({ hasText: addedCategory })).toHaveCount(1);
+    const homeCategories = await roomTags.allTextContents();
+    await user.getByRole('button', { name: /客房与空间/ }).click();
+    await expect(user.locator('.vf-category-tabs button')).toHaveText(['全部', ...homeCategories]);
     const disclaimerButton = manager.getByRole('button', { name: '免责说明', exact: true });
     const disclaimerModal = manager.getByRole('dialog', { name: '免责说明' });
     const disclaimerSwitch = disclaimerModal.getByRole('switch', { name: '启用声明' });

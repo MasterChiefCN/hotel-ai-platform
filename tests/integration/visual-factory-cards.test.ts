@@ -79,6 +79,58 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
   afterAll(async () => {
     await f?.close();
   });
+  it('逐卡配置视频积分和富文本声明，关闭后只隐藏用户端声明', async () => {
+    const path = '/admin/visual-factory/video-tools';
+    const catalogPath = '/api/v1/visual-factory/video-tools';
+    await request(f.app.getHttpServer()).get(catalogPath).expect(401);
+    await user.get(`/api/v1${path}`).expect(403);
+    const text = serializeVisualDisclaimer([
+      { text: '实景核对', bold: true },
+      { text: '\n第二行' },
+    ]);
+    const settings = {
+      revision: 1,
+      prices: { 5: '2.9', 10: '5.80', 15: null },
+      disclaimer: { enabled: true, text },
+    };
+    await write(user, `${path}/prompt`, settings, 403, 'patch');
+    await write(admin, `${path}/room`, settings, 400, 'patch');
+    await write(
+      admin,
+      `${path}/prompt`,
+      { ...settings, disclaimer: { enabled: true, text: ' ' } },
+      400,
+      'patch',
+    );
+    const saved = await write(admin, `${path}/prompt`, settings, 200, 'patch');
+    expect(saved).toEqual({
+      id: 'prompt',
+      revision: 2,
+      prices: { 5: '2.90', 10: '5.80' },
+      promptTemplate: '',
+      disclaimer: { enabled: true, text },
+    });
+    const visible = (await user.get(catalogPath).expect(200)).body;
+    expect(visible).toEqual([
+      { id: 'prompt', prices: saved.prices, disclaimer: text },
+      { id: 'room', prices: {} },
+      { id: 'highlights', prices: {} },
+    ]);
+    await write(admin, `${path}/prompt`, settings, 409, 'patch');
+    const disabled = await write(
+      admin,
+      `${path}/prompt`,
+      { ...settings, revision: saved.revision, disclaimer: { enabled: false } },
+      200,
+      'patch',
+    );
+    expect(disabled.disclaimer).toEqual({ enabled: false, text });
+    expect((await user.get(catalogPath).expect(200)).body[0]).toEqual({
+      id: 'prompt',
+      prices: saved.prices,
+    });
+  });
+
   it('只有管理员能创建，草稿不出现在公共目录，发布并启用后生效且不泄露提示词', async () => {
     const body = { id: createdId, scene: 'room', config };
     await write(user, '/admin/visual-factory/templates', body, 403);

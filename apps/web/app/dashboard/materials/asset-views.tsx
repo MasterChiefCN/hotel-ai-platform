@@ -4,6 +4,7 @@ import { storageSize, type MaterialView } from '../../../../../packages/contract
 import { BrandMark, Icon, date } from '../../ui';
 
 export function isLongMaterial(m: MaterialView) {
+  if (m.contentType === 'video/mp4') return false;
   return (
     m.source === 'OTA_RENDER' ||
     (Boolean(m.width && m.height) && m.height! / Math.max(1, m.width!) >= 2)
@@ -155,7 +156,13 @@ export function MaterialAssetGrid({
                 ) : (
                   <span className="mat-placeholder">
                     <BrandMark size={44} />
-                    <span>图片{isReady ? '处理中' : '不可用'}</span>
+                    <span>
+                      {m.contentType === 'video/mp4'
+                        ? isReady
+                          ? 'MP4 视频'
+                          : '视频不可用'
+                        : `图片${isReady ? '处理中' : '不可用'}`}
+                    </span>
                   </span>
                 )}
               </button>
@@ -163,6 +170,9 @@ export function MaterialAssetGrid({
               <div className="mat-cover-badges">
                 <span className={sourceBadgeClass(m.source)}>{sourceLabel(m.source)}</span>
                 {isLong && <span className="mat-badge mat-badge-long">长图</span>}
+                {m.contentType === 'video/mp4' && (
+                  <span className="mat-badge mat-badge-long">视频</span>
+                )}
               </div>
 
               {!isDeleting && (

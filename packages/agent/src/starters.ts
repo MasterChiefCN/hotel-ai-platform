@@ -28,6 +28,13 @@ export const defaultAgentStarters: AgentStarterCard[] = [
     prompt: '帮我写一条介绍酒店客房的短视频脚本。',
   },
   {
+    id: 'video-generation',
+    title: '视频生成',
+    description: '用文字描述或参考照片制作视频',
+    prompt: '我想制作一条酒店短视频，请先帮我整理视频方案。',
+    icon: 'video',
+  },
+  {
     id: 'xiaohongshu',
     title: '小红书种草',
     description: '把酒店亮点写成小红书标题和正文',

@@ -191,7 +191,7 @@ export class GenerationEngine {
   }
   async models(db: Tx | PrismaClient = this.db): Promise<GenerationModel[]> {
     const models = await db.platformModel.findMany({
-      where: { enabled: true },
+      where: { enabled: true, kind: { in: ['text', 'image-generation'] } },
       orderBy: { name: 'asc' },
     });
     const result: GenerationModel[] = [];
@@ -520,7 +520,12 @@ export class GenerationEngine {
     });
     return {
       id: r.id,
-      modelName: r.platformModel.kind === 'text' ? '文本创作' : '图片创作',
+      modelName:
+        r.platformModel.kind === 'text'
+          ? '文本创作'
+          : r.platformModel.kind === 'video-generation'
+            ? '视频创作'
+            : '图片创作',
       kind: r.platformModel.kind,
       status: r.status,
       errorCode: r.errorCode,
@@ -643,7 +648,13 @@ export class GenerationEngine {
       where: { id },
       include: { attempts: { take: 1 } },
     });
-    if (!original?.encryptedInput || !original.attempts[0] || original.status !== 'PENDING') return;
+    if (
+      !original?.encryptedInput ||
+      !original.attempts[0] ||
+      original.status !== 'PENDING' ||
+      original.purpose === 'visual-video'
+    )
+      return;
     const input = JSON.parse(this.decrypt(id, original.encryptedInput, 'input')) as Input & {
       sessionId: string;
       agentConversation?: AgentConversation;
@@ -1051,6 +1062,22 @@ export class GenerationEngine {
       await releaseLease?.();
     }
   }
+  finishVideo(
+    id: string,
+    actionAt: Date,
+    result: Pick<
+      Parameters<GenerationEngine['finish']>[1],
+      | 'status'
+      | 'code'
+      | 'actual'
+      | 'materialId'
+      | 'asset'
+      | 'videoDuration'
+      | 'providerOutcomeUnknown'
+    >,
+  ) {
+    return this.finish(id, { ...result, latency: 0, videoAction: actionAt });
+  }
   private async finish(
     id: string,
     result: {
@@ -1059,6 +1086,8 @@ export class GenerationEngine {
       text?: string;
       usage?: Usage;
       imageCount?: number;
+      videoDuration?: number;
+      videoAction?: Date;
       upstreamId?: string;
       latency: number;
       code?: string;
@@ -1079,10 +1108,18 @@ export class GenerationEngine {
     await this.db.$transaction(
       async (tx) => {
         await lockAccount(tx, request.userId);
+        if (result.videoAction)
+          await tx.$queryRaw`SELECT id FROM "GenerationJob" WHERE "requestId" = ${id}::uuid FOR UPDATE`;
         const current = await tx.aiRequest.findUniqueOrThrow({
           where: { id },
           include: { reservation: true, attempts: true, job: true },
         });
+        if (
+          result.videoAction &&
+          (current.purpose !== 'visual-video' ||
+            current.job?.nextVideoActionAt?.getTime() !== result.videoAction.getTime())
+        )
+          return;
         if (
           !['RUNNING', 'UNKNOWN'].includes(current.status) &&
           !(current.status === 'PENDING' && result.expiredAt)
@@ -1175,7 +1212,12 @@ export class GenerationEngine {
               cachedInputTokens: result.usage?.cached,
               outputTokens: result.usage?.output,
               imageCount: result.imageCount,
-              usageSource: result.usage || result.imageCount ? 'upstream' : 'unknown',
+              usageSource:
+                result.usage || result.imageCount
+                  ? 'upstream'
+                  : result.videoDuration
+                    ? 'delivered'
+                    : 'unknown',
               priceSnapshot: {
                 creditRates: current.creditRates,
                 route: a.routeSnapshot,
@@ -1187,11 +1229,21 @@ export class GenerationEngine {
                     cachedInputTokens: result.usage.cached.toString(),
                     outputTokens: result.usage.output.toString(),
                   }
-                : Prisma.JsonNull,
+                : result.videoDuration
+                  ? { videoCount: 1, requestedDurationSeconds: result.videoDuration }
+                  : Prisma.JsonNull,
             },
           });
         if (current.job) {
-          await tx.generationJob.update({ where: { id: current.job.id }, data: { status } });
+          await tx.generationJob.update({
+            where: { id: current.job.id },
+            data: {
+              status,
+              ...(result.videoAction
+                ? { nextVideoActionAt: null, videoPhase: null, videoCredential: null }
+                : {}),
+            },
+          });
           if (result.asset)
             await tx.asset.upsert({
               where: { id: result.materialId },
@@ -1249,6 +1301,7 @@ export class GenerationEngine {
     const stale = await this.db.aiRequest.findMany({
       where: {
         encryptedInput: { not: null },
+        purpose: { not: 'visual-video' },
         OR: [
           { status: 'RUNNING', leaseExpiresAt: { lte: now } },
           { status: 'PENDING', createdAt: { lt: new Date(now.getTime() - 600000) } },
@@ -1285,6 +1338,7 @@ export class GenerationEngine {
     const requests = await this.db.aiRequest.findMany({
       where: {
         ...(userId ? { userId } : {}),
+        purpose: { not: 'visual-video' },
         OR: [{ status: 'UNKNOWN' }, { status: 'FAILED', failureHandledAt: null }],
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

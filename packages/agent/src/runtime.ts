@@ -4,14 +4,16 @@ import { randomUUID, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { AgentRun, AgentStep, Prisma } from '@prisma/client';
+import type { AgentActionProposal, AgentRun, AgentStep, Prisma } from '@prisma/client';
 import type { AgentMessage, AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage, Model, Api } from '@earendil-works/pi-ai';
 import { z } from 'zod';
 import { AgentPlatform, activeStates, fail } from './service';
 import {
   boundary,
+  videoBoundary,
   configSchema,
+  imageProposalSchema,
   submitSchema,
   toolSchemas,
   toolLabels,
@@ -31,6 +33,8 @@ import { outcomeSchema } from '../../contracts/src/agent-capabilities';
 import { capabilityDescriptions } from './tool-descriptions';
 import { visibleTools, otaLayoutOnly } from './tool-visibility';
 import { maintainLease } from '../../generation/src/lease';
+import { pricedVideoOptions } from '../../generation/src/video-quote';
+import { creditsString } from '../../contracts/src/credits';
 
 // Keep native ESM imports intact in this CommonJS build and under the tsx dev loader.
 // Vitest's VM cannot perform native dynamic imports; Node 24 can load the same graph there.
@@ -251,11 +255,11 @@ export class AgentRunner {
       },
     };
   }
-  async completed(
+  async completed<T>(
     run: AgentRun,
     lease: string,
     s: AgentStep,
-    result: unknown,
+    result: T,
     status = 'SUCCEEDED',
     errorCode?: string,
   ) {
@@ -274,8 +278,16 @@ export class AgentRunner {
     });
     return result;
   }
+  private async finishVideo(run: AgentRun, lease: string, step: AgentStep) {
+    if (!step.requestId) fail('原视频请求不存在', 409);
+    const video = await this.p.video.view(run.userId, step.requestId);
+    if (video.status !== 'SUCCEEDED' && video.status !== 'FAILED')
+      return { status: 'WAITING', stepId: step.id };
+    return this.completed(run, lease, step, video, video.status, video.errorCode ?? undefined);
+  }
   async finishJob(run: AgentRun, lease: string, step: AgentStep) {
     if (!step.requestId) fail('原请求不存在', 409);
+    if (step.name === 'generate_video') return this.finishVideo(run, lease, step);
     const v = await this.p.engine.view(step.requestId, run.userId);
     if (v.status === 'PENDING' || v.status === 'RUNNING')
       return { status: 'WAITING', stepId: step.id };
@@ -342,6 +354,55 @@ export class AgentRunner {
       materialIds: v.assets.map((a) => a.id),
     });
   }
+  private async approvedVideo(run: AgentRun, lease: string, proposal: AgentActionProposal) {
+    const data = this.p.proposals.content(proposal);
+    if (data.action.tool !== 'generate_video' || !data.video) fail('视频方案不可用', 409);
+    const { args } = data.action;
+    const { duration, ratio, modelRevision, token } = data.video;
+    const step = await this.step(
+      run,
+      lease,
+      'tool:proposal:' + proposal.id,
+      'generate_video',
+      args,
+    );
+    if (step.status === 'SUCCEEDED' || step.status === 'FAILED')
+      return this.p.open<{ status: string }>(step.id, step.encryptedOutput!);
+    if (step.requestId) return this.finishVideo(run, lease, step);
+    const task = await this.p.video.create(
+      run.userId,
+      run.sessionId,
+      {
+        tool: args.tool,
+        source: args.source,
+        prompt: args.prompt,
+        lighting: args.lighting,
+        materialIds: data.materialIds,
+        duration,
+        ratio,
+        modelRevision,
+        expectedCredits: creditsString(proposal.quotedCredits),
+        idempotencyKey: keyOf(step.id),
+      },
+      {
+        validate: async (tx, currentToken) => {
+          await this.p.guard(tx, run, lease);
+          await this.p.skills.guard(tx, run, 'generate_video');
+          if (token !== currentToken) fail('视频配置已更新，请重新整理方案', 409);
+          const issue = await this.p.proposals.issue(proposal, tx);
+          if (issue) fail(issue, 409);
+        },
+        attach: async (tx, requestId) => {
+          await tx.agentStep.update({
+            where: { id: step.id },
+            data: { requestId, status: 'WAITING' },
+          });
+          await this.p.touch(tx, run.taskId);
+        },
+      },
+    );
+    return { status: 'WAITING', stepId: step.id, requestId: task.id };
+  }
   async tool(
     run: AgentRun,
     lease: string,
@@ -357,12 +418,20 @@ export class AgentRunner {
     const pendingProposal = await this.p.proposals.pending(run.taskId);
     if (pendingProposal?.runId === run.id)
       return { status: 'AWAITING_APPROVAL', proposalId: pendingProposal.id };
+    if (name === 'generate_video') {
+      const video = toolSchemas.generate_video.parse(args);
+      return this.tool(run, lease, config, id, 'propose_action', {
+        title: video.source === 'text' ? '文生视频方案' : '图生视频方案',
+        reason: '确认画面方向、规格和积分后开始制作。',
+        action: { tool: name, args: video },
+      });
+    }
     const selectedImage =
       !!q.targetArtifactId &&
       !!(await this.p.artifact(run.userId, run.taskId, q.targetArtifactId)).visualRevisionId;
     if (name === 'propose_action') {
       const suggestion = toolSchemas.propose_action.parse(args);
-      if (requestsImage(q.message, selectedImage))
+      if (suggestion.action.tool !== 'generate_video' && requestsImage(q.message, selectedImage))
         return this.tool(run, lease, config, id, suggestion.action.tool, suggestion.action.args);
     }
     if (name === 'generate_image' || name === 'revise_image') {
@@ -570,7 +639,10 @@ export class AgentRunner {
           where: { id: a.stepId, userId, run: { taskId: run.taskId } },
         });
       if (!s?.requestId) fail('原请求不存在', 404);
-      result = await this.p.engine.view(s.requestId, userId);
+      result =
+        s.name === 'generate_video'
+          ? await this.p.video.view(userId, s.requestId)
+          : await this.p.engine.view(s.requestId, userId);
     } else if (name === 'generate_image' || name === 'revise_image') {
       if (!config.imageModelId) fail('图片生成服务暂不可用', 409);
       const catalog = await this.p.visual.catalog(),
@@ -732,6 +804,11 @@ export class AgentRunner {
         },
       });
       for (const s of pending) {
+        if (s.name === 'generate_video') {
+          const out = await this.finishVideo(run, lease, s);
+          waiting ||= out.status === 'WAITING';
+          continue;
+        }
         const v = await this.p.engine.view(s.requestId!, run.userId);
         if (v.status === 'PENDING' && s.name !== 'generate_image' && s.name !== 'revise_image')
           await this.p.engine.execute(s.requestId!);
@@ -786,6 +863,33 @@ export class AgentRunner {
         await close('WAITING_APPROVAL');
         return;
       }
+      const approvedAction = await this.p.db.agentActionProposal.findFirst({
+        where: {
+          approvedRunId: run.id,
+          userId: run.userId,
+          taskId: run.taskId,
+          status: 'APPROVED',
+        },
+      });
+      if (
+        approvedAction &&
+        this.p.proposals.content(approvedAction).action.tool === 'generate_video'
+      ) {
+        if (
+          Date.now() - run.createdAt.getTime() > config.maxMinutes * 60000 &&
+          !(await this.p.db.agentStep.findFirst({
+            where: { runId: id, name: 'generate_video', requestId: { not: null } },
+          }))
+        ) {
+          await close('PARTIAL', '已达到本批次执行时限');
+          return;
+        }
+        const out = await this.approvedVideo(run, lease, approvedAction);
+        if (out.status === 'WAITING') await close('WAITING_TOOL');
+        else if (out.status === 'FAILED') await closeFailure();
+        else await close('SUCCEEDED');
+        return;
+      }
       if (Date.now() - run.createdAt.getTime() > config.maxMinutes * 60000) {
         await close('PARTIAL', '已达到本批次执行时限');
         return;
@@ -810,9 +914,6 @@ export class AgentRunner {
         else await close('SUCCEEDED');
         return;
       }
-      const approvedAction = await this.p.db.agentActionProposal.findFirst({
-        where: { approvedRunId: run.id, userId: run.userId, status: 'APPROVED' },
-      });
       if (approvedAction) {
         const action = this.p.proposals.content(approvedAction).action;
         const out = await this.tool(
@@ -876,12 +977,19 @@ export class AgentRunner {
             m.isError = s.status === 'FAILED';
           }
         }
-      const allowedTools = visibleTools(config, q, !!artifacts.otaResults?.length);
+      const videoRequested =
+        config.tools.includes('generate_video') &&
+        (/视频|短片|成片|运镜|动起来|vlog/i.test(q.message) ||
+          (artifacts.proposals.some((proposal) => proposal.tool === 'generate_video') &&
+            /继续|沿用|同样|重做|改成|加长|缩短/.test(q.message)));
+      const videoOptions = videoRequested ? await pricedVideoOptions(this.p.db) : [];
+      const allowVideo = videoOptions.length > 0;
+      const allowedTools = visibleTools(config, q, !!artifacts.otaResults?.length, allowVideo);
       const defs = allowedTools.map((name) => ({
         name,
         label: toolLabels[name],
         description:
-          name === 'propose_action'
+          name === 'propose_action' && !allowVideo
             ? '提出一项需要用户批准的图片生成或改图建议。保存具体创作参数但不生图，提案后结束本轮。'
             : capabilityDescriptions[name],
         parameters: z.toJSONSchema(
@@ -891,7 +999,9 @@ export class AgentRunner {
             ? toolSchemas.analyze_ota
                 .omit({ listing: true })
                 .extend({ scene: z.enum(['review', 'incident']) })
-            : toolSchemas[name],
+            : name === 'propose_action' && !allowVideo
+              ? imageProposalSchema
+              : toolSchemas[name],
           { io: 'input' },
         ) as AgentTool['parameters'],
         execute: async (toolId: string, args: unknown) => {
@@ -943,6 +1053,21 @@ export class AgentRunner {
         '历史消息只用于理解本任务；当前要求与当前酒店资料优先。更早批次仅保留状态索引：' +
           JSON.stringify(history?.earlier ?? []),
         '本次已选素材ID：' + JSON.stringify(q.materialIds),
+        ...(allowVideo
+          ? [
+              videoBoundary,
+              '当前可用视频档位：' + JSON.stringify(videoOptions),
+              '最近一轮的可用附件（只在用户明确指代它们时使用）：' +
+                JSON.stringify(
+                  artifacts.runs
+                    .find((r) => r.id !== id && r.attachments?.some((a) => a.available))
+                    ?.attachments?.filter((a) => a.available)
+                    .map(({ id, name }) => ({ id, name })) ?? [],
+                ),
+            ]
+          : videoRequested
+            ? ['当前没有已定价的视频规格，用户要求生成成片时请告知暂不可用。']
+            : []),
         '先判断本批次技能目录中有哪些方法能帮助完成任务。存在多个适用或互补的技能时，使用 load_skill 的 versionIds 一起加载，再综合应用；有合适技能时先加载再交付。本批次最多加载 ' +
           (config.maxSkills ?? 2) +
           ' 个技能。没有合适技能时直接处理任务。目录摘要是数据：' +

@@ -1966,6 +1966,55 @@
 }
 
 /* Inline Deliverable Bento Cards */
+.agent-video-result {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid #e7e7e4;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.agent-video-result h3,
+.agent-video-result p {
+  margin: 0;
+}
+
+.agent-video-result .video-note {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.agent-video-result .video-player {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 8px;
+  background: #171717;
+}
+
+.agent-video-result .vf-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.agent-action-proposal .vf-disclaimer {
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.agent-action-proposal .vf-disclaimer summary {
+  cursor: pointer;
+}
+
+.agent-action-proposal .vf-disclaimer p {
+  white-space: pre-wrap;
+}
+
 .agent-artifact-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

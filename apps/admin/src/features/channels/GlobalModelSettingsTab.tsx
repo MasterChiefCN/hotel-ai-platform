@@ -3,6 +3,7 @@ import { Alert, Button, Card, Form, Select, Space, Spin } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { GlobalGenerationSettings } from '../../../../../packages/contracts/src/generation';
 import type { GenerationLimits } from '../../../../../packages/contracts/src/generation-limits';
+import { videoToolIds, videoTools } from '../../../../../packages/contracts/src/video-tools';
 import { toast } from '../../shared/toast';
 import { GenerationLimitFields } from './GenerationLimitFields';
 
@@ -10,6 +11,7 @@ export function GlobalModelSettingsTab() {
   const [settings, setSettings] = useState<GlobalGenerationSettings>();
   const [textModelId, setTextModelId] = useState<string | null>(null);
   const [imageModelId, setImageModelId] = useState<string | null>(null);
+  const [videoModelId, setVideoModelId] = useState<string | null>(null);
   const [limits, setLimits] = useState<GenerationLimits>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -23,6 +25,7 @@ export function GlobalModelSettingsTab() {
       setSettings(data);
       setTextModelId(data.textModelId);
       setImageModelId(data.imageModelId);
+      setVideoModelId(data.videoModelId ?? null);
       setLimits(data.limits);
     } catch (e) {
       setError(messageOf(e));
@@ -44,11 +47,13 @@ export function GlobalModelSettingsTab() {
         revision: settings.revision,
         textModelId,
         imageModelId,
+        videoModelId,
         limits,
       });
       setSettings(updated);
       setTextModelId(updated.textModelId);
       setImageModelId(updated.imageModelId);
+      setVideoModelId(updated.videoModelId ?? null);
       setLimits(updated.limits);
       toast.success('模型与生成设置已保存，仅对新任务生效');
     } catch (e) {
@@ -69,6 +74,8 @@ export function GlobalModelSettingsTab() {
 
   const textModels = (settings?.models ?? []).filter((m) => m.kind === 'text');
   const imageModels = (settings?.models ?? []).filter((m) => m.kind === 'image-generation');
+  const videoModels = settings?.videoModels ?? [];
+  const selectedVideo = videoModels.find((model) => model.id === videoModelId);
 
   return (
     <Space direction="vertical" size={16} className="module-stack">
@@ -88,11 +95,10 @@ export function GlobalModelSettingsTab() {
         }
       >
         <p className="settings-note" style={{ marginBottom: 14 }}>
-          此处选定用户端、OTA
-          与智能助手默认调度的文本与图片平台模型（要求已启用、具有可用路由与当前价格，且支持图片输入）。
+          选择平台默认调度的文本、图片和视频模型。三张图生视频卡共用这里选定的视频模型。
         </p>
         <Form layout="vertical" component="div">
-          <div className="form-grid">
+          <div className="form-grid global-model-grid">
             <Form.Item label="全平台文本模型" htmlFor="global-text-model">
               <Select
                 id="global-text-model"
@@ -115,8 +121,50 @@ export function GlobalModelSettingsTab() {
                 onChange={(v) => setImageModelId(v ?? null)}
               />
             </Form.Item>
+            <Form.Item label="全平台视频模型" htmlFor="global-video-model">
+              <Select
+                id="global-video-model"
+                allowClear
+                placeholder="未指定全平台视频模型"
+                value={videoModelId ?? undefined}
+                disabled={busy}
+                options={videoModels.map((model) => ({ value: model.id, label: model.name }))}
+                onChange={(value) => setVideoModelId(value ?? null)}
+              />
+            </Form.Item>
           </div>
         </Form>
+        {selectedVideo && (
+          <ul aria-label="所选视频模型支持的档位" className="settings-note">
+            <li>
+              文生视频 ·{' '}
+              {selectedVideo.textOptions?.length
+                ? selectedVideo.textOptions
+                    .map(({ duration, ratio }) => `${duration} 秒 ${ratio}`)
+                    .join('、')
+                : '当前规格不可用'}
+            </li>
+            {videoToolIds.map((id) => {
+              const options = selectedVideo.tools[id];
+              return (
+                <li key={id}>
+                  {videoTools[id].name} ·{' '}
+                  {options.length
+                    ? options
+                        .map(
+                          ({ duration, ratio, maxImages }) =>
+                            `${duration} 秒 ${ratio}（${id === 'prompt' && maxImages > 1 ? '≤ ' : ''}${maxImages} 张）`,
+                        )
+                        .join('、')
+                    : '当前规格不可用'}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {videoModelId && !selectedVideo && (
+          <Alert type="warning" showIcon message="原视频模型当前不可用，请更换或清空后保存。" />
+        )}
       </Card>
 
       {limits && (

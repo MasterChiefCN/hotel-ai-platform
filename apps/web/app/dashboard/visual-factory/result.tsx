@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { videoWorkspaceHref } from './paths';
 import { api, messageOf } from '../../../../../packages/client/src';
 import type { AssetDownloadView } from '../../../../../packages/contracts/src/generation';
 import type { VisualRevisionView } from '../../../../../packages/contracts/src/visual-factory';
@@ -214,6 +215,14 @@ export default function VisualResult({
               disabled={!asset}
               download={() => downloadMaterial(asset!.id)}
             />
+            {asset && (
+              <Link
+                className="outline button"
+                href={videoWorkspaceHref({ tool: 'prompt', material: asset.id })}
+              >
+                生成视频
+              </Link>
+            )}
             <Link href="/dashboard/materials" className="text-link vf-materials-link">
               已保存至素材库
             </Link>

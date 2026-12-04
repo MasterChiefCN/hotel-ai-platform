@@ -8,6 +8,7 @@ import { settleDuePromotions } from '../../../packages/promotion/src/ledger';
 import { PromotionProductImages } from '../../../packages/promotion/src/product-images';
 import { AnnouncementImageCleanup } from '../../../packages/announcements/src/cleanup';
 import { GenerationEngine } from '../../../packages/generation/src/engine';
+import { VideoTasks } from '../../../packages/generation/src/video';
 import { StorageManager } from '../../../packages/storage/src/manager';
 import { OpenAiTransport } from '../../../packages/providers/src/transport';
 import { WechatTransport } from '../../../packages/payments/src/wechat';
@@ -74,6 +75,40 @@ const productImages = new PromotionProductImages(database, storage);
 const announcementImages = new AnnouncementImageCleanup(database, storage);
 const visualBatches = new VisualBatches(new VisualFactory(engine));
 const generationQueue = new Queue<{ requestId: string }>(QUEUES.generation, { connection });
+const videoTasks = new VideoTasks(engine);
+type VideoQueueJob = { requestId: string; due: number };
+const videoQueue = new Queue<VideoQueueJob>('hotel-video', { connection });
+const videoWorker = new Worker<VideoQueueJob>(
+  'hotel-video',
+  (job) => videoTasks.process(job.data.requestId, new Date(job.data.due)),
+  { connection, concurrency: 1, maxStalledCount: 0 },
+);
+videoWorker.on('error', () => console.error('视频任务 Worker 异常'));
+videoWorker.on('failed', () => console.error('视频任务执行中断，将从持久任务状态恢复'));
+let dispatchingVideo = false;
+function dispatchVideo() {
+  if (dispatchingVideo) return;
+  dispatchingVideo = true;
+  void videoTasks
+    .dispatch((requestId, due) =>
+      videoQueue.add(
+        'video',
+        { requestId, due: due.getTime() },
+        {
+          jobId: `${requestId}-${due.getTime()}`,
+          attempts: 1,
+          removeOnComplete: 100,
+          removeOnFail: true,
+        },
+      ),
+    )
+    .catch(() => console.error('视频任务派发失败，将在下次调度重试'))
+    .finally(() => {
+      dispatchingVideo = false;
+    });
+}
+const videoTimer = setInterval(dispatchVideo, 5000);
+dispatchVideo();
 const otaRenderer = new OtaRenderer(new Ota(engine));
 const otaQueue = new Queue<{ renderId: string }>('hotel-ota-render', { connection });
 const otaWorker = new Worker<{ renderId: string }>(
@@ -188,6 +223,21 @@ function scheduleFileMaintenance() {
 }
 const fileTimer = setInterval(scheduleFileMaintenance, 60000);
 scheduleFileMaintenance();
+
+let videoCoverProcessing: Promise<void> | undefined;
+function scheduleVideoCover() {
+  videoCoverProcessing ??= engine.materials
+    .tickVideoCovers()
+    .then((result) => {
+      if (result?.retry) console.error('视频封面处理失败，将按任务状态重试');
+    })
+    .catch(() => console.error('视频封面任务读取失败'))
+    .finally(() => {
+      videoCoverProcessing = undefined;
+    });
+}
+const videoCoverTimer = setInterval(scheduleVideoCover, 4000);
+scheduleVideoCover();
 const queue = new Queue<MaintenanceJob>(QUEUES.maintenance, { connection });
 void queue
   .upsertJobScheduler(
@@ -221,6 +271,10 @@ async function shutdown() {
   clearInterval(recoveryTimer);
   clearInterval(agentTimer);
   clearInterval(otaTimer);
+  clearInterval(videoTimer);
+  clearInterval(videoCoverTimer);
+  await videoWorker.close();
+  await videoQueue.close();
   await otaWorker.close();
   await otaQueue.close();
   await agentWorker.close();
@@ -230,6 +284,7 @@ async function shutdown() {
   await worker.close();
   await queue.close();
   await fileMaintenance;
+  await videoCoverProcessing;
   await database.$disconnect();
   await connection.quit();
 }

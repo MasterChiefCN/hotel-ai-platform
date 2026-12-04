@@ -5,6 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
 import { SseParser } from '../../contracts/src/sse';
 import { REFERENCE_MAX_BYTES, REFERENCE_MAX_FILES } from '../../contracts/src/references';
+import { VIDEO_RESULT_MAX_BYTES } from '../../contracts/src/video-tools';
 import { RequestDeadline, type StreamTimeouts } from './deadline';
 
 export class UpstreamError extends Error {
@@ -67,11 +68,22 @@ export function normalizeBaseUrl(value: string) {
     throw new UpstreamError('UNSAFE_URL');
   }
 }
+export const DASH_SCOPE_VIDEO_SUBMIT = 'services/aigc/video-generation/video-synthesis';
+export const ARK_VIDEO_TASKS = 'contents/generations/tasks';
+
 export interface UpstreamRequest {
   baseUrl: string;
   apiKey: string;
   timeoutMs: number;
-  endpoint: 'models' | 'chat/completions' | 'images/generations' | 'images/edits';
+  endpoint:
+    | 'models'
+    | 'chat/completions'
+    | 'images/generations'
+    | 'images/edits'
+    | typeof DASH_SCOPE_VIDEO_SUBMIT
+    | typeof ARK_VIDEO_TASKS
+    | `${typeof ARK_VIDEO_TASKS}/${string}`
+    | `tasks/${string}`;
   body?: object;
   files?: { name: string; contentType: string; bytes: Buffer }[];
   responseLimitBytes?: number | null;
@@ -117,9 +129,12 @@ async function transfer(
   url: URL,
   timeoutMs: number,
   limit: number | null,
-  input?: Pick<UpstreamRequest, 'apiKey' | 'body' | 'files'>,
+  input?: Pick<UpstreamRequest, 'apiKey' | 'body' | 'files'> & {
+    endpoint?: UpstreamRequest['endpoint'];
+  },
   onChunk?: (chunk: Buffer) => void,
   deadline = new RequestDeadline(timeoutMs),
+  mediaAccept = 'image/*',
 ) {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const signal = deadline.signal;
@@ -167,7 +182,10 @@ async function transfer(
           headers: {
             Host: url.host,
             ...(input ? { Authorization: `Bearer ${input.apiKey}` } : {}),
-            Accept: onChunk ? 'text/event-stream' : input ? 'application/json' : 'image/*',
+            Accept: onChunk ? 'text/event-stream' : input ? 'application/json' : mediaAccept,
+            ...(input?.endpoint === DASH_SCOPE_VIDEO_SUBMIT
+              ? { 'X-DashScope-Async': 'enable' }
+              : {}),
             ...(payload
               ? {
                   'Content-Type': encoded!.contentType,
@@ -286,7 +304,11 @@ export class OpenAiTransport {
       deadline.dispose();
     }
   };
-  download?: (value: string, timeoutMs: number) => Promise<Buffer> = async (value, timeoutMs) => {
+  download?: (value: string, timeoutMs: number, video?: boolean) => Promise<Buffer> = async (
+    value,
+    timeoutMs,
+    video,
+  ) => {
     let url: URL;
     try {
       url = new URL(value);
@@ -296,6 +318,8 @@ export class OpenAiTransport {
     } catch {
       throw new UpstreamError('UNSAFE_URL');
     }
-    return transfer(url, timeoutMs, 16 * 1024 * 1024);
+    return video
+      ? transfer(url, timeoutMs, VIDEO_RESULT_MAX_BYTES, undefined, undefined, undefined, '*/*')
+      : transfer(url, timeoutMs, 16 * 1024 * 1024);
   };
 }

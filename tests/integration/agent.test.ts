@@ -1109,7 +1109,7 @@ describe('智能助手：Pi循环、本人资料、任务恢复与实际结算',
       await expect(
         f.database.agentActionProposal.update({
           where: { id: p.id },
-          data: { creditsPerImage: 0n },
+          data: { quotedCredits: 0n },
         }),
       ).rejects.toThrow();
       await expect(

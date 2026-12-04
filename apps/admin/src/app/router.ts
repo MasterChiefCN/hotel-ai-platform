@@ -9,6 +9,7 @@ const VALID_SUBS: Partial<Record<AdminModuleKey, readonly string[]>> = {
   users: ['groups'],
   channels: ['channels', 'models', 'generation', 'reconciliation'],
   agent: ['settings', 'starters', 'guest-showcase', 'search', 'skills', 'runs', 'feedback'],
+  'visual-factory': ['video'],
   ota: ['information', 'rules', 'templates', 'layouts', 'runs'],
   billing: ['plans', 'orders', 'accounts', 'check-in', 'gifts', 'registration-trials'],
   payments: ['configuration', 'reconciliation'],

@@ -10,7 +10,44 @@ import {
   type VisualTemplateView,
 } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
-import { BrandMark, date } from '../../ui';
+import { BrandMark, date, PageHeading } from '../../ui';
+
+type FactoryBoard = VisualScene | 'video';
+const factoryBoards = [
+  ...visualScenes.map((scene) => ({ ...scene, cover: '/visual-factory/' + scene.id + '.webp' })),
+  {
+    id: 'video' as const,
+    name: '视频生成',
+    description: '用酒店照片制作房型展示与亮点短片',
+    tags: ['房型展示', '列表亮点'],
+    cover: '/visual-factory/facade-front.webp',
+  },
+];
+
+export function FactoryHeader({
+  history,
+  onStart,
+  onHistory,
+}: {
+  history: boolean;
+  onStart(): void;
+  onHistory(): void;
+}) {
+  return (
+    <PageHeading title="视图工厂" description="从酒店实景到营销物料，开始一次创作。">
+      <div className="vf-heading-controls">
+        <div className="vf-segmented-switch">
+          <button type="button" className={history ? '' : 'active'} onClick={onStart}>
+            开始创作
+          </button>
+          <button type="button" className={history ? 'active' : ''} onClick={onHistory}>
+            创作记录
+          </button>
+        </div>
+      </div>
+    </PageHeading>
+  );
+}
 
 /** 每一侧独立回退：后台图 → 内置动作图 → 场景图。 */
 export function CoverFrame({ sources, before = false }: { sources: string[]; before?: boolean }) {
@@ -69,38 +106,71 @@ export function WallCard({
   return (
     <button type="button" className="vf-scene-card" onClick={onOpen}>
       <CardMedia card={card} />
-      <span className="vf-scene-body">
-        <span className="vf-card-meta-row">
-          <span className="vf-card-cat">{card.category}</span>
-          <span className="vf-card-badges">
-            <span className="vf-card-req">{requirement}</span>
-            <span className="vf-card-req">{card.allowBatch ? '支持批量' : '不支持批量'}</span>
-          </span>
-        </span>
-        <strong>{card.name}</strong>
-        <span className="muted">{card.description}</span>
-        <span className="vf-card-footer">
-          {!!credits && <span className="vf-card-price">{credits} 积分 / 张</span>}
-          <span className="vf-card-enter" aria-hidden="true">
-            开始创作 →
-          </span>
+      <WallCardBody
+        title={card.name}
+        description={card.description}
+        detail={card.category}
+        badges={[requirement, card.allowBatch ? '支持批量' : '不支持批量']}
+        price={credits ? credits + ' 积分 / 张' : undefined}
+      />
+    </button>
+  );
+}
+
+export function WallCardBody({
+  title,
+  description,
+  detail,
+  badges,
+  price,
+}: {
+  title: string;
+  description: string;
+  detail: string;
+  badges: string[];
+  price?: string;
+}) {
+  return (
+    <span className="vf-scene-body">
+      <span className="vf-card-meta-row">
+        <span className="vf-card-cat">{detail}</span>
+        <span className="vf-card-badges">
+          {badges.map((badge) => (
+            <span className="vf-card-req" key={badge}>
+              {badge}
+            </span>
+          ))}
         </span>
       </span>
-    </button>
+      <strong>{title}</strong>
+      <span className="muted">{description}</span>
+      <span className="vf-card-footer">
+        {price && <span className="vf-card-price">{price}</span>}
+        <span className="vf-card-enter" aria-hidden="true">
+          开始创作 →
+        </span>
+      </span>
+    </span>
   );
 }
 
 export function SceneBento({
   catalog,
+  categoriesByBoard,
   onSelect,
 }: {
   catalog?: VisualCatalog;
-  onSelect(scene: VisualScene): void;
+  categoriesByBoard: ReadonlyMap<VisualScene, ReadonlySet<string>>;
+  onSelect(scene: FactoryBoard): void;
 }) {
   return (
     <div className="vf-scene-grid vf-bento-grid">
-      {visualScenes.map((s) => {
-        const available = !!catalog && catalog.templates.some((t) => t.scene === s.id);
+      {factoryBoards.map((s) => {
+        const available = s.id === 'video' || !!catalog?.templates.some((t) => t.scene === s.id);
+        const tags =
+          s.id === 'free' || s.id === 'video'
+            ? s.tags
+            : Array.from(categoriesByBoard.get(s.id) ?? []);
         return (
           <button
             type="button"
@@ -109,23 +179,31 @@ export function SceneBento({
             disabled={!available}
             onClick={() => onSelect(s.id)}
           >
-            <img src={'/visual-factory/' + s.id + '.webp'} alt="" loading="lazy" />
+            <img src={s.cover} alt="" loading="lazy" />
             <span className="vf-bento-scrim" aria-hidden="true" />
             <span className="vf-scene-body vf-bento-body">
-              <span className="vf-bento-top">
-                <span className="vf-scene-tags">
-                  {s.tags.map((t) => (
-                    <span key={t}>{t}</span>
-                  ))}
+              {tags.length > 0 && (
+                <span className="vf-bento-top">
+                  <span className="vf-scene-tags">
+                    {tags.map((tag) => (
+                      <span key={tag}>{tag}</span>
+                    ))}
+                  </span>
                 </span>
-              </span>
+              )}
               <span className="vf-bento-bottom">
                 <span className="vf-bento-copy">
                   <strong>{s.name}</strong>
                   <span className="muted">{s.description}</span>
                 </span>
                 <span className="vf-card-action" aria-hidden="true">
-                  <span>{catalog && !available ? '暂无可用模板' : '进入场景'}</span>
+                  <span>
+                    {s.id === 'video'
+                      ? '进入模块'
+                      : catalog && !available
+                        ? '暂无可用模板'
+                        : '进入场景'}
+                  </span>
                   <span>→</span>
                 </span>
               </span>
@@ -146,15 +224,15 @@ export function BoardHeader({
   onSelectBoard,
   onSelectCategory,
 }: {
-  board: VisualScene;
+  board: FactoryBoard;
   catalog?: VisualCatalog;
-  boardTabs: string[];
-  shownCategory: string;
+  boardTabs?: string[];
+  shownCategory?: string;
   onBack(): void;
-  onSelectBoard(scene: VisualScene): void;
-  onSelectCategory(category: string): void;
+  onSelectBoard(scene: FactoryBoard): void;
+  onSelectCategory?(category: string): void;
 }) {
-  const current = visualScenes.find((s) => s.id === board)!;
+  const current = factoryBoards.find((s) => s.id === board)!;
   return (
     <div className="vf-board-header">
       <div className="vf-board-toolbar">
@@ -162,13 +240,17 @@ export function BoardHeader({
           ← 返回全部板块
         </button>
         <div className="vf-board-switcher" role="group" aria-label="切换创作板块">
-          {visualScenes.map((s) => (
+          {factoryBoards.map((s) => (
             <button
               type="button"
               key={s.id}
               aria-label={'切换到' + s.name}
               className={'vf-board-pill' + (s.id === board ? ' active' : '')}
-              disabled={!catalog || !catalog.templates.some((t) => t.scene === s.id)}
+              disabled={
+                board !== 'video' &&
+                s.id !== 'video' &&
+                !catalog?.templates.some((t) => t.scene === s.id)
+              }
               onClick={() => onSelectBoard(s.id)}
             >
               {s.name}
@@ -177,12 +259,7 @@ export function BoardHeader({
         </div>
       </div>
       <div className="vf-board-banner">
-        <img
-          src={'/visual-factory/' + board + '.webp'}
-          alt=""
-          loading="lazy"
-          className="vf-board-banner-bg"
-        />
+        <img src={current.cover} alt="" loading="lazy" className="vf-board-banner-bg" />
         <div className="vf-board-banner-scrim" aria-hidden="true" />
         <div className="vf-board-banner-body">
           <div>
@@ -192,14 +269,14 @@ export function BoardHeader({
           </div>
         </div>
       </div>
-      {boardTabs.length > 1 && (
+      {boardTabs && boardTabs.length > 1 && (
         <div className="tabs vf-category-tabs">
           {['', ...boardTabs].map((c) => (
             <button
               type="button"
               className={c === shownCategory ? 'active' : ''}
               key={c || 'all'}
-              onClick={() => onSelectCategory(c)}
+              onClick={() => onSelectCategory?.(c)}
             >
               {c || '全部'}
             </button>

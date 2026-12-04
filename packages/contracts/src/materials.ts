@@ -34,6 +34,7 @@ export interface MaterialView {
   createdAt: string;
   requestId: string | null;
   thumbnailUrl: string | null;
+  thumbnailPending?: boolean;
   cleanupError: string | null;
 }
 export interface MaterialSummary {

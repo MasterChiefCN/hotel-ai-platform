@@ -137,7 +137,7 @@ export function App() {
         ) : route.module === 'materials' ? (
           <Materials />
         ) : route.module === 'visual-factory' ? (
-          <VisualFactory />
+          <VisualFactory key={route.sub ?? 'templates'} initialVideo={route.sub === 'video'} />
         ) : route.module === 'social-login' ? (
           <SocialLogin />
         ) : route.module === 'platform-settings' ? (

@@ -74,9 +74,13 @@ test('后台可维护快捷卡片，用户端随机三张，换一批后点击�
       'aria-selected',
       'true',
     );
-    await expect(manager.getByRole('button', { name: /编辑 / })).toHaveCount(9);
+    await expect(manager.getByRole('button', { name: /编辑 / })).toHaveCount(10);
     await expect(manager.getByRole('button', { name: '编辑 海报制作' })).toBeVisible();
+    await expect(manager.getByRole('button', { name: '编辑 视频生成' })).toBeVisible();
 
+    await assistant.addInitScript(() => {
+      Math.random = () => 0.999999;
+    });
     await assistant.goto(webOrigin + '/dashboard/agent');
     const region = assistant.getByRole('region', { name: '快捷卡片' });
     const cards = region.locator('.agent-starter');
@@ -98,18 +102,20 @@ test('后台可维护快捷卡片，用户端随机三张，换一批后点击�
     expect(bounds.switchRight).toBeCloseTo(bounds.cardRight, 0);
     const first = await shown.allTextContents();
     expect(new Set(first).size).toBe(3);
+    expect(first).not.toContain('视频生成');
     await switchBatch.click();
     const second = await shown.allTextContents();
     expect(second).toHaveLength(3);
     expect(second.filter((title) => first.includes(title))).toEqual([]);
+    expect(second[1]).toBe('视频生成');
     const composer = assistant.getByLabel('创作需求', { exact: true });
-    await cards.first().click();
+    await cards.nth(1).click();
     expect(await assistant.locator('.agent-composer-shell').getAttribute('class')).not.toContain(
       'is-highlighted',
     );
     await expect(composer).toBeFocused();
     await expect(composer).toHaveValue(
-      settings.cards.find(({ title }) => title === second[0])!.prompt,
+      settings.cards.find(({ title }) => title === '视频生成')!.prompt,
     );
     const icons = region.locator('.agent-starter-icon');
     const colors = await icons.evaluateAll((nodes) =>

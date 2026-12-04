@@ -24,6 +24,8 @@ export interface GlobalGenerationSettings {
   limits: import('./generation-limits').GenerationLimits;
   textModelId: string | null;
   imageModelId: string | null;
+  videoModelId?: string | null;
+  videoModels?: import('./video-tools').GlobalVideoModel[];
   models: GenerationModel[];
 }
 export interface GenerationInput {

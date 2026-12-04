@@ -21,6 +21,8 @@ import {
 } from '../../contracts/src/references';
 import { digest, inspectImage, prepareUpload, referenceRendition } from './images';
 import { materialQuotaJoin } from './quota';
+import { VIDEO_RESULT_MAX_BYTES } from '../../contracts/src/video-tools';
+import { extractVideoCover, inspectVideo } from './video';
 
 type Tx = Prisma.TransactionClient;
 type WithFiles = Material & { files: MaterialFile[] };
@@ -31,6 +33,7 @@ const active = {
 };
 const filesInclude = { files: true } as const;
 const defaultFolders = ['客房', '餐饮', 'OTA差评'];
+const VIDEO_COVER_MAX_ATTEMPTS = 3;
 // Multer may read a multipart filename parameter's UTF-8 bytes as Latin-1.
 function multipartFilename(filename?: string) {
   if (!filename) return filename;
@@ -147,12 +150,12 @@ export class Materials {
       },
     });
   }
-  async reserveGeneration(tx: Tx, userId: string, requestId: string) {
+  async reserveGeneration(tx: Tx, userId: string, requestId: string, video = false) {
     return this.reserve(
       tx,
       userId,
       `generation:${requestId}`,
-      BigInt(MATERIAL_GENERATION_RESERVE),
+      BigInt(video ? VIDEO_RESULT_MAX_BYTES : MATERIAL_GENERATION_RESERVE),
       { requestId },
     );
   }
@@ -197,7 +200,16 @@ export class Materials {
     });
     await tx.material.update({
       where: { id: material.id },
-      data: { state: 'READY', leaseUntil: null, cleanupError: null },
+      data: {
+        state: 'READY',
+        leaseUntil: null,
+        cleanupError: null,
+        videoCoverNextAt: material.files.some(
+          (file) => file.role === 'ORIGINAL' && file.contentType === 'video/mp4',
+        )
+          ? new Date()
+          : null,
+      },
     });
   }
   private fileData(
@@ -318,8 +330,10 @@ export class Materials {
     }
     return this.detail(userId, id);
   }
-  async stageGeneration(userId: string, requestId: string, bytes: Buffer) {
-    const image = await inspectImage(bytes);
+  async stageGeneration(userId: string, requestId: string, bytes: Buffer, videoAction?: Date) {
+    const media = videoAction
+      ? { ...inspectVideo(bytes), contentType: 'video/mp4', extension: 'mp4', thumbnail: null }
+      : await inspectImage(bytes);
     const location = await this.storage.forWrite();
     const id = randomUUID();
     const original = this.fileData(
@@ -327,28 +341,28 @@ export class Materials {
       id,
       'ORIGINAL',
       bytes,
-      image.contentType,
+      media.contentType,
       location,
-      image.extension,
+      media.extension,
     );
-    const thumbnail = this.fileData(
-      userId,
-      id,
-      'THUMBNAIL',
-      image.thumbnail,
-      'image/webp',
-      location,
-      'webp',
-    );
+    const thumbnail = media.thumbnail
+      ? this.fileData(userId, id, 'THUMBNAIL', media.thumbnail, 'image/webp', location, 'webp')
+      : null;
     await this.db.$transaction(async (tx) => {
       await this.lock(tx, userId);
       const request = await tx.aiRequest.findFirst({
-        where: { id: requestId, userId, status: 'RUNNING' },
+        where: {
+          id: requestId,
+          userId,
+          status: 'RUNNING',
+          ...(videoAction ? { job: { nextVideoActionAt: videoAction, videoPhase: 'saving' } } : {}),
+        },
         include: { platformModel: true },
       });
       if (!request) error('请求已结束，不能再次保存结果', 409);
       const hold = await tx.storageReservation.findUnique({ where: { requestId } });
       if (!hold || hold.state !== 'HELD') error('缺少结果存储预留', 409);
+      if (videoAction && hold!.materialId) error('已有暂存的视频结果', 409);
       await tx.material.create({
         data: {
           id,
@@ -356,16 +370,17 @@ export class Materials {
           source: 'AIGC',
           requestId,
           name: `${request!.platformModel.name.slice(0, 80)} ${new Date().toISOString().slice(0, 16)}`,
-          width: image.width,
-          height: image.height,
+          width: media.width,
+          height: media.height,
           leaseUntil: new Date(Date.now() + 300000),
         },
       });
       await tx.storageReservation.update({ where: { id: hold!.id }, data: { materialId: id } });
-      await tx.materialFile.createMany({ data: [original, thumbnail] });
+      await tx.materialFile.createMany({ data: thumbnail ? [original, thumbnail] : [original] });
     });
-    await location.store.put(original.objectKey, bytes, image.contentType);
-    await location.store.put(thumbnail.objectKey, image.thumbnail, 'image/webp');
+    await location.store.put(original.objectKey, bytes, media.contentType);
+    if (thumbnail && media.thumbnail)
+      await location.store.put(thumbnail.objectKey, media.thumbnail, 'image/webp');
     return {
       id,
       asset: {
@@ -473,15 +488,24 @@ export class Materials {
     const original = material.files.find((f) => f.role === 'ORIGINAL')!;
     const store = await this.storage.forAsset(original);
     if (!store.get) return null;
-    const bytes = await store.get(original.objectKey, MATERIAL_IMAGE_MAX_BYTES);
+    const isVideo = original.contentType === 'video/mp4';
+    const bytes = await store.get(
+      original.objectKey,
+      isVideo ? VIDEO_RESULT_MAX_BYTES : MATERIAL_IMAGE_MAX_BYTES,
+    );
     if (BigInt(bytes.length) !== original.sizeBytes || original.sha256 !== digest(bytes))
       return null;
-    const image = await inspectImage(bytes);
-    for (const file of material.files.filter(
-      (f) => f.role === 'THUMBNAIL' && f.state === 'PENDING',
-    )) {
-      if (file.sha256 !== digest(image.thumbnail)) return null;
-      await (await this.storage.forAsset(file)).put(file.objectKey, image.thumbnail, 'image/webp');
+    if (isVideo) inspectVideo(bytes);
+    else {
+      const image = await inspectImage(bytes);
+      for (const file of material.files.filter(
+        (f) => f.role === 'THUMBNAIL' && f.state === 'PENDING',
+      )) {
+        if (file.sha256 !== digest(image.thumbnail)) return null;
+        await (
+          await this.storage.forAsset(file)
+        ).put(file.objectKey, image.thumbnail, 'image/webp');
+      }
     }
     return {
       id: material.id,
@@ -495,6 +519,112 @@ export class Materials {
       },
     };
   }
+  async tickVideoCovers(now = new Date()) {
+    const due = {
+      state: 'READY',
+      videoCoverNextAt: { lte: now },
+      OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
+    };
+    const material = await this.db.material.findFirst({
+      where: due,
+      orderBy: [{ videoCoverNextAt: 'asc' }, { id: 'asc' }],
+      include: filesInclude,
+    });
+    if (!material) return;
+
+    const exhausted = material.videoCoverAttempts >= VIDEO_COVER_MAX_ATTEMPTS;
+    const lease = new Date(now.getTime() + 300000);
+    const claimed = await this.db.$transaction(async (tx) => {
+      await this.lock(tx, material.userId);
+      return tx.material.updateMany({
+        where: { id: material.id, ...due, videoCoverNextAt: material.videoCoverNextAt },
+        data: {
+          leaseUntil: lease,
+          videoCoverNextAt: lease,
+          ...(exhausted ? {} : { videoCoverAttempts: { increment: 1 } }),
+        },
+      });
+    });
+    if (!claimed.count) return;
+
+    const owned = {
+      id: material.id,
+      state: 'READY',
+      leaseUntil: lease,
+      videoCoverNextAt: lease,
+    };
+    const operation = `video-cover:${material.id}`;
+    const staged = material.files.find((file) => file.role === 'THUMBNAIL');
+
+    const settleCover = async (file: MaterialFile | undefined, delivered: boolean) => {
+      await this.db.$transaction(async (tx) => {
+        await this.lock(tx, material.userId);
+        const changed = await tx.material.updateMany({
+          where: owned,
+          data: { leaseUntil: null, videoCoverNextAt: null },
+        });
+        if (!changed.count || !file || file.state !== 'PENDING') return;
+        await this.resolve(tx, operation, delivered ? file.sizeBytes : 0n);
+        await tx.materialFile.update({
+          where: { id: file.id },
+          data: { state: delivered ? 'READY' : 'DELETED', accounted: delivered },
+        });
+      });
+    };
+
+    try {
+      if (exhausted || staged?.state === 'READY') {
+        if (staged?.state === 'PENDING')
+          await (await this.storage.forAsset(staged)).delete(staged.objectKey);
+        await settleCover(staged, false);
+        return;
+      }
+
+      const original = material.files.find(
+        (file) => file.role === 'ORIGINAL' && file.contentType === 'video/mp4',
+      );
+      if (!original) throw new Error('视频原件不可用');
+      const source = await this.storage.forAsset(original);
+      if (!source.get) throw new Error('存储不支持读取视频');
+      const bytes = await source.get(original.objectKey, VIDEO_RESULT_MAX_BYTES);
+      if (BigInt(bytes.length) !== original.sizeBytes || digest(bytes) !== original.sha256)
+        throw new Error('视频原件校验失败');
+      const cover = await extractVideoCover(bytes);
+
+      let file = staged;
+      if (!file) {
+        const location = await this.storage.forWrite();
+        const input = this.fileData(
+          material.userId,
+          material.id,
+          'THUMBNAIL',
+          cover,
+          'image/webp',
+          location,
+          'webp',
+        );
+        file = await this.db.$transaction(async (tx) => {
+          await this.lock(tx, material.userId);
+          if (!(await tx.material.count({ where: owned }))) return undefined;
+          await this.reserve(tx, material.userId, operation, input.sizeBytes, {
+            materialId: material.id,
+          });
+          return tx.materialFile.create({ data: input });
+        });
+      }
+      if (!file) return;
+      if (file.state !== 'PENDING' || file.sha256 !== digest(cover))
+        throw new Error('视频封面与已登记文件不一致');
+      await (await this.storage.forAsset(file)).put(file.objectKey, cover, file.contentType);
+      await settleCover(file, true);
+    } catch {
+      await this.db.material.updateMany({
+        where: owned,
+        data: { leaseUntil: null, videoCoverNextAt: new Date(now.getTime() + 15000) },
+      });
+      return { retry: true };
+    }
+  }
   async check(tx: Tx | PrismaClient, userId: string, ids: string[]) {
     const items = await tx.material.findMany({
       where: { userId, id: { in: ids } },
@@ -502,6 +632,12 @@ export class Materials {
     });
     if (items.length !== ids.length || items.some((m) => m.state !== 'READY'))
       error('素材不存在、已删除或不属于当前账号', 400);
+    if (
+      items.some((m) =>
+        m.files.some((file) => file.role === 'ORIGINAL' && file.contentType === 'video/mp4'),
+      )
+    )
+      error('参考素材需要图片，请重新选择', 400);
     return ids.map((id) => items.find((m) => m.id === id)!);
   }
   async bind(tx: Tx, userId: string, requestId: string, ids: string[]) {
@@ -663,6 +799,12 @@ export class Materials {
       createdAt: m.createdAt.toISOString(),
       requestId: m.requestId,
       thumbnailUrl,
+      ...(!thumb &&
+      m.state === 'READY' &&
+      m.videoCoverNextAt &&
+      (m.videoCoverAttempts < VIDEO_COVER_MAX_ATTEMPTS || m.leaseUntil)
+        ? { thumbnailPending: true }
+        : {}),
       cleanupError: m.cleanupError,
     };
   }
@@ -737,6 +879,7 @@ export class Materials {
     sort: MaterialSortField = 'createdAt',
     pageSize: MaterialPageSize = 20,
     folder?: string,
+    imagesOnly = false,
   ): Promise<MaterialPage> {
     const folderId = folder === UNFILED_MATERIALS ? null : folder;
     const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
@@ -746,6 +889,9 @@ export class Materials {
       ...(source ? { source } : {}),
       ...(folderId !== undefined ? { folderId } : {}),
       ...(search ? { name: { contains: escapedSearch, mode: 'insensitive' } } : {}),
+      ...(imagesOnly
+        ? { files: { some: { role: 'ORIGINAL', contentType: { startsWith: 'image/' } } } }
+        : {}),
     };
     if (sort === 'size') {
       const direction = order === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
@@ -759,6 +905,9 @@ export class Materials {
       const searchFilter = search
         ? Prisma.sql`AND m.name ILIKE ${`%${escapedSearch}%`}`
         : Prisma.empty;
+      const imageFilter = imagesOnly
+        ? Prisma.sql`AND f."contentType" LIKE 'image/%'`
+        : Prisma.empty;
       const offset = (page - 1) * pageSize;
       const [idRows, total] = await Promise.all([
         this.db.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -771,6 +920,7 @@ export class Materials {
             ${sourceFilter}
             ${folderFilter}
             ${searchFilter}
+            ${imageFilter}
           ORDER BY COALESCE(f."sizeBytes", 0) ${direction}, m."createdAt" DESC, m.id DESC
           LIMIT ${pageSize} OFFSET ${offset}
         `),

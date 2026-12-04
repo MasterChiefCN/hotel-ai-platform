@@ -9,10 +9,14 @@ import { creditAmountSchema } from '../../contracts/src/credit-schemas';
 import { creditsString, parseCredits } from '../../contracts/src/credits';
 import { lockAccount } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
+import { videoTaskParametersSchema } from '../../contracts/src/video-schemas';
+import { videoTools } from '../../contracts/src/video-tools';
 import { visualDisclaimerParts } from '../../contracts/src/visual-disclaimer';
 import {
   visualCategoryName,
   visualDisclaimerMaxLength,
+  visualHistoryPageSize,
+  visualVideoScene,
   visualPlatformScenes,
   visualReferenceMinimum,
   type AdminVisualTemplate,
@@ -21,6 +25,8 @@ import {
   type VisualCreationPage,
   type VisualCreationView,
   type VisualForm,
+  type VisualHistoryItem,
+  type VisualHistoryPage,
   type VisualFreePricing,
   type VisualSavedCard,
   type VisualTemplateView,
@@ -194,12 +200,15 @@ export class VisualFactory {
       after: row.coverAfterKey ? (signed.get(row.coverAfterKey) ?? null) : null,
     });
   }
-  private async thumbnail(userId: string, requestId: string) {
+  private async outputMaterial(userId: string, requestId: string) {
     const material = await this.db.material.findFirst({
       where: { userId, requestId, source: 'AIGC', state: 'READY' },
       select: { id: true },
     });
-    return material ? (await this.engine.materials.detail(userId, material.id)).thumbnailUrl : null;
+    return material ? this.engine.materials.detail(userId, material.id) : null;
+  }
+  private async thumbnail(userId: string, requestId: string) {
+    return (await this.outputMaterial(userId, requestId))?.thumbnailUrl ?? null;
   }
   async detail(userId: string, id: string): Promise<VisualCreationView> {
     const work = await this.db.visualCreation.findFirst({
@@ -286,6 +295,98 @@ export class VisualFactory {
       ),
     };
   }
+  async history(userId: string, query: unknown): Promise<VisualHistoryPage> {
+    const q = read(
+      z.strictObject({
+        page: z.coerce.number().int().min(1).max(10000).default(1),
+        scene: z.union([sceneSchema, z.literal(visualVideoScene.id)]).optional(),
+        status: z.enum(['PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'UNKNOWN']).optional(),
+      }),
+      query,
+    );
+    const scope = q.scene ? Prisma.sql`AND c.scene = ${q.scene}` : Prisma.empty;
+    const status = q.status ? Prisma.sql`WHERE status = ${q.status}` : Prisma.empty;
+    const rows = await this.db.$queryRaw<
+      (
+        | { id: null; total: number }
+        | {
+            id: string;
+            total: number;
+            title: string;
+            scene: string;
+            updatedAt: Date;
+            status: VisualHistoryItem['status'];
+            requestId: string;
+            versionCount: number;
+            parameters: unknown;
+          }
+      )[]
+    >`
+      WITH history AS (
+        SELECT c.id, c.title, c.scene, c."updatedAt", a.status::text AS status, latest."requestId",
+          (SELECT COUNT(*)::int FROM "VisualRevision" r WHERE r."creationId" = c.id) AS "versionCount",
+          NULL::jsonb AS parameters
+        FROM "VisualCreation" c
+        JOIN LATERAL (
+          SELECT r."requestId" FROM "VisualRevision" r
+          WHERE r."creationId" = c.id
+          ORDER BY r.sequence DESC LIMIT 1
+        ) latest ON TRUE
+        JOIN "AiRequest" a ON a.id = latest."requestId"
+        WHERE c."userId" = ${userId}::uuid AND c."deletedAt" IS NULL ${scope}
+
+        UNION ALL
+
+        SELECT j."requestId", '', 'video', j."createdAt",
+          CASE WHEN j.status = 'UNKNOWN' THEN 'FAILED' ELSE j.status::text END,
+          j."requestId", 0, j.parameters
+        FROM "GenerationJob" j
+        JOIN "AiRequest" a ON a.id = j."requestId" AND a."userId" = j."userId"
+        WHERE j."userId" = ${userId}::uuid
+          AND a.purpose = 'visual-video' AND a."visualHistoryDeletedAt" IS NULL
+          AND ${!q.scene || q.scene === visualVideoScene.id}::boolean
+      ), filtered AS (
+        SELECT * FROM history ${status}
+      ), page AS (
+        SELECT * FROM filtered ORDER BY "updatedAt" DESC, id DESC
+        LIMIT ${visualHistoryPageSize} OFFSET ${(q.page - 1) * visualHistoryPageSize}
+      )
+      SELECT page.*, totals.total FROM (SELECT COUNT(*)::int AS total FROM filtered) totals
+        LEFT JOIN page ON TRUE
+      ORDER BY page."updatedAt" DESC, page.id DESC
+    `;
+    const items = await Promise.all(
+      rows
+        .filter((row) => row.id !== null)
+        .map(async (row): Promise<VisualHistoryItem> => {
+          const entry = { id: row.id, updatedAt: row.updatedAt.toISOString(), status: row.status };
+          if (row.scene === visualVideoScene.id) {
+            const { tool, duration, ratio } = videoTaskParametersSchema.parse(row.parameters);
+            const output =
+              row.status === 'SUCCEEDED' ? await this.outputMaterial(userId, row.requestId) : null;
+            return {
+              ...entry,
+              scene: visualVideoScene.id,
+              title: videoTools[tool].name,
+              tool,
+              duration,
+              ratio,
+              thumbnailUrl: output?.thumbnailUrl ?? null,
+              ...(output?.thumbnailPending ? { thumbnailPending: true } : {}),
+            };
+          }
+          return {
+            ...entry,
+            scene: sceneSchema.parse(row.scene),
+            title: row.title,
+            versionCount: row.versionCount,
+            thumbnailUrl: await this.thumbnail(userId, row.requestId),
+          };
+        }),
+    );
+    return { page: q.page, total: rows[0]?.total ?? 0, items };
+  }
+
   async retry(userId: string, sessionId: string, creationId: string, body: unknown) {
     const q = read(z.object({ revisionId: z.uuid(), idempotencyKey: z.uuid() }).strict(), body);
     const source = await this.db.visualRevision.findFirst({

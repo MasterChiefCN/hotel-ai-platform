@@ -4,14 +4,17 @@ import {
   ForbiddenException,
   Get,
   Header,
+  HttpException,
   Inject,
   NotFoundException,
   Post,
   Query,
   Req,
+  Res,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import {
@@ -22,6 +25,7 @@ import {
 } from '../identity/security.service';
 import { parse } from '../validation';
 import { StorageService } from './storage.service';
+import { InvalidVideoRange } from '../../../../../packages/storage/src/local';
 
 @Controller('admin/storage')
 @UseGuards(CsrfGuard, SessionGuard, PlatformGuard)
@@ -45,7 +49,11 @@ export class LocalDownloadController {
   @Get('local-download')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
-  async download(@Query() query: unknown) {
+  async download(
+    @Query() query: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const { key, expires, signature } = parse(
       z
         .object({
@@ -59,13 +67,25 @@ export class LocalDownloadController {
     if (!this.infra.storage.local.verifyDownload(key, expires, signature))
       throw new ForbiddenException('下载链接无效或已过期');
     try {
-      const result = await this.infra.storage.local.read(key);
+      const result = await this.infra.storage.local.read(key, req.get('range'));
+      if (result.contentType === 'video/mp4') res.setHeader('Accept-Ranges', 'bytes');
+      if (result.range) {
+        res.status(206);
+        res.setHeader(
+          'Content-Range',
+          `bytes ${result.range.start}-${result.range.end}/${result.sizeBytes}`,
+        );
+      }
       return new StreamableFile(result.stream, {
         type: result.contentType,
-        length: result.sizeBytes,
-        disposition: 'attachment',
+        length: result.range ? result.range.end - result.range.start + 1 : result.sizeBytes,
+        disposition: result.contentType === 'video/mp4' ? 'inline' : 'attachment',
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof InvalidVideoRange) {
+        res.setHeader('Content-Range', `bytes */${error.size}`);
+        throw new HttpException('无效的视频播放范围', 416);
+      }
       throw new NotFoundException('素材不存在或无法读取');
     }
   }

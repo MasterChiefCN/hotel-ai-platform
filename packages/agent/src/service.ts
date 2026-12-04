@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type AgentRun } from '@prisma/client';
 import { z } from 'zod';
 import { GenerationEngine } from '../../generation/src/engine';
+import { VideoTasks } from '../../generation/src/video';
 import { VisualFactory } from '../../visual-factory/src/service';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount } from '../../billing/src/credits';
@@ -62,6 +63,7 @@ const executionLabels: Record<string, string> = {
   read_creation: '读取创作版本',
   generate_image: '制作配图',
   revise_image: '调整图片',
+  generate_video: '生成视频',
   get_job_result: '查询生成结果',
   update_profile: '更新酒店资料',
   update_preferences: '更新创作偏好',
@@ -148,7 +150,7 @@ const automaticTools = [
   'web_search',
   'read_webpage',
 ];
-const approvalTools = ['generate_image', 'revise_image'];
+const approvalTools = ['generate_image', 'revise_image', 'generate_video'];
 const intentTools = ['update_profile', 'update_preferences', 'render_ota'];
 
 function actionPolicy(config: { tools: string[]; enabled: boolean }): AgentActionPolicyView {
@@ -171,6 +173,7 @@ export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return p.data;
 }
 export class AgentPlatform {
+  readonly video: VideoTasks;
   readonly skills: AgentSkills;
   readonly knowledge: AgentKnowledge;
   readonly taskState: AgentTaskState;
@@ -186,6 +189,7 @@ export class AgentPlatform {
     this.visual = new VisualFactory(engine);
     this.search = new AgentSearch(this, searchTransport);
     this.proposals = new AgentProposals(this);
+    this.video = new VideoTasks(engine);
     this.skills = new AgentSkills(this);
     this.knowledge = new AgentKnowledge(this);
     this.taskState = new AgentTaskState(this);
@@ -653,7 +657,7 @@ export class AgentPlatform {
       },
       include: {
         steps: {
-          where: { status: 'FAILED', requestId: { not: null } },
+          where: { status: 'FAILED', requestId: { not: null }, name: { not: 'generate_video' } },
           orderBy: { createdAt: 'desc' },
         },
       },
@@ -696,7 +700,10 @@ export class AgentPlatform {
             });
       if (candidate && q.targetArtifactId) {
         const action = this.proposals.content(candidate).action;
-        if (action.tool !== 'revise_image' || action.args.artifactId !== q.targetArtifactId)
+        if (
+          (action.tool !== 'revise_image' && action.tool !== 'generate_video') ||
+          action.args.artifactId !== q.targetArtifactId
+        )
           fail('当前选中成果与建议不同，请在建议卡中确认或先明确调整目标', 409);
       }
       if (candidate)
@@ -992,6 +999,13 @@ export class AgentPlatform {
       updatedAt: t.updatedAt.toISOString(),
       sources,
       proposals,
+      videos: t.runs.flatMap((run) =>
+        run.steps.flatMap((step) =>
+          step.name === 'generate_video' && step.requestId
+            ? [{ id: step.requestId, runId: run.id }]
+            : [],
+        ),
+      ),
       feedback: t.feedback
         ? {
             rating: t.feedback.rating as AgentTaskFeedbackView['rating'],
@@ -1041,7 +1055,9 @@ export class AgentPlatform {
           canRetry:
             !r.skillContextPurged &&
             ['FAILED', 'PARTIAL', 'STOPPED'].includes(r.status) &&
-            r.steps.some((s) => s.status === 'FAILED' && !!s.requestId),
+            r.steps.some(
+              (s) => s.name !== 'generate_video' && s.status === 'FAILED' && !!s.requestId,
+            ),
           skills: this.skills.manifest(r).map((s) => ({
             id: s.id,
             name: s.name,
@@ -1463,7 +1479,7 @@ export class AgentPlatform {
               ? {
                   title: firstProposal.title,
                   description: firstProposal.direction || firstProposal.reason,
-                  size: firstProposal.size,
+                  ...(firstProposal.tool === 'generate_video' ? {} : { size: firstProposal.size }),
                 }
               : null,
           };
