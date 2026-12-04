@@ -9,7 +9,12 @@ import { inspectImage } from './images';
 
 const run = promisify(execFile);
 
-async function decodeVideo(video: Buffer, output: string[], timeout: number) {
+async function decodeVideo(
+  video: Buffer,
+  output: string[],
+  timeout: number,
+  inputOptions: string[] = [],
+) {
   const directory = await mkdtemp(join(tmpdir(), 'hotel-video-'));
   const input = join(directory, 'input.mp4');
   try {
@@ -33,6 +38,7 @@ async function decodeVideo(video: Buffer, output: string[], timeout: number) {
         '1',
         '-filter_threads',
         '1',
+        ...inputOptions,
         '-i',
         input,
         ...output,
@@ -130,30 +136,31 @@ function inspectVideo(bytes: Buffer) {
 
 export async function validateVideo(bytes: Buffer) {
   const dimensions = inspectVideo(bytes);
-  try {
-    await decodeVideo(
-      bytes,
-      [
-        '-xerror',
-        '-abort_on',
-        'empty_output_stream',
-        '-map',
-        '0:V:0',
-        '-map',
-        '0:a:0?',
-        '-fps_mode',
-        'passthrough',
-        '-threads',
-        '1',
-        '-f',
-        'null',
-        '-',
-      ],
-      60_000,
-    );
-  } catch (error) {
+  const { stderr } = await decodeVideo(
+    bytes,
+    [
+      '-xerror',
+      '-abort_on',
+      'empty_output_stream',
+      '-map',
+      '0:V:0',
+      '-map',
+      '0:a:0?',
+      '-fps_mode',
+      'passthrough',
+      '-threads',
+      '1',
+      '-f',
+      'null',
+      '-',
+    ],
+    60_000,
+    ['-err_detect', 'explode'],
+  ).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && typeof error.code === 'number') invalid();
     throw error;
-  }
+  });
+  // 部分版本会输出解码错误但仍返回 0。
+  if (stderr.length) invalid();
   return dimensions;
 }
