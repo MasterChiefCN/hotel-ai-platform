@@ -156,6 +156,31 @@ export class GenerationEngine {
     )
       invalid('账号状态或会话已变化，请重新登录', 403);
   }
+  async assertAgentRequestActive(tx: Tx, userId: string, requestId: string) {
+    const step = await tx.agentStep.findUnique({
+      where: { requestId },
+      include: { run: { include: { task: true } } },
+    });
+    if (!step) return;
+    const settings = await tx.agentSettings.findUnique({ where: { id: 'default' } });
+    const version = settings?.currentVersionId
+      ? await tx.agentConfigVersion.findUnique({ where: { id: settings.currentVersionId } })
+      : null;
+    const config = version?.config as { enabled?: boolean; tools?: string[] } | undefined;
+    const memory = await tx.agentMemory.findUnique({ where: { userId } });
+    if (
+      step.run.stopRequested ||
+      step.run.task.deletedAt ||
+      !config?.enabled ||
+      (step.name !== 'planner' && !config.tools?.includes(step.name))
+    )
+      invalid('助手任务已停止或工具已停用', 409);
+    if (
+      (memory?.profileRevision ?? 0) !== step.run.profileRevision ||
+      (memory?.revision ?? 0) !== step.run.memoryRevision
+    )
+      invalid('酒店资料已变化，请补充新要求后继续', 409);
+  }
   private async available(tx: Tx, userId: string, at: Date, creditEpoch: number) {
     const now = new Date();
     await expireCredits(tx, userId, now);
@@ -709,30 +734,7 @@ export class GenerationEngine {
           original.purpose === 'admin-test',
         );
         await lockAccount(tx, original.userId);
-        const agentStep = await tx.agentStep.findUnique({
-          where: { requestId: id },
-          include: { run: { include: { task: true } } },
-        });
-        if (agentStep) {
-          const settings = await tx.agentSettings.findUnique({ where: { id: 'default' } });
-          const version = settings?.currentVersionId
-            ? await tx.agentConfigVersion.findUnique({ where: { id: settings.currentVersionId } })
-            : null;
-          const config = version?.config as { enabled?: boolean; tools?: string[] } | undefined;
-          const memory = await tx.agentMemory.findUnique({ where: { userId: original.userId } });
-          if (
-            agentStep.run.stopRequested ||
-            agentStep.run.task.deletedAt ||
-            !config?.enabled ||
-            (agentStep.name !== 'planner' && !config.tools?.includes(agentStep.name))
-          )
-            invalid('助手任务已停止或工具已停用', 409);
-          if (
-            (memory?.profileRevision ?? 0) !== agentStep.run.profileRevision ||
-            (memory?.revision ?? 0) !== agentStep.run.memoryRevision
-          )
-            invalid('酒店资料已变化，请补充新要求后继续', 409);
-        }
+        await this.assertAgentRequestActive(tx, original.userId, id);
         const reservation = await tx.creditReservation.findUnique({
           where: { requestId: id },
           include: { allocations: { include: { grant: true } } },

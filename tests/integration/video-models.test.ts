@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
@@ -50,7 +51,7 @@ describe('全平台视频模型和任务', () => {
   let admin: Agent, member: Agent, other: Agent;
   let modelA: string, modelB: string, materialId: string;
   const transport = new OpenAiTransport();
-  const video = containerFixture();
+  const video = readFileSync('tests/fixtures/playable.mp4');
   const json = vi.spyOn(transport, 'json').mockImplementation(async ({ endpoint, body }) => {
     if (endpoint === 'contents/generations/tasks') return { id: 'ark-job' };
     if (endpoint === 'contents/generations/tasks/ark-job')
@@ -332,7 +333,7 @@ describe('全平台视频模型和任务', () => {
       .expect(206)
       .expect('Content-Range', `bytes 0-11/${video.length}`)
       .expect('Content-Type', /video\/mp4/);
-    await member.get(url).set('Range', 'bytes=999-').expect(416);
+    await member.get(url).set('Range', `bytes=${video.length}-`).expect(416);
 
     const materials = fixture.app.get(GenerationService).engine.materials;
     const frame = await sharp({
@@ -432,6 +433,42 @@ describe('全平台视频模型和任务', () => {
         data: { imageModelId: modelA, generationRevision: { increment: 1 } },
       }),
     ).rejects.toThrow();
+  });
+
+  it.each([
+    ['没有可解码视频轨', containerFixture()],
+    ['末帧损坏', Buffer.from(video).fill(0, video.length - 100)],
+  ])('成片%s时失败免收，不发布素材并释放容量', async (_reason, bytes) => {
+    const active = await useModel(modelA);
+    const job = await write(
+      member,
+      '/video-jobs',
+      {
+        tool: 'prompt',
+        prompt: '展示客房',
+        duration: 5,
+        ratio: '16:9',
+        materialIds: [materialId],
+        idempotencyKey: randomUUID(),
+        modelRevision: active.revision,
+        expectedCredits: '2.50',
+      },
+      'post',
+      202,
+    );
+    download.mockResolvedValueOnce(bytes);
+    await tick(job.id);
+    await tick(job.id);
+    expect((await member.get(`/api/v1/video-jobs/${job.id}`).expect(200)).body).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'INVALID_VIDEO_RESULT',
+      charged: '0.00',
+      materialId: null,
+    });
+    expect(await fixture.database.material.count({ where: { requestId: job.id } })).toBe(0);
+    expect(
+      await fixture.database.storageReservation.findUnique({ where: { requestId: job.id } }),
+    ).toMatchObject({ state: 'RELEASED' });
   });
 
   it('助手在两种视频模式下都先提案，批准后关联并只结算一次', async () => {
@@ -601,6 +638,30 @@ describe('全平台视频模型和任务', () => {
         await member.get(`/api/v1/materials/${output.materialId}/download`).expect(200);
       }
       expect(await count()).toBe(before + 1);
+    }
+    for (const alreadySubmitted of [false, true]) {
+      const pending = await propose('text');
+      const proposal = pending.proposals[0]!;
+      await write(member, `/agent/tasks/${pending.id}/proposals/${proposal.id}/approve`, {
+        revision: proposal.revision,
+        idempotencyKey: randomUUID(),
+      });
+      await agent.runner.tick();
+      const videoId = (await detail(pending.id)).videos![0]!.id;
+      const readVideo = async () =>
+        (await member.get(`/api/v1/video-jobs/${videoId}`).expect(200)).body as VideoTaskView;
+      expect((await readVideo()).status).toBe('PENDING');
+      const calls = json.mock.calls.length;
+      if (alreadySubmitted) await tick(videoId);
+      await write(member, `/agent/tasks/${pending.id}/stop`, {});
+      expect((await detail(pending.id)).runs[0]?.status).toBe('STOPPED');
+      await tick(videoId);
+      expect(json).toHaveBeenCalledTimes(calls + (alreadySubmitted ? 2 : 0));
+      expect(await readVideo()).toMatchObject(
+        alreadySubmitted
+          ? { status: 'SUCCEEDED', charged: '2.50' }
+          : { status: 'FAILED', charged: '0.00', materialId: null },
+      );
     }
     const outdated = await propose('text');
     const oldProposal = outdated.proposals[0]!;

@@ -139,3 +139,4 @@ pnpm --filter @hotel/web start
 > 阅读 AGENTS.md、docs/STATUS.md、docs/ROADMAP.md、docs/BILLING.md、docs/WECHAT-PAY.md 和 docs/GENERATION.md，继续 Phase 5 上线运营或 Phase 6 业务工具；微信 Native 与交易对账已接通，后续复用既有订单、积分、支付事件和审计的幂等保护。
 
 若本机没有 Docker，仍可执行 `pnpm test`、`pnpm test:integration`、`pnpm build` 和前端开发；API 就绪与 Worker 需要真实 PostgreSQL/Redis。
+视频集成测试和本地视频 Worker 需要 FFmpeg。将 `ffmpeg` 放入 PATH，或用 `FFMPEG_PATH` 指定可执行文件。服务端 Docker 镜像已包含 FFmpeg。

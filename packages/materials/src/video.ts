@@ -9,12 +9,12 @@ import { inspectImage } from './images';
 
 const run = promisify(execFile);
 
-export async function extractVideoCover(video: Buffer) {
-  const directory = await mkdtemp(join(tmpdir(), 'hotel-video-cover-'));
+async function decodeVideo(video: Buffer, output: string[], timeout: number) {
+  const directory = await mkdtemp(join(tmpdir(), 'hotel-video-'));
   const input = join(directory, 'input.mp4');
   try {
     await writeFile(input, video, { mode: 0o600 });
-    const { stdout } = await run(
+    return await run(
       process.env.FFMPEG_PATH || 'ffmpeg',
       [
         '-hide_banner',
@@ -35,27 +35,37 @@ export async function extractVideoCover(video: Buffer) {
         '1',
         '-i',
         input,
-        '-map',
-        '0:V:0',
-        '-frames:v',
-        '1',
-        '-vf',
-        'scale=480:360:force_original_aspect_ratio=decrease',
-        '-threads',
-        '1',
-        '-c:v',
-        'png',
-        '-f',
-        'image2pipe',
-        'pipe:1',
+        ...output,
       ],
-      { encoding: 'buffer', timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true },
+      { encoding: 'buffer', timeout, maxBuffer: 1024 * 1024, windowsHide: true },
     );
-    return (await inspectImage(stdout)).thumbnail;
   } finally {
     await rm(input, { force: true });
     await rmdir(directory);
   }
+}
+
+export async function extractVideoCover(video: Buffer) {
+  const { stdout } = await decodeVideo(
+    video,
+    [
+      '-map',
+      '0:V:0',
+      '-frames:v',
+      '1',
+      '-vf',
+      'scale=480:360:force_original_aspect_ratio=decrease',
+      '-threads',
+      '1',
+      '-c:v',
+      'png',
+      '-f',
+      'image2pipe',
+      'pipe:1',
+    ],
+    15_000,
+  );
+  return (await inspectImage(stdout)).thumbnail;
 }
 
 function invalid(): never {
@@ -83,7 +93,7 @@ function readBoxes(bytes: Buffer, start = 0, end = bytes.length) {
   return boxes;
 }
 
-export function inspectVideo(bytes: Buffer) {
+function inspectVideo(bytes: Buffer) {
   if (bytes.length > VIDEO_RESULT_MAX_BYTES)
     throw new BillingError(502, '成片超过视频存储大小限制');
   const boxes = readBoxes(bytes);
@@ -116,4 +126,34 @@ export function inspectVideo(bytes: Buffer) {
       return { width, height };
   }
   return invalid();
+}
+
+export async function validateVideo(bytes: Buffer) {
+  const dimensions = inspectVideo(bytes);
+  try {
+    await decodeVideo(
+      bytes,
+      [
+        '-xerror',
+        '-abort_on',
+        'empty_output_stream',
+        '-map',
+        '0:V:0',
+        '-map',
+        '0:a:0?',
+        '-fps_mode',
+        'passthrough',
+        '-threads',
+        '1',
+        '-f',
+        'null',
+        '-',
+      ],
+      60_000,
+    );
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && typeof error.code === 'number') invalid();
+    throw error;
+  }
+  return dimensions;
 }

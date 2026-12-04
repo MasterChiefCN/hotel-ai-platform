@@ -22,7 +22,7 @@ import {
 import { digest, inspectImage, prepareUpload, referenceRendition } from './images';
 import { materialQuotaJoin } from './quota';
 import { VIDEO_RESULT_MAX_BYTES } from '../../contracts/src/video-tools';
-import { extractVideoCover, inspectVideo } from './video';
+import { extractVideoCover, validateVideo } from './video';
 
 type Tx = Prisma.TransactionClient;
 type WithFiles = Material & { files: MaterialFile[] };
@@ -332,7 +332,12 @@ export class Materials {
   }
   async stageGeneration(userId: string, requestId: string, bytes: Buffer, videoAction?: Date) {
     const media = videoAction
-      ? { ...inspectVideo(bytes), contentType: 'video/mp4', extension: 'mp4', thumbnail: null }
+      ? {
+          ...(await validateVideo(bytes)),
+          contentType: 'video/mp4',
+          extension: 'mp4',
+          thumbnail: null,
+        }
       : await inspectImage(bytes);
     const location = await this.storage.forWrite();
     const id = randomUUID();
@@ -495,7 +500,7 @@ export class Materials {
     );
     if (BigInt(bytes.length) !== original.sizeBytes || original.sha256 !== digest(bytes))
       return null;
-    if (isVideo) inspectVideo(bytes);
+    if (isVideo) await validateVideo(bytes);
     else {
       const image = await inspectImage(bytes);
       for (const file of material.files.filter(

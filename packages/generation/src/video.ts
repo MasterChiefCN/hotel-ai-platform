@@ -449,6 +449,7 @@ export class VideoTasks {
       await this.engine.db.$transaction(async (tx) => {
         await this.engine.authorize(tx, userId, sessionId);
         await lockAccount(tx, userId);
+        await this.engine.assertAgentRequestActive(tx, userId, id);
         await requireActiveSubscription(tx, userId);
         if (
           actual > 0n &&

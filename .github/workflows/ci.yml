@@ -87,6 +87,12 @@ jobs:
         run: pnpm typecheck
       - name: Unit and API tests
         run: pnpm test
+      - name: Ensure FFmpeg is available for video integration tests
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
       - name: PostgreSQL identity, channels, billing, storage, SMTP, permission and integrity tests
         run: pnpm test:integration
 
