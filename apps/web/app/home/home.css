@@ -552,14 +552,16 @@
   gap: 8px;
 }
 
-.home-page .hp-route-chip {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.home-page .hp-module-badge {
+  display: inline-flex;
+  align-items: center;
   font-size: 12px;
+  font-weight: 500;
   padding: 3px 9px;
   border-radius: 6px;
   background: var(--bg);
   border: 1px solid var(--line);
-  color: var(--ink);
+  color: #555550;
 }
 
 .home-page .hp-panel-info h3 {

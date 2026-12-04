@@ -103,7 +103,7 @@ export function ModuleShowcase() {
           <div className="hp-panel-info">
             <div>
               <div className="hp-panel-top">
-                <span className="hp-route-chip">/dashboard/agent</span>
+                <span className="hp-module-badge">01 · 智能助手</span>
                 <span className="hp-tag-blue">文案 · 方案 · 联网 · 配图</span>
               </div>
               <h3>懂你家酒店的 AI 运营助手</h3>
@@ -151,7 +151,7 @@ export function ModuleShowcase() {
           <div className="hp-panel-stage">
             <div className="hp-stage-head">
               <strong>常用快捷开场（点击即预填需求）</strong>
-              <span className="muted">Agent Studio</span>
+              <span className="muted">智能工作台</span>
             </div>
             <div className="hp-starter-mini-grid">
               <div className="hp-mini-card">
@@ -169,7 +169,7 @@ export function ModuleShowcase() {
             </div>
             <div className="hp-studio-mock">
               <div className="hp-panel-top">
-                <strong>右侧 Studio 成果画板预览</strong>
+                <strong>右侧成果画板预览</strong>
                 <div className="hp-studio-tabs">
                   <span className="hp-studio-pill is-active">方案文档</span>
                   <span className="hp-studio-pill">图片与 OTA</span>
@@ -199,7 +199,7 @@ export function ModuleShowcase() {
           <div className="hp-panel-info">
             <div>
               <div className="hp-panel-top">
-                <span className="hp-route-chip">/dashboard/visual-factory</span>
+                <span className="hp-module-badge">02 · 视图工厂</span>
                 <span className="hp-tag-blue">4 大场景 · 30 张动作卡</span>
               </div>
               <h3>酒店专属 AI 视图工厂</h3>
@@ -324,7 +324,7 @@ export function ModuleShowcase() {
           <div className="hp-panel-info">
             <div>
               <div className="hp-panel-top">
-                <span className="hp-route-chip">/dashboard/ota</span>
+                <span className="hp-module-badge">03 · OTA 运营</span>
                 <span className="hp-tag-blue">携程 · 美团 · 飞猪 · 抖音</span>
               </div>
               <h3>OTA 运营三件套 + 平台资讯</h3>
@@ -417,7 +417,7 @@ export function ModuleShowcase() {
           <div className="hp-panel-info">
             <div>
               <div className="hp-panel-top">
-                <span className="hp-route-chip">/dashboard/materials</span>
+                <span className="hp-module-badge">04 · 个人素材库</span>
                 <span className="hp-tag-blue">1 GiB 个人私有库</span>
               </div>
               <h3>统一沉淀酒店图片资产，随用随取</h3>
