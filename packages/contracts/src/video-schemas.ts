@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { creditAmountSchema } from './credit-schemas';
-import { videoDurations, videoRatios, videoToolIds } from './video-tools';
+import { MAX_VIDEO_PROFILES, videoDurations, videoRatios, videoToolIds } from './video-tools';
 
 export const videoProfileSchema = z
   .strictObject({
@@ -17,7 +17,7 @@ export const videoProfileSchema = z
 
 export const videoProfilesSchema = z
   .array(videoProfileSchema)
-  .max(36)
+  .max(MAX_VIDEO_PROFILES)
   .refine(
     (profiles) =>
       new Set(profiles.map(({ mode, duration, ratio }) => `${mode}:${duration}:${ratio}`)).size ===

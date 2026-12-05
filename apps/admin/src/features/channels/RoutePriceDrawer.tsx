@@ -7,9 +7,11 @@ import type {
   CreditRates,
   PlatformModelView,
 } from '../../../../../packages/contracts/src/channels';
+import { isVideoProtocol } from '../../../../../packages/contracts/src/video-tools';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
 import { toast } from '../../shared/toast';
+import { estimateTextCredits } from './channel-helpers';
 
 type PlatformRouteRow = PlatformModelView['routes'][number];
 
@@ -94,6 +96,33 @@ export function RoutePriceDrawer({
       .map((m) => ({ value: m.id, label: m.upstreamId }));
   }, [channels, platform, selectedChannelId]);
 
+  const selectedUpstreamDetail = useMemo(() => {
+    if (!selectedChannelId || !providerModelId) return null;
+    const ch = channels.find((c) => c.id === selectedChannelId);
+    return ch?.models.find((m) => m.id === providerModelId) ?? null;
+  }, [channels, selectedChannelId, providerModelId]);
+
+  const copyEstimate = useMemo(
+    () =>
+      estimateTextCredits(
+        { inputPerMillion, cachedInputPerMillion, outputPerMillion },
+        2000,
+        0,
+        1000,
+      ),
+    [inputPerMillion, cachedInputPerMillion, outputPerMillion],
+  );
+  const otaEstimate = useMemo(
+    () =>
+      estimateTextCredits(
+        { inputPerMillion, cachedInputPerMillion, outputPerMillion },
+        15000,
+        7500,
+        3000,
+      ),
+    [inputPerMillion, cachedInputPerMillion, outputPerMillion],
+  );
+
   async function saveRoute() {
     if (!platform || !providerModelId) {
       setError('请选择要绑定的上游模型');
@@ -175,7 +204,18 @@ export function RoutePriceDrawer({
               outputPerMillion: outputPerMillion.trim(),
             };
 
-      await api(`/admin/models/${platform.id}/price`, 'PATCH', { creditRates });
+      const saved = await api<{ creditRates: CreditRates }>(
+        `/admin/models/${platform.id}/price`,
+        'PATCH',
+        { creditRates },
+      );
+      if (saved.creditRates.kind === 'image-generation' && saved.creditRates.schemaVersion === 2) {
+        setCreditsPerImage(saved.creditRates.creditsPerImage);
+      } else if (saved.creditRates.kind === 'text') {
+        setInputPerMillion(saved.creditRates.inputPerMillion);
+        setCachedInputPerMillion(saved.creditRates.cachedInputPerMillion);
+        setOutputPerMillion(saved.creditRates.outputPerMillion);
+      }
       toast.success('价格已保存。');
       await onRefresh();
     } catch (e) {
@@ -269,6 +309,31 @@ export function RoutePriceDrawer({
                         />
                       </div>
                     </div>
+
+                    {selectedUpstreamDetail && (
+                      <div className="route-selected-summary">
+                        <span>
+                          已选能力：
+                          {isVideoProtocol(selectedUpstreamDetail.protocol)
+                            ? `${selectedUpstreamDetail.videoProfiles?.length ?? 0} 项视频规格`
+                            : selectedUpstreamDetail.protocol === 'images_generations'
+                              ? `${selectedUpstreamDetail.imageSizes.length}/10 种 1K 比例 · 参考图 ${selectedUpstreamDetail.imageInput}（≤${selectedUpstreamDetail.maxReferenceImages} 张）`
+                              : `图片输入 ${selectedUpstreamDetail.imageInput}${selectedUpstreamDetail.imageInput !== 'none' ? `（≤${selectedUpstreamDetail.maxReferenceImages} 张）` : ''}`}
+                        </span>
+                        <StatusBadge
+                          tone={
+                            selectedUpstreamDetail.enabled && selectedUpstreamDetail.available
+                              ? 'success'
+                              : 'warning'
+                          }
+                        >
+                          {selectedUpstreamDetail.enabled && selectedUpstreamDetail.available
+                            ? '上游已启用'
+                            : '上游未启用或缺失'}
+                        </StatusBadge>
+                      </div>
+                    )}
+
                     <div style={{ marginBottom: 14 }}>
                       <Button disabled={busy || !providerModelId} onClick={() => void saveRoute()}>
                         保存路由
@@ -344,7 +409,26 @@ export function RoutePriceDrawer({
                       label: '积分价格',
                       children: (
                         <section className="dialog-section">
-                          <p className="dialog-description">保存后，新提交的请求立即使用此价格。</p>
+                          <div className="section-heading" style={{ marginBottom: 4 }}>
+                            <p className="dialog-description" style={{ margin: 0 }}>
+                              保存后，新提交的请求立即使用此价格。
+                            </p>
+                            <Button
+                              size="small"
+                              disabled={busy}
+                              onClick={() => {
+                                if (platform.kind === 'image-generation') {
+                                  setCreditsPerImage('0.00');
+                                } else {
+                                  setInputPerMillion('0.00');
+                                  setCachedInputPerMillion('0.00');
+                                  setOutputPerMillion('0.00');
+                                }
+                              }}
+                            >
+                              一键设为免费（0.00）
+                            </Button>
+                          </div>
                           {platform.creditRates?.kind === 'image-generation' &&
                             platform.creditRates.schemaVersion === 1 && (
                               <Alert
@@ -367,32 +451,48 @@ export function RoutePriceDrawer({
                                 </Form.Item>
                               </div>
                             ) : (
-                              <div className="price-form-grid">
-                                <Form.Item label="每百万输入 Token 积分">
-                                  <Input
-                                    aria-label="每百万输入 Token 积分"
-                                    value={inputPerMillion}
-                                    disabled={busy}
-                                    onChange={(e) => setInputPerMillion(e.target.value)}
-                                  />
-                                </Form.Item>
-                                <Form.Item label="每百万缓存输入 Token 积分">
-                                  <Input
-                                    aria-label="每百万缓存输入 Token 积分"
-                                    value={cachedInputPerMillion}
-                                    disabled={busy}
-                                    onChange={(e) => setCachedInputPerMillion(e.target.value)}
-                                  />
-                                </Form.Item>
-                                <Form.Item label="每百万输出 Token 积分">
-                                  <Input
-                                    aria-label="每百万输出 Token 积分"
-                                    value={outputPerMillion}
-                                    disabled={busy}
-                                    onChange={(e) => setOutputPerMillion(e.target.value)}
-                                  />
-                                </Form.Item>
-                              </div>
+                              <>
+                                <div className="price-form-grid">
+                                  <Form.Item label="每百万输入 Token 积分">
+                                    <Input
+                                      aria-label="每百万输入 Token 积分"
+                                      value={inputPerMillion}
+                                      disabled={busy}
+                                      onChange={(e) => setInputPerMillion(e.target.value)}
+                                    />
+                                  </Form.Item>
+                                  <Form.Item label="每百万缓存输入 Token 积分">
+                                    <Input
+                                      aria-label="每百万缓存输入 Token 积分"
+                                      value={cachedInputPerMillion}
+                                      disabled={busy}
+                                      onChange={(e) => setCachedInputPerMillion(e.target.value)}
+                                    />
+                                  </Form.Item>
+                                  <Form.Item label="每百万输出 Token 积分">
+                                    <Input
+                                      aria-label="每百万输出 Token 积分"
+                                      value={outputPerMillion}
+                                      disabled={busy}
+                                      onChange={(e) => setOutputPerMillion(e.target.value)}
+                                    />
+                                  </Form.Item>
+                                </div>
+                                <div className="price-estimate-card" style={{ marginBottom: 14 }}>
+                                  <div className="price-estimate-row">
+                                    <span>携程亮点文案试算（2K 输入 + 1K 输出）：</span>
+                                    <strong className="tabular-nums">
+                                      {copyEstimate ? `${copyEstimate} 积分` : '费率格式无效'}
+                                    </strong>
+                                  </div>
+                                  <div className="price-estimate-row">
+                                    <span>OTA 差评分析试算（15K 输入含 50% 缓存 + 3K 输出）：</span>
+                                    <strong className="tabular-nums">
+                                      {otaEstimate ? `${otaEstimate} 积分` : '费率格式无效'}
+                                    </strong>
+                                  </div>
+                                </div>
+                              </>
                             )}
                             <Button
                               type="primary"

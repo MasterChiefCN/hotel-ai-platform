@@ -7,6 +7,7 @@ import type {
   PlatformModelKind,
   PlatformModelView,
 } from '../../../../../packages/contracts/src/channels';
+import type { GlobalGenerationSettings } from '../../../../../packages/contracts/src/generation';
 import { FilterBar } from '../../design-system/components/FilterBar';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { Icon } from '../../design-system/icons';
@@ -24,10 +25,12 @@ function priceSummary(rates: CreditRates | null): string {
 export function PlatformModelsTab({
   models,
   channels,
+  globalSettings,
   onRefresh,
 }: {
   models: PlatformModelView[];
   channels: ChannelDetail[];
+  globalSettings?: GlobalGenerationSettings;
   onRefresh(): Promise<void>;
 }) {
   const [kindFilter, setKindFilter] = useState<'ALL' | PlatformModelKind>('ALL');
@@ -53,6 +56,13 @@ export function PlatformModelsTab({
       return `${m.name} ${m.slug}`.toLowerCase().includes(term);
     });
   }, [models, kindFilter, search]);
+
+  function isGlobalDefault(model: PlatformModelView): boolean {
+    if (!globalSettings) return false;
+    if (model.kind === 'text') return globalSettings.textModelId === model.id;
+    if (model.kind === 'image-generation') return globalSettings.imageModelId === model.id;
+    return globalSettings.videoModelId === model.id;
+  }
 
   async function createModel() {
     setBusy(true);
@@ -83,6 +93,26 @@ export function PlatformModelsTab({
       toast.success(
         enabled ? `已启用平台模型「${model.name}」` : `已停用平台模型「${model.name}」`,
       );
+      await onRefresh();
+    } catch (e) {
+      toast.error(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setAsGlobalDefault(model: PlatformModelView) {
+    setBusy(true);
+    try {
+      const latest = await api<GlobalGenerationSettings>('/admin/generation-settings');
+      await api('/admin/generation-settings', 'PATCH', {
+        revision: latest.revision,
+        textModelId: model.kind === 'text' ? model.id : latest.textModelId,
+        imageModelId: model.kind === 'image-generation' ? model.id : latest.imageModelId,
+        videoModelId: model.kind === 'video-generation' ? model.id : (latest.videoModelId ?? null),
+        limits: latest.limits,
+      });
+      toast.success(`已将「${model.name}」设为全平台默认`);
       await onRefresh();
     } catch (e) {
       toast.error(messageOf(e));
@@ -148,7 +178,10 @@ export function PlatformModelsTab({
             key: 'name',
             render: (_, m) => (
               <div>
-                <strong>{m.name}</strong>
+                <Space size={6} wrap>
+                  <strong>{m.name}</strong>
+                  {isGlobalDefault(m) && <StatusBadge tone="success">全平台默认</StatusBadge>}
+                </Space>
                 <div className="code-text settings-note">{m.slug}</div>
               </div>
             ),
@@ -157,7 +190,7 @@ export function PlatformModelsTab({
             title: '能力类型',
             dataIndex: 'kind',
             key: 'kind',
-            width: 120,
+            width: 110,
             render: (k: PlatformModelKind) => (
               <StatusBadge tone="neutral">
                 {k === 'text' ? '文本对话' : k === 'video-generation' ? '视频生成' : '图片生成'}
@@ -165,15 +198,24 @@ export function PlatformModelsTab({
             ),
           },
           {
-            title: '可用路由',
+            title: '主备路由链路',
             key: 'routes',
-            width: 130,
             render: (_, m) => {
-              const usable = m.routes.filter((r) => r.usable).length;
+              if (m.routes.length === 0) {
+                return <StatusBadge tone="warning">暂未绑定路由</StatusBadge>;
+              }
+              const sorted = [...m.routes].sort((a, b) => a.priority - b.priority);
               return (
-                <StatusBadge tone={usable > 0 ? 'success' : 'warning'}>
-                  {usable} / {m.routes.length} 可调度
-                </StatusBadge>
+                <div className="route-chain-list">
+                  {sorted.map((r) => (
+                    <div key={r.id} className="route-chain-item">
+                      <span className="route-priority">#{r.priority}</span>
+                      <StatusBadge tone={r.usable ? 'success' : r.enabled ? 'warning' : 'neutral'}>
+                        {r.providerName} → <span className="code-text">{r.upstreamId}</span>
+                      </StatusBadge>
+                    </div>
+                  ))}
+                </div>
               );
             },
           },
@@ -199,11 +241,22 @@ export function PlatformModelsTab({
           {
             title: '配置',
             key: 'actions',
-            width: 180,
+            width: 210,
             render: (_, m) => (
-              <Button size="small" onClick={() => setDrawerModelId(m.id)}>
-                {m.kind === 'video-generation' ? '路由设置' : '路由与价格'} {m.name}
-              </Button>
+              <Space size={6} wrap>
+                <Button
+                  size="small"
+                  aria-label={`${m.kind === 'video-generation' ? '路由设置' : '路由与价格'} ${m.name}`}
+                  onClick={() => setDrawerModelId(m.id)}
+                >
+                  {m.kind === 'video-generation' ? '路由设置' : '路由与价格'}
+                </Button>
+                {!isGlobalDefault(m) && m.enabled && (
+                  <Button size="small" disabled={busy} onClick={() => void setAsGlobalDefault(m)}>
+                    设为默认
+                  </Button>
+                )}
+              </Space>
             ),
           },
         ]}

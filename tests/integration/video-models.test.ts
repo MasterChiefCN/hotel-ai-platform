@@ -14,10 +14,13 @@ import { testUpstream } from '../support/upstream';
 import { OpenAiTransport, UpstreamError } from '../../packages/providers/src/transport';
 import type { AgentTaskView } from '../../packages/contracts/src/agent';
 import type { GlobalGenerationSettings } from '../../packages/contracts/src/generation';
-import type {
-  VideoProfile,
-  VideoTaskView,
-  VideoToolView,
+import {
+  MAX_VIDEO_PROFILES,
+  videoDurations,
+  videoRatios,
+  type VideoProfile,
+  type VideoTaskView,
+  type VideoToolView,
 } from '../../packages/contracts/src/video-tools';
 
 type Agent = ReturnType<typeof request.agent>;
@@ -706,5 +709,88 @@ describe('全平台视频模型和任务', () => {
       409,
     );
     expect(await count()).toBe(beforeStale);
+  });
+
+  it('支持最多 54 条视频规格组合，并保持数据库与接口上限及去重校验', async () => {
+    const channel = await write(admin, '/admin/channels', {
+      name: '全规格视频渠道',
+      baseUrl: 'https://full-video.example.com/v1',
+      apiKey: 'key-full-video',
+      enabled: true,
+    });
+    const fullProfiles: VideoProfile[] = (['text', 'first_frame', 'reference'] as const).flatMap(
+      (mode) =>
+        videoDurations.flatMap((duration) =>
+          videoRatios.map((ratio) => ({
+            mode,
+            duration,
+            ratio,
+            maxImages: mode === 'text' ? 0 : mode === 'first_frame' ? 1 : 7,
+          })),
+        ),
+    );
+    expect(fullProfiles).toHaveLength(MAX_VIDEO_PROFILES);
+    expect(MAX_VIDEO_PROFILES).toBe(54);
+
+    const created = await write(admin, `/admin/channels/${channel.id}/models`, {
+      configurationVersion: channel.configurationVersion,
+      model: {
+        upstreamId: 'full-matrix-video',
+        protocol: 'ark_video',
+        capabilities: ['video-generation'],
+        videoProfiles: fullProfiles,
+        enabled: true,
+      },
+    });
+    expect(created.videoProfiles).toHaveLength(54);
+
+    await write(
+      admin,
+      `/admin/channels/${channel.id}/models`,
+      {
+        configurationVersion: channel.configurationVersion + 1,
+        model: {
+          upstreamId: 'dup-video',
+          protocol: 'ark_video',
+          capabilities: ['video-generation'],
+          videoProfiles: [fullProfiles[0], fullProfiles[0]],
+          enabled: true,
+        },
+      },
+      'post',
+      400,
+    );
+
+    const overflow = [...fullProfiles, fullProfiles[0]!];
+    await write(
+      admin,
+      `/admin/channels/${channel.id}/models`,
+      {
+        configurationVersion: channel.configurationVersion + 1,
+        model: {
+          upstreamId: 'overflow-video',
+          protocol: 'ark_video',
+          capabilities: ['video-generation'],
+          videoProfiles: overflow,
+          enabled: true,
+        },
+      },
+      'post',
+      400,
+    );
+
+    await expect(
+      fixture.database.providerModel.update({
+        where: { id: created.id },
+        data: { videoProfiles: overflow as unknown as object[] },
+      }),
+    ).rejects.toThrow(/ProviderModel_video_profiles/);
+
+    await expect(
+      fixture.database.providerModel.update({
+        where: { id: created.id },
+        data: { videoProfiles: [] },
+      }),
+    ).rejects.toThrow(/ProviderModel_video_profiles/);
   });
 });

@@ -1,5 +1,6 @@
 export const videoToolIds = ['prompt', 'room', 'highlights'] as const;
 export const VIDEO_RESULT_MAX_BYTES = 64 * 1024 * 1024;
+export const MAX_VIDEO_PROFILES = 54;
 export type VideoToolId = (typeof videoToolIds)[number];
 
 export const videoDurations = [5, 10, 15] as const;

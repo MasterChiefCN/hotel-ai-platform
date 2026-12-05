@@ -46,6 +46,7 @@ describe('全新安装基线', () => {
       '202612030001_guest_mode',
       '202612030002_video_covers',
       '202612040001_video_tool_prompts',
+      '202612050001_video_profiles_limit_54',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
