@@ -38,6 +38,7 @@ test('后台赠送即时订阅和下一期，用户可查看并在撤销后恢�
           response: await route.fetch({
             url: target + url.pathname + url.search,
             headers,
+            maxRetries: route.request().method() === 'GET' ? 2 : 0,
           }),
         });
       });

@@ -30,7 +30,11 @@ test('后台保存生成参数，用户端同步有限和不限字数，窄屏�
         const url = new URL(route.request().url());
         const headers = { ...route.request().headers() };
         if (url.port === '3001') headers['x-hotel-client'] = 'admin';
-        const response = await route.fetch({ url: api + url.pathname + url.search, headers });
+        const response = await route.fetch({
+          url: api + url.pathname + url.search,
+          headers,
+          maxRetries: route.request().method() === 'GET' ? 2 : 0,
+        });
         await route.fulfill({ response });
       });
       return context.newPage();

@@ -825,7 +825,7 @@ test('系统公告从后台发布到控制台，首页按钮和概览卡片随�
   await expect(page.getByText('公告已删除')).toBeVisible();
 });
 
-test('后台手动拉取并选择模型、测试连接及配置平台路由和价格', async ({ page }, testInfo) => {
+test('后台手动拉取并选择模型及测试连接', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(admin);
@@ -947,6 +947,16 @@ test('后台手动拉取并选择模型、测试连接及配置平台路由和�
 
   await expect(page.getByText(/上游响应验证通过/)).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+});
+
+test('后台配置平台模型路由、积分价格和全平台默认模型', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(admin);
+  await page.getByLabel('用户名或邮箱').fill('platform_admin');
+  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   await page.getByRole('button', { name: '新增平台模型', exact: true }).click();
   await page.getByLabel('平台模型名称').fill('酒店文本');
