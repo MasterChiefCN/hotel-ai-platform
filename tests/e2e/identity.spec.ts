@@ -952,10 +952,9 @@ test('后台手动拉取并选择模型及测试连接', async ({ page }, testIn
 test('后台配置平台模型路由、积分价格和全平台默认模型', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  expect(adminState).toBeDefined();
+  await page.context().addCookies(adminState!.cookies);
   await page.goto(admin);
-  await page.getByLabel('用户名或邮箱').fill('platform_admin');
-  await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-  await page.getByRole('button', { name: '登录后台' }).click();
   await page.getByRole('menuitem', { name: '渠道与模型', exact: true }).click();
   await page.getByRole('tab', { name: '平台模型与价格', exact: true }).click();
   await page.getByRole('button', { name: '新增平台模型', exact: true }).click();
