@@ -12,7 +12,12 @@ import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { storageSize } from '../../packages/contracts/src/materials';
-import { DEFAULT_PLAN_BENEFITS, type BillingSummary } from '../../packages/contracts/src/billing';
+import {
+  batchRetouchLabel,
+  DEFAULT_PLAN_BENEFITS,
+  videoFeatureLabel,
+  type BillingSummary,
+} from '../../packages/contracts/src/billing';
 import { toBeijingInputValue } from '../../apps/admin/src/shared/format';
 
 test.describe.configure({ mode: 'serial', retries: 0 });
@@ -1410,6 +1415,7 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
   const custom = ['专属使用指南', '酒店场景模板库'];
   const quota = '5 GB 素材库容量';
   const inheritedQuota = '素材库容量 · 继承平台默认';
+  const inheritedFeatures = [batchRetouchLabel(null), videoFeatureLabel(true)];
   const quotaMode = editor.getByRole('combobox', { name: '素材库容量（GB）', exact: true });
   await edit.click();
   await expect(preview).toHaveText([...DEFAULT_PLAN_BENEFITS]);
@@ -1439,8 +1445,12 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
     await subscriber.goto(`${web}/pricing`);
     const publicCard = subscriber.getByRole('article', { name: planName, exact: true });
     const defaultCard = subscriber.getByRole('article', { name: '浏览器入门套餐', exact: true });
-    await expect(benefits(publicCard)).toHaveText([quota, ...custom]);
-    await expect(benefits(defaultCard)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
+    await expect(benefits(publicCard)).toHaveText([quota, ...inheritedFeatures, ...custom]);
+    await expect(benefits(defaultCard)).toHaveText([
+      inheritedQuota,
+      ...inheritedFeatures,
+      ...DEFAULT_PLAN_BENEFITS,
+    ]);
     expect(await subscriber.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
     await register(subscriber, 'benefits_browser_user');
@@ -1448,10 +1458,10 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
     await subscriber.getByRole('button', { name: '选择套餐', exact: false }).click();
     const drawer = subscriber.getByRole('dialog', { name: '套餐与升级' });
     const drawerCard = drawer.getByRole('article', { name: planName, exact: true });
-    await expect(benefits(drawerCard)).toHaveText([quota, ...custom]);
+    await expect(benefits(drawerCard)).toHaveText([quota, ...inheritedFeatures, ...custom]);
     await drawerCard.getByRole('button', { name: '选择此套餐' }).click();
     const confirmation = subscriber.getByRole('dialog', { name: '确认订阅', exact: true });
-    await expect(benefits(confirmation)).toHaveText([quota, ...custom]);
+    await expect(benefits(confirmation)).toHaveText([quota, ...inheritedFeatures, ...custom]);
     await expect(confirmation.getByRole('checkbox')).toHaveAccessibleName(
       '我已了解 30 天有效期、升级积分保留及到期作废规则',
     );
@@ -1469,11 +1479,19 @@ test('管理员编辑套餐权益和容量，三个用户入口展示配置并�
     const submit = confirmation.getByRole('button', { name: '提交订阅申请' });
     await submit.click();
     await expect(confirmation.getByRole('status')).toContainText('请按最新套餐和周期重新确认');
-    await expect(benefits(confirmation)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
+    await expect(benefits(confirmation)).toHaveText([
+      inheritedQuota,
+      ...inheritedFeatures,
+      ...DEFAULT_PLAN_BENEFITS,
+    ]);
     await expect(confirmation.getByRole('checkbox')).not.toBeChecked();
     await expect(submit).toBeDisabled();
     await subscriber.goto(`${web}/pricing`);
-    await expect(benefits(publicCard)).toHaveText([inheritedQuota, ...DEFAULT_PLAN_BENEFITS]);
+    await expect(benefits(publicCard)).toHaveText([
+      inheritedQuota,
+      ...inheritedFeatures,
+      ...DEFAULT_PLAN_BENEFITS,
+    ]);
   } finally {
     await context.close();
   }

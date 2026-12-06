@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { BillingError } from '../../../../../packages/billing/src/calendar';
 import { lockAccount } from '../../../../../packages/billing/src/credits';
+import { readPlanFeatures } from '../../../../../packages/billing/src/plan-features';
 import {
   issuePromotionSubscription,
   revokePromotionSubscription,
@@ -117,6 +118,7 @@ const productSelect = {
       periodCredits: true,
       revision: true,
       materialQuotaBytes: true,
+      entitlements: true,
     },
   },
   audience: { select: { groupId: true }, orderBy: { groupId: 'asc' } },
@@ -554,6 +556,7 @@ export class PromotionMallService {
           planName: plan.name,
           periodCredits: creditsString(plan.periodCredits),
           materialQuotaBytes: quota.toString(),
+          features: readPlanFeatures(plan.entitlements),
           currentPeriodId: state.current?.id ?? null,
           timing: state.scheduled ? 'NEXT' : 'NOW',
           startsAt: state.startsAt.toISOString(),

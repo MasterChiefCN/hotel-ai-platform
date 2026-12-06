@@ -186,6 +186,7 @@ export default function Subscription({
             <PlanBenefits
               benefits={plan.benefits}
               materialQuotaBytes={plan.materialQuotaBytes}
+              features={plan.features}
               compact
             />
           </div>

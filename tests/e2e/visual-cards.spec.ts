@@ -678,6 +678,41 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
       server.send('counts');
     });
     expect(requests).toBe(0);
+    await test.step('套餐后台保存批量张数和视频开关，公开价格页展示对应权益', async () => {
+      await manager.getByRole('menuitem', { name: '套餐与积分', exact: true }).click();
+      await manager.getByRole('button', { name: '新建套餐' }).click();
+      const editor = manager.getByRole('dialog', { name: '新增套餐' });
+      await editor.getByLabel('套餐标识').fill('browser_feature_plan');
+      await editor.getByLabel('套餐名称').fill('批量权益验收套餐');
+      await choose('批量修图', '限制每批张数');
+      await editor.getByLabel('每批最多张数').fill('3');
+      const video = editor.getByRole('switch', { name: '视频功能' });
+      await expect(video).toBeChecked();
+      await video.click();
+      await choose('上架状态', '上架');
+      await editor.getByRole('button', { name: '保存套餐' }).click();
+      await expect(editor).toBeHidden();
+      const plan = manager.getByRole('article', { name: '批量权益验收套餐' });
+      await expect(plan).toContainText('批量修图每批最多 3 张');
+      await expect(plan).toContainText('视频生成未开放');
+      await plan.getByRole('button', { name: '编辑套餐' }).click();
+      const saved = manager.getByRole('dialog', { name: '编辑套餐 · 批量权益验收套餐' });
+      await expect(saved.getByLabel('每批最多张数')).toHaveValue('3');
+      await expect(saved.getByRole('switch', { name: '视频功能' })).not.toBeChecked();
+      await user.goto(web + '/pricing');
+      const listed = user.getByRole('article', { name: '批量权益验收套餐' });
+      await expect(listed).toContainText('批量修图每批最多 3 张');
+      await expect(listed).not.toContainText('视频生成');
+
+      await choose('批量修图', '关闭批量修图');
+      await saved.getByRole('switch', { name: '视频功能' }).click();
+      await saved.getByRole('button', { name: '保存套餐' }).click();
+      await expect(saved).toBeHidden();
+      await expect(plan).toContainText('批量修图未开放');
+      await user.reload();
+      await expect(listed).toContainText('开放视频生成');
+      await expect(listed).not.toContainText('批量修图');
+    });
   } finally {
     releaseUpdate?.();
     await Promise.allSettled(contexts.map((context) => context.close()));

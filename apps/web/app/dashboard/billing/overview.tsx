@@ -1,7 +1,11 @@
 'use client';
 import type { ReactNode } from 'react';
 import { creditsString } from '../../../../../packages/contracts/src/credits';
-import type { BillingSummary, OrderView } from '../../../../../packages/contracts/src/billing';
+import {
+  availablePlanFeatureLabels,
+  type BillingSummary,
+  type OrderView,
+} from '../../../../../packages/contracts/src/billing';
 import { Icon, number } from '../../ui';
 import {
   availableGrantCredits,
@@ -32,6 +36,9 @@ export default function BillingOverview({
     ? creditBatchRows(
         summary.grants.filter((grant) => grant.currentPeriod || availableGrantCredits(grant) > 0n),
       )
+    : [];
+  const featureLabels = subscription?.features
+    ? availablePlanFeatureLabels(subscription.features)
     : [];
   const cycle = subscription ? cycleProgress(subscription.startsAt, subscription.endsAt) : null;
   const dailyAvg = subscription
@@ -91,6 +98,7 @@ export default function BillingOverview({
                 : '按需选择 30 天周期套餐，确认到账即刻发放完整积分，不自动扣费。'}
             </p>
           )}
+          {featureLabels.length > 0 && <p className="muted">{featureLabels.join(' · ')}</p>}
         </div>
 
         <div className="billing-plan-actions bl-hub-sub-actions">

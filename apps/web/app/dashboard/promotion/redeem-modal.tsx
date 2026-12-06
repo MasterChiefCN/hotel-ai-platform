@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
+import { availablePlanFeatureLabels } from '../../../../../packages/contracts/src/billing';
 import {
   creditsString,
   parseCredits,
@@ -68,6 +69,9 @@ export function RedeemModal({
   const afterBalance = creditsString(remainingUnits);
   const subscription = product.kind === 'SUBSCRIPTION';
   const availableQuote = quote?.blockedReason === null ? quote : null;
+  const featureLabels = availableQuote?.features
+    ? availablePlanFeatureLabels(availableQuote.features)
+    : [];
   const canSubmit =
     !busy && remainingUnits >= 0n && (subscription ? Boolean(availableQuote) : !staleCash);
 
@@ -174,6 +178,7 @@ export function RedeemModal({
                   套餐积分 {availableQuote.periodCredits} · 素材库容量{' '}
                   {storageSize(availableQuote.materialQuotaBytes)}
                 </p>
+                {featureLabels.length > 0 && <p>{featureLabels.join(' · ')}</p>}
                 {availableQuote.timing === 'NEXT' ? (
                   <p>
                     下一期生效（北京时间） {compactDate(availableQuote.startsAt)} 至{' '}

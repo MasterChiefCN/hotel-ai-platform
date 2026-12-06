@@ -153,6 +153,7 @@ export function PricingPreview() {
                         <PlanBenefits
                           benefits={plan.benefits.slice(0, 3)}
                           materialQuotaBytes={plan.materialQuotaBytes}
+                          features={plan.features}
                           compact
                         />
                       </div>

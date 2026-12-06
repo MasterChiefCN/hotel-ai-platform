@@ -420,6 +420,7 @@ export default function Billing() {
                   <PlanBenefits
                     benefits={plan.benefits}
                     materialQuotaBytes={plan.materialQuotaBytes}
+                    features={plan.features}
                   />
                   <button
                     type="button"

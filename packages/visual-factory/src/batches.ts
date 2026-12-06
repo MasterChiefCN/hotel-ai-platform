@@ -2,6 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { BillingError } from '../../billing/src/calendar';
 import { lockAccount, requireActiveSubscription, spendableGrants } from '../../billing/src/credits';
+import { readPlanFeatures } from '../../billing/src/plan-features';
+import { BATCH_RETOUCH_DISABLED } from '../../contracts/src/billing';
+import { REFERENCE_MAX_FILES } from '../../contracts/src/references';
 import { parseCredits } from '../../contracts/src/credits';
 import type {
   VisualBatchView,
@@ -77,7 +80,11 @@ export class VisualBatches {
           if (old.payloadHash !== hash) fail('同一幂等标识的参数不同', 409);
           return old.id;
         }
-        await requireActiveSubscription(tx, userId, new Date());
+        const period = await requireActiveSubscription(tx, userId);
+        const limit =
+          readPlanFeatures(period.entitlements).batchRetouchLimit ?? REFERENCE_MAX_FILES;
+        if (limit === 0) fail(BATCH_RETOUCH_DISABLED, 403);
+        if (q.form.materialIds.length > limit) fail(`当前套餐每批最多处理 ${limit} 张原图`);
         const version = await tx.visualTemplateVersion.findUnique({
           where: { id: q.form.templateVersionId },
           include: { template: true },
@@ -106,7 +113,7 @@ export class VisualBatches {
         const queued = await tx.visualBatchItem.count({
           where: { userId, creationId: null, error: null },
         });
-        if (queued + q.form.materialIds.length > 30)
+        if (queued + q.form.materialIds.length > REFERENCE_MAX_FILES)
           fail('最多排队三十张图片，请等待当前批次完成', 429);
         const settings = await globalModels(tx);
         const model = (await this.engine.models(tx)).find(

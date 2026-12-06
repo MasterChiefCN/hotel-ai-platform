@@ -1,6 +1,7 @@
 'use client';
 import { useGenerationLimits, ContentTextarea } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
+import { BATCH_RETOUCH_DISABLED } from '../../../../../packages/contracts/src/billing';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -211,13 +212,15 @@ export default function FactoryPage() {
     cardCredits =
       template?.creditsPerImage ??
       (scene === 'free' || board === 'free' ? freeCredits : imageCredits(catalog));
-  const canBatch = !!template?.allowBatch && !work && scene !== 'free';
+  const supportsBatch = !!template?.allowBatch && !work && scene !== 'free';
+  const batchLimit = summary?.subscription?.features?.batchRetouchLimit ?? REFERENCE_MAX_FILES;
+  const canBatch = supportsBatch && batchLimit > 1;
   const submitAsBatch = canBatch && references.length >= 2;
   const tablewareMode = template?.key === 'food-plate' && template.referenceMode === 'tableware';
   const uploading = mainUploading || tablewareUploading;
   const limit =
     canBatch && (model?.maxReferenceImages ?? 0) > 0
-      ? REFERENCE_MAX_FILES
+      ? batchLimit
       : Math.min(
           scene !== 'free' && template?.minReferenceImages !== 2 ? 1 : REFERENCE_MAX_FILES,
           model?.maxReferenceImages ?? 0,
@@ -648,7 +651,7 @@ export default function FactoryPage() {
       });
       return;
     }
-    if (submitLock.current || busy || uploading || !template) return;
+    if (submitLock.current || busy || uploading || !valid) return;
     submitLock.current = true;
     setBusy(true);
     setError('');
@@ -902,6 +905,7 @@ export default function FactoryPage() {
                   {shownCards.map((t) => (
                     <WallCard
                       card={t}
+                      batchAvailable={batchLimit > 1}
                       credits={t.creditsPerImage ?? imageCredits(catalog)}
                       key={t.id}
                       onOpen={() => openCard(t, catalog!)}
@@ -1083,6 +1087,13 @@ export default function FactoryPage() {
                                 : scene === 'food'
                                   ? '按卡片任务处理餐品或环境，未要求更改的内容保持原样。'
                                   : '首张图作为场景依据，保留空间与设施。'}
+                        </p>
+                      )}
+                      {supportsBatch && batchLimit < REFERENCE_MAX_FILES && (
+                        <p className="vf-field-note">
+                          {batchLimit === 0
+                            ? `${BATCH_RETOUCH_DISABLED}，可逐张生成。`
+                            : `当前套餐每批最多处理 ${batchLimit} 张原图。`}
                         </p>
                       )}
                     </div>

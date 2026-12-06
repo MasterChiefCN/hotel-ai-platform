@@ -39,6 +39,7 @@ test('视图工厂批量历史上限、跳转及按实际张数提交', async ({
     },
   };
   let uploads = 0;
+  let batchLimit: number | null = null;
   const submissions: { path: string; materialIds: string[] }[] = [];
   const batchNames = [
     '白天补光',
@@ -71,7 +72,7 @@ test('视图工厂批量历史上限、跳转及按实际张数提交', async ({
         periodUsed: '0.00',
         held: '0.00',
         periodEndsAt: null,
-        subscription: null,
+        subscription: { features: { batchRetouchLimit: batchLimit, videoEnabled: true } },
         grants: [],
       };
     if (path.endsWith('/auth/csrf')) json = { csrfToken: 'review-csrf' };
@@ -163,5 +164,28 @@ test('视图工厂批量历史上限、跳转及按实际张数提交', async ({
   expect(submissions.at(1)).toEqual({
     path: '/api/v1/visual-factory/batches',
     materialIds: ['review-material-1', 'review-material-2'],
+  });
+
+  batchLimit = 2;
+  await page.reload();
+  await expect(page.getByText('当前套餐每批最多处理 2 张原图。')).toBeVisible();
+  await upload.setInputFiles([
+    image,
+    { ...image, name: 'second.png' },
+    { ...image, name: 'third.png' },
+  ]);
+  await expect(page.getByText('本次最多添加 2 张参考图')).toBeVisible();
+  expect(uploads).toBe(2);
+
+  batchLimit = 0;
+  await page.reload();
+  await expect(page.getByText('当前套餐未开放批量修图，可逐张生成。')).toBeVisible();
+  await upload.setInputFiles(image);
+  await expect(single).toBeEnabled();
+  await single.click();
+  await expect(page.getByText(/验收环境不发起生成/)).toBeVisible();
+  expect(submissions.at(-1)).toEqual({
+    path: '/api/v1/visual-factory/creations',
+    materialIds: ['review-material-3'],
   });
 });

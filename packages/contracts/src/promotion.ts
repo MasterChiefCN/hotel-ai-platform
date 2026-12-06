@@ -1,3 +1,5 @@
+import type { PlanFeatures } from './billing';
+
 export const PROMOTION_ENTRY_KINDS = [
   'GRANT',
   'REFUND',
@@ -113,6 +115,7 @@ export type SubscriptionRedemptionQuote =
       planName: string;
       periodCredits: string;
       materialQuotaBytes: string;
+      features: PlanFeatures;
       currentPeriodId: string | null;
       timing: 'NOW' | 'NEXT';
       startsAt: string;

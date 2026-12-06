@@ -1317,4 +1317,79 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     });
     expect((await other.get(path + '?scene=video').expect(200)).body.total).toBe(0);
   });
+
+  it('按生效套餐拒绝关闭或超限的批量提交，单张修图仍可提交', async () => {
+    const currentCatalog = (await user.get('/api/v1/visual-factory/templates').expect(200))
+      .body as VisualCatalog;
+    const card = currentCatalog.templates.find(({ key }) => key === 'room-bedding')!;
+    expect(card.allowBatch).toBe(true);
+    for (const limit of [0, 2]) {
+      const client = request.agent(f.app.getHttpServer());
+      await write(client, '/auth/register', {
+        username: `visual_entitlement_${limit}`,
+        password: fixturePassword,
+      });
+      const code = `batch_limit_${limit}`;
+      const plans = (
+        await write(admin, '/admin/billing/plans', {
+          code,
+          name: `批量权益 ${limit}`,
+          enabled: true,
+          priceMinor: '100',
+          periodCredits: '50.00',
+          features: { batchRetouchLimit: limit, videoEnabled: true },
+        })
+      ).body;
+      const plan = plans.find((row: { code: string }) => row.code === code);
+      const order = (
+        await write(client, '/billing/orders', {
+          planId: plan.id,
+          planRevision: plan.revision,
+          acceptBillingRules: true,
+          idempotencyKey: randomUUID(),
+        })
+      ).body;
+      await write(admin, `/admin/billing/orders/${order.id}/confirm`, {
+        amountMinor: '100',
+        reason: '批量权益测试收款',
+      });
+      const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+      const materialIds: string[] = [];
+      for (const color of ['#842342', '#342184', '#214284']) {
+        const png = await sharp({
+          create: { width: 20, height: 20, channels: 3, background: color },
+        })
+          .png()
+          .toBuffer();
+        const { body } = await client
+          .post('/api/v1/materials')
+          .set('Origin', 'http://localhost:3000')
+          .set('x-csrf-token', csrf)
+          .attach('file', png, 'batch-entitlement.png')
+          .expect(201);
+        materialIds.push(body.id);
+      }
+      const payload = (ids: string[]) =>
+        input('room-bedding', { templateVersionId: card.versionId, materialIds: ids });
+      const rejected = await write(
+        client,
+        '/visual-factory/batches',
+        payload(materialIds),
+        limit === 0 ? 403 : 400,
+      );
+      expect(rejected.body.message).toContain(
+        limit === 0 ? '当前套餐未开放批量修图' : '当前套餐每批最多处理 2 张原图',
+      );
+      if (limit === 0) {
+        await write(client, '/visual-factory/creations', payload(materialIds.slice(0, 1)));
+      } else {
+        const accepted = await write(
+          client,
+          '/visual-factory/batches',
+          payload(materialIds.slice(0, 2)),
+        );
+        expect(accepted.body.items).toHaveLength(2);
+      }
+    }
+  });
 });

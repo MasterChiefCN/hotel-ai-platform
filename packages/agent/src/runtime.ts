@@ -24,6 +24,7 @@ import { canUseAgentMemory, type AgentConfig, type AgentToolName } from '../../c
 import type { AgentConversation } from '../../providers/src/agent-protocol';
 import { lockAccount } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
+import { videoPlanBlock } from '../../billing/src/plan-features';
 import { taskHistory } from './history';
 import { imageReferences, omitsHotelLogo } from './image-references';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
@@ -982,7 +983,9 @@ export class AgentRunner {
         (/视频|短片|成片|运镜|动起来|vlog/i.test(q.message) ||
           (artifacts.proposals.some((proposal) => proposal.tool === 'generate_video') &&
             /继续|沿用|同样|重做|改成|加长|缩短/.test(q.message)));
-      const videoOptions = videoRequested ? await pricedVideoOptions(this.p.db) : [];
+      const videoBlocked = videoRequested ? await videoPlanBlock(this.p.db, run.userId) : null;
+      const videoOptions =
+        videoRequested && !videoBlocked ? await pricedVideoOptions(this.p.db) : [];
       const allowVideo = videoOptions.length > 0;
       const allowedTools = visibleTools(config, q, !!artifacts.otaResults?.length, allowVideo);
       const defs = allowedTools.map((name) => ({
@@ -1066,7 +1069,11 @@ export class AgentRunner {
                 ),
             ]
           : videoRequested
-            ? ['当前没有已定价的视频规格，用户要求生成成片时请告知暂不可用。']
+            ? [
+                videoBlocked
+                  ? `${videoBlocked}，用户要求生成成片时请说明。`
+                  : '当前没有已定价的视频规格，用户要求生成成片时请告知暂不可用。',
+              ]
             : []),
         '先判断本批次技能目录中有哪些方法能帮助完成任务。存在多个适用或互补的技能时，使用 load_skill 的 versionIds 一起加载，再综合应用；有合适技能时先加载再交付。本批次最多加载 ' +
           (config.maxSkills ?? 2) +

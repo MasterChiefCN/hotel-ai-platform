@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import type { BillingSummary, LedgerView, OrderView } from '../../packages/contracts/src/billing';
+import {
+  DEFAULT_PLAN_FEATURES,
+  type BillingSummary,
+  type LedgerView,
+  type OrderView,
+} from '../../packages/contracts/src/billing';
 
 const web = 'http://127.0.0.1:3000';
 const summary: BillingSummary = {
@@ -15,6 +20,7 @@ const summary: BillingSummary = {
     periodCredits: '6500.00',
     priceMinor: '19900',
     orderAmountMinor: '19900',
+    features: DEFAULT_PLAN_FEATURES,
     startsAt: '2026-11-09T07:15:00Z',
     endsAt: '2026-12-09T07:15:00Z',
     source: 'PURCHASE',

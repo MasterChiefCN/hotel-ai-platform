@@ -9,6 +9,7 @@ import {
   requireActiveSubscription,
   spendableGrants,
 } from '../../billing/src/credits';
+import { requireVideoEntitlement } from '../../billing/src/plan-features';
 import { creditsString, parseCredits } from '../../contracts/src/credits';
 import {
   videoCreditRatesSchema,
@@ -122,7 +123,8 @@ export class VideoTasks {
         return existing.id;
       }
       const now = new Date();
-      await requireActiveSubscription(tx, userId, now);
+      const period = await requireActiveSubscription(tx, userId, now);
+      requireVideoEntitlement(period.entitlements);
       const active = await tx.aiRequest.count({
         where: { userId, status: { in: ['PENDING', 'RUNNING'] } },
       });

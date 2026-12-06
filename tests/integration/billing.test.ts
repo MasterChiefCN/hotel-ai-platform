@@ -9,6 +9,7 @@ import { fixturePassword, testApplication } from '../support/application';
 import { Credits, lockAccount } from '../../packages/billing/src/credits';
 import {
   DEFAULT_PLAN_BENEFITS,
+  DEFAULT_PLAN_FEATURES,
   type AdminPlanView,
   type PlanView,
 } from '../../packages/contracts/src/billing';
@@ -122,6 +123,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'code',
       'currency',
       'enabled',
+      'features',
       'id',
       'materialQuotaBytes',
       'name',
@@ -132,6 +134,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
       'serverTime',
     ]);
     expect(response.body[0].benefits).toEqual(DEFAULT_PLAN_BENEFITS);
+    expect(response.body[0].features).toEqual(DEFAULT_PLAN_FEATURES);
     for (const path of [
       '/billing/summary',
       '/billing/orders',
@@ -1342,6 +1345,87 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(paid).toMatchObject({ status: 'PAID', amountMinor: 7900n });
     expect(await submit(ends, '9900')).toMatchObject({ kind: 'RENEW', amountMinor: 9900n });
   });
+  it('批量与视频权益可独立编辑，订单和待生效续订按购买时的配置生效', async () => {
+    const buyer = agent();
+    await mutate(buyer, '/auth/register', { username: 'feature_buyer', password: fixturePassword });
+    const fields = {
+      code: 'plan_features',
+      name: '功能权益套餐',
+      enabled: true,
+      periodCredits: '600.00',
+      priceMinor: '1500',
+    };
+    const pick = (plans: AdminPlanView[]) => plans.find(({ code }) => code === fields.code)!;
+    const originalFeatures = { batchRetouchLimit: 3, videoEnabled: false };
+    const original = pick(
+      (
+        await mutate(admin, '/admin/billing/plans', {
+          ...fields,
+          features: originalFeatures,
+          customBenefits: ['使用酒店模板'],
+        })
+      ).body,
+    );
+    expect(original.features).toEqual(originalFeatures);
+    const path = '/admin/billing/plans/' + original.id;
+    const { name, enabled, periodCredits, priceMinor } = fields;
+    const patch = async (data: object, status = 200) =>
+      mutate(admin, path, { name, enabled, periodCredits, priceMinor, ...data }, status, 'patch');
+    for (const bad of [-1, 1.5, 31, '3']) {
+      await patch(
+        {
+          expectedRevision: 1,
+          features: { batchRetouchLimit: bad, videoEnabled: false },
+        },
+        400,
+      );
+    }
+    await patch(
+      { expectedRevision: 1, features: { ...originalFeatures, videoEnabled: 'false' } },
+      400,
+    );
+    const buy = async (plan: PlanView) =>
+      (
+        await mutate(buyer, '/billing/orders', {
+          planId: plan.id,
+          planRevision: plan.revision,
+          idempotencyKey: randomUUID(),
+          acceptBillingRules: true,
+        })
+      ).body.id as string;
+    const confirm = async (id: string) =>
+      mutate(admin, `/admin/billing/orders/${id}/confirm`, manual());
+    const pending = await buy(original);
+    const offBatch = { batchRetouchLimit: 0, videoEnabled: true };
+    const edited = pick((await patch({ expectedRevision: 1, features: offBatch })).body);
+    expect(edited).toMatchObject({
+      revision: 2,
+      customBenefits: ['使用酒店模板'],
+      features: offBatch,
+    });
+    const textChanged = pick(
+      (await patch({ expectedRevision: 2, customBenefits: ['酒店场景模板'] })).body,
+    );
+    expect(textChanged).toMatchObject({ revision: 3, features: offBatch });
+    expect(pick((await patch({ expectedRevision: 3, features: offBatch })).body).revision).toBe(3);
+    const listed = (await agent().get('/api/v1/public/billing/plans').expect(200)).body;
+    expect(pick(listed)).toMatchObject({ features: offBatch, benefits: ['酒店场景模板'] });
+
+    await confirm(pending);
+    await confirm(await buy(textChanged));
+    const current = (await buyer.get('/api/v1/billing/summary').expect(200)).body.subscription;
+    expect(current.features).toEqual(originalFeatures);
+    expect(current.nextPeriod).toBeTruthy();
+    const restored = pick(
+      (await patch({ expectedRevision: 3, features: DEFAULT_PLAN_FEATURES })).body,
+    );
+    expect(restored).toMatchObject({ revision: 4, features: DEFAULT_PLAN_FEATURES });
+    const future = await f.database.subscriptionPeriod.findFirstOrThrow({
+      where: { subscriptionId: current.id, startsAt: new Date(current.nextPeriod.startsAt) },
+    });
+    expect(future.entitlements).toMatchObject({ features: offBatch });
+  });
+
   it('套餐容量随锁定周期生效，购买、续订、升级和退款共用素材配额', async () => {
     const bytes = (gb: number) => String(gb * BYTES_PER_GIB);
     const gb = BigInt(BYTES_PER_GIB);

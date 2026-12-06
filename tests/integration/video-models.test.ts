@@ -179,6 +179,27 @@ describe('全平台视频模型和任务', () => {
       amountMinor: '100',
       reason: '视频测试收款',
     });
+    const restrictedPlans = await write(admin, '/admin/billing/plans', {
+      code: 'video_off',
+      name: '视频关闭测试套餐',
+      enabled: true,
+      periodCredits: '15.00',
+      priceMinor: '100',
+      features: { batchRetouchLimit: null, videoEnabled: false },
+    });
+    const restrictedPlan = restrictedPlans.find(
+      (row: { code: string }) => row.code === 'video_off',
+    );
+    const restrictedOrder = await write(other, '/billing/orders', {
+      planId: restrictedPlan.id,
+      planRevision: restrictedPlan.revision,
+      acceptBillingRules: true,
+      idempotencyKey: randomUUID(),
+    });
+    await write(admin, `/admin/billing/orders/${restrictedOrder.id}/confirm`, {
+      amountMinor: '100',
+      reason: '视频权益测试收款',
+    });
     const csrf = (await member.get('/api/v1/auth/csrf').expect(200)).body.csrfToken;
     const png = await sharp({
       create: { width: 640, height: 360, channels: 3, background: '#aabbcc' },
@@ -403,6 +424,124 @@ describe('全平台视频模型和任务', () => {
     expect(await fixture.database.creditReservation.count({ where: { requestId: a.id } })).toBe(1);
   });
 
+  it('单图房型按时长开放图生视频画幅，拒绝不匹配规格并将所选画幅发送给模型', async () => {
+    const roomModel = await connect('room-aspect', 'dashscope_video', [
+      { duration: 5, ratio: '3:4', maxImages: 1, mode: 'first_frame' },
+      { duration: 10, ratio: '21:9', maxImages: 0, mode: 'text' },
+      { duration: 10, ratio: '16:9', maxImages: 1, mode: 'first_frame' },
+      { duration: 10, ratio: '9:16', maxImages: 1, mode: 'first_frame' },
+      { duration: 10, ratio: '9:16', maxImages: 5, mode: 'reference' },
+      { duration: 15, ratio: '4:3', maxImages: 7, mode: 'reference' },
+      { duration: 15, ratio: '16:9', maxImages: 7, mode: 'reference' },
+    ]);
+    const { revision } = await useModel(roomModel);
+    await write(
+      admin,
+      adminVideoTools + '/room',
+      {
+        revision: 1,
+        prices: { 10: '3.25', 15: '4.50' },
+        disclaimer: { enabled: true, text: '发布前核对房型。' },
+      },
+      'patch',
+      200,
+    );
+    const options = (await member.get('/api/v1/visual-factory/video-tools').expect(200))
+      .body as VideoToolView[];
+    expect(options.find(({ id }) => id === 'room')).toEqual({
+      id: 'room',
+      modelRevision: revision,
+      prices: { 10: '3.25', 15: '4.50' },
+      disclaimer: '发布前核对房型。',
+      options: [
+        { duration: 10, ratio: '16:9', maxImages: 1 },
+        { duration: 10, ratio: '9:16', maxImages: 1 },
+        { duration: 15, ratio: '4:3', maxImages: 1 },
+        { duration: 15, ratio: '16:9', maxImages: 1 },
+      ],
+    });
+    expect(options.find(({ id }) => id === 'highlights')?.options).toEqual([
+      { duration: 15, ratio: '16:9', maxImages: 7 },
+    ]);
+    expect(options.find(({ id }) => id === 'prompt')?.options).toContainEqual({
+      duration: 5,
+      ratio: '3:4',
+      maxImages: 1,
+    });
+
+    const body = {
+      tool: 'room',
+      duration: 10,
+      ratio: '9:16',
+      lighting: 'window',
+      materialIds: [materialId],
+      expectedCredits: '3.25',
+      modelRevision: revision,
+    };
+    for (const invalid of [
+      { ratio: '4:3' },
+      { ratio: '21:9' },
+      { duration: 5, ratio: '3:4' },
+      { materialIds: [materialId, randomUUID()] },
+    ]) {
+      const response = await write(
+        member,
+        '/video-jobs',
+        { ...body, ...invalid, idempotencyKey: randomUUID() },
+        'post',
+        400,
+      );
+      expect(response.message).toContain('不符合当前图生视频规格');
+    }
+    const calls = json.mock.calls.length;
+    const task = (await write(
+      member,
+      '/video-jobs',
+      { ...body, idempotencyKey: randomUUID() },
+      'post',
+      202,
+    )) as VideoTaskView;
+    expect(task).toMatchObject({ duration: 10, ratio: '9:16', status: 'PENDING' });
+    await tick(task.id);
+    expect(json.mock.calls[calls]?.[0].body).toMatchObject({
+      model: 'room-aspect',
+      input: {
+        prompt: expect.stringContaining('5 个不同取景分镜。保留原窗景，使用自然扫光。'),
+        media: [{ type: 'first_frame' }],
+      },
+      parameters: { duration: 10, ratio: '9:16' },
+    });
+    await tick(task.id);
+  });
+
+  it('当前套餐未开放视频时拒绝新任务，历史入口可访问', async () => {
+    const { revision } = await useModel(modelA);
+    const count = () => fixture.database.aiRequest.count({ where: { purpose: 'visual-video' } });
+    const before = await count();
+    for (const source of ['text', 'image'] as const) {
+      const response = await write(
+        other,
+        '/video-jobs',
+        {
+          tool: 'prompt',
+          source,
+          prompt: '展示客房',
+          duration: 5,
+          ratio: '16:9',
+          materialIds: source === 'image' ? [materialId] : [],
+          idempotencyKey: randomUUID(),
+          modelRevision: revision,
+          expectedCredits: '2.50',
+        },
+        'post',
+        403,
+      );
+      expect(response.message).toBe('当前套餐未开放视频生成');
+    }
+    expect(await count()).toBe(before);
+    await other.get('/api/v1/video-jobs').expect(200, { items: [], total: 0 });
+  });
+
   it('提交超时时终止原任务并免收，恢复调度不重复提交', async () => {
     const active = await useModel(modelA);
     const job = await write(
@@ -536,6 +675,33 @@ describe('全平台视频模型和任务', () => {
     const count = () => fixture.database.aiRequest.count({ where: { purpose: 'visual-video' } });
     const detail = async (id: string) =>
       (await member.get(`/api/v1/agent/tasks/${id}`).expect(200)).body as AgentTaskView;
+    await write(other, '/agent/memory/skip', { revision: 0 });
+    const beforeRestricted = await count();
+    const callsBeforeRestricted = planner.state.calls.length;
+    const restrictedReply = '当前套餐未开放视频生成，可以先整理视频脚本。';
+    planner.state.agentResponses.push({ content: restrictedReply });
+    const restricted = (await write(other, '/agent/tasks', {
+      idempotencyKey: randomUUID(),
+      message: '帮我生成客房视频',
+      materialIds: [],
+    })) as AgentTaskView;
+    await agent.runner.tick();
+    const restrictedResult = (await other.get(`/api/v1/agent/tasks/${restricted.id}`).expect(200))
+      .body as AgentTaskView;
+    expect(restrictedResult.runs[0]?.status).toBe('SUCCEEDED');
+    expect(restrictedResult.messages).toContainEqual(
+      expect.objectContaining({ role: 'assistant', content: restrictedReply }),
+    );
+    expect(restrictedResult.proposals).toHaveLength(0);
+    expect(restrictedResult.videos ?? []).toHaveLength(0);
+    const planning = planner.state.calls
+      .slice(callsBeforeRestricted)
+      .find(({ body }) => body?.messages);
+    expect(JSON.stringify(planning?.body?.messages)).toContain('当前套餐未开放视频生成');
+    expect(planning?.body?.tools ?? []).not.toContainEqual(
+      expect.objectContaining({ function: expect.objectContaining({ name: 'generate_video' }) }),
+    );
+    expect(await count()).toBe(beforeRestricted);
     async function propose(source: 'text' | 'image') {
       const args = { source, duration: 5, ratio: '16:9', prompt: '镜头缓慢穿过明亮的客房' };
       planner.state.agentResponses.push({
