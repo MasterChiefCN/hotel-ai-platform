@@ -1,3 +1,5 @@
+import { REFERENCE_MAX_FILES } from './references';
+
 export const DEFAULT_PLAN_BENEFITS = [
   '个人独立积分账户',
   '用量与积分明细',
@@ -5,6 +7,37 @@ export const DEFAULT_PLAN_BENEFITS = [
 ] as const;
 export const MAX_PLAN_BENEFITS = 8;
 export const MAX_PLAN_BENEFIT_LENGTH = 60;
+
+export interface PlanFeatures {
+  /** null inherits the platform limit, 0 disables batch retouching. */
+  batchRetouchLimit: number | null;
+  videoEnabled: boolean;
+}
+
+export const DEFAULT_PLAN_FEATURES: Readonly<PlanFeatures> = {
+  batchRetouchLimit: null,
+  videoEnabled: true,
+};
+export const BATCH_RETOUCH_DISABLED = '当前套餐未开放批量修图';
+export const VIDEO_DISABLED = '当前套餐未开放视频生成';
+
+export function batchRetouchLabel(limit: PlanFeatures['batchRetouchLimit']) {
+  if (limit === 0) return '批量修图未开放';
+  return limit === null
+    ? `批量修图每批最多 ${REFERENCE_MAX_FILES} 张（平台默认）`
+    : `批量修图每批最多 ${limit} 张`;
+}
+
+export function videoFeatureLabel(enabled: boolean) {
+  return enabled ? '开放视频生成' : '视频生成未开放';
+}
+
+export function availablePlanFeatureLabels(features: Readonly<PlanFeatures>) {
+  const labels: string[] = [];
+  if (features.batchRetouchLimit !== 0) labels.push(batchRetouchLabel(features.batchRetouchLimit));
+  if (features.videoEnabled) labels.push(videoFeatureLabel(true));
+  return labels;
+}
 
 export type PlanSaleView = {
   priceMinor: string;
@@ -33,6 +66,7 @@ export interface PlanView {
   priceMinor: string;
   currency: string;
   materialQuotaBytes: string | null;
+  features: PlanFeatures;
   benefits: string[];
   sale: PlanSaleView | null;
 }
@@ -149,6 +183,7 @@ export interface BillingSummary {
     periodCredits: string;
     priceMinor: string;
     orderAmountMinor: string | null;
+    features: PlanFeatures;
     startsAt: string;
     endsAt: string;
     source: SubscriptionPeriodSource;

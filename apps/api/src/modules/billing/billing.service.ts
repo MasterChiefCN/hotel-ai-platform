@@ -11,6 +11,10 @@ import { Prisma, type Plan } from '@prisma/client';
 import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
 import {
+  planFeaturesSchema,
+  readPlanFeatures,
+} from '../../../../../packages/billing/src/plan-features';
+import {
   BYTES_PER_GIB,
   MAX_MATERIAL_QUOTA_GIB,
 } from '../../../../../packages/contracts/src/materials';
@@ -130,6 +134,7 @@ const planSchema = z.object({
   expectedRevision: z.number().int().positive().optional(),
   customBenefits: planBenefitsSchema.nullable().optional(),
   materialQuotaBytes: planMaterialQuotaSchema.nullable().optional(),
+  features: planFeaturesSchema.optional(),
   sale: planSaleSchema.nullable().optional(),
 });
 const pageSchema = z.object({
@@ -324,6 +329,7 @@ export class BillingService {
         priceMinor: plan.priceMinor.toString(),
         currency: plan.currency,
         materialQuotaBytes: plan.materialQuotaBytes?.toString() ?? null,
+        features: readPlanFeatures(plan.entitlements),
         benefits: customBenefits ?? [...DEFAULT_PLAN_BENEFITS],
         sale: sale && (admin || Date.parse(sale.endsAt) > serverTime) ? sale : null,
         ...(admin ? { kind: plan.kind, customBenefits } : {}),
@@ -377,6 +383,20 @@ export class BillingService {
       const benefitsChanged =
         customBenefits?.length !== previousBenefits?.length ||
         customBenefits?.some((benefit, index) => benefit !== previousBenefits?.[index]);
+      const previousFeatures = readPlanFeatures(current?.entitlements);
+      const features = data.features ?? previousFeatures;
+      const featuresChanged =
+        features.batchRetouchLimit !== previousFeatures.batchRetouchLimit ||
+        features.videoEnabled !== previousFeatures.videoEnabled;
+      const storedEntitlements = current?.entitlements;
+      const extraEntitlements =
+        storedEntitlements &&
+        typeof storedEntitlements === 'object' &&
+        !Array.isArray(storedEntitlements)
+          ? { ...storedEntitlements }
+          : {};
+      delete extraEntitlements.displayBenefits;
+      delete extraEntitlements.features;
       const periodCredits = parseCredits(data.periodCredits);
       const priceMinor = BigInt(data.priceMinor ?? '0');
       const previousSale = planSaleView(current);
@@ -410,11 +430,15 @@ export class BillingService {
         saleStartsAt: sale ? new Date(sale.startsAt) : null,
         saleEndsAt: sale ? new Date(sale.endsAt) : null,
         showCompareAtPrice: sale?.showCompareAtPrice ?? false,
-        ...(!current || benefitsChanged
+        ...(!current || benefitsChanged || featuresChanged
           ? {
               entitlements: {
+                ...extraEntitlements,
                 schemaVersion: 1,
                 ...(customBenefits ? { displayBenefits: customBenefits } : {}),
+                ...(features.batchRetouchLimit !== null || !features.videoEnabled
+                  ? { features: { ...features } }
+                  : {}),
               },
             }
           : {}),
@@ -428,6 +452,7 @@ export class BillingService {
           current.priceMinor !== priceMinor ||
           materialQuotaBytes !== previousMaterialQuota ||
           benefitsChanged ||
+          featuresChanged ||
           saleChanged;
         plan = changed
           ? await tx.plan.update({
@@ -489,6 +514,9 @@ export class BillingService {
                 }
               : {}),
             ...(benefitsChanged ? { previousBenefits, customBenefits } : {}),
+            ...(featuresChanged
+              ? { previousFeatures: { ...previousFeatures }, features: { ...features } }
+              : {}),
             ...(saleChanged ? { previousSale, sale } : {}),
           },
         },
@@ -637,6 +665,7 @@ export class BillingService {
                 periodCredits: creditsString(current.periodCredits),
                 priceMinor: current.regularPriceMinor.toString(),
                 orderAmountMinor: current.order?.amountMinor.toString() ?? null,
+                features: readPlanFeatures(current.entitlements),
                 startsAt: current.startsAt,
                 endsAt: current.endsAt,
                 source: current.registrationTrial

@@ -4,6 +4,7 @@ import { api, ApiError, messageOf } from '../../../../../../packages/client/src'
 import { asReference } from '../../../../../../packages/client/src/materials';
 import type { SelectedReference } from '../../../../../../packages/client/src/references';
 import { displayCredits } from '../../../../../../packages/contracts/src/credits';
+import { VIDEO_DISABLED } from '../../../../../../packages/contracts/src/billing';
 import type { MaterialView } from '../../../../../../packages/contracts/src/materials';
 import {
   videoRatios,
@@ -30,16 +31,19 @@ export default function VideoStudio({
   id,
   settings,
   settingsFailed,
+  videoEnabled,
   initialMaterialId,
   onRefreshSettings,
 }: {
   id: VideoToolId;
   settings?: VideoToolView;
   settingsFailed: boolean;
+  videoEnabled: boolean;
   initialMaterialId?: string;
   onRefreshSettings(): void;
 }) {
   const tool = videoTools[id];
+  const isRoom = id === 'room';
   const [preferredDuration, setDuration] = useState<VideoDuration>(tool.defaultDuration);
   const [preferredRatio, setRatio] = useState<VideoRatio>('16:9');
   const [prompt, setPrompt] = useState('');
@@ -57,13 +61,16 @@ export default function VideoStudio({
   const dragging = useRef<number | null>(null);
   const options = settings?.options;
   const duration =
-    options?.length && !options.some((option) => option.duration === preferredDuration)
+    !isRoom && options?.length && !options.some((option) => option.duration === preferredDuration)
       ? options[0]!.duration
       : preferredDuration;
   const ratios =
     options?.filter((option) => option.duration === duration).map((option) => option.ratio) ??
-    videoRatios;
-  const ratio = ratios.includes(preferredRatio) ? preferredRatio : (ratios[0] ?? preferredRatio);
+    (isRoom ? [] : videoRatios);
+  const fallbackRatio = isRoom && ratios.includes('16:9') ? '16:9' : ratios[0];
+  const ratio = ratios.includes(preferredRatio)
+    ? preferredRatio
+    : (fallbackRatio ?? (isRoom ? undefined : preferredRatio));
   const currentOption = options?.find(
     (option) => option.duration === duration && option.ratio === ratio,
   );
@@ -72,7 +79,7 @@ export default function VideoStudio({
   const active = references.find((item) => item.id === activeId) ?? references[0];
   const activeIndex = references.findIndex((item) => item.id === active?.id);
   const price = settings?.prices[duration];
-  const [width, height] = ratio.split(':').map(Number);
+  const [width, height] = (ratio ?? '16:9').split(':').map(Number);
   const inputsReady =
     references.length >= 1 &&
     references.length <= maximum &&
@@ -81,6 +88,7 @@ export default function VideoStudio({
     (id !== 'prompt' || Boolean(prompt.trim())) &&
     (id !== 'room' || Boolean(lighting));
   const canSubmit = Boolean(
+    videoEnabled &&
     currentOption &&
     price &&
     settings?.modelRevision !== undefined &&
@@ -90,17 +98,23 @@ export default function VideoStudio({
     !submitting &&
     !taskId,
   );
-  const providerStatus = !settings
-    ? '正在读取视频配置'
-    : !options
-      ? '视频模型待配置'
-      : !currentOption
-        ? '当前全平台视频模型不支持此工具'
-        : !price
-          ? '此时长待定价'
-          : references.length > maximum
-            ? '已选图片超过当前规格，请移除多余图片'
-            : '成片入库后扣积分';
+  const providerStatus = !videoEnabled
+    ? VIDEO_DISABLED
+    : !settings
+      ? isRoom && settingsFailed
+        ? '视频配置读取失败'
+        : '正在读取视频配置'
+      : !options
+        ? '视频模型待配置'
+        : !currentOption
+          ? isRoom
+            ? `当前全平台视频模型不支持 ${duration} 秒单图房型视频`
+            : '当前全平台视频模型不支持此工具'
+          : !price
+            ? '此时长待定价'
+            : references.length > maximum
+              ? '已选图片超过当前规格，请移除多余图片'
+              : '成片入库后扣积分';
 
   useEffect(() => {
     if (!initialMaterialId) return;
@@ -131,6 +145,7 @@ export default function VideoStudio({
 
   function changeDuration(next: VideoDuration) {
     setDuration(next);
+    if (isRoom && ratio) setRatio(ratio);
     if (id === 'highlights' && references.length > videoShotCount(next)) {
       setReferences(references.slice(0, videoShotCount(next)));
       setNotice('已保留前 5 张图。其余图片仍在素材库，可在 15 秒档重新添加。');
@@ -148,7 +163,14 @@ export default function VideoStudio({
   }
 
   async function generate() {
-    if (!canSubmit || submitLock.current || !price || settings?.modelRevision === undefined) return;
+    if (
+      !canSubmit ||
+      !ratio ||
+      submitLock.current ||
+      !price ||
+      settings?.modelRevision === undefined
+    )
+      return;
     const data = {
       tool: id,
       duration,
@@ -175,7 +197,8 @@ export default function VideoStudio({
       setTaskId(result.id);
     } catch (cause) {
       setError(messageOf(cause));
-      if (cause instanceof ApiError && cause.status === 409) onRefreshSettings();
+      if (cause instanceof ApiError && (cause.status === 409 || cause.status === 403))
+        onRefreshSettings();
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -197,7 +220,7 @@ export default function VideoStudio({
                   name="video-duration"
                   checked={duration === seconds}
                   disabled={Boolean(
-                    options && !options.some((option) => option.duration === seconds),
+                    !isRoom && options && !options.some((option) => option.duration === seconds),
                   )}
                   onChange={() => changeDuration(seconds)}
                 />
@@ -208,7 +231,20 @@ export default function VideoStudio({
         </fieldset>
         <label>
           视频画幅
-          {id === 'prompt' ? (
+          {isRoom ? (
+            <select
+              disabled={submitting || !ratio}
+              value={ratio ?? ''}
+              onChange={(event) => setRatio(event.target.value as VideoRatio)}
+            >
+              {!ratio && <option value="">暂无可用画幅</option>}
+              {ratios.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          ) : id === 'prompt' ? (
             <select
               disabled={submitting}
               value={ratio}
@@ -309,7 +345,11 @@ export default function VideoStudio({
                     ? '定价暂不可用'
                     : '定价读取中'}
             </strong>
-            <span id="video-provider-status" className="muted">
+            <span
+              id="video-provider-status"
+              className="muted"
+              aria-live={isRoom ? 'polite' : undefined}
+            >
               {providerStatus}
             </span>
           </div>
@@ -330,30 +370,35 @@ export default function VideoStudio({
           <div className="video-preview-header">
             <h2 id="video-preview-heading">构图预览</h2>
             <span className="muted">
-              {ratio} · {duration} 秒
+              {ratio && `${ratio} · `}
+              {duration} 秒
             </span>
           </div>
           <div className="video-preview-mat">
-            <div
-              className="video-preview-frame"
-              style={{
-                aspectRatio: `${width} / ${height}`,
-                width: `min(100%, ${Math.round((300 * width) / height)}px)`,
-              }}
-            >
-              {active?.previewUrl ? (
-                <img
-                  src={active.previewUrl}
-                  alt={`第 ${activeIndex + 1} 张图片的画幅预览`}
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div>
-                  <Icon name="image" size={32} />
-                  <span>选择图片后预览画幅</span>
-                </div>
-              )}
-            </div>
+            {ratio ? (
+              <div
+                className="video-preview-frame"
+                style={{
+                  aspectRatio: `${width} / ${height}`,
+                  width: `min(100%, ${Math.round((300 * width) / height)}px)`,
+                }}
+              >
+                {active?.previewUrl ? (
+                  <img
+                    src={active.previewUrl}
+                    alt={`第 ${activeIndex + 1} 张图片的画幅预览`}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div>
+                    <Icon name="image" size={32} />
+                    <span>选择图片后预览画幅</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <span className="muted">暂无画幅预览</span>
+            )}
           </div>
           {id === 'highlights' || references.length > 1 ? (
             <div className="video-sequence">

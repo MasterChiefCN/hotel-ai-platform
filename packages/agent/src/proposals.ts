@@ -10,8 +10,9 @@ import type { AgentActionProposalView, AgentToolName } from '../../contracts/src
 import { creditsString, parseCredits } from '../../contracts/src/credits';
 import { currentCreditRatesSchema } from '../../contracts/src/prices';
 import { visualFreeTemplate } from '../../contracts/src/visual-factory';
-import { lockAccount } from '../../billing/src/credits';
+import { lockAccount, requireActiveSubscription } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
+import { requireVideoEntitlement, videoPlanBlock } from '../../billing/src/plan-features';
 import { proposalSchema, submitSchema, type ProposalAction } from './config';
 import { declinesImage } from './image-intent';
 import { omitsHotelLogo } from './image-references';
@@ -170,6 +171,8 @@ export class AgentProposals {
     args: Extract<ProposalAction, { tool: 'generate_video' }>['args'],
     input: z.infer<typeof submitSchema>,
   ) {
+    const period = await requireActiveSubscription(tx, run.userId);
+    requireVideoEntitlement(period.entitlements);
     const artifactId =
       args.artifactId ??
       (args.materialIds || input.materialIds.length ? undefined : input.targetArtifactId);
@@ -275,6 +278,8 @@ export class AgentProposals {
     )
       return '助手配置已变化，请重新整理方案';
     if (data.action.tool === 'generate_video') {
+      const blocked = await videoPlanBlock(db, row.userId);
+      if (blocked) return blocked;
       const { args } = data.action;
       const { duration, ratio, token } = data.video!;
       try {

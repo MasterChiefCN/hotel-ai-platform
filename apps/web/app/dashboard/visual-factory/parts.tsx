@@ -91,10 +91,12 @@ export function CardMedia({ card }: { card: VisualTemplateView }) {
 export function WallCard({
   card,
   credits,
+  batchAvailable,
   onOpen,
 }: {
   card: VisualTemplateView;
   credits: string;
+  batchAvailable: boolean;
   onOpen(): void;
 }) {
   const requirement =
@@ -110,7 +112,10 @@ export function WallCard({
         title={card.name}
         description={card.description}
         detail={card.category}
-        badges={[requirement, card.allowBatch ? '支持批量' : '不支持批量']}
+        badges={[
+          requirement,
+          !card.allowBatch ? '不支持批量' : batchAvailable ? '支持批量' : '当前套餐仅单张',
+        ]}
         price={credits ? credits + ' 积分 / 张' : undefined}
       />
     </button>

@@ -168,6 +168,7 @@ export default function PlanDrawer({
                 <PlanBenefits
                   benefits={plan.benefits}
                   materialQuotaBytes={plan.materialQuotaBytes}
+                  features={plan.features}
                   compact
                 />
 

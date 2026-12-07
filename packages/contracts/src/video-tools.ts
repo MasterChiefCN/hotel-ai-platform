@@ -66,8 +66,9 @@ export function videoShotCount(duration: VideoDuration) {
 export function videoOptionsForTool(id: VideoToolId, profiles: readonly VideoProfile[]) {
   const durations: readonly VideoDuration[] = videoTools[id].durations;
   const options: VideoOption[] = [];
-  for (const { duration, ratio, maxImages } of profiles) {
-    if (!durations.includes(duration) || (id !== 'prompt' && ratio !== '16:9')) continue;
+  for (const { mode, duration, ratio, maxImages } of profiles) {
+    if (mode === 'text' || !durations.includes(duration)) continue;
+    if (id === 'highlights' && ratio !== '16:9') continue;
     const minimum = id === 'highlights' ? videoShotCount(duration) : 1;
     if (maxImages < minimum) continue;
     const count = id === 'prompt' ? Math.min(5, maxImages) : minimum;

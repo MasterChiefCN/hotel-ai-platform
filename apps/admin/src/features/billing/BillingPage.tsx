@@ -17,8 +17,11 @@ import {
 import { api, messageOf } from '../../../../../packages/client/src';
 import {
   BILLING_PAGE_SIZES,
+  DEFAULT_PLAN_FEATURES,
+  batchRetouchLabel,
   ledgerEntryLabel,
   orderStatusLabel,
+  videoFeatureLabel,
   yuan,
   type AdminPlanView,
   type BillingPageResult,
@@ -27,6 +30,7 @@ import {
   type OrderView,
   type RegistrationTrialSettingsView,
 } from '../../../../../packages/contracts/src/billing';
+import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
 import type { UserView } from '../../../../../packages/contracts/src/identity';
 import {
   BYTES_PER_GIB,
@@ -100,6 +104,9 @@ export function BillingPage({
   const [planCredits, setPlanCredits] = useState('1000.00');
   const [planQuotaMode, setPlanQuotaMode] = useState<'default' | 'custom'>('default');
   const [planQuotaGb, setPlanQuotaGb] = useState<number | null>(null);
+  const [batchMode, setBatchMode] = useState<'default' | 'limited' | 'off'>('default');
+  const [batchLimit, setBatchLimit] = useState<number | null>(null);
+  const [videoEnabled, setVideoEnabled] = useState(true);
   const [planEnabled, setPlanEnabled] = useState(false);
   const [planKind, setPlanKind] = useState<AdminPlanView['kind']>('PAID');
   const [automaticTrial, setAutomaticTrial] = useState(false);
@@ -107,6 +114,10 @@ export function BillingPage({
   const [dailyLimit, setDailyLimit] = useState<number | null>(null);
   const [planBenefits, setPlanBenefits] = useState<PlanBenefitDraft[] | null>(null);
   const [planError, setPlanError] = useState('');
+  const features = {
+    batchRetouchLimit: batchMode === 'off' ? 0 : batchMode === 'limited' ? batchLimit : null,
+    videoEnabled,
+  };
   const planQuotaBytes =
     planQuotaGb !== null &&
     Number.isInteger(planQuotaGb) &&
@@ -202,6 +213,9 @@ export function BillingPage({
     setPlanCredits('1000.00');
     setPlanQuotaMode('default');
     setPlanQuotaGb(null);
+    setBatchMode('default');
+    setBatchLimit(null);
+    setVideoEnabled(true);
     setPlanEnabled(false);
     setPlanKind('PAID');
     setAutomaticTrial(false);
@@ -222,6 +236,11 @@ export function BillingPage({
     const quota = plan.materialQuotaBytes;
     setPlanQuotaMode(quota ? 'custom' : 'default');
     setPlanQuotaGb(quota ? Number(quota) / BYTES_PER_GIB : null);
+    const access = plan.features ?? DEFAULT_PLAN_FEATURES;
+    const savedBatchLimit = access.batchRetouchLimit;
+    setBatchMode(savedBatchLimit === null ? 'default' : savedBatchLimit === 0 ? 'off' : 'limited');
+    setBatchLimit(savedBatchLimit === 0 ? null : savedBatchLimit);
+    setVideoEnabled(access.videoEnabled);
     setPlanEnabled(plan.enabled);
     setPlanKind(plan.kind ?? 'PAID');
     const isTrialActive = trialSettings?.planId === plan.id;
@@ -244,6 +263,15 @@ export function BillingPage({
       }
       if (planQuotaMode === 'custom' && planQuotaBytes === null) {
         throw new Error(`素材库容量须为 1 至 ${MAX_MATERIAL_QUOTA_GIB} GB 的整数`);
+      }
+      if (
+        batchMode === 'limited' &&
+        (batchLimit === null ||
+          !Number.isInteger(batchLimit) ||
+          batchLimit < 1 ||
+          batchLimit > REFERENCE_MAX_FILES)
+      ) {
+        throw new Error(`每批张数须为 1 至 ${REFERENCE_MAX_FILES} 的整数`);
       }
       let registrationTrial;
       if (planKind === 'GIFT_ONLY') {
@@ -280,6 +308,7 @@ export function BillingPage({
         enabled: planKind === 'PAID' && planEnabled,
         periodCredits: creditsText,
         materialQuotaBytes: planQuotaMode === 'custom' ? planQuotaBytes : null,
+        features,
         ...(priceMinor ? { priceMinor, sale } : { registrationTrial }),
         customBenefits: planBenefits?.map((benefit) => benefit.text) ?? null,
       };
@@ -423,6 +452,13 @@ export function BillingPage({
                               {plan.materialQuotaBytes
                                 ? `${Number(plan.materialQuotaBytes) / BYTES_PER_GIB} GB`
                                 : '继承平台默认'}
+                            </dd>
+                            <dt>功能权益</dt>
+                            <dd>
+                              <div>
+                                {batchRetouchLabel(plan.features?.batchRetouchLimit ?? null)}
+                              </div>
+                              <div>{videoFeatureLabel(plan.features?.videoEnabled ?? true)}</div>
                             </dd>
                             {plan.sale && (
                               <>
@@ -813,6 +849,42 @@ export function BillingPage({
               />
             </Form.Item>
           )}
+          <Form.Item label="批量修图" htmlFor="billing-plan-batch-mode">
+            <Select
+              id="billing-plan-batch-mode"
+              value={batchMode}
+              disabled={busy}
+              options={[
+                { value: 'default', label: '沿用平台默认上限' },
+                { value: 'limited', label: '限制每批张数' },
+                { value: 'off', label: '关闭批量修图' },
+              ]}
+              onChange={setBatchMode}
+            />
+          </Form.Item>
+          {batchMode === 'limited' && (
+            <Form.Item label="每批最多张数" htmlFor="billing-plan-batch-limit" required>
+              <InputNumber
+                id="billing-plan-batch-limit"
+                min={1}
+                max={REFERENCE_MAX_FILES}
+                value={batchLimit}
+                disabled={busy}
+                onChange={setBatchLimit}
+              />
+            </Form.Item>
+          )}
+          <Form.Item label="视频功能" htmlFor="billing-plan-video">
+            <Switch
+              id="billing-plan-video"
+              aria-label="视频功能"
+              checked={videoEnabled}
+              disabled={busy}
+              checkedChildren="开放"
+              unCheckedChildren="关闭"
+              onChange={setVideoEnabled}
+            />
+          </Form.Item>
           {planKind === 'PAID' ? (
             <Form.Item label="上架状态" htmlFor="billing-plan-enabled">
               <Select
@@ -886,6 +958,12 @@ export function BillingPage({
                 ? planMaterialQuotaLabel(planQuotaMode === 'default' ? null : planQuotaBytes)
                 : undefined
             }
+            batchLabel={
+              batchMode === 'limited' && batchLimit === null
+                ? undefined
+                : batchRetouchLabel(features.batchRetouchLimit)
+            }
+            videoLabel={videoFeatureLabel(videoEnabled)}
           />
         </Form>
       </Modal>

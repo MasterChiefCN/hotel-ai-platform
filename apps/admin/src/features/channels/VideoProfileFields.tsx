@@ -345,13 +345,13 @@ export function VideoProfileFields({
             <div className="video-coverage-card-top">
               <span>单图房型视频</span>
               <StatusBadge tone={coverage.roomComplete ? 'success' : 'warning'}>
-                {coverage.room.length}/2 档
+                {coverage.room.length ? `${coverage.room.length} 档可用` : '不可用'}
               </StatusBadge>
             </div>
             <span className="settings-note">
               {coverage.room.length
                 ? coverage.room.map((o) => `${o.duration}秒 ${o.ratio}`).join('、')
-                : '需要 10 秒与 15 秒的 16:9（首帧或参考图 ≥1 张）'}
+                : '需勾选 10 秒或 15 秒的首帧或参考图规格'}
             </span>
           </div>
           <div className={`video-coverage-card${coverage.highlightsComplete ? ' is-ready' : ''}`}>
