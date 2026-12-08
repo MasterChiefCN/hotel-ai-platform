@@ -11,6 +11,7 @@ import { visualDisclaimerParts } from '../../../../../packages/contracts/src/vis
 import { visualDisclaimerMaxLength } from '../../../../../packages/contracts/src/visual-factory';
 import { toast } from '../../shared/toast';
 import { DisclaimerEditor } from './DisclaimerEditor';
+import { PromptOptionsEditor } from './PromptOptionsEditor';
 
 function VideoToolForm({
   initial,
@@ -22,6 +23,7 @@ function VideoToolForm({
   const tool = videoTools[initial.id];
   const [prices, setPrices] = useState(initial.prices);
   const [promptTemplate, setPromptTemplate] = useState(initial.promptTemplate);
+  const [promptOptions, setPromptOptions] = useState(initial.promptOptions);
   const [enabled, setEnabled] = useState(initial.disclaimer.enabled);
   const [text, setText] = useState(initial.disclaimer.text);
   const [busy, setBusy] = useState(false);
@@ -49,6 +51,11 @@ function VideoToolForm({
           revision: initial.revision,
           prices: nextPrices,
           ...(promptTemplate !== initial.promptTemplate && { promptTemplate }),
+          ...(promptOptions !== initial.promptOptions && {
+            promptOptions: promptOptions.filter(
+              ({ label, prompt }) => label.trim() || prompt.trim(),
+            ),
+          }),
           disclaimer: enabled ? { enabled, text } : { enabled },
         },
       );
@@ -90,7 +97,7 @@ function VideoToolForm({
         <Form.Item
           label="卡片提示词"
           htmlFor={`${initial.id}-prompt-template`}
-          extra="仅管理员可见。生成时会附加用户填写的提示词或工具选项。留空恢复默认。"
+          extra="仅管理员可见。每次生成都会使用。留空恢复默认。"
         >
           <Input.TextArea
             id={`${initial.id}-prompt-template`}
@@ -101,6 +108,20 @@ function VideoToolForm({
             onChange={(event) => setPromptTemplate(event.target.value)}
           />
         </Form.Item>
+        <PromptOptionsEditor options={promptOptions} onChange={setPromptOptions} disabled={busy} />
+        {initial.legacyPromptTemplate && (
+          <Form.Item extra="可将旧文案复制到对应的可选要求。">
+            <details>
+              <summary>旧版提示词（迁移参考）</summary>
+              <Input.TextArea
+                aria-label="旧版提示词"
+                rows={4}
+                value={initial.legacyPromptTemplate}
+                readOnly
+              />
+            </details>
+          </Form.Item>
+        )}
         <Form.Item label="添加声明" htmlFor={`${initial.id}-disclaimer`}>
           <Switch
             id={`${initial.id}-disclaimer`}

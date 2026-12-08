@@ -1,3 +1,5 @@
+import type { VisualOption, VisualOptionChoice } from './visual-factory';
+
 export const videoToolIds = ['prompt', 'room', 'highlights'] as const;
 export const VIDEO_RESULT_MAX_BYTES = 64 * 1024 * 1024;
 export const MAX_VIDEO_PROFILES = 54;
@@ -9,6 +11,21 @@ export type VideoDuration = (typeof videoDurations)[number];
 export const videoRatios = ['16:9', '9:16', '21:9', '4:3', '3:4', '1:1'] as const;
 export type VideoRatio = (typeof videoRatios)[number];
 export type VideoSource = 'text' | 'image';
+
+export const roomLightingModes = ['window', 'no-window'] as const;
+export type RoomLightingMode = (typeof roomLightingModes)[number];
+export const roomLightingLabels: Record<RoomLightingMode, string> = {
+  window: '有窗－扫光版',
+  'no-window': '无窗－不扫光版',
+};
+export const roomLightingOptionIds: Record<RoomLightingMode, string> = {
+  window: '00000000-0000-4000-8000-000000000001',
+  'no-window': '00000000-0000-4000-8000-000000000002',
+};
+
+export function isRoomLightingOption(id: string) {
+  return id === roomLightingOptionIds.window || id === roomLightingOptionIds['no-window'];
+}
 
 export const videoProtocols = ['ark_video', 'dashscope_video'] as const;
 export type VideoProtocol = (typeof videoProtocols)[number];
@@ -43,7 +60,7 @@ export const videoTools = {
   },
   highlights: {
     name: '列表／亮点视频',
-    description: '按场景顺序组织实拍图，制作适用于携程列表页的横屏短片。',
+    description: '按场景顺序组织实拍图，制作横屏或竖屏短片。',
     cover: '/visual-factory/facade-front.webp',
     durations: [10, 15],
     defaultDuration: 15,
@@ -68,7 +85,7 @@ export function videoOptionsForTool(id: VideoToolId, profiles: readonly VideoPro
   const options: VideoOption[] = [];
   for (const { mode, duration, ratio, maxImages } of profiles) {
     if (mode === 'text' || !durations.includes(duration)) continue;
-    if (id === 'highlights' && ratio !== '16:9') continue;
+    if (id === 'highlights' && ratio !== '16:9' && ratio !== '9:16') continue;
     const minimum = id === 'highlights' ? videoShotCount(duration) : 1;
     if (maxImages < minimum) continue;
     const count = id === 'prompt' ? Math.min(5, maxImages) : minimum;
@@ -102,14 +119,18 @@ export interface VideoToolView {
   disclaimer?: string;
   options?: VideoOption[];
   modelRevision?: number;
+  settingsRevision?: number;
+  promptOptions?: VisualOptionChoice[];
 }
 
 export interface AdminVideoToolView extends Omit<
   VideoToolView,
-  'disclaimer' | 'options' | 'modelRevision'
+  'disclaimer' | 'options' | 'modelRevision' | 'settingsRevision' | 'promptOptions'
 > {
   revision: number;
   promptTemplate: string;
+  promptOptions: VisualOption[];
+  legacyPromptTemplate?: string;
   disclaimer: { enabled: boolean; text: string };
 }
 

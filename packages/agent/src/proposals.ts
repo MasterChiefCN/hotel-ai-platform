@@ -2,7 +2,7 @@ import { generationPolicy, runPolicy, checkChars } from '../../generation/src/li
 import { globalModels } from '../../generation/src/settings';
 import { resolveVideoQuote } from '../../generation/src/video-quote';
 import { videoPromptDirection } from '../../generation/src/video';
-import { videoDurations, videoRatios } from '../../contracts/src/video-tools';
+import { roomLightingLabels, videoDurations, videoRatios } from '../../contracts/src/video-tools';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentActionProposal, AgentRun, AgentStep, Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -41,12 +41,17 @@ const decisionSchema = z
   .strict();
 function directionOf(data: z.infer<typeof storedSchema>) {
   const { action } = data;
-  if (action.tool === 'generate_video')
-    return videoPromptDirection({
+  if (action.tool === 'generate_video') {
+    const direction = videoPromptDirection({
       ...action.args,
       duration: data.video!.duration,
       materialIds: data.materialIds,
     });
+    const { tool, lighting } = action.args;
+    return tool === 'room' && lighting
+      ? `${direction} 客房光线：${roomLightingLabels[lighting]}。`
+      : direction;
+  }
   return action.tool === 'generate_image' ? action.args.description : action.args.instruction;
 }
 

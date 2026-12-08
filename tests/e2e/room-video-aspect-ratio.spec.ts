@@ -1,15 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
-import type { VideoToolView } from '../../packages/contracts/src/video-tools';
+import {
+  roomLightingOptionIds,
+  type VideoToolView,
+} from '../../packages/contracts/src/video-tools';
 
-test('单图房型视频预览和提交使用当前时长的所选画幅', async ({ page }) => {
+test('单图房型视频提交所选画幅、光线和可选要求', async ({ page }) => {
   const materialId = randomUUID();
+  const extraId = randomUUID();
   let videoEnabled = true;
   const settings: VideoToolView = {
     id: 'room',
     modelRevision: 2,
+    settingsRevision: 3,
     prices: { 10: '3.25', 15: '4.50' },
     disclaimer: '发布前核对房型。',
+    promptOptions: [
+      { id: roomLightingOptionIds.window, label: '有窗－扫光版' },
+      { id: roomLightingOptionIds['no-window'], label: '无窗－不扫光版' },
+      { id: extraId, label: '保留桌椅' },
+      { id: randomUUID(), label: '去除行李' },
+    ],
     options: [
       { duration: 10, ratio: '4:3', maxImages: 1 },
       { duration: 10, ratio: '9:16', maxImages: 1 },
@@ -52,6 +63,11 @@ test('单图房型视频预览和提交使用当前时长的所选画幅', async
   const ten = page.getByRole('radio', { name: '10 秒', exact: true });
   const fifteen = page.getByRole('radio', { name: '15 秒', exact: true });
   const ratio = page.getByRole('combobox', { name: '视频画幅' });
+  const lighting = page.getByRole('group', { name: '客房光线' });
+  const windowLighting = lighting.getByRole('radio', { name: '有窗－扫光版', exact: true });
+  const noWindowLighting = lighting.getByRole('radio', { name: '无窗－不扫光版', exact: true });
+  const preserveFurniture = page.getByRole('switch', { name: '保留桌椅', exact: true });
+  const removeLuggage = page.getByRole('switch', { name: '去除行李', exact: true });
   const frame = page.locator('.video-preview-frame');
   const generate = page.getByRole('button', { name: '生成视频', exact: true });
   await expect(ten).toBeChecked();
@@ -91,27 +107,43 @@ test('单图房型视频预览和提交使用当前时长的所选画幅', async
   await page
     .getByLabel('上传客房广角图', { exact: true })
     .setInputFiles('apps/web/public/visual-factory/room.webp');
-  await page.getByLabel('客房光线').selectOption('no-window');
   await expect(frame.getByRole('img')).toBeVisible();
   await expect(frame).toHaveCSS('aspect-ratio', '9 / 16');
+  await expect(generate).toBeDisabled();
+  await windowLighting.check();
+  await expect(noWindowLighting).not.toBeChecked();
+  await expect(preserveFurniture).not.toBeChecked();
+  await expect(removeLuggage).not.toBeChecked();
+  await preserveFurniture.click();
+  await expect(preserveFurniture).toBeChecked();
   await expect(generate).toBeEnabled();
   await ten.check();
   await expect(generate).toBeDisabled();
   await fifteen.check();
   await expect(ratio).toHaveValue('9:16');
-  const submitted = page.waitForRequest(
-    (request) => request.method() === 'POST' && request.url().endsWith('/video-jobs'),
-  );
-  await generate.click();
-  expect((await submitted).postDataJSON()).toMatchObject({
-    tool: 'room',
-    duration: 15,
-    ratio: '9:16',
-    materialIds: [materialId],
-    lighting: 'no-window',
-    expectedCredits: '4.50',
-    modelRevision: 2,
-  });
+  async function assertSelection(selectedOptionIds: string[]) {
+    const submitted = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith('/video-jobs'),
+    );
+    await generate.click();
+    expect((await submitted).postDataJSON()).toEqual({
+      tool: 'room',
+      duration: 15,
+      ratio: '9:16',
+      materialIds: [materialId],
+      selectedOptionIds,
+      expectedCredits: '4.50',
+      modelRevision: 2,
+      settingsRevision: 3,
+      idempotencyKey: expect.any(String),
+    });
+    await expect(page.getByText('已捕获生成参数', { exact: true })).toBeVisible();
+  }
+  await assertSelection([roomLightingOptionIds.window, extraId]);
+  await noWindowLighting.check();
+  await expect(windowLighting).not.toBeChecked();
+  await preserveFurniture.click();
+  await assertSelection([roomLightingOptionIds['no-window']]);
 
   videoEnabled = false;
   await page.reload();
@@ -119,7 +151,7 @@ test('单图房型视频预览和提交使用当前时长的所选画幅', async
   await page
     .getByLabel('上传客房广角图', { exact: true })
     .setInputFiles('apps/web/public/visual-factory/room.webp');
-  await page.getByLabel('客房光线').selectOption('no-window');
+  await noWindowLighting.check();
   await expect(frame.getByRole('img')).toBeVisible();
   await expect(page.getByText('当前套餐未开放视频生成')).toBeVisible();
   await expect(generate).toBeDisabled();

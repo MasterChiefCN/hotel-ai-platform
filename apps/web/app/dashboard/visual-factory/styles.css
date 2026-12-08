@@ -1709,7 +1709,7 @@
   line-height: 20px;
   color: #44443f;
 }
-.vf-settings .vf-option button[role='switch'] {
+:is(.vf-settings, .video-settings) .vf-option button[role='switch'] {
   position: relative;
   flex: 0 0 46px;
   display: inline-flex;
@@ -1734,7 +1734,7 @@
     background 160ms ease,
     color 160ms ease;
 }
-.vf-settings .vf-option button[role='switch']::after {
+:is(.vf-settings, .video-settings) .vf-option button[role='switch']::after {
   content: '';
   position: absolute;
   top: 3px;
@@ -1753,28 +1753,28 @@
   text-align: center;
   pointer-events: none;
 }
-.vf-settings .vf-option button[aria-checked='true'] {
+:is(.vf-settings, .video-settings) .vf-option button[aria-checked='true'] {
   background: #1b1c19;
   color: #fff;
   box-shadow: none;
 }
-.vf-settings .vf-option button[aria-checked='true']::after {
+:is(.vf-settings, .video-settings) .vf-option button[aria-checked='true']::after {
   transform: translateX(20px);
 }
-.vf-settings .vf-option button[aria-checked='true'] .vf-option-state {
+:is(.vf-settings, .video-settings) .vf-option button[aria-checked='true'] .vf-option-state {
   right: auto;
   left: 6px;
 }
-.vf-settings .vf-option button[role='switch']:focus-visible {
+:is(.vf-settings, .video-settings) .vf-option button[role='switch']:focus-visible {
   outline: 2px solid #2868ff;
   outline-offset: 3px;
 }
-.vf-settings .vf-option button[role='switch']:disabled {
+:is(.vf-settings, .video-settings) .vf-option button[role='switch']:disabled {
   opacity: 0.55;
 }
 @media (prefers-reduced-motion: reduce) {
-  .vf-settings .vf-option button[role='switch'],
-  .vf-settings .vf-option button[role='switch']::after {
+  :is(.vf-settings, .video-settings) .vf-option button[role='switch'],
+  :is(.vf-settings, .video-settings) .vf-option button[role='switch']::after {
     transition: none;
   }
 }

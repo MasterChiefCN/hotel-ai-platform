@@ -161,9 +161,25 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await cards.getByText('单图房型视频', { exact: true }).click();
     await expect(videoEditor.getByLabel('5 秒积分', { exact: true })).toHaveCount(0);
     await videoEditor.getByLabel('10 秒积分', { exact: true }).fill('3.25');
-    const cardPrompt = videoEditor.getByRole('textbox', { name: '卡片提示词', exact: true });
-    await expect(cardPrompt).toHaveValue(/酒店实景/);
-    await cardPrompt.fill('广角入镜，保持客房原有格局。');
+    await expect(videoEditor.getByLabel('卡片提示词', { exact: true })).toHaveValue(/酒店实景/);
+    const optionLabels = videoEditor.getByLabel('按钮名称', { exact: true });
+    const optionPrompts = videoEditor.getByLabel('选是时的提示词', { exact: true });
+    const windowPrompt = optionPrompts.nth(0);
+    const noWindowPrompt = optionPrompts.nth(1);
+    await expect(optionLabels.nth(0)).toHaveValue('有窗－扫光版');
+    await expect(optionLabels.nth(1)).toHaveValue('无窗－不扫光版');
+    await expect(windowPrompt).toHaveValue(/使用自然扫光/);
+    await expect(noWindowPrompt).toHaveValue(/避免扫光/);
+    await windowPrompt.fill('从落地窗入镜，顺着窗边自然光推向床头。');
+    await noWindowPrompt.fill('从门口向里缓慢推进，保持客房原有灯光。');
+    const addRequirement = videoEditor.getByRole('button', { name: '添加可选要求', exact: true });
+    await addRequirement.click();
+    await optionLabels.nth(2).fill('保留桌椅');
+    await optionPrompts.nth(2).fill('按原位保留桌椅。');
+    await addRequirement.click();
+    await optionLabels.nth(3).fill('待删除选项');
+    await videoEditor.getByRole('button', { name: '删除', exact: true }).nth(3).click();
+    await expect(optionLabels).toHaveCount(3);
     await videoEditor.getByRole('switch', { name: '单图房型视频启用声明' }).click();
     await videoEditor.getByRole('textbox', { name: '声明正文' }).fill('发布前核对房型。');
     await videoEditor.getByRole('button', { name: '保存配置', exact: true }).click();
@@ -172,7 +188,10 @@ test('管理员新建卡片、旧卡移除和用户私有卡片保存/刷新/复
     await expect(videoEditor.getByLabel('10 秒积分', { exact: true })).toHaveValue('');
     await cards.getByText('单图房型视频', { exact: true }).click();
     await expect(videoEditor.getByLabel('10 秒积分', { exact: true })).toHaveValue('3.25');
-    await expect(cardPrompt).toHaveValue('广角入镜，保持客房原有格局。');
+    await expect(windowPrompt).toHaveValue('从落地窗入镜，顺着窗边自然光推向床头。');
+    await expect(noWindowPrompt).toHaveValue('从门口向里缓慢推进，保持客房原有灯光。');
+    await expect(optionLabels.nth(2)).toHaveValue('保留桌椅');
+    await expect(optionPrompts.nth(2)).toHaveValue('按原位保留桌椅。');
     await expect(videoEditor.getByRole('textbox', { name: '声明正文' })).toHaveText(
       '发布前核对房型。',
     );

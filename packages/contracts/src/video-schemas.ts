@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { creditAmountSchema } from './credit-schemas';
-import { MAX_VIDEO_PROFILES, videoDurations, videoRatios, videoToolIds } from './video-tools';
+import { visualOptionIdsSchema } from './visual-option-schemas';
+import {
+  MAX_VIDEO_PROFILES,
+  roomLightingModes,
+  videoDurations,
+  videoRatios,
+  videoToolIds,
+} from './video-tools';
 
 export const videoProfileSchema = z
   .strictObject({
@@ -49,9 +56,11 @@ export const videoTaskSchema = z
       .max(7)
       .refine((ids) => new Set(ids).size === ids.length, '请选择不同的素材'),
     prompt: z.string().trim().max(4000).optional(),
-    lighting: z.enum(['window', 'no-window']).optional(),
+    lighting: z.enum(roomLightingModes).optional(),
+    selectedOptionIds: visualOptionIdsSchema.optional(),
     expectedCredits: creditAmountSchema,
     modelRevision: z.int().nonnegative(),
+    settingsRevision: z.int().positive().optional(),
     idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{8,100}$/),
   })
   .refine(

@@ -16,6 +16,7 @@ import type { AgentTaskView } from '../../packages/contracts/src/agent';
 import type { GlobalGenerationSettings } from '../../packages/contracts/src/generation';
 import {
   MAX_VIDEO_PROFILES,
+  roomLightingOptionIds,
   videoDurations,
   videoRatios,
   type VideoProfile,
@@ -243,7 +244,19 @@ describe('全平台视频模型和任务', () => {
       expect.objectContaining({ id: 'prompt', promptTemplate: privateVideoPrompt }),
     );
     expect(adminTools).toContainEqual(
-      expect.objectContaining({ id: 'room', promptTemplate: expect.stringContaining('酒店实景') }),
+      expect.objectContaining({
+        id: 'room',
+        promptOptions: [
+          expect.objectContaining({
+            id: roomLightingOptionIds.window,
+            prompt: expect.stringContaining('使用自然扫光'),
+          }),
+          expect.objectContaining({
+            id: roomLightingOptionIds['no-window'],
+            prompt: expect.stringContaining('避免扫光'),
+          }),
+        ],
+      }),
     );
     const first = await useModel(modelA);
     expect(first.videoModels?.map((model) => model.id)).toEqual([modelA, modelB]);
@@ -424,7 +437,7 @@ describe('全平台视频模型和任务', () => {
     expect(await fixture.database.creditReservation.count({ where: { requestId: a.id } })).toBe(1);
   });
 
-  it('单图房型按时长开放图生视频画幅，拒绝不匹配规格并将所选画幅发送给模型', async () => {
+  it('单图房型校验规格，只发送卡片提示词、所选光线和选中的附加要求', async () => {
     const roomModel = await connect('room-aspect', 'dashscope_video', [
       { duration: 5, ratio: '3:4', maxImages: 1, mode: 'first_frame' },
       { duration: 10, ratio: '21:9', maxImages: 0, mode: 'text' },
@@ -435,20 +448,26 @@ describe('全平台视频模型和任务', () => {
       { duration: 15, ratio: '16:9', maxImages: 7, mode: 'reference' },
     ]);
     const { revision } = await useModel(roomModel);
-    await write(
+    const legacyPromptTemplate = '旧有窗版素材要求\n\n旧无窗版素材要求';
+    await fixture.database.videoToolSettings.update({
+      where: { id: 'room' },
+      data: { legacyPromptTemplate },
+    });
+    const roomSettings = {
+      prices: { 10: '3.25', 15: '4.50' },
+      disclaimer: { enabled: true, text: '发布前核对房型。' },
+    };
+    const initial = await write(
       admin,
       adminVideoTools + '/room',
-      {
-        revision: 1,
-        prices: { 10: '3.25', 15: '4.50' },
-        disclaimer: { enabled: true, text: '发布前核对房型。' },
-      },
+      { ...roomSettings, revision: 3 },
       'patch',
       200,
     );
+    expect(initial.legacyPromptTemplate).toBe(legacyPromptTemplate);
     const options = (await member.get('/api/v1/visual-factory/video-tools').expect(200))
       .body as VideoToolView[];
-    expect(options.find(({ id }) => id === 'room')).toEqual({
+    expect(options.find(({ id }) => id === 'room')).toMatchObject({
       id: 'room',
       modelRevision: revision,
       prices: { 10: '3.25', 15: '4.50' },
@@ -461,6 +480,7 @@ describe('全平台视频模型和任务', () => {
       ],
     });
     expect(options.find(({ id }) => id === 'highlights')?.options).toEqual([
+      { duration: 10, ratio: '9:16', maxImages: 5 },
       { duration: 15, ratio: '16:9', maxImages: 7 },
     ]);
     expect(options.find(({ id }) => id === 'prompt')?.options).toContainEqual({
@@ -473,7 +493,6 @@ describe('全平台视频模型和任务', () => {
       tool: 'room',
       duration: 10,
       ratio: '9:16',
-      lighting: 'window',
       materialIds: [materialId],
       expectedCredits: '3.25',
       modelRevision: revision,
@@ -487,31 +506,235 @@ describe('全平台视频模型和任务', () => {
       const response = await write(
         member,
         '/video-jobs',
-        { ...body, ...invalid, idempotencyKey: randomUUID() },
+        { ...body, lighting: 'window', ...invalid, idempotencyKey: randomUUID() },
         'post',
         400,
       );
       expect(response.message).toContain('不符合当前图生视频规格');
     }
-    const calls = json.mock.calls.length;
-    const task = (await write(
+    const missingLighting = await write(
       member,
       '/video-jobs',
       { ...body, idempotencyKey: randomUUID() },
       'post',
-      202,
-    )) as VideoTaskView;
-    expect(task).toMatchObject({ duration: 10, ratio: '9:16', status: 'PENDING' });
-    await tick(task.id);
-    expect(json.mock.calls[calls]?.[0].body).toMatchObject({
-      model: 'room-aspect',
-      input: {
-        prompt: expect.stringContaining('5 个不同取景分镜。保留原窗景，使用自然扫光。'),
-        media: [{ type: 'first_frame' }],
+      400,
+    );
+    expect(missingLighting.message).toContain('请选择一个客房光线条件');
+    const bothLighting = await write(
+      member,
+      '/video-jobs',
+      {
+        ...body,
+        selectedOptionIds: Object.values(roomLightingOptionIds),
+        idempotencyKey: randomUUID(),
       },
-      parameters: { duration: 10, ratio: '9:16' },
+      'post',
+      400,
+    );
+    expect(bothLighting.message).toContain('请选择一个客房光线条件');
+
+    async function assertPrompt(selection: object, expected: string[]) {
+      const calls = json.mock.calls.length;
+      const task = (await write(
+        member,
+        '/video-jobs',
+        { ...body, ...selection, idempotencyKey: randomUUID() },
+        'post',
+        202,
+      )) as VideoTaskView;
+      expect(task).toMatchObject({ duration: 10, ratio: '9:16', status: 'PENDING' });
+      await tick(task.id);
+      expect(json.mock.calls[calls]?.[0].body).toMatchObject({
+        model: 'room-aspect',
+        input: {
+          prompt: [
+            expected[0],
+            '制作酒店房型展示，安排 5 个不同取景分镜。',
+            ...expected.slice(1),
+          ].join('\n\n'),
+          media: [{ type: 'first_frame' }],
+        },
+        parameters: { duration: 10, ratio: '9:16' },
+      });
+      await tick(task.id);
+    }
+
+    await assertPrompt({ lighting: 'window' }, [
+      '以酒店实景照片为准，保留客房布局和现有设施。',
+      '保留原窗景，使用自然扫光。',
+    ]);
+    const basePrompt = '保留客房原有构图。';
+    const windowOption = {
+      id: roomLightingOptionIds.window,
+      label: '有窗实景',
+      prompt: '保留窗外街景，日光从左往右扫过。',
+    };
+    const noWindowOption = {
+      id: roomLightingOptionIds['no-window'],
+      label: '无窗实景',
+      prompt: '沿原有暖色顶灯平移，保持各处亮度。',
+    };
+    const extra = {
+      id: randomUUID(),
+      label: '保留桌椅',
+      prompt: '桌椅不要移动，保留原有摆放。',
+    };
+    const unselected = {
+      id: randomUUID(),
+      label: '去除行李',
+      prompt: '移除行李箱。',
+    };
+    const promptOptions = [windowOption, noWindowOption, extra, unselected];
+    const configured = await write(
+      admin,
+      adminVideoTools + '/room',
+      { ...roomSettings, revision: initial.revision, promptTemplate: basePrompt, promptOptions },
+      'patch',
+      200,
+    );
+    expect(configured).toMatchObject({
+      legacyPromptTemplate,
+      promptTemplate: basePrompt,
+      promptOptions,
     });
-    await tick(task.id);
+    const publicTools = await member.get('/api/v1/visual-factory/video-tools').expect(200);
+    expect(
+      (publicTools.body as VideoToolView[]).find(({ id }) => id === 'room')?.promptOptions,
+    ).toEqual(promptOptions.map(({ id, label }) => ({ id, label })));
+    await assertPrompt(
+      { selectedOptionIds: [windowOption.id], settingsRevision: configured.revision },
+      [basePrompt, windowOption.prompt],
+    );
+    await assertPrompt({ selectedOptionIds: [extra.id, noWindowOption.id] }, [
+      basePrompt,
+      noWindowOption.prompt,
+      extra.prompt,
+    ]);
+    await write(
+      admin,
+      adminVideoTools + '/room',
+      {
+        ...roomSettings,
+        revision: configured.revision,
+        promptOptions: [windowOption, noWindowOption],
+      },
+      'patch',
+      200,
+    );
+    const stale = await write(
+      member,
+      '/video-jobs',
+      {
+        ...body,
+        selectedOptionIds: [windowOption.id],
+        settingsRevision: configured.revision,
+        idempotencyKey: randomUUID(),
+      },
+      'post',
+      409,
+    );
+    expect(stale.message).toContain('视频设置已更新');
+    const removed = await write(
+      member,
+      '/video-jobs',
+      {
+        ...body,
+        selectedOptionIds: [extra.id, windowOption.id],
+        idempotencyKey: randomUUID(),
+      },
+      'post',
+      409,
+    );
+    expect(removed.message).toContain('可选要求已变化');
+  });
+
+  it('列表／亮点视频按时长校验参考图，并将 9:16 竖屏传给模型', async () => {
+    const model = await connect('highlights-aspect', 'dashscope_video', [
+      { duration: 10, ratio: '9:16', maxImages: 7, mode: 'reference' },
+      { duration: 10, ratio: '16:9', maxImages: 5, mode: 'reference' },
+      { duration: 15, ratio: '9:16', maxImages: 7, mode: 'reference' },
+      { duration: 15, ratio: '4:3', maxImages: 7, mode: 'reference' },
+    ]);
+    const { revision } = await useModel(model);
+    await write(
+      admin,
+      adminVideoTools + '/highlights',
+      { revision: 1, prices: { 10: '2.00', 15: '3.00' }, disclaimer: { enabled: false } },
+      'patch',
+      200,
+    );
+    const tools = (await member.get('/api/v1/visual-factory/video-tools').expect(200))
+      .body as VideoToolView[];
+    expect(tools.find(({ id }) => id === 'highlights')?.options).toEqual([
+      { duration: 10, ratio: '9:16', maxImages: 5 },
+      { duration: 10, ratio: '16:9', maxImages: 5 },
+      { duration: 15, ratio: '9:16', maxImages: 7 },
+    ]);
+
+    const csrf = (await member.get('/api/v1/auth/csrf').expect(200)).body.csrfToken;
+    const materialIds = [materialId];
+    for (let index = 1; index < 7; index++) {
+      const png = await sharp({
+        create: { width: 32 + index, height: 32, channels: 3, background: '#7799aa' },
+      })
+        .png()
+        .toBuffer();
+      const upload = await member
+        .post('/api/v1/materials')
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .attach('file', png, `scene-${index}.png`)
+        .expect(201);
+      materialIds.push(upload.body.id);
+    }
+    const body = { tool: 'highlights', ratio: '9:16', modelRevision: revision };
+    await write(
+      member,
+      '/video-jobs',
+      {
+        ...body,
+        duration: 15,
+        materialIds: materialIds.slice(0, 5),
+        expectedCredits: '3.00',
+        idempotencyKey: randomUUID(),
+      },
+      'post',
+      400,
+    );
+
+    for (const [duration, count, expectedCredits] of [
+      [10, 5, '2.00'],
+      [15, 7, '3.00'],
+    ] as const) {
+      const scenes = materialIds.slice(0, count).reverse();
+      const task = (await write(
+        member,
+        '/video-jobs',
+        {
+          ...body,
+          duration,
+          materialIds: scenes,
+          expectedCredits,
+          idempotencyKey: randomUUID(),
+        },
+        'post',
+        202,
+      )) as VideoTaskView;
+      expect(task).toMatchObject({ duration, ratio: '9:16' });
+      const references = await fixture.database.requestMaterial.findMany({
+        where: { requestId: task.id },
+        orderBy: { position: 'asc' },
+      });
+      expect(references.map(({ materialId }) => materialId)).toEqual(scenes);
+      const calls = json.mock.calls.length;
+      await tick(task.id);
+      expect(json.mock.calls[calls]?.[0].body).toMatchObject({
+        model: 'highlights-aspect',
+        input: { media: scenes.map(() => ({ type: 'reference_image' })) },
+        parameters: { duration, ratio: '9:16' },
+      });
+      await tick(task.id);
+    }
   });
 
   it('当前套餐未开放视频时拒绝新任务，历史入口可访问', async () => {

@@ -16,7 +16,6 @@ import {
   type VisualConfig,
   type VisualCoverSlot,
   type VisualDisclaimer,
-  type VisualOption,
   type VisualScene,
 } from '../../../../../packages/contracts/src/visual-factory';
 import { MediaDropzone } from '../../design-system/components/MediaDropzone';
@@ -26,6 +25,7 @@ import { Icon } from '../../design-system/icons';
 import { toast } from '../../shared/toast';
 import { FreeCreationPricing } from './FreeCreationPricing';
 import { DisclaimerEditor } from './DisclaimerEditor';
+import { PromptOptionsEditor } from './PromptOptionsEditor';
 import { VideoToolEditor } from './VideoToolEditor';
 
 type TemplateSection = VisualScene | 'video';
@@ -470,28 +470,6 @@ export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boo
     } finally {
       setBusy(false);
     }
-  }
-
-  function addOption() {
-    if (!form) return;
-    const item: VisualOption = { id: crypto.randomUUID(), label: '', prompt: '' };
-    setForm({ ...form, options: [...(form.options ?? []), item] });
-  }
-
-  function updateOption(id: string, patch: Partial<VisualOption>) {
-    if (!form) return;
-    setForm({
-      ...form,
-      options: (form.options ?? []).map((o) => (o.id === id ? { ...o, ...patch } : o)),
-    });
-  }
-
-  function removeOption(id: string) {
-    if (!form) return;
-    setForm({
-      ...form,
-      options: (form.options ?? []).filter((o) => o.id !== id),
-    });
   }
 
   function openCreateModal() {
@@ -965,61 +943,11 @@ export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boo
                       />
                     </Form.Item>
 
-                    <div style={{ marginBottom: 16 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: 8,
-                        }}
-                      >
-                        <strong>可选要求开关（{(form.options ?? []).length} / 20）</strong>
-                        <Button
-                          size="small"
-                          disabled={busy || (form.options?.length ?? 0) >= 20}
-                          onClick={addOption}
-                        >
-                          添加可选要求
-                        </Button>
-                      </div>
-                      <Space direction="vertical" size={10} className="module-stack">
-                        {(form.options ?? []).map((opt) => (
-                          <Card key={opt.id} size="small">
-                            <Space direction="vertical" size={8} className="module-stack">
-                              <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                                <Input
-                                  aria-label="按钮名称"
-                                  placeholder="按钮名称（如：保留原招牌文字）"
-                                  maxLength={60}
-                                  style={{ width: 260 }}
-                                  value={opt.label}
-                                  disabled={busy}
-                                  onChange={(e) => updateOption(opt.id, { label: e.target.value })}
-                                />
-                                <Button
-                                  size="small"
-                                  danger
-                                  disabled={busy}
-                                  onClick={() => removeOption(opt.id)}
-                                >
-                                  删除
-                                </Button>
-                              </Space>
-                              <Input.TextArea
-                                aria-label="选是时的提示词"
-                                rows={2}
-                                maxLength={2000}
-                                placeholder="选是时的提示词（如：严格保留原图门头及玻璃门上所有文字标识）"
-                                value={opt.prompt}
-                                disabled={busy}
-                                onChange={(e) => updateOption(opt.id, { prompt: e.target.value })}
-                              />
-                            </Space>
-                          </Card>
-                        ))}
-                      </Space>
-                    </div>
+                    <PromptOptionsEditor
+                      options={form.options ?? []}
+                      onChange={(options) => setForm({ ...form, options })}
+                      disabled={busy}
+                    />
                   </Form>
 
                   <Space wrap size={8}>
