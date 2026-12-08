@@ -8,7 +8,12 @@ import {
   type AgentToolName,
 } from '../../contracts/src/agent';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
-import { videoDurations, videoRatios, videoToolIds } from '../../contracts/src/video-tools';
+import {
+  roomLightingModes,
+  videoDurations,
+  videoRatios,
+  videoToolIds,
+} from '../../contracts/src/video-tools';
 import { webSearchSchema } from './search-query';
 import { hotelProfileSchema, creativePreferencesSchema } from '../../contracts/src/agent-memory';
 
@@ -143,7 +148,7 @@ const baseToolSchemas = {
     ratio: z.enum(videoRatios).optional(),
     prompt: z.string().trim().min(1).max(4000).optional().describe('提示词全能视频的画面方向。'),
     lighting: z
-      .enum(['window', 'no-window'])
+      .enum(roomLightingModes)
       .optional()
       .describe('单图房型视频必填，选择有窗扫光或无窗不扫光。'),
     materialIds: z

@@ -108,13 +108,20 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
       revision: 2,
       prices: { 5: '2.90', 10: '5.80' },
       promptTemplate: '',
+      promptOptions: [],
       disclaimer: { enabled: true, text },
     });
     const visible = (await user.get(catalogPath).expect(200)).body;
     expect(visible).toEqual([
-      { id: 'prompt', prices: saved.prices, disclaimer: text },
-      { id: 'room', prices: {} },
-      { id: 'highlights', prices: {} },
+      {
+        id: 'prompt',
+        prices: saved.prices,
+        disclaimer: text,
+        settingsRevision: 2,
+        promptOptions: [],
+      },
+      expect.objectContaining({ id: 'room', prices: {}, settingsRevision: 3 }),
+      { id: 'highlights', prices: {}, settingsRevision: 1, promptOptions: [] },
     ]);
     await write(admin, `${path}/prompt`, settings, 409, 'patch');
     const disabled = await write(
@@ -128,6 +135,8 @@ describe('视图工厂新建平台卡片与用户私有卡片', () => {
     expect((await user.get(catalogPath).expect(200)).body[0]).toEqual({
       id: 'prompt',
       prices: saved.prices,
+      settingsRevision: 3,
+      promptOptions: [],
     });
   });
 

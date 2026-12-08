@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { creditAmountSchema } from '../../contracts/src/credit-schemas';
 import { imageSizeSchema } from '../../contracts/src/image-schemas';
 import type { VisualConfig, VisualForm, VisualScene } from '../../contracts/src/visual-factory';
+import {
+  visualOptionIdsSchema,
+  visualOptionsSchema,
+} from '../../contracts/src/visual-option-schemas';
 
 export { retiredVisualTemplateKeys } from '../../contracts/src/visual-factory';
 
@@ -17,19 +21,7 @@ export const visualConfigSchema = z
     defaultStyle: z.string().optional(),
     allowBatch: z.boolean().default(false),
     creditsPerImage: creditAmountSchema.optional(),
-    options: z
-      .array(
-        z
-          .object({
-            id: z.uuid(),
-            label: z.string().trim().min(1).max(60),
-            prompt: z.string().trim().min(1).max(2000),
-          })
-          .strict(),
-      )
-      .max(20)
-      .default([])
-      .refine((a) => new Set(a.map((o) => o.id)).size === a.length),
+    options: visualOptionsSchema.default([]),
     defaultModelId: z.uuid().nullable(),
     // 旧库里没有这个键，必填会让每次 catalog() 解析历史版本直接抛错，所以可选。
     category: z.string().trim().min(1).max(20).optional(),
@@ -46,11 +38,7 @@ export const visualFormSchema = z
     freePriceVersionId: z.uuid().nullable().optional(),
     modelId: z.uuid().optional(),
     style: z.string().max(30).optional(),
-    selectedOptionIds: z
-      .array(z.uuid())
-      .max(20)
-      .refine((a) => new Set(a).size === a.length)
-      .default([]),
+    selectedOptionIds: visualOptionIdsSchema.default([]),
     description: z.string().trim().default(''),
     headline: z.string().trim().default(''),
     copy: z.string().trim().default(''),

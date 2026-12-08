@@ -47,6 +47,8 @@ describe('全新安装基线', () => {
       '202612030002_video_covers',
       '202612040001_video_tool_prompts',
       '202612050001_video_profiles_limit_54',
+      '202612080001_room_lighting_prompts',
+      '202612080002_video_prompt_options',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
@@ -90,15 +92,27 @@ describe('全新安装基线', () => {
     expect(await fixture.database.videoToolSettings.findMany({ orderBy: { id: 'asc' } })).toEqual(
       ['highlights', 'prompt', 'room'].map((id) => ({
         id,
-        revision: 1,
+        revision: id === 'room' ? 3 : 1,
         credits5: null,
         credits10: null,
         credits15: null,
         disclaimerEnabled: false,
         disclaimerText: '',
         promptTemplate: null,
+        legacyPromptTemplate: null,
+        promptOptions:
+          id === 'room'
+            ? [
+                expect.objectContaining({ label: '有窗－扫光版', prompt: expect.any(String) }),
+                expect.objectContaining({ label: '无窗－不扫光版', prompt: expect.any(String) }),
+              ]
+            : [],
       })),
     );
+    await expect(
+      fixture.database
+        .$executeRaw`UPDATE "VideoToolSettings" SET "promptOptions" = '{}'::jsonb WHERE "id" = 'prompt'`,
+    ).rejects.toThrow('VideoToolSettings_prompt_options');
     expect(tables.some((t) => t.tablename === 'MaterialFolder')).toBe(true);
     expect(tables.some((t) => t.tablename === 'AgentExperience')).toBe(false);
     expect(tables.some((t) => t.tablename === 'AgentSkillVersion')).toBe(false);

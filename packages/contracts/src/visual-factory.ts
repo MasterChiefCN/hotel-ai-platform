@@ -46,6 +46,8 @@ export type VisualOption = {
   label: string;
   prompt: string;
 };
+export const maxVisualOptions = 20;
+export type VisualOptionChoice = Pick<VisualOption, 'id' | 'label'>;
 export interface VisualConfig {
   name: string;
   description: string;
@@ -87,7 +89,7 @@ export interface VisualTemplateView {
   referenceMode?: VisualConfig['referenceMode'];
   allowBatch?: boolean;
   creditsPerImage?: string;
-  options?: Pick<VisualOption, 'id' | 'label'>[];
+  options?: VisualOptionChoice[];
   requiresReference: boolean;
   minReferenceImages?: number;
   /** 后台换上的卡面图签名地址；只有前台卡片墙用，没有上传时前端回落到仓库内置图。 */

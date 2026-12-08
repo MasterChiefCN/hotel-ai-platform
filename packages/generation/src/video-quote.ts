@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import { BillingError } from '../../billing/src/calendar';
+import { visualOptionsSchema } from '../../contracts/src/visual-option-schemas';
 import {
+  isRoomLightingOption,
+  roomLightingOptionIds,
   textVideoOptions,
   videoOptionsForTool,
   videoToolIds,
   videoTools,
+  type RoomLightingMode,
   type VideoDuration,
   type VideoRatio,
   type VideoSource,
@@ -56,7 +60,10 @@ export async function resolveVideoQuote(
     duration?: VideoDuration;
     ratio?: VideoRatio;
     materialIds: string[];
+    lighting?: RoomLightingMode;
+    selectedOptionIds?: string[];
     modelRevision?: number;
+    settingsRevision?: number;
   },
 ) {
   const { selected, modelRevision } = await videoConfiguration(db);
@@ -64,6 +71,8 @@ export async function resolveVideoQuote(
     throw new BillingError(409, '模型设置已有更新，请刷新后重新选择');
   if (!selected) throw new BillingError(409, '当前全平台视频模型不可用');
   const row = await db.videoToolSettings.findUniqueOrThrow({ where: { id: input.tool } });
+  if (input.settingsRevision !== undefined && input.settingsRevision !== row.revision)
+    throw new BillingError(409, '视频设置已更新，请刷新后重新选择');
   const { length: count } = input.materialIds;
   const isText = input.source === 'text';
   if (isText && (input.tool !== 'prompt' || count))
@@ -128,6 +137,16 @@ export async function resolveVideoQuote(
       ]),
     )
     .digest('hex');
+  const optionsForPrompts = visualOptionsSchema.parse(row.promptOptions);
+  const selectedIds = new Set(input.selectedOptionIds);
+  if (input.tool === 'room' && optionsForPrompts.some(({ id }) => isRoomLightingOption(id))) {
+    if (input.lighting) selectedIds.add(roomLightingOptionIds[input.lighting]);
+    if ([...selectedIds].filter(isRoomLightingOption).length !== 1)
+      throw new BillingError(400, '请选择一个客房光线条件');
+  }
+  const selectedOptions = optionsForPrompts.filter(({ id }) => selectedIds.has(id));
+  if (selectedOptions.length !== selectedIds.size)
+    throw new BillingError(409, '可选要求已变化，请刷新后重新选择');
   return {
     selected,
     modelRevision,
@@ -137,6 +156,7 @@ export async function resolveVideoQuote(
     token,
     credits: row[`credits${duration}`]!,
     promptTemplate: row.promptTemplate,
+    selectedPrompts: selectedOptions.map(({ prompt }) => prompt),
     disclaimer: row.disclaimerEnabled ? row.disclaimerText : undefined,
   };
 }

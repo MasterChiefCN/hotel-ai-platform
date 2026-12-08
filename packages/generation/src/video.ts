@@ -62,23 +62,21 @@ type VideoExtension = {
   attach(tx: Prisma.TransactionClient, requestId: string): Promise<void>;
 };
 
-const preserveHotel = '以酒店实景照片为准，保留空间布局、设施、窗景和建筑主体。';
 export const defaultVideoToolPrompts: Readonly<Record<VideoToolId, string>> = {
   prompt: '',
-  room: preserveHotel,
-  highlights: preserveHotel,
+  room: '以酒店实景照片为准，保留客房布局和现有设施。',
+  highlights: '以酒店实景照片为准，保留空间布局、设施、窗景和建筑主体。',
 };
 
 export function videoPromptDirection(
-  input: Pick<VideoInput, 'tool' | 'duration' | 'prompt' | 'lighting' | 'materialIds'>,
+  input: Pick<VideoInput, 'tool' | 'duration' | 'prompt' | 'materialIds'>,
 ) {
   if (input.tool === 'prompt') {
     if (!input.prompt) throw new BillingError(400, '请填写提示词');
     return input.prompt;
   }
   if (input.tool === 'room') {
-    if (!input.lighting) throw new BillingError(400, '请选择客房光线条件');
-    return `制作酒店房型展示，安排 ${videoShotCount(input.duration)} 个不同取景分镜。${input.lighting === 'window' ? '保留原窗景，使用自然扫光。' : '保持现有灯光，避免扫光，保留无窗格局。'}`;
+    return `制作酒店房型展示，安排 ${videoShotCount(input.duration)} 个不同取景分镜。`;
   }
   return `制作酒店列表亮点视频，依次展示图 1 至图 ${input.materialIds.length}，每张图片对应一个镜头，避免跳过或调整顺序。`;
 }
@@ -135,6 +133,7 @@ export class VideoTasks {
         credits: price,
         token,
         promptTemplate,
+        selectedPrompts,
       } = await resolveVideoQuote(tx, input);
       if (price !== parseCredits(input.expectedCredits))
         throw new BillingError(409, '积分价格已更新，请刷新后重新提交');
@@ -159,7 +158,11 @@ export class VideoTasks {
         ratio: input.ratio,
         ...(input.source === 'text' && { source: input.source }),
       };
-      const prompt = [promptTemplate ?? defaultVideoToolPrompts[input.tool], direction]
+      const prompt = [
+        promptTemplate ?? defaultVideoToolPrompts[input.tool],
+        direction,
+        ...selectedPrompts,
+      ]
         .filter(Boolean)
         .join('\n\n');
       const encryptedInput = encryptSecret(

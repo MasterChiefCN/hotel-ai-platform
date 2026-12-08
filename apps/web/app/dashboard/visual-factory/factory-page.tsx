@@ -43,6 +43,7 @@ import {
   VersionStrip,
   WallCard,
 } from './parts';
+import { OptionSwitches } from './option-switches';
 import CreativeDisclaimer from './disclaimer';
 import VideoWorkspace from './video/video-page';
 import { openVisualFactoryBoard, visualFactoryPath } from './paths';
@@ -1197,37 +1198,11 @@ export default function FactoryPage() {
                       </label>
                     </div>
                   )}
-                  {!!template?.options?.length && (
-                    <div className="vf-option-grid" role="group" aria-label="可选要求">
-                      {template.options.map((option) => {
-                        const checked = form.selectedOptionIds?.includes(option.id) ?? false;
-                        return (
-                          <div className="vf-option" key={option.id}>
-                            <span id={'option-' + option.id}>{option.label}</span>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={checked}
-                              aria-labelledby={'option-' + option.id}
-                              onClick={() =>
-                                update({
-                                  selectedOptionIds: checked
-                                    ? (form.selectedOptionIds ?? []).filter(
-                                        (id) => id !== option.id,
-                                      )
-                                    : [...(form.selectedOptionIds ?? []), option.id],
-                                })
-                              }
-                            >
-                              <span className="vf-option-state" aria-hidden="true">
-                                {checked ? '是' : '否'}
-                              </span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <OptionSwitches
+                    options={template?.options ?? []}
+                    selectedIds={form.selectedOptionIds ?? []}
+                    onChange={(selectedOptionIds) => update({ selectedOptionIds })}
+                  />
                   <div className="vf-size-field">
                     <div className="vf-size-header">
                       <span>图片比例</span>

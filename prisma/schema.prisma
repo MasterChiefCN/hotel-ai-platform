@@ -649,14 +649,16 @@ model VisualBatchItem {
 }
 
 model VideoToolSettings {
-  id                String  @id @db.VarChar(16)
-  revision          Int     @default(1)
-  credits5          BigInt?
-  credits10         BigInt?
-  credits15         BigInt?
-  disclaimerEnabled Boolean @default(false)
-  disclaimerText    String  @default("") @db.VarChar(4000)
-  promptTemplate    String?
+  id                   String  @id @db.VarChar(16)
+  revision             Int     @default(1)
+  credits5             BigInt?
+  credits10            BigInt?
+  credits15            BigInt?
+  disclaimerEnabled    Boolean @default(false)
+  disclaimerText       String  @default("") @db.VarChar(4000)
+  promptTemplate       String?
+  legacyPromptTemplate String?
+  promptOptions        Json    @default("[]")
 }
 
 model VisualTemplate {

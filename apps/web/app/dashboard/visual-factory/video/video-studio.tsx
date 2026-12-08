@@ -7,6 +7,7 @@ import { displayCredits } from '../../../../../../packages/contracts/src/credits
 import { VIDEO_DISABLED } from '../../../../../../packages/contracts/src/billing';
 import type { MaterialView } from '../../../../../../packages/contracts/src/materials';
 import {
+  isRoomLightingOption,
   videoRatios,
   videoShotCount,
   videoTools,
@@ -19,6 +20,7 @@ import {
 import { ErrorNotice, Icon } from '../../../ui';
 import ReferencePicker from '../../reference-picker';
 import CreativeDisclaimer from '../disclaimer';
+import { OptionSwitches } from '../option-switches';
 import { VideoResult } from './video-result';
 
 const imageLabels: Record<VideoToolId, string> = {
@@ -44,10 +46,13 @@ export default function VideoStudio({
 }) {
   const tool = videoTools[id];
   const isRoom = id === 'room';
+  const isHighlights = id === 'highlights';
+  const usesConfiguredRatios = isRoom || isHighlights;
   const [preferredDuration, setDuration] = useState<VideoDuration>(tool.defaultDuration);
   const [preferredRatio, setRatio] = useState<VideoRatio>('16:9');
   const [prompt, setPrompt] = useState('');
-  const [lighting, setLighting] = useState<'window' | 'no-window' | ''>('');
+  const [lightingId, setLightingId] = useState<string>();
+  const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [references, setReferences] = useState<SelectedReference[]>([]);
   const [activeId, setActiveId] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -60,17 +65,23 @@ export default function VideoStudio({
   const submitLock = useRef(false);
   const dragging = useRef<number | null>(null);
   const options = settings?.options;
+  const promptOptions = settings?.promptOptions ?? [];
+  const lightingOptions = isRoom ? promptOptions.filter(({ id }) => isRoomLightingOption(id)) : [];
+  const extraOptions = isRoom
+    ? promptOptions.filter(({ id }) => !isRoomLightingOption(id))
+    : promptOptions;
+  const lighting = lightingOptions.find(({ id }) => id === lightingId);
   const duration =
     !isRoom && options?.length && !options.some((option) => option.duration === preferredDuration)
       ? options[0]!.duration
       : preferredDuration;
   const ratios =
     options?.filter((option) => option.duration === duration).map((option) => option.ratio) ??
-    (isRoom ? [] : videoRatios);
-  const fallbackRatio = isRoom && ratios.includes('16:9') ? '16:9' : ratios[0];
+    (usesConfiguredRatios ? [] : videoRatios);
+  const fallbackRatio = usesConfiguredRatios && ratios.includes('16:9') ? '16:9' : ratios[0];
   const ratio = ratios.includes(preferredRatio)
     ? preferredRatio
-    : (fallbackRatio ?? (isRoom ? undefined : preferredRatio));
+    : (fallbackRatio ?? (usesConfiguredRatios ? undefined : preferredRatio));
   const currentOption = options?.find(
     (option) => option.duration === duration && option.ratio === ratio,
   );
@@ -86,7 +97,7 @@ export default function VideoStudio({
     references.every((ref) => ref.available !== false) &&
     (id !== 'highlights' || references.length === maximum) &&
     (id !== 'prompt' || Boolean(prompt.trim())) &&
-    (id !== 'room' || Boolean(lighting));
+    (!lightingOptions.length || Boolean(lighting));
   const canSubmit = Boolean(
     videoEnabled &&
     currentOption &&
@@ -145,7 +156,7 @@ export default function VideoStudio({
 
   function changeDuration(next: VideoDuration) {
     setDuration(next);
-    if (isRoom && ratio) setRatio(ratio);
+    if (usesConfiguredRatios && ratio) setRatio(ratio);
     if (id === 'highlights' && references.length > videoShotCount(next)) {
       setReferences(references.slice(0, videoShotCount(next)));
       setNotice('已保留前 5 张图。其余图片仍在素材库，可在 15 秒档重新添加。');
@@ -171,15 +182,21 @@ export default function VideoStudio({
       settings?.modelRevision === undefined
     )
       return;
+    const selectedOptionIds = promptOptions
+      .filter(({ id }) => id === lighting?.id || selectedExtraIds.includes(id))
+      .map(({ id }) => id);
     const data = {
       tool: id,
       duration,
       ratio,
       materialIds: references.map((reference) => reference.id),
       ...(id === 'prompt' ? { prompt: prompt.trim() } : {}),
-      ...(id === 'room' ? { lighting } : {}),
+      ...(selectedOptionIds.length > 0 && { selectedOptionIds }),
       expectedCredits: price,
       modelRevision: settings.modelRevision,
+      ...(settings.settingsRevision !== undefined && {
+        settingsRevision: settings.settingsRevision,
+      }),
     };
     const payload = JSON.stringify(data);
     const key =
@@ -210,9 +227,9 @@ export default function VideoStudio({
       <section className="panel video-settings" aria-labelledby="video-settings-heading">
         <h2 id="video-settings-heading">创作设置</h2>
         {settings?.disclaimer && <CreativeDisclaimer text={settings.disclaimer} />}
-        <fieldset className="video-durations" disabled={uploading || submitting}>
+        <fieldset className="video-choice-group" disabled={uploading || submitting}>
           <legend>视频时长</legend>
-          <div className="video-duration-choices">
+          <div className="video-choices">
             {tool.durations.map((seconds) => (
               <label key={seconds}>
                 <input
@@ -231,34 +248,19 @@ export default function VideoStudio({
         </fieldset>
         <label>
           视频画幅
-          {isRoom ? (
-            <select
-              disabled={submitting || !ratio}
-              value={ratio ?? ''}
-              onChange={(event) => setRatio(event.target.value as VideoRatio)}
-            >
-              {!ratio && <option value="">暂无可用画幅</option>}
-              {ratios.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          ) : id === 'prompt' ? (
-            <select
-              disabled={submitting}
-              value={ratio}
-              onChange={(event) => setRatio(event.target.value as VideoRatio)}
-            >
-              {videoRatios.map((value) => (
-                <option key={value} disabled={!ratios.includes(value)}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input value="16:9 横屏" readOnly />
-          )}
+          <select
+            disabled={submitting || !ratio}
+            value={ratio ?? ''}
+            onChange={(event) => setRatio(event.target.value as VideoRatio)}
+          >
+            {!ratio && <option value="">暂无可用画幅</option>}
+            {(usesConfiguredRatios ? ratios : videoRatios).map((value) => (
+              <option key={value} value={value} disabled={!ratios.includes(value)}>
+                {value}
+                {isHighlights && (value === '9:16' ? ' 竖屏' : ' 横屏')}
+              </option>
+            ))}
+          </select>
         </label>
         {id === 'room' && (
           <>
@@ -272,22 +274,33 @@ export default function VideoStudio({
                 <input readOnly value={`${shots} 个`} />
               </label>
             </div>
-            <label>
-              客房光线
-              <select
-                value={lighting}
-                disabled={submitting}
-                onChange={(event) => setLighting(event.target.value as typeof lighting)}
-              >
-                <option value="" disabled>
-                  选择客房实景条件
-                </option>
-                <option value="window">有窗－扫光版</option>
-                <option value="no-window">无窗－不扫光版</option>
-              </select>
-            </label>
+            {lightingOptions.length > 0 && (
+              <fieldset className="video-choice-group" disabled={submitting}>
+                <legend>客房光线</legend>
+                <div className="video-choices">
+                  {lightingOptions.map(({ id, label }) => (
+                    <label key={id}>
+                      <input
+                        type="radio"
+                        name="room-lighting"
+                        value={id}
+                        checked={lighting?.id === id}
+                        onChange={() => setLightingId(id)}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
           </>
         )}
+        <OptionSwitches
+          options={extraOptions}
+          selectedIds={selectedExtraIds}
+          onChange={setSelectedExtraIds}
+          disabled={submitting}
+        />
         <div>
           {prefilling && (
             <p className="muted video-note" role="status">
