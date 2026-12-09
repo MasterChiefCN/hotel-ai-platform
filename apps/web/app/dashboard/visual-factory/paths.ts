@@ -2,6 +2,12 @@ import type { VisualScene } from '../../../../../packages/contracts/src/visual-f
 
 export const visualFactoryPath = '/dashboard/visual-factory';
 
+export function parseVideoJobId(value: unknown) {
+  return typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
+    ? value
+    : undefined;
+}
+
 export function openVisualFactoryBoard(board: VisualScene | 'video' | '') {
   const href = board ? visualFactoryPath + '?' + new URLSearchParams({ board }) : visualFactoryPath;
   window.history.pushState(null, '', href);
