@@ -22,7 +22,7 @@ import { ErrorNotice, Icon } from '../../../ui';
 import ReferencePicker from '../../reference-picker';
 import CreativeDisclaimer from '../disclaimer';
 import { OptionSwitches } from '../option-switches';
-import { visualFactoryPath } from '../paths';
+import { parseVideoJobId, visualFactoryPath } from '../paths';
 import { submissionFailed, submissionUnconfirmed } from './video-failures';
 import { VideoResult } from './video-result';
 
@@ -38,6 +38,7 @@ export default function VideoStudio({
   settingsFailed,
   videoEnabled,
   initialMaterialId,
+  taskId,
   onRefreshSettings,
 }: {
   id: VideoToolId;
@@ -45,6 +46,7 @@ export default function VideoStudio({
   settingsFailed: boolean;
   videoEnabled: boolean;
   initialMaterialId?: string;
+  taskId?: string;
   onRefreshSettings(): void;
 }) {
   const tool = videoTools[id];
@@ -62,7 +64,6 @@ export default function VideoStudio({
   const [prefilling, setPrefilling] = useState(Boolean(initialMaterialId));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [taskId, setTaskId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const submission = useRef<{ payload: string; key: string } | null>(null);
@@ -179,10 +180,12 @@ export default function VideoStudio({
   }
 
   async function generate() {
+    const composerUrl = new URL(window.location.href);
     if (
       !canSubmit ||
       !ratio ||
       submitLock.current ||
+      parseVideoJobId(composerUrl.searchParams.get('job')) ||
       !price ||
       settings?.modelRevision === undefined
     )
@@ -223,12 +226,16 @@ export default function VideoStudio({
           },
         },
       );
-      if (typeof result?.id !== 'string' || !result.id) {
+      const acceptedTaskId = parseVideoJobId(result?.id);
+      if (!acceptedTaskId) {
         setUnconfirmed(true);
         return;
       }
       submission.current = null;
-      setTaskId(result.id);
+      if (window.location.href === composerUrl.href) {
+        composerUrl.searchParams.set('job', acceptedTaskId);
+        window.history.replaceState(null, '', composerUrl);
+      }
     } catch (cause) {
       if (sent && (!(cause instanceof ApiError) || cause.status === 408 || cause.status >= 500)) {
         setUnconfirmed(true);
@@ -247,6 +254,12 @@ export default function VideoStudio({
       submitLock.current = false;
       setSubmitting(false);
     }
+  }
+
+  function returnToComposer() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('job');
+    window.history.replaceState(null, '', url);
   }
 
   return (
@@ -412,7 +425,7 @@ export default function VideoStudio({
         </div>
       </section>
       {taskId ? (
-        <VideoResult id={taskId} key={taskId} onBack={() => setTaskId('')} />
+        <VideoResult id={taskId} key={taskId} onBack={returnToComposer} />
       ) : (
         <section className="panel video-preview" aria-labelledby="video-preview-heading">
           <div className="video-preview-header">

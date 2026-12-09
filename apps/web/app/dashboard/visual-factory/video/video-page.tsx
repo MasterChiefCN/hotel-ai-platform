@@ -14,7 +14,12 @@ import {
 import { ErrorNotice } from '../../../ui';
 import { useDashboard } from '../../shell';
 import { BoardHeader, CoverFrame, FactoryHeader, WallCardBody } from '../parts';
-import { openVisualFactoryBoard, videoWorkspaceHref, visualFactoryPath } from '../paths';
+import {
+  openVisualFactoryBoard,
+  parseVideoJobId,
+  videoWorkspaceHref,
+  visualFactoryPath,
+} from '../paths';
 import VideoStudio from './video-studio';
 
 export default function VideoWorkspace({ query }: { query: Pick<URLSearchParams, 'get'> }) {
@@ -86,6 +91,7 @@ export default function VideoWorkspace({ query }: { query: Pick<URLSearchParams,
           settingsFailed={Boolean(error)}
           videoEnabled={videoEnabled}
           initialMaterialId={initialMaterialId}
+          taskId={parseVideoJobId(query.get('job'))}
           onRefreshSettings={() => {
             setReload((value) => value + 1);
             void refresh();
