@@ -35,7 +35,11 @@ export const submissionUnconfirmed = '暂未收到提交结果，请先到创作
 export const submissionFailed = '本次任务未提交成功，请重试。';
 export const statusUnavailable = '暂时无法获取进度，请稍后刷新这条任务。';
 
-export function videoFailure(task: VideoTaskView) {
+export function videoFailure(task: VideoTaskView): {
+  title: string;
+  message: string;
+  showTaskId?: boolean;
+} {
   const fallback = {
     title: '生成失败',
     message: '本次视频未能生成。若再次失败，请联系平台并提供任务编号。',
