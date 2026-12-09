@@ -141,6 +141,7 @@ export interface VideoTaskView {
   duration: VideoDuration;
   ratio: VideoRatio;
   status: 'PENDING' | 'RUNNING' | 'SAVING' | 'SUCCEEDED' | 'FAILED';
+  checking?: boolean;
   errorCode: string | null;
   createdAt: string;
   charged: string;

@@ -33,17 +33,24 @@ export async function getCsrfToken(): Promise<string> {
   }
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  options?: { onSend?: () => void; timeoutMs?: number },
+): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== 'GET') {
     headers['x-csrf-token'] = await getCsrfToken();
     headers['Content-Type'] = 'application/json';
   }
+  options?.onSend?.();
   const response = await fetch(`/api/v1${path}`, {
     method,
     headers,
     credentials: 'same-origin',
     cache: 'no-store',
+    ...(options?.timeoutMs && { signal: AbortSignal.timeout(options.timeoutMs) }),
     body: method !== 'GET' ? JSON.stringify(body ?? {}) : undefined,
   });
   const result = (await response.json().catch(() => ({ message: '服务暂不可用' }))) as T & {

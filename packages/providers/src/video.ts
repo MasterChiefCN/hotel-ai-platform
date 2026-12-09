@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { VideoProfile, VideoProtocol } from '../../contracts/src/video-tools';
+import { arkVideoErrorCode } from './ark-video-errors';
 import {
   ARK_VIDEO_TASKS,
   DASH_SCOPE_VIDEO_SUBMIT,
@@ -78,11 +79,17 @@ export async function queryVideo(
       arkTask.extend({
         status: z.string(),
         content: z.object({ video_url: z.string().optional() }).nullish(),
+        error: z.unknown().optional(),
       }),
       await transport.json({ ...channel, endpoint: `${ARK_VIDEO_TASKS}/${safeId}` }),
     );
     if (payload.id !== safeId) throw new UpstreamError('INVALID_VIDEO_RESPONSE');
-    return state(payload.status.toLowerCase(), payload.content?.video_url);
+    const status = payload.status.toLowerCase();
+    return state(
+      status,
+      payload.content?.video_url,
+      status === 'failed' ? arkVideoErrorCode(payload.error) : undefined,
+    );
   }
   const { output } = response(
     z.object({
@@ -97,17 +104,17 @@ export async function queryVideo(
   return state(output.task_status.toLowerCase(), output.video_url);
 }
 
-function state(status: string, url?: string): VideoProviderStatus {
+function state(status: string, url?: string, code?: string): VideoProviderStatus {
   switch (status) {
     case 'pending':
     case 'queued':
     case 'running':
       return { state: 'running' };
     case 'failed':
+      return { state: 'failed', code: code ?? 'PROVIDER_VIDEO_FAILED' };
     case 'canceled':
     case 'cancelled':
-      return { state: 'failed', code: 'PROVIDER_VIDEO_FAILED' };
-    case 'unknown':
+      return { state: 'failed', code: 'VIDEO_TASK_CANCELLED' };
     case 'expired':
       return { state: 'failed', code: 'VIDEO_TASK_TIMEOUT' };
     case 'succeeded':
