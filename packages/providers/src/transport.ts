@@ -6,10 +6,14 @@ import { randomUUID } from 'node:crypto';
 import { SseParser } from '../../contracts/src/sse';
 import { REFERENCE_MAX_BYTES, REFERENCE_MAX_FILES } from '../../contracts/src/references';
 import { VIDEO_RESULT_MAX_BYTES } from '../../contracts/src/video-tools';
+import { arkVideoHttpErrorCode } from './ark-video-errors';
 import { RequestDeadline, type StreamTimeouts } from './deadline';
 
 export class UpstreamError extends Error {
-  constructor(public readonly code: string) {
+  constructor(
+    public readonly code: string,
+    public readonly videoCode?: string,
+  ) {
     super(code);
   }
 }
@@ -168,6 +172,9 @@ async function transfer(
     )
       throw new UpstreamError('REQUEST_TOO_LARGE');
     return await new Promise<Buffer>((resolve, reject) => {
+      let httpError: string | undefined;
+      const rejectConnection = () =>
+        reject(new UpstreamError(httpError ?? (signal.aborted ? deadline.code : 'NETWORK_ERROR')));
       const req = request(
         {
           protocol: 'https:',
@@ -197,24 +204,24 @@ async function transfer(
         (res) => {
           deadline.connected();
           const status = res.statusCode ?? 0;
-          // 不跟随重定向，不回传可能含 Key、提示词或 HTML 的上游错误正文。
+          // 仅方舟提交拒绝读取有限正文，提取固定的视频原因码后丢弃原文。
           if (status < 200 || status >= 300) {
-            res.destroy();
-            reject(
-              new UpstreamError(
-                status >= 300 && status < 400 ? 'REDIRECT_BLOCKED' : `HTTP_${status}`,
-              ),
-            );
-            return;
+            httpError = status >= 300 && status < 400 ? 'REDIRECT_BLOCKED' : `HTTP_${status}`;
+            if (status < 400 || status >= 500 || input?.endpoint !== ARK_VIDEO_TASKS || onChunk) {
+              res.destroy();
+              reject(new UpstreamError(httpError));
+              return;
+            }
           }
+          const responseLimit = httpError ? 32 * 1024 : limit;
           let size = 0;
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => {
             deadline.received();
             size += chunk.length;
-            if (limit !== null && size > limit) {
+            if (responseLimit !== null && size > responseLimit) {
               res.destroy();
-              reject(new UpstreamError('RESPONSE_TOO_LARGE'));
+              reject(new UpstreamError(httpError ?? 'RESPONSE_TOO_LARGE'));
             } else {
               try {
                 if (onChunk) onChunk(chunk);
@@ -227,11 +234,11 @@ async function transfer(
               }
             }
           });
-          res.on('error', () =>
-            reject(new UpstreamError(signal.aborted ? deadline.code : 'NETWORK_ERROR')),
-          );
+          res.on('error', rejectConnection);
           res.on('end', () => {
-            resolve(Buffer.concat(chunks));
+            const body = Buffer.concat(chunks);
+            if (httpError) reject(new UpstreamError(httpError, arkVideoHttpErrorCode(body)));
+            else resolve(body);
           });
         },
       );
@@ -241,9 +248,7 @@ async function transfer(
         else if (socket.connecting) socket.once('connect', () => deadline.connected());
         else deadline.connected();
       });
-      req.on('error', () =>
-        reject(new UpstreamError(signal.aborted ? deadline.code : 'NETWORK_ERROR')),
-      );
+      req.on('error', rejectConnection);
       req.end(payload);
     });
   } catch (error) {

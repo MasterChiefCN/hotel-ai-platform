@@ -211,13 +211,21 @@ export function PageHeading({
     </div>
   );
 }
-export function ErrorNotice({ message, retry }: { message: string; retry?: () => void }) {
+export function ErrorNotice({
+  message,
+  retry,
+  retryLabel = '重试',
+}: {
+  message: string;
+  retry?: () => void;
+  retryLabel?: string;
+}) {
   return (
     <div role="alert" className="error-notice">
       <span>{message}</span>
       {retry && (
         <button className="text-button" onClick={retry}>
-          重试 <Icon name="refresh" size={15} />
+          {retryLabel} <Icon name="refresh" size={15} />
         </button>
       )}
     </div>

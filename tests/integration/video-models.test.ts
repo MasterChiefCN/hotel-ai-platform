@@ -801,6 +801,50 @@ describe('全平台视频模型和任务', () => {
   });
 
   it.each([
+    ['OutputVideoSensitiveContentDetected.PolicyViolation', 'VIDEO_OUTPUT_COPYRIGHT'],
+    ['UnrecognizedArkFailure', 'PROVIDER_VIDEO_FAILED'],
+    [undefined, 'PROVIDER_VIDEO_FAILED'],
+  ])('暂时查不到进度后，终态失败 %s 显示固定原因且不泄露原始错误', async (code, expected) => {
+    const active = await useModel(modelA);
+    const job = await write(
+      member,
+      '/video-jobs',
+      {
+        tool: 'prompt',
+        prompt: '展示客房',
+        duration: 5,
+        ratio: '16:9',
+        materialIds: [materialId],
+        idempotencyKey: randomUUID(),
+        modelRevision: active.revision,
+        expectedCredits: '2.50',
+      },
+      'post',
+      202,
+    );
+    const calls = json.mock.calls.length;
+    await tick(job.id);
+    json.mockRejectedValueOnce(new UpstreamError('TIMEOUT'));
+    await tick(job.id);
+    const checking = await member.get(`/api/v1/video-jobs/${job.id}`).expect(200);
+    expect(checking.body).toMatchObject({ status: 'RUNNING', checking: true, errorCode: null });
+    json.mockResolvedValueOnce({
+      id: 'ark-job',
+      status: 'failed',
+      ...(code && { error: { code, message: '上游包含私有提示词和 Request ID' } }),
+    });
+    await tick(job.id);
+    const failed = await member.get(`/api/v1/video-jobs/${job.id}`).expect(200);
+    expect(failed.body).toMatchObject({ status: 'FAILED', errorCode: expected, charged: '0.00' });
+    expect(failed.text).not.toContain('私有提示词');
+    expect(json.mock.calls.slice(calls).map(([input]) => input.endpoint)).toEqual([
+      'contents/generations/tasks',
+      'contents/generations/tasks/ark-job',
+      'contents/generations/tasks/ark-job',
+    ]);
+  });
+
+  it.each([
     ['没有可解码视频轨', containerFixture()],
     ['末帧损坏', Buffer.from(video).fill(0, video.length - 100)],
   ])('成片%s时失败免收，不发布素材并释放容量', async (_reason, bytes) => {

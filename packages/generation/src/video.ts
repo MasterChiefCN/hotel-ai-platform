@@ -260,6 +260,7 @@ export class VideoTasks {
       id,
       ...videoTaskParametersSchema.parse(job.parameters),
       status,
+      ...(status === 'RUNNING' && job.videoPhase === 'checking' && { checking: true }),
       errorCode: job.request.errorCode,
       createdAt: job.createdAt.toISOString(),
       charged: creditsString(job.request.reservation?.settled ?? 0n),
@@ -362,21 +363,32 @@ export class VideoTasks {
         /^(NETWORK_ERROR|TIMEOUT|HTTP_429|HTTP_5\d\d)$/.test(code) &&
         Date.now() < claim.job.createdAt.getTime() + TASK_TIMEOUT
       ) {
-        await this.schedule(claim, claim.job.videoPhase === 'saving' ? 'saving' : 'submitted');
+        await this.schedule(claim, 'saving');
         return;
       }
       const unconfirmed =
-        claim.first && /^(NETWORK_ERROR|TIMEOUT|HTTP_5\d\d|INVALID_VIDEO_RESPONSE)$/.test(code);
+        claim.first &&
+        /^(NETWORK_ERROR|TIMEOUT|HTTP_408|HTTP_5\d\d|INVALID_VIDEO_RESPONSE|INVALID_RESPONSE|RESPONSE_TOO_LARGE)$/.test(
+          code,
+        );
+      let failureCode = error instanceof UpstreamError ? (error.videoCode ?? code) : code;
+      if (unconfirmed) failureCode = 'VIDEO_SUBMISSION_UNCONFIRMED';
+      else if (
+        claim.first &&
+        /^(?:HTTP_4\d\d|VIDEO_EXECUTION_ERROR)$/.test(failureCode) &&
+        !['HTTP_401', 'HTTP_403', 'HTTP_429'].includes(failureCode)
+      )
+        failureCode = 'VIDEO_SUBMISSION_FAILED';
       outcome = {
         status: 'FAILED',
-        code: unconfirmed ? 'VIDEO_SUBMISSION_UNCONFIRMED' : code,
+        code: failureCode,
         providerOutcomeUnknown: unconfirmed,
       };
     }
     if (outcome) await this.engine.finishVideo(id, claim.at, outcome);
   }
 
-  private schedule(claim: ClaimedJob, videoPhase: 'saving' | 'submitted') {
+  private schedule(claim: ClaimedJob, videoPhase: 'saving' | 'submitted' | 'checking') {
     return this.engine.db.generationJob.updateMany({
       where: { id: claim.job.id, nextVideoActionAt: claim.at },
       data: { videoPhase, nextVideoActionAt: new Date(Date.now() + POLL_DELAY) },
@@ -427,7 +439,16 @@ export class VideoTasks {
       if (registered?.materialId) return { status: 'FAILED', code: 'VIDEO_STORAGE_ERROR' };
     }
     if (Date.now() >= job.createdAt.getTime() + TASK_TIMEOUT)
-      return { status: 'FAILED', code: 'VIDEO_TASK_TIMEOUT', providerOutcomeUnknown: !first };
+      return {
+        status: 'FAILED',
+        code:
+          job.videoPhase === 'checking'
+            ? 'VIDEO_STATUS_UNAVAILABLE'
+            : job.videoPhase === 'saving'
+              ? 'VIDEO_STORAGE_ERROR'
+              : 'VIDEO_TASK_TIMEOUT',
+        providerOutcomeUnknown: !first,
+      };
     if (first) {
       const refs = await this.engine.db.requestMaterial.findMany({
         where: { requestId: id, userId },
@@ -469,17 +490,25 @@ export class VideoTasks {
         prompt,
         images,
       });
-      await this.engine.db.$transaction(async (tx) => {
-        const updated = await tx.generationJob.updateMany({
-          where: { id: job.id, nextVideoActionAt: at },
-          data: { videoPhase: 'submitted', nextVideoActionAt: new Date(Date.now() + POLL_DELAY) },
-        });
-        if (updated.count)
-          await tx.aiAttempt.update({
-            where: { id: attempt.id },
-            data: { upstreamRequestId: remoteId },
+      try {
+        await this.engine.db.$transaction(async (tx) => {
+          const updated = await tx.generationJob.updateMany({
+            where: { id: job.id, nextVideoActionAt: at },
+            data: { videoPhase: 'submitted', nextVideoActionAt: new Date(Date.now() + POLL_DELAY) },
           });
-      });
+          if (updated.count)
+            await tx.aiAttempt.update({
+              where: { id: attempt.id },
+              data: { upstreamRequestId: remoteId },
+            });
+        });
+      } catch {
+        return {
+          status: 'FAILED',
+          code: 'VIDEO_SUBMISSION_UNCONFIRMED',
+          providerOutcomeUnknown: true,
+        };
+      }
       return;
     }
     if (!attempt.upstreamRequestId)
@@ -488,12 +517,26 @@ export class VideoTasks {
         code: 'VIDEO_SUBMISSION_UNCONFIRMED',
         providerOutcomeUnknown: true,
       };
-    const remote = await queryVideo(
-      this.engine.transport,
-      channel,
-      protocol,
-      attempt.upstreamRequestId,
-    );
+    let remote: Awaited<ReturnType<typeof queryVideo>>;
+    try {
+      remote = await queryVideo(
+        this.engine.transport,
+        channel,
+        protocol,
+        attempt.upstreamRequestId,
+      );
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      if (
+        !/^(NETWORK_ERROR|TIMEOUT|HTTP_408|HTTP_429|HTTP_5\d\d|INVALID_VIDEO_RESPONSE|INVALID_RESPONSE|RESPONSE_TOO_LARGE)$/.test(
+          error.code,
+        )
+      ) {
+        return { status: 'FAILED', code: 'VIDEO_STATUS_UNAVAILABLE', providerOutcomeUnknown: true };
+      }
+      await this.schedule(claim, job.videoPhase === 'saving' ? 'saving' : 'checking');
+      return;
+    }
     if (remote.state === 'running') {
       await this.schedule(claim, 'submitted');
       return;
@@ -504,9 +547,21 @@ export class VideoTasks {
       data: { videoPhase: 'saving' },
     });
     if (!changed.count) return;
-    if (!this.engine.transport.download) throw new UpstreamError('VIDEO_DOWNLOAD_UNAVAILABLE');
-    const bytes = await this.engine.transport.download(remote.url, channel.timeoutMs, true);
-    const output = await this.engine.materials.stageGeneration(userId, id, bytes, at);
+    let output;
+    try {
+      if (!this.engine.transport.download) throw new UpstreamError('VIDEO_DOWNLOAD_UNAVAILABLE');
+      const bytes = await this.engine.transport.download(remote.url, channel.timeoutMs, true);
+      output = await this.engine.materials.stageGeneration(userId, id, bytes, at);
+    } catch (error) {
+      const code = errorCode(error);
+      if (/^(NETWORK_ERROR|TIMEOUT|HTTP_429|HTTP_5\d\d)$/.test(code)) throw error;
+      return {
+        status: 'FAILED',
+        code: ['INVALID_VIDEO_RESULT', 'VIDEO_DOWNLOAD_UNAVAILABLE'].includes(code)
+          ? code
+          : 'VIDEO_STORAGE_ERROR',
+      };
+    }
     return {
       status: 'SUCCEEDED',
       actual,

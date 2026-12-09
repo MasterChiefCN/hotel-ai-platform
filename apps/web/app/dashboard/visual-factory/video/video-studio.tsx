@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../../packages/client/src';
 import { asReference } from '../../../../../../packages/client/src/materials';
@@ -21,6 +22,8 @@ import { ErrorNotice, Icon } from '../../../ui';
 import ReferencePicker from '../../reference-picker';
 import CreativeDisclaimer from '../disclaimer';
 import { OptionSwitches } from '../option-switches';
+import { visualFactoryPath } from '../paths';
+import { submissionFailed, submissionUnconfirmed } from './video-failures';
 import { VideoResult } from './video-result';
 
 const imageLabels: Record<VideoToolId, string> = {
@@ -61,6 +64,7 @@ export default function VideoStudio({
   const [notice, setNotice] = useState('');
   const [taskId, setTaskId] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const submission = useRef<{ payload: string; key: string } | null>(null);
   const submitLock = useRef(false);
   const dragging = useRef<number | null>(null);
@@ -107,6 +111,7 @@ export default function VideoStudio({
     !uploading &&
     !prefilling &&
     !submitting &&
+    !unconfirmed &&
     !taskId,
   );
   const providerStatus = !videoEnabled
@@ -205,17 +210,39 @@ export default function VideoStudio({
     submitLock.current = true;
     setSubmitting(true);
     setError('');
+    let sent = false;
     try {
-      const result = await api<VideoTaskView>('/video-jobs', 'POST', {
-        ...data,
-        idempotencyKey: key,
-      });
+      const result = await api<VideoTaskView>(
+        '/video-jobs',
+        'POST',
+        { ...data, idempotencyKey: key },
+        {
+          timeoutMs: 30_000,
+          onSend: () => {
+            sent = true;
+          },
+        },
+      );
+      if (typeof result?.id !== 'string' || !result.id) {
+        setUnconfirmed(true);
+        return;
+      }
       submission.current = null;
       setTaskId(result.id);
     } catch (cause) {
-      setError(messageOf(cause));
-      if (cause instanceof ApiError && (cause.status === 409 || cause.status === 403))
-        onRefreshSettings();
+      if (sent && (!(cause instanceof ApiError) || cause.status === 408 || cause.status >= 500)) {
+        setUnconfirmed(true);
+      } else if (
+        sent &&
+        cause instanceof ApiError &&
+        cause.message !== '请求失败' &&
+        cause.message !== '服务暂不可用'
+      ) {
+        setError(cause.message);
+        if (cause.status === 409 || cause.status === 403) onRefreshSettings();
+      } else {
+        setError('提交失败。' + submissionFailed);
+      }
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -308,6 +335,14 @@ export default function VideoStudio({
             </p>
           )}
           {error && <ErrorNotice message={error} />}
+          {unconfirmed && (
+            <div className="error-notice" role="status">
+              <span>提交结果待确认。{submissionUnconfirmed}</span>
+              <Link className="text-link" href={visualFactoryPath + '?history=1'}>
+                查看创作记录
+              </Link>
+            </div>
+          )}
           <ReferencePicker
             compact
             label={imageLabels[id]}
