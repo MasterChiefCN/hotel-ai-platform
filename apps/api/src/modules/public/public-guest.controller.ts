@@ -15,6 +15,7 @@ import { AgentService } from '../agent/agent.service';
 import { AnnouncementsService } from '../announcements/announcements.service';
 import { SecurityService } from '../identity/security.service';
 import { OtaService } from '../ota/ota.service';
+import { CustomerSupportService } from '../platform/customer-support.service';
 import { PromotionMallService } from '../promotion/promotion-mall.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { uuid } from '../validation';
@@ -31,6 +32,7 @@ export class PublicGuestController {
     @Inject(AgentService) private readonly agent: AgentService,
     @Inject(PromotionService) private readonly promotion: PromotionService,
     @Inject(PromotionMallService) private readonly promotionMall: PromotionMallService,
+    @Inject(CustomerSupportService) private readonly support: CustomerSupportService,
   ) {}
 
   private async requireGuestAccess(req: Request) {
@@ -49,6 +51,21 @@ export class PublicGuestController {
   async announcementList(@Req() req: Request, @Query() query: unknown) {
     await this.requireGuestAccess(req);
     return this.announcements.list(query, false);
+  }
+
+  @Get('customer-support')
+  @Header('Cache-Control', 'no-store')
+  async supportSettings(@Req() req: Request) {
+    await this.requireGuestAccess(req);
+    return this.support.settings();
+  }
+
+  @Get('customer-support/qr/:revision')
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async supportQr(@Req() req: Request, @Param('revision') revision: string) {
+    await this.requireGuestAccess(req);
+    return this.support.qr(revision);
   }
 
   @Get('announcements/:id')

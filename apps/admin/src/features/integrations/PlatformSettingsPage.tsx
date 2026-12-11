@@ -6,6 +6,8 @@ import type { AdminModuleKey } from '../../app/navigation';
 import { PageShell } from '../../design-system/components/PageShell';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { toast } from '../../shared/toast';
+import { CustomerSupportSettings } from './CustomerSupportSettings';
+import { UsageGuideSettings } from './UsageGuideSettings';
 
 export function PlatformSettingsPage({
   onNavigate,
@@ -58,10 +60,7 @@ export function PlatformSettingsPage({
   const enabled = Boolean(settings?.guestModeEnabled);
 
   return (
-    <PageShell
-      title="平台设置"
-      description="管理用户端控制台游客预览开关；关闭后未登录访客访问控制台将直接跳转登录页。"
-    >
+    <PageShell title="平台设置" description="管理用户端的游客预览、客服和教程入口。">
       {error && (
         <Alert
           type="error"
@@ -135,6 +134,8 @@ export function PlatformSettingsPage({
           </Card>
         </Space>
       ) : null}
+      <CustomerSupportSettings />
+      <UsageGuideSettings />
     </PageShell>
   );
 }

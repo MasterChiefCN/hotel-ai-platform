@@ -15,11 +15,130 @@
   --ov-amber: #b45309;
   --ov-amber-soft: #fffbeb;
   --ov-amber-border: #fde68a;
+  --ov-support-bottom: max(48px, env(safe-area-inset-bottom));
+  --ov-help-trigger-height: 44px;
+  --ov-help-gap: 8px;
+  --ov-help-stack-height: var(--ov-help-trigger-height);
   min-width: 0;
 }
 
 .ov-num {
   font-variant-numeric: tabular-nums;
+}
+
+.ov-page:has(.ov-support-button):has(.ov-guide-link) {
+  --ov-help-stack-height: calc(2 * var(--ov-help-trigger-height) + var(--ov-help-gap));
+}
+
+@media (min-width: 960px) {
+  .ov-page:has(.ov-help-actions[data-docked]) {
+    --ov-support-bottom: max(6px, env(safe-area-inset-bottom));
+    --ov-help-trigger-height: 34px;
+    --ov-help-gap: 6px;
+  }
+
+  .console-body:has(.ov-help-actions[data-docked]) .console-footer {
+    padding-inline-end: 152px;
+  }
+}
+
+.ov-help-actions {
+  position: fixed;
+  z-index: 15;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: var(--ov-support-bottom);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ov-help-gap);
+}
+
+.ov-page .ov-help-trigger {
+  min-height: var(--ov-help-trigger-height);
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--ov-line-strong);
+  border-radius: 24px;
+  background: var(--ov-panel);
+  color: var(--ov-ink);
+  box-shadow: 0 4px 18px #17171712;
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.ov-page .ov-help-trigger:hover {
+  background: var(--ov-soft);
+}
+
+.ov-page .modal.ov-support-dialog {
+  position: fixed;
+  inset: auto max(24px, env(safe-area-inset-right))
+    calc(var(--ov-support-bottom) + var(--ov-help-stack-height) + 10px) auto;
+  width: min(280px, calc(100vw - 48px));
+  max-height: calc(100dvh - var(--ov-support-bottom) - var(--ov-help-stack-height) - 26px);
+  padding: 18px 19px 20px;
+  margin: 0;
+  box-shadow: 0 12px 36px #17171724;
+}
+
+.ov-page .ov-support-dialog::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.ov-support-dialog.modal > h2 {
+  margin: 0 0 13px;
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.ov-support-dialog .modal-close {
+  top: 10px;
+  right: 10px;
+}
+
+.ov-support-qr {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 236px;
+  max-height: min(46dvh, 300px);
+  margin: 0 auto;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.ov-support-note,
+.ov-support-error {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ov-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .ov-help-actions {
+    right: max(16px, env(safe-area-inset-right));
+  }
+
+  .ov-page .modal.ov-support-dialog {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(85dvh, 580px);
+    padding: 18px max(22px, env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom))
+      max(22px, env(safe-area-inset-left));
+    border-radius: 16px 16px 0 0;
+  }
+
+  .ov-page .ov-support-dialog::backdrop {
+    background: #17171765;
+  }
 }
 
 /* Compact Workspace Header */
@@ -1019,6 +1138,10 @@
 @media (max-width: 959px) {
   .ov-workspace-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ov-page:has(.ov-help-actions) {
+    padding-bottom: calc(var(--ov-help-stack-height) - 12px);
   }
 }
 

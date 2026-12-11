@@ -120,6 +120,7 @@ export class SecurityService {
         '/api/v1/materials',
         '/api/v1/admin/ota/rule-assets',
         '/api/v1/admin/announcements/assets',
+        '/api/v1/admin/customer-support',
         '/api/v1/admin/promotion/mall/products/save',
         // 卡面图的路径里带模板标识与位置，只能按模式放行。
       ].includes(req.path) ||

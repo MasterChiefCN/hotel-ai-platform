@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建 106 张表，初始化默认配置', async () => {
+  it('安装基线及追加迁移创建 107 张表，初始化默认配置', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -50,10 +50,11 @@ describe('全新安装基线', () => {
       '202612080001_room_lighting_prompts',
       '202612080002_video_prompt_options',
       '202612090001_video_poll_checking',
+      '202612110001_customer_support',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(106);
+    expect(tables).toHaveLength(107);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -76,6 +77,7 @@ describe('全新安装基线', () => {
         'RegistrationTrial',
         'RegistrationTrialSettings',
         'VideoToolSettings',
+        'CustomerSupportSettings',
       ]),
     );
     expect(
@@ -90,6 +92,21 @@ describe('全新安装基线', () => {
     expect(
       await fixture.database.registrationTrialSettings.findUnique({ where: { id: 'default' } }),
     ).toMatchObject({ planId: null, dailyLimit: null, revision: 1 });
+    expect(await fixture.database.customerSupportSettings.findMany()).toEqual([
+      {
+        id: 'default',
+        revision: 0,
+        description: '',
+        enabled: true,
+        qrPng: null,
+        guideRevision: 0,
+        guideUrl: '',
+        guideEnabled: true,
+      },
+    ]);
+    await expect(
+      fixture.database.$executeRaw`UPDATE "CustomerSupportSettings" SET "revision" = 1`,
+    ).rejects.toThrow('CustomerSupportSettings_image');
     expect(await fixture.database.videoToolSettings.findMany({ orderBy: { id: 'asc' } })).toEqual(
       ['highlights', 'prompt', 'room'].map((id) => ({
         id,

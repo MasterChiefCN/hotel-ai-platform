@@ -7,6 +7,7 @@ import { ErrorNotice, Icon, Skeleton } from '../ui';
 import AnnouncementPreview from './announcement-preview';
 import AssetStrip from './overview/asset-strip';
 import CreditLedgerCard from './overview/credit-ledger-card';
+import OverviewHelp from './overview/overview-help';
 import RecentActivity from './overview/recent-activity';
 import StatusBanner from './overview/status-banner';
 import WorkspaceTools from './overview/workspace-tools';
@@ -254,6 +255,7 @@ export default function Dashboard() {
             </section>
           </div>
         </div>
+        <OverviewHelp isGuest />
       </section>
     );
   }
@@ -332,6 +334,7 @@ export default function Dashboard() {
           </div>
         </>
       )}
+      <OverviewHelp isGuest={false} />
     </section>
   );
 }
