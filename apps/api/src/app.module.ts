@@ -35,6 +35,8 @@ import { SocialLoginService } from './modules/identity/social-login.service';
 import { WechatLoginTransport } from './modules/identity/wechat.transport';
 import { MailService } from './modules/mail/mail.service';
 import { PlatformController } from './modules/platform/platform.controller';
+import { CustomerSupportController } from './modules/platform/customer-support.controller';
+import { CustomerSupportService } from './modules/platform/customer-support.service';
 import { AdminOverviewService } from './modules/platform/admin-overview.service';
 import { PublicGuestController } from './modules/public/public-guest.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
@@ -111,6 +113,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     SocialLoginController,
     AdminSocialLoginController,
     PlatformController,
+    CustomerSupportController,
     PublicGuestController,
     ChannelsController,
     BillingController,
@@ -145,6 +148,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     WechatLoginTransport,
     MailService,
     AdminOverviewService,
+    CustomerSupportService,
     CsrfGuard,
     SessionGuard,
     PlatformGuard,

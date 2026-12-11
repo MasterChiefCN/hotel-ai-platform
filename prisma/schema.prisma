@@ -192,6 +192,17 @@ model PlatformSettings {
   videoModel         PlatformModel? @relation("GlobalVideoModel", fields: [videoModelId], references: [id], onDelete: Restrict)
 }
 
+model CustomerSupportSettings {
+  id            String  @id @default("default") @db.VarChar(20)
+  revision      Int     @default(0)
+  description   String  @default("") @db.VarChar(500)
+  enabled       Boolean @default(true)
+  qrPng         Bytes?
+  guideRevision Int     @default(0)
+  guideUrl      String  @default("") @db.VarChar(2048)
+  guideEnabled  Boolean @default(true)
+}
+
 model Announcement {
   id              String              @id @default(uuid()) @db.Uuid
   channel         String              @default("SYSTEM") @db.VarChar(20)

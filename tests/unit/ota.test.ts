@@ -378,36 +378,48 @@ describe('OTA业务边界与原版三风格排版', () => {
       },
       30000,
     );
-  it('三套版式的0/1/2图模块可容纳允许的最长文案，文字不被截掉', async () => {
+  it('三套版式的0–3图模块随长文案增高，版式可正常导出', async () => {
     const photo = await sharp({
       create: { width: 80, height: 60, channels: 3, background: '#d5c8b6' },
     })
       .png()
       .toBuffer();
-    for (const style of ['business', 'couple', 'fashion'] as const)
-      for (const count of [0, 1, 2]) {
-        const form = listingSchema.parse({
-          style,
-          title: '住'.repeat(25),
-          description: '真'.repeat(110),
-          sections: [
-            {
-              type: 'accommodation',
-              title: '宿'.repeat(25),
-              description: '实'.repeat(110),
-              highlights: ['房'.repeat(16), '景'.repeat(16), '物'.repeat(16)],
-              materialIds: Array.from({ length: count }, () => randomUUID()),
-            },
-          ],
-        });
-        let reads = 0;
-        const bytes = await renderListing(form, 'jpg', async () => {
-          reads++;
-          return photo;
-        });
-        expect(reads).toBe(count);
-        expect((await sharp(bytes).metadata()).height).toBeLessThan(9000);
-      }
+    for (const style of ['business', 'couple', 'fashion'] as const) {
+      const form = listingSchema.parse({
+        style,
+        title: '住'.repeat(25),
+        description: '真'.repeat(110),
+        sections: ['accommodation', 'dining', 'meetings', 'leisure'].map((type, count) => ({
+          type,
+          title: '可俯瞰街景的角房及不同规格的宴会空间'.repeat(2).slice(0, 25),
+          description: '实景照片和设施信息以入住房型为准，夜间可从大堂入口直接去往休息区。'
+            .repeat(4)
+            .slice(0, 110),
+          highlights: ['房'.repeat(16), '景'.repeat(16), '物'.repeat(16)],
+          materialIds: Array.from({ length: count }, () => randomUUID()),
+        })),
+      });
+      const short = {
+        ...form,
+        sections: form.sections.map((section) => ({
+          ...section,
+          title: '实景与设施',
+          description: '大堂可通往休息区。',
+          highlights: ['实景照片', '休息区'],
+        })),
+      };
+      const shortOutput = await renderListing(short, 'jpg', async () => photo);
+      const seen: string[] = [];
+      const output = await renderListing(form, 'jpg', async (id) => {
+        seen.push(id);
+        return photo;
+      });
+      const originalHeight = (await sharp(shortOutput).metadata()).height;
+      const height = (await sharp(output).metadata()).height;
+      expect(seen).toEqual(form.sections.flatMap((section) => section.materialIds));
+      expect(height).toBeGreaterThan(originalHeight);
+      expect(height).toBeLessThan(9000);
+    }
   }, 30000);
   it('9000高长图仅允许服务端可信排版入库，普通图片入口保持8192上限', async () => {
     const bytes = await sharp({

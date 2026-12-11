@@ -67,6 +67,205 @@ const palette = {
   },
 };
 
+const sectionLabels = {
+  accommodation: '住宿',
+  dining: '餐饮',
+  leisure: '玩乐',
+  meetings: '会议宴会',
+  family: '亲子',
+  features: '特色展示',
+} satisfies Record<ListingForm['sections'][number]['type'], string>;
+
+async function rasterText(
+  value: string,
+  width: number,
+  size: number,
+  color: string,
+  options: {
+    serif?: boolean;
+    align?: 'left' | 'centre';
+    weight?: 'semibold' | 'bold';
+    spacing?: number;
+  } = {},
+) {
+  const { serif = false, align = 'left', weight, spacing = Math.round(size * 0.38) } = options;
+  const family = serif ? 'Noto Serif SC' : 'Noto Sans SC';
+  const fontfile = join(
+    assets,
+    'fonts',
+    serif ? 'NotoSerifSC-Variable.ttf' : 'NotoSansSC-Regular.otf',
+  );
+  return sharp({
+    text: {
+      text: `<span foreground="${color}"${weight ? ` weight="${weight}"` : ''}>${escape(value)}</span>`,
+      font: `${family} ${size}`,
+      fontfile,
+      width,
+      rgba: true,
+      spacing,
+      align,
+      wrap: 'word-char',
+    },
+  })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+}
+
+async function sectionHeading(
+  value: string,
+  width: number,
+  size: number,
+  color: string,
+  weight: 'semibold' | 'bold',
+) {
+  const options = { serif: true, weight, spacing: 6 } as const;
+  let heading = await rasterText(value, width, size, color, options);
+  if (heading.info.height < size * 1.45 || /[\r\n]/.test(value)) return heading;
+  // Narrow wrapped headings until another line would be needed. Keep the font size and wording.
+  const maxHeight = heading.info.height + Math.round(size / 3);
+  let narrow = Math.ceil(width / 2);
+  let wide = width;
+  while (wide - narrow > 12) {
+    const candidateWidth = Math.floor((narrow + wide) / 2);
+    const candidate = await rasterText(value, candidateWidth, size, color, options);
+    if (candidate.info.height > maxHeight) {
+      narrow = candidateWidth;
+    } else {
+      wide = candidateWidth;
+      heading = candidate;
+    }
+  }
+  return heading;
+}
+
+function highlightMark(style: ListingForm['style'], index: number, accent: string) {
+  const shapes = [
+    style === 'couple' ? 'M17 24 10 17C6 12 13 8 17 14 21 8 28 12 24 17Z' : 'M10 17 15 22 24 12',
+    'M17 9 24 17 17 25 10 17Z',
+    'M12 17h10M17 12v10',
+  ];
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><g fill="none" stroke="${accent}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="17" cy="17" r="15.5"/><path d="${shapes[index]}"/></g></svg>`,
+  );
+}
+
+async function sectionText(
+  section: ListingForm['sections'][number],
+  box: Rect,
+  style: ListingForm['style'],
+  dark: boolean,
+  ordinal: number,
+) {
+  const [left, top, right, bottom] = box;
+  const width = right - left;
+  const colors = palette[style];
+  const title = dark ? colors.hero : colors.title;
+  const body = dark ? (style === 'fashion' ? '#F2E3D9' : '#E7EDF0') : colors.body;
+  const accent = dark ? (style === 'fashion' ? '#E3AB93' : '#E1C492') : colors.accent;
+  const labelColor = dark
+    ? accent
+    : { business: '#795D2D', couple: '#9B4D40', fashion: '#8E4A38' }[style];
+  const overlays: OverlayOptions[] = [];
+  let cursor = 0;
+
+  const label = sectionLabels[section.type];
+  const kicker = await rasterText(
+    style === 'fashion' ? `${String(ordinal + 1).padStart(2, '0')} / ${label}` : label,
+    width,
+    24,
+    labelColor,
+    { weight: 'semibold' },
+  );
+  overlays.push({ input: kicker.data, left, top: cursor });
+  cursor += kicker.info.height + (style === 'couple' ? 25 : 19);
+
+  const heading = await sectionHeading(
+    section.title,
+    width,
+    { business: 50, couple: 51, fashion: 54 }[style],
+    title,
+    style === 'business' ? 'bold' : 'semibold',
+  );
+  overlays.push({ input: heading.data, left, top: cursor });
+  cursor += heading.info.height + 12;
+  overlays.push({
+    input: {
+      create: { width: style === 'fashion' ? 42 : 68, height: 3, channels: 4, background: accent },
+    },
+    left,
+    top: cursor,
+  });
+  cursor += 3;
+
+  if (section.description) {
+    cursor += 20;
+    const paragraph = await rasterText(section.description, width, 35, body, { spacing: 8 });
+    overlays.push({ input: paragraph.data, left, top: cursor });
+    cursor += paragraph.info.height;
+  }
+
+  if (section.highlights.length) cursor += section.description ? 26 : 22;
+  const markSize = 34;
+  const labelInset = 49;
+  for (const [index, value] of section.highlights.entries()) {
+    const item = await rasterText(value, width - labelInset, 31, title, { spacing: 6 });
+    const rowHeight = Math.max(markSize, item.info.height);
+    overlays.push(
+      {
+        input: highlightMark(style, index, accent),
+        left,
+        top: cursor + Math.floor((rowHeight - markSize) / 2),
+      },
+      {
+        input: item.data,
+        left: left + labelInset,
+        top: cursor + Math.floor((rowHeight - item.info.height) / 2),
+      },
+    );
+    cursor += rowHeight;
+    if (index < section.highlights.length - 1) cursor += 15;
+  }
+
+  const spare = bottom - top - cursor;
+  const inset = Math.min(30, Math.floor(Math.max(0, spare) / 5));
+  return {
+    extraHeight: Math.max(0, -spare),
+    overlays: overlays.map((overlay) => ({ ...overlay, top: top + inset + overlay.top! })),
+  };
+}
+
+// Add space below the photo windows so the original frames and bottom ornaments keep their shape.
+async function sectionLayer(
+  input: Buffer,
+  height: number,
+  box: Rect,
+  windows: Rect[],
+  extraHeight: number,
+  top: number,
+): Promise<OverlayOptions[]> {
+  if (!extraHeight) return [{ input, left: 0, top }];
+  const end = box[3];
+  const start = Math.max(end - 32, ...windows.map((window) => window[3] + 2));
+  const band = end - start;
+  const [upper, middle, lower] = await Promise.all([
+    sharp(input).extract({ left: 0, top: 0, width: 1000, height: start }).png().toBuffer(),
+    sharp(input)
+      .extract({ left: 0, top: start, width: 1000, height: band })
+      .resize(1000, band + extraHeight, { fit: 'fill', kernel: 'cubic' })
+      .png()
+      .toBuffer(),
+    sharp(input)
+      .extract({ left: 0, top: end, width: 1000, height: height - end })
+      .png()
+      .toBuffer(),
+  ]);
+  return [
+    { input: upper, left: 0, top },
+    { input: middle, left: 0, top: top + start },
+    { input: lower, left: 0, top: top + end + extraHeight },
+  ];
+}
+
 /** Original V5 transparent image layers and exact photo windows, rendered in Node. */
 export async function renderListing(
   input: ListingForm,
@@ -81,9 +280,12 @@ export async function renderListing(
     colors = palette[form.style];
   const composite: OverlayOptions[] = [];
   let y = 0;
-  const layer = async (name: string, top: number) => {
+  const readLayer = (name: string) => {
     if (!/^[a-z0-9-]+\.png$/.test(name)) throw new Error('Invalid bundled layer');
-    composite.push({ input: await readFile(join(folder, name)), left: 0, top });
+    return readFile(join(folder, name));
+  };
+  const layer = async (name: string, top: number) => {
+    composite.push({ input: await readLayer(name), left: 0, top });
   };
   const cover = async (id: string, box: Rect, offset: number, hero = false) => {
     const [left, top, right, bottom] = box,
@@ -118,27 +320,9 @@ export async function renderListing(
     align: 'left' | 'centre' = 'left',
   ) => {
     if (!value.trim()) return 0;
-    const fontfile = join(
-      assets,
-      'fonts',
-      serif ? 'NotoSerifSC-Variable.ttf' : 'NotoSansSC-Regular.otf',
-    );
     let fontSize = size;
     while (fontSize >= Math.max(14, Math.ceil(size * 0.7))) {
-      const rendered = await sharp({
-        text: {
-          text: `<span foreground="${color}">${escape(value)}</span>`,
-          font: (serif ? 'Noto Serif SC' : 'Noto Sans SC') + ' ' + fontSize,
-          fontfile,
-          width,
-          rgba: true,
-          spacing: Math.round(fontSize * 0.38),
-          align,
-          wrap: 'word-char',
-        },
-      })
-        .png()
-        .toBuffer({ resolveWithObject: true });
+      const rendered = await rasterText(value, width, fontSize, color, { serif, align });
       if (rendered.info.height > maxHeight) {
         fontSize -= 2;
         continue;
@@ -152,76 +336,32 @@ export async function renderListing(
     }
     otaFail('文案超出当前版式，请精简标题或描述');
   };
-  const textBlock = async (
-    box: Rect,
-    offset: number,
-    title: string,
-    description: string,
-    kicker: string,
-    dark = false,
-    hero = false,
-    highlights: string[] = [],
-  ) => {
+  const heroText = async (box: Rect, kicker: string) => {
     const [left, top, right, bottom] = box,
       w = right - left;
-    let cursor = offset + top;
-    cursor += await drawText(
-      kicker,
+    let cursor = top;
+    cursor += (await drawText(kicker, left, cursor, w, 35, 15, '#D5BFA5')) + 40;
+    cursor += (await drawText(form.title, left, cursor, w, 245, 56, colors.hero, true)) + 28;
+    await drawText(
+      form.description,
       left,
       cursor,
       w,
-      35,
-      hero ? 15 : 17,
-      hero ? '#D5BFA5' : colors.accent,
+      Math.max(30, bottom - cursor - 60),
+      22,
+      '#FFF3E7',
     );
-    cursor += hero ? 40 : 28;
-    cursor += await drawText(
-      title,
-      left,
-      cursor,
-      w,
-      hero ? 245 : 150,
-      hero ? 56 : 38,
-      hero ? colors.hero : dark ? '#FFF8EA' : colors.title,
-      true,
-    );
-    cursor += hero ? 28 : 22;
-    cursor += await drawText(
-      description,
-      left,
-      cursor,
-      w,
-      Math.max(30, offset + bottom - cursor - 60),
-      hero ? 22 : 21,
-      hero ? '#FFF3E7' : dark ? '#DFE4E5' : colors.body,
-    );
-    cursor += 22;
-    if (highlights.length)
-      await drawText(
-        highlights.join('  ·  '),
-        left,
-        cursor,
-        w,
-        Math.max(25, offset + bottom - cursor),
-        17,
-        dark ? '#E1C492' : colors.accent,
-      );
   };
   await layer(layout.hero.background, y);
   if (form.heroId) await cover(form.heroId, layout.hero.photo_rect, y, true);
   await layer(layout.hero.overlay, y);
-  await textBlock(
+  await heroText(
     layout.hero.text_rect,
-    y,
-    form.title,
-    form.description,
     {
       business: '品质商务 · 安然入宿',
       couple: '温柔时光 · 相伴而行',
       fashion: '城市漫游 · 自在停留',
     }[form.style],
-    false,
-    true,
   );
   y += layout.hero.height;
   if (form.galleryIds.length) {
@@ -244,25 +384,27 @@ export async function renderListing(
           ? '3-left'
           : '3-right';
     const height = layout.section.variant_heights[chapter]![variant]!,
-      windows = layout.section.photo_windows[chapter]![variant]!;
-    for (const [i, id] of section.materialIds.entries()) await cover(id, windows[i]!, y);
-    await layer(layout.section.assets[chapter]![variant]!, y);
+      windows = layout.section.photo_windows[chapter]![variant]!,
+      box = layout.section.text_rects[chapter]![variant]!;
     const number = Number(chapter.split('-').at(-1));
     const dark =
       (form.style === 'business' && number === 6) || (form.style === 'fashion' && number % 2 === 0);
-    await textBlock(
-      layout.section.text_rects[chapter]![variant]!,
-      y,
-      section.title,
-      section.description,
-      form.style === 'fashion'
-        ? String(ordinal + 1).padStart(2, '0') + ' / ' + section.type.toUpperCase()
-        : section.type.toUpperCase(),
-      dark,
-      false,
-      section.highlights,
+    const { extraHeight, overlays } = await sectionText(section, box, form.style, dark, ordinal);
+    if (y + height + extraHeight + layout.footer.height > 9000)
+      otaFail('长图超过9000像素，请减少正文内容');
+    for (const [i, id] of section.materialIds.entries()) await cover(id, windows[i]!, y);
+    composite.push(
+      ...(await sectionLayer(
+        await readLayer(layout.section.assets[chapter]![variant]!),
+        height,
+        box,
+        windows,
+        extraHeight,
+        y,
+      )),
+      ...overlays.map((overlay) => ({ ...overlay, top: y + overlay.top! })),
     );
-    y += height;
+    y += height + extraHeight;
     ordinal++;
   }
   await layer(layout.footer.asset, y);
