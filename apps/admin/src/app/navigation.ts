@@ -2,6 +2,7 @@ import type { IconName } from '../design-system/icons';
 
 export type AdminModuleKey =
   | 'overview'
+  | 'call-logs'
   | 'channels'
   | 'agent'
   | 'visual-factory'
@@ -42,6 +43,13 @@ export const ADMIN_MODULES: readonly AdminModuleMeta[] = [
     group: '工作台',
     icon: 'dashboard',
     keywords: 'overview dashboard home todo health 运营 总览 工作台 待办 健康',
+  },
+  {
+    key: 'call-logs',
+    label: 'AI 调用日志',
+    group: '工作台',
+    icon: 'activity',
+    keywords: 'logs usage activity ai 调用 日志 生成 生图 视频 使用记录',
   },
   {
     key: 'channels',

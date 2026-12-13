@@ -9,6 +9,7 @@ import { ADMIN_MODULES, type AdminModuleKey } from './navigation';
 import { navigateAdmin, parseAdminHash, type AdminRoute } from './router';
 
 const Overview = lazy(() => import('../features/overview/OverviewPage'));
+const CallLogs = lazy(() => import('../features/call-logs/CallLogsPage'));
 const Users = lazy(() => import('../features/users/UsersPage'));
 const UserGroups = lazy(() => import('../features/users/UserGroupsPage'));
 const Smtp = lazy(() => import('../features/integrations/SmtpPage'));
@@ -120,6 +121,8 @@ export function App() {
       >
         {route.module === 'overview' ? (
           <Overview onNavigate={navigate} />
+        ) : route.module === 'call-logs' ? (
+          <CallLogs />
         ) : route.module === 'ota' ? (
           <Ota subTab={route.sub} onSubTabChange={(sub) => navigate('ota', sub)} />
         ) : route.module === 'agent' ? (

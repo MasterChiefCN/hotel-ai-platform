@@ -1,4 +1,5 @@
 const paths = {
+  activity: <path d="M3 12h4l3-7 4 14 3-7h4" />,
   dashboard: (
     <>
       <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />

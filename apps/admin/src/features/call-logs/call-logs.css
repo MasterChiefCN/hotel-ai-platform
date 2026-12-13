@@ -1,0 +1,90 @@
+.call-log-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.call-log-summary > div {
+  padding: 12px clamp(9px, 2vw, 18px);
+}
+
+.call-log-summary > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+
+.call-log-summary dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.call-log-summary dd {
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.call-log-list {
+  min-width: 0;
+}
+
+.call-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 14px;
+}
+
+.call-log-search {
+  flex: 1 1 235px;
+  min-width: 0;
+}
+
+.call-log-filters .ant-select {
+  min-width: 112px;
+}
+
+.call-log-list .ant-alert {
+  margin-block-end: 12px;
+}
+
+.call-log-user {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.call-log-user strong {
+  font-weight: 600;
+}
+
+.call-log-user .muted,
+.call-log-attempt-data {
+  font-size: 12px;
+}
+
+.call-log-attempt {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.call-log-attempt-heading,
+.call-log-attempt-data {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 12px;
+}
+
+.call-log-attempt-heading {
+  justify-content: space-between;
+}
+
+.call-log-attempt-data:not(:empty) {
+  margin-top: 5px;
+}

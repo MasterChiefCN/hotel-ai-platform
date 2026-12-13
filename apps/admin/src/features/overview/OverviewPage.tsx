@@ -20,10 +20,11 @@ const SERVICE_STATUS: Record<AdminServiceState, { label: string; tone: StatusTon
 
 const QUICK_LINKS: {
   label: string;
-  icon: 'channels' | 'speaker' | 'template' | 'sparkle';
+  icon: 'activity' | 'channels' | 'speaker' | 'template' | 'sparkle';
   module: AdminModuleKey;
   sub?: string;
 }[] = [
+  { label: '查看 AI 调用日志', icon: 'activity', module: 'call-logs' },
   { label: '配置模型渠道', icon: 'channels', module: 'channels' },
   { label: '发布系统公告', icon: 'speaker', module: 'announcements' },
   { label: '管理创作模板', icon: 'template', module: 'visual-factory' },
