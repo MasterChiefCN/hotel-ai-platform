@@ -30,6 +30,7 @@ import { MailService } from '../mail/mail.service';
 import { previewMail } from '../../../../../packages/mail/src/templates';
 import { mailTemplateOptions } from '../../../../../packages/contracts/src/mail';
 import { AdminOverviewService } from './admin-overview.service';
+import { AdminCallLogsService, adminCallLogQuery } from './admin-call-logs.service';
 
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -44,9 +45,22 @@ export class PlatformController {
     @Inject(MailService) private readonly mail: MailService,
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(AdminOverviewService) private readonly overviewService: AdminOverviewService,
+    @Inject(AdminCallLogsService) private readonly callLogsService: AdminCallLogsService,
   ) {}
   @Get('overview') overview() {
     return this.overviewService.overview();
+  }
+  @Get('call-logs') callLogs(@Query() query: unknown) {
+    return this.callLogsService.list(parse(adminCallLogQuery, query));
+  }
+  @Get('call-logs/:source/:id') callLogDetail(
+    @Param('source') source: string,
+    @Param('id') id: string,
+  ) {
+    return this.callLogsService.detail(
+      parse(z.enum(['assistant', 'generation']), source),
+      uuid(id),
+    );
   }
   @Get('platform-settings') async platformSettings() {
     const policy = await this.infra.database.platformSettings.findUnique({

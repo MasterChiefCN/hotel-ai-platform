@@ -38,6 +38,7 @@ import { PlatformController } from './modules/platform/platform.controller';
 import { CustomerSupportController } from './modules/platform/customer-support.controller';
 import { CustomerSupportService } from './modules/platform/customer-support.service';
 import { AdminOverviewService } from './modules/platform/admin-overview.service';
+import { AdminCallLogsService } from './modules/platform/admin-call-logs.service';
 import { PublicGuestController } from './modules/public/public-guest.controller';
 import { ChannelsController } from './modules/channels/channels.controller';
 import { ChannelsService } from './modules/channels/channels.service';
@@ -148,6 +149,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     WechatLoginTransport,
     MailService,
     AdminOverviewService,
+    AdminCallLogsService,
     CustomerSupportService,
     CsrfGuard,
     SessionGuard,

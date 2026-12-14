@@ -1219,6 +1219,19 @@ export class AgentPlatform {
       { timeout: 10000 },
     );
   }
+  async adminRunLoadedSkills(runId: string, userId: string) {
+    const loaded = await this.db.agentRunSkill.findMany({
+      where: { runId, userId },
+      select: { skillVersionId: true },
+    });
+    if (!loaded.length) return [];
+    const skills = await this.db.agentSkill.findMany({
+      where: { contentId: { in: loaded.map((skill) => skill.skillVersionId) } },
+      select: { config: true },
+    });
+    return skills.map((skill) => ({ name: (skill.config as { name?: string }).name ?? '' }));
+  }
+
   async adminRuns(page = 1) {
     const rows = await this.db.agentRun.findMany({
       orderBy: { createdAt: 'desc' },
@@ -1240,10 +1253,7 @@ export class AgentPlatform {
     });
     return Promise.all(
       rows.map(async (row) => {
-        const loaded = await this.db.agentRunSkill.findMany({ where: { runId: row.id } });
-        const skills = await this.db.agentSkill.findMany({
-          where: { contentId: { in: loaded.map((s) => s.skillVersionId) } },
-        });
+        const skills = await this.adminRunLoadedSkills(row.id, row.userId);
         const steps = await this.db.agentStep.findMany({
           where: { runId: row.id, requestId: { not: null } },
           select: { requestId: true },
@@ -1254,7 +1264,7 @@ export class AgentPlatform {
         });
         return {
           ...row,
-          skills: skills.map((skill) => ({ name: (skill.config as { name?: string }).name ?? '' })),
+          skills,
           charged: creditsString(
             requests.reduce(
               (n, r) => n + (r.reservation?.settled ?? 0n) - r.failureRefundedCredits,
