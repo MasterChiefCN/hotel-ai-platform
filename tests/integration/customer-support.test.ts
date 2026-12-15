@@ -7,7 +7,7 @@ type Client = ReturnType<typeof request.agent>;
 const origin = 'http://localhost:3000';
 const blankGuide = { guideRevision: 0, guideUrl: '', guideEnabled: true };
 
-describe('概览页客服二维码', () => {
+describe('控制台客服二维码', () => {
   let fixture: Awaited<ReturnType<typeof testApplication>>;
   let admin: Client;
   let user: Client;

@@ -69,7 +69,7 @@ export default function Pricing() {
     try {
       await api('/auth/me');
       rememberPlan(plan.id);
-      router.push('/dashboard');
+      router.push('/dashboard/billing');
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
         rememberPlan(plan.id);

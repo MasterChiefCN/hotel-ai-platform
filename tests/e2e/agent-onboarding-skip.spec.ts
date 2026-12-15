@@ -48,8 +48,7 @@ test('新账号可跳过空白资料，刷新后可使用快捷卡片、发送�
     await page.getByLabel('用户名或邮箱').fill('onboarding_browser');
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await expect(page).toHaveURL(origin + '/dashboard');
-    await page.goto(origin + '/dashboard/agent');
+    await expect(page).toHaveURL(origin + '/dashboard/agent');
 
     const dialog = page.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
     const skip = dialog.getByRole('button', { name: '跳过', exact: true });

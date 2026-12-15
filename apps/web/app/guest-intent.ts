@@ -6,19 +6,14 @@ const TTL_MS = 3600000;
 
 export type GuestDraftScope = 'agent' | `ota-${OtaScene}`;
 
+export const dashboardHome = '/dashboard/agent';
+
 export function safeReturnTo(raw: string | null | undefined): string {
-  if (!raw) return '/dashboard';
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith('/dashboard')) return '/dashboard';
-  if (trimmed.startsWith('//') || trimmed.includes('\\')) return '/dashboard';
-  if (
-    trimmed === '/dashboard' ||
-    trimmed.startsWith('/dashboard/') ||
-    trimmed.startsWith('/dashboard?')
-  ) {
-    return trimmed;
-  }
-  return '/dashboard';
+  const path = raw?.trim();
+  if (!path || path.includes('\\')) return dashboardHome;
+  if (path === '/dashboard' || path === '/dashboard/') return dashboardHome;
+  if (path.startsWith('/dashboard?')) return dashboardHome + path.slice('/dashboard'.length);
+  return path.startsWith('/dashboard/') ? path : dashboardHome;
 }
 
 export function rememberGuestReturnTo(path: string) {

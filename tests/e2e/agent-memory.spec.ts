@@ -92,9 +92,10 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await expect(modal.getByText('请填写或选择酒店名称', { exact: true })).toBeVisible();
     await modal.getByLabel(/^酒店名称/).fill('澄屿花园酒店');
     await modal.getByRole('button', { name: '保存草稿并退出', exact: true }).click();
-    await expect(page).toHaveURL(origin + '/dashboard');
-    expect((await memory()).readiness).toBe('DRAFT');
-    await page.goto(origin + '/dashboard/agent');
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(origin + '/dashboard/agent');
+    expect(await memory()).toMatchObject({ readiness: 'DRAFT', onboardingSkipped: false });
+    await page.getByRole('button', { name: '继续填写酒店资料或跳过' }).click();
     await expect(modal.getByLabel(/^酒店名称/)).toHaveValue('澄屿花园酒店');
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.screenshot({ path: info.outputPath('agent-onboarding-desktop.png') });
@@ -216,8 +217,9 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await modal.getByRole('button', { name: '清空资料并暂停 Agent', exact: true }).click();
     await expect(modal.getByRole('heading', { name: '先让助手认识你的酒店' })).toBeVisible();
     expect((await memory()).readiness).toBe('NEEDS_SETUP');
-    await modal.getByRole('button', { name: '退出智能助手', exact: true }).click();
-    await expect(page).toHaveURL(origin + '/dashboard');
+    await modal.getByRole('button', { name: '关闭资料设置', exact: true }).click();
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(origin + '/dashboard/agent');
   } finally {
     try {
       await context.close();

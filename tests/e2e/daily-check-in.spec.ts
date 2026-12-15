@@ -118,9 +118,7 @@ test('管理员开启签到后，有效订阅用户可在手机端领取，余�
     await expect(checkIn).toContainText('今日已领取');
     await expect(checkIn.getByRole('button')).toHaveCount(0);
 
-    await member.goto(webOrigin + '/dashboard');
     await expect(member.getByTestId('available-credits')).toHaveText('110.25');
-    await expect(member.locator('.ov-credits-total')).toHaveText('积分');
 
     await manager.getByLabel('用户名', { exact: true }).fill('checkin_member');
     await manager.getByLabel('签到日期').fill(receipt.businessDate);

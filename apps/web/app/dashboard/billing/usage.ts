@@ -1,17 +1,5 @@
-import { agentStates } from '../../../../../packages/contracts/src/agent';
 import type { BillingSummary } from '../../../../../packages/contracts/src/billing';
 import { parseCredits, parseCreditTotal } from '../../../../../packages/contracts/src/credits';
-import type {
-  DashboardRecentItem,
-  DashboardRecentModule,
-} from '../../../../../packages/contracts/src/dashboard';
-import {
-  generationStatus,
-  type GenerationView,
-} from '../../../../../packages/contracts/src/generation';
-import type { MaterialSummary } from '../../../../../packages/contracts/src/materials';
-import { otaScenes } from '../../../../../packages/contracts/src/ota';
-import { visualScenes } from '../../../../../packages/contracts/src/visual-factory';
 
 export interface CreditUsageStats {
   quota: bigint;
@@ -24,11 +12,6 @@ export interface CreditUsageStats {
   daysUntilExpiry: number | null;
   isLowCredits: boolean;
   isExpiringSoon: boolean;
-}
-
-export interface MaterialUsageStats {
-  usedPercent: number;
-  isNearlyFull: boolean;
 }
 
 export function availableGrantCredits(grant: BillingSummary['grants'][number]) {
@@ -104,16 +87,6 @@ export function creditUsageStats(summary: BillingSummary): CreditUsageStats {
   };
 }
 
-export function materialUsageStats(materials: MaterialSummary): MaterialUsageStats {
-  const used = BigInt(materials.usedBytes);
-  const quota = BigInt(materials.quotaBytes);
-  const usedPercent = quota > 0n ? Math.min(100, Number((used * 1000n) / quota) / 10) : 0;
-  return {
-    usedPercent,
-    isNearlyFull: usedPercent >= 90,
-  };
-}
-
 function shanghaiDayKey(value: Date): string {
   return value.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 }
@@ -145,50 +118,4 @@ export function formatRelativeTime(iso: string): string {
     day: 'numeric',
   });
   return `${datePart} ${hhmm}`;
-}
-
-export function moduleLabel(module: DashboardRecentModule): string {
-  if (module === 'agent') return '智能助手';
-  if (module === 'visual') return '视图工厂';
-  return 'OTA 运营';
-}
-
-export function sceneLabel(item: DashboardRecentItem): string {
-  if (item.module === 'visual' && item.scene) {
-    return visualScenes.find((s) => s.id === item.scene)?.name ?? '';
-  }
-  if (item.module === 'ota' && item.scene) {
-    return otaScenes.find((s) => s.id === item.scene)?.name ?? '';
-  }
-  return '';
-}
-
-export type RecentBadgeTone = 'green' | 'blue' | 'amber' | 'red' | 'neutral';
-
-export function recentStatusMeta(item: DashboardRecentItem): {
-  label: string;
-  tone: RecentBadgeTone;
-} {
-  if (item.module === 'agent') {
-    const label = agentStates[item.status] ?? item.status;
-    if (item.status === 'SUCCEEDED') return { label, tone: 'green' };
-    if (['QUEUED', 'RUNNING', 'WAITING_TOOL', 'FOLLOWUP'].includes(item.status)) {
-      return { label, tone: 'blue' };
-    }
-    if (['WAITING_INPUT', 'WAITING_APPROVAL', 'RECONCILIATION', 'PARTIAL'].includes(item.status)) {
-      return { label, tone: 'amber' };
-    }
-    if (item.status === 'FAILED') return { label, tone: 'red' };
-    return { label, tone: 'neutral' };
-  }
-  if (item.module === 'visual') {
-    const label = generationStatus[item.status as GenerationView['status']] ?? item.status;
-    if (item.status === 'SUCCEEDED') return { label, tone: 'green' };
-    if (item.status === 'PENDING' || item.status === 'RUNNING') return { label, tone: 'blue' };
-    if (item.status === 'UNKNOWN') return { label, tone: 'amber' };
-    if (item.status === 'FAILED') return { label, tone: 'red' };
-    return { label, tone: 'neutral' };
-  }
-  const versionSuffix = item.versionCount ? ` · v${item.versionCount}` : '';
-  return { label: `已保存${versionSuffix}`, tone: 'neutral' };
 }

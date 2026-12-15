@@ -1,5 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { creditsString } from '../../../../../packages/contracts/src/credits';
 import {
   availablePlanFeatureLabels,
@@ -12,7 +13,7 @@ import {
   creditBatchRows,
   creditUsageStats,
   hasAdditionalCreditBalance,
-} from '../overview/helpers';
+} from './usage';
 import { compactDate, cycleProgress, dailyAverageCredits, shortYuan } from './format';
 
 export default function BillingOverview({
@@ -98,6 +99,20 @@ export default function BillingOverview({
                 : '按需选择 30 天周期套餐，确认到账即刻发放完整积分，不自动扣费。'}
             </p>
           )}
+          {trialActive &&
+            summary.registrationTrial &&
+            !summary.registrationTrial.hasGenerated &&
+            stats.available > 0n && (
+              <p className="muted" role="status">
+                <span>体验积分已到账</span>{' '}
+                <Link
+                  className="text-link"
+                  href="/dashboard/visual-factory?board=promo&template=promo-room-offer&trial=1"
+                >
+                  制作酒店海报
+                </Link>
+              </p>
+            )}
           {featureLabels.length > 0 && <p className="muted">{featureLabels.join(' · ')}</p>}
         </div>
 

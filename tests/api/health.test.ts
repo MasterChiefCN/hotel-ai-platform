@@ -9,10 +9,11 @@ import { loadEnvironment } from '../../packages/config/src';
 describe('基础健康接口', () => {
   let app: INestApplication;
   const readiness = vi.fn();
+  const webOrigin = 'https://hotel.example.test';
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(InfrastructureService)
-      .useValue({ readiness, env: loadEnvironment() })
+      .useValue({ readiness, env: loadEnvironment({ ...process.env, WEB_ORIGIN: webOrigin }) })
       .compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -39,5 +40,11 @@ describe('基础健康接口', () => {
   });
   it('注册入口拒绝没有 CSRF 凭证的请求', async () => {
     await request(app.getHttpServer()).post('/api/v1/auth/register').send({}).expect(403);
+  });
+  it('返回控制台固定使用部署配置的用户端地址', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/user-console?returnTo=https://other.example.test/')
+      .expect(302)
+      .expect('Location', webOrigin + '/dashboard/agent');
   });
 });

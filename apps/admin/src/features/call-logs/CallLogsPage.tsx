@@ -36,7 +36,7 @@ const featureLabels: Record<AdminCallLogFeature, string> = {
   image: '视图工厂 · 生图',
   video: '视图工厂 · 视频',
   ota: 'OTA 分析',
-  generation: '通用生成',
+  generation: '其他生成',
 };
 
 function formatOtaScene(scene: string) {
@@ -70,7 +70,7 @@ const statuses: Record<string, [label: string, tone: StatusTone]> = {
   EMPTY: ['无结果', 'neutral'],
 };
 
-type FeatureTab = 'all' | 'studio' | 'assistant' | 'ota' | 'generation';
+type FeatureTab = 'all' | 'studio' | 'assistant' | 'ota';
 type Filters = {
   tab: FeatureTab;
   kind: 'studio' | 'image' | 'video';
@@ -94,7 +94,6 @@ const featureTabs: { key: FeatureTab; label: string }[] = [
   { key: 'studio', label: '视图工厂' },
   { key: 'assistant', label: '智能助手' },
   { key: 'ota', label: 'OTA 运营' },
-  { key: 'generation', label: '通用生成' },
 ];
 
 const rangeOptions: { value: AdminCallLogRange; label: string }[] = [

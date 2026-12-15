@@ -10,8 +10,14 @@ import type { SkillMode } from '../../../../packages/contracts/src/agent-capabil
 import { Brand, ComingBadge, ErrorNotice, Icon, Skeleton } from '../ui';
 import Modal from '../modal';
 import WechatIcon from '../wechat-icon';
-import { rememberPlan, takePlan } from '../subscription-intent';
-import { rememberGuestReturnTo, safeReturnTo, takeGuestReturnTo } from '../guest-intent';
+import { hasPendingPlan, rememberPlan, takePlan } from '../subscription-intent';
+import DashboardHelp from './dashboard-help';
+import {
+  dashboardHome,
+  rememberGuestReturnTo,
+  safeReturnTo,
+  takeGuestReturnTo,
+} from '../guest-intent';
 import Subscription from './subscription';
 import NativePayment from './billing/payment';
 
@@ -60,9 +66,7 @@ export function useDashboard() {
 }
 
 const links = [
-  { href: '/dashboard', label: '概览', icon: 'chart' as const },
-  { href: '/dashboard/agent', label: '智能助手', icon: 'bulb' as const },
-  { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const },
+  { href: dashboardHome, label: '智能助手', icon: 'bulb' as const },
   {
     href: '/dashboard/visual-factory',
     label: '视图工厂',
@@ -71,6 +75,7 @@ const links = [
   },
   { href: '/dashboard/ota', label: 'OTA 运营', icon: 'document' as const },
   { href: '/dashboard/materials', label: '素材库', icon: 'image' as const },
+  { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const },
   { href: '/dashboard/billing', label: '订阅与积分', icon: 'card' as const },
   { href: '/dashboard/promotion', label: '推广中心', icon: 'speaker' as const },
 ];
@@ -84,10 +89,7 @@ export default function DashboardShell({
 }) {
   const router = useRouter();
   const path = usePathname();
-  const activeLink = links.find(
-    (link) =>
-      path === link.href || (link.href !== '/dashboard' && path.startsWith(link.href + '/')),
-  );
+  const activeLink = links.find((link) => path === link.href || path.startsWith(link.href + '/'));
   const [user, setUser] = useState<UserView | null>(null);
   const [resolved, setResolved] = useState(false);
   const [authOptions, setAuthOptions] = useState<AuthOptions>();
@@ -113,7 +115,7 @@ export default function DashboardShell({
     requestKey: '',
     pendingBody: '',
   });
-  const isAgent = path === '/dashboard/agent';
+  const isAgent = path === dashboardHome;
 
   const refresh = useCallback(async () => {
     const [meResult, optionsResult] = await Promise.allSettled([
@@ -181,17 +183,20 @@ export default function DashboardShell({
   }, [refresh]);
 
   useEffect(() => {
-    if (user) {
-      const intent = takePlan();
-      if (intent) setSelected(intent);
-      if (path === '/dashboard') {
-        const savedReturnTo = takeGuestReturnTo();
-        if (savedReturnTo && savedReturnTo !== '/dashboard') {
-          router.replace(savedReturnTo);
-        }
-      }
+    if (!user) return;
+    // 微信扫码回调使用固定站内地址，仍需恢复扫码前的套餐或游客页面。
+    if (isAgent && hasPendingPlan()) {
+      takeGuestReturnTo();
+      router.replace('/dashboard/billing');
+      return;
     }
-  }, [user, path, router]);
+    const intent = takePlan();
+    if (intent) setSelected(intent);
+    if (isAgent && !window.location.search) {
+      const target = takeGuestReturnTo();
+      if (target && target !== dashboardHome) router.replace(target);
+    }
+  }, [user, path, isAgent, router]);
 
   const isGuest = resolved && !user;
   const guestModeEnabled = Boolean(authOptions?.guestModeEnabled);
@@ -204,7 +209,6 @@ export default function DashboardShell({
       const fallbackPath =
         typeof window !== 'undefined' ? window.location.pathname + window.location.search : path;
       const target = safeReturnTo(intent?.returnTo ?? fallbackPath);
-      rememberGuestReturnTo(target);
       setGateIntent({
         actionLabel: intent?.actionLabel ?? '使用完整创作与保存能力',
         returnTo: target,
@@ -277,7 +281,7 @@ export default function DashboardShell({
             onClick={(event) => {
               if (
                 isAgent &&
-                link.href === '/dashboard/agent' &&
+                link.href === dashboardHome &&
                 event.button === 0 &&
                 !event.ctrlKey &&
                 !event.metaKey &&
@@ -416,6 +420,7 @@ export default function DashboardShell({
                   </Link>
                 </>
               )}
+              <DashboardHelp isGuest={isGuest} />
               <Link href="/" className="back-home">
                 返回首页 <Icon name="external" size={15} />
               </Link>

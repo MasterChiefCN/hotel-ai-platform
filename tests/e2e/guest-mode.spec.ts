@@ -80,7 +80,11 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
 
     // 3. Guest opens /dashboard directly, browses multiple modules and Agent Welcome + native sample chat
     await guest.goto(web + '/dashboard');
-    await expect(guest).toHaveURL(/\/dashboard/);
+    await expect(guest).toHaveURL(web + '/dashboard/agent');
+    await expect(guest.getByRole('region', { name: '智能助手工作区' })).toBeVisible();
+    const nav = guest.getByRole('navigation', { name: '控制台导航' });
+    await expect(nav.getByRole('link').first()).toHaveText('智能助手');
+    await expect(nav.getByRole('link', { name: '概览', exact: true })).toHaveCount(0);
     await expect(guest.getByRole('link', { name: '注册', exact: true })).toBeVisible();
 
     await guest.goto(web + '/dashboard/visual-factory');

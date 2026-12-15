@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
 import { date, ErrorNotice, Icon, Skeleton } from '../ui';
-import { formatRelativeTime } from './overview/helpers';
+import { formatRelativeTime } from './billing/usage';
 import WechatAccount from './wechat-account';
 import {
   isValidNewPassword,

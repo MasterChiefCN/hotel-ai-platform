@@ -64,7 +64,7 @@ export function PricingPreview() {
 
   function selectPlan(planId: string) {
     rememberPlan(planId);
-    router.push(user ? '/dashboard' : '/login');
+    router.push(user ? '/dashboard/billing' : '/login');
   }
 
   return (

@@ -6,6 +6,7 @@ import { ErrorNotice, Icon } from './ui';
 import WechatIcon from './wechat-icon';
 import { hasPendingPlan } from './subscription-intent';
 import {
+  dashboardHome,
   peekGuestReturnTo,
   rememberGuestReturnTo,
   safeReturnTo,
@@ -123,9 +124,14 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             : {}),
         });
       else await api<LoginResult>('/auth/login', 'POST', { identifier: username, password });
-      const target =
-        mode === 'setup' ? '/dashboard' : safeReturnTo(returnTo ?? takeGuestReturnTo());
-      router.replace(target);
+      const savedReturnTo = takeGuestReturnTo();
+      router.replace(
+        mode === 'setup'
+          ? dashboardHome
+          : hasPendingPlan()
+            ? '/dashboard/billing'
+            : safeReturnTo(returnTo ?? savedReturnTo),
+      );
       router.refresh();
     } catch (e) {
       setError(messageOf(e));
@@ -348,7 +354,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
 
           {(mode === 'login' || mode === 'register') && options?.guestModeEnabled && (
             <p className="auth-guest-entry">
-              <Link href={returnTo ?? '/dashboard'}>暂不登录，以游客身份浏览控制台 →</Link>
+              <Link href={returnTo ?? dashboardHome}>暂不登录，以游客身份浏览控制台 →</Link>
             </p>
           )}
 

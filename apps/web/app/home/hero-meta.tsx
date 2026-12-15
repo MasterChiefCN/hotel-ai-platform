@@ -40,7 +40,7 @@ export function HomeBottomCta() {
         <div className="hp-cta-actions">
           {user ? (
             <>
-              <Link href="/dashboard" className="hp-cta-primary">
+              <Link href="/dashboard/agent" className="hp-cta-primary">
                 进入控制台 <Icon name="arrow" size={16} />
               </Link>
               <Link href="/pricing" className="hp-cta-secondary">
@@ -53,7 +53,7 @@ export function HomeBottomCta() {
                 立即免费注册 <Icon name="arrow" size={16} />
               </Link>
               {guestEnabled ? (
-                <Link href="/dashboard" className="hp-cta-secondary">
+                <Link href="/dashboard/agent" className="hp-cta-secondary">
                   免注册预览控制台
                 </Link>
               ) : (

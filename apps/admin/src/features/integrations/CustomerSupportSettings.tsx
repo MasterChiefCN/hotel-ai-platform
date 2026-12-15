@@ -150,7 +150,9 @@ export function CustomerSupportSettings() {
             }}
           >
             <Space direction="vertical" size={14} className="module-stack">
-              <p className="settings-note">保存二维码后，可通过右上角开关控制概览页的客服入口。</p>
+              <p className="settings-note">
+                上传二维码并开启后，用户可在控制台顶栏的「返回首页」左侧联系客服。
+              </p>
               {preview ? (
                 <img
                   src={preview}
