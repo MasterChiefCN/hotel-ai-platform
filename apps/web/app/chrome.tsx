@@ -19,7 +19,7 @@ export function HomePrimaryAction() {
   const { user, options } = useContext(PublicSessionContext);
   if (user) {
     return (
-      <Link className="button" href="/dashboard">
+      <Link className="button" href="/dashboard/agent">
         进入控制台 <Icon name="arrow" size={19} />
       </Link>
     );
@@ -30,7 +30,7 @@ export function HomePrimaryAction() {
         登录账号 <Icon name="arrow" size={19} />
       </Link>
       {options?.guestModeEnabled && (
-        <Link className="button outline" href="/dashboard">
+        <Link className="button outline" href="/dashboard/agent">
           免注册预览控制台
         </Link>
       )}
@@ -92,11 +92,11 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
                   <Link href="/pricing" aria-current={path === '/pricing' ? 'page' : undefined}>
                     套餐订阅
                   </Link>
-                  {guestEnabled && <Link href="/dashboard">体验控制台</Link>}
+                  {guestEnabled && <Link href="/dashboard/agent">体验控制台</Link>}
                 </nav>
                 <div className="header-actions">
                   {user ? (
-                    <Link href="/dashboard" className="button small-button">
+                    <Link href="/dashboard/agent" className="button small-button">
                       进入控制台 <Icon name="arrow" size={16} />
                     </Link>
                   ) : (
@@ -125,8 +125,8 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
               {[
                 ['/', '首页'],
                 ['/pricing', '套餐订阅'],
-                ...(guestEnabled ? [['/dashboard', '体验控制台']] : []),
-                [user ? '/dashboard' : '/login', user ? '进入控制台' : '登录'],
+                ...(guestEnabled ? [['/dashboard/agent', '体验控制台']] : []),
+                [user ? '/dashboard/agent' : '/login', user ? '进入控制台' : '登录'],
                 ...(!user ? [['/register', '创建账号']] : []),
               ].map(([href, label]) => (
                 <Link key={href} href={href!} onClick={() => setMenu(false)}>
@@ -149,7 +149,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
               <nav aria-label="页脚导航">
                 <Link href="/">首页</Link>
                 <Link href="/pricing">套餐订阅</Link>
-                <Link href={user ? '/dashboard' : '/login'}>{user ? '控制台' : '登录'}</Link>
+                <Link href={user ? '/dashboard/agent' : '/login'}>{user ? '控制台' : '登录'}</Link>
               </nav>
             )}
           </div>

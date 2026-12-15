@@ -87,6 +87,15 @@ test('后台配置不限体验，新用户在手机创作和签到，并可在�
     await person.getByLabel('用户名', { exact: true }).fill('browser_trial_member');
     await person.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await person.getByRole('button', { name: '注册并进入控制台', exact: true }).click();
+    await expect(person).toHaveURL(web + '/dashboard/agent');
+    await person
+      .getByRole('dialog', { name: '酒店资料与偏好' })
+      .getByRole('button', { name: '跳过' })
+      .click();
+    await person.getByRole('button', { name: '打开导航' }).click();
+    const drawerNav = person.getByRole('dialog', { name: '控制台导航' });
+    await expect(drawerNav.getByRole('link', { name: '概览', exact: true })).toHaveCount(0);
+    await drawerNav.getByRole('link', { name: '订阅与积分' }).click();
     await expect(person.getByText('体验积分已到账', { exact: true })).toBeVisible();
     expect(await person.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -97,11 +106,10 @@ test('后台配置不限体验，新用户在手机创作和签到，并可在�
     await expect(person.getByRole('img', { name: '本次生成的图片' })).toBeVisible({
       timeout: 30_000,
     });
-    await person.goto(web + '/dashboard');
+    await person.goto(web + '/dashboard/billing');
     await expect(person.getByTestId('available-credits')).toHaveText('25.00');
     await expect(person.getByText('体验积分已到账', { exact: true })).toHaveCount(0);
 
-    await person.goto(web + '/dashboard/billing');
     await expect(person.getByText('注册赠送', { exact: true }).first()).toBeVisible();
     const checkIn = person.getByRole('region', { name: '每日签到' });
     await checkIn.getByRole('button', { name: '领取 10.00 积分' }).click();

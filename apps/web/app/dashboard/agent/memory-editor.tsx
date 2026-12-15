@@ -773,7 +773,7 @@ export default function MemoryEditor({
           <button
             type="button"
             className="icon-button memory-exit"
-            aria-label={firstSetup ? '退出智能助手' : '关闭资料设置'}
+            aria-label="关闭资料设置"
             disabled={blocked}
             onClick={requestClose}
           >

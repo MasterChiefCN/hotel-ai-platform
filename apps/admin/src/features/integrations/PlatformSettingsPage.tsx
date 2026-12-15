@@ -60,7 +60,7 @@ export function PlatformSettingsPage({
   const enabled = Boolean(settings?.guestModeEnabled);
 
   return (
-    <PageShell title="平台设置" description="管理用户端的游客预览、客服和教程入口。">
+    <PageShell title="平台设置" description="管理用户端的游客预览、客服和使用说明入口。">
       {error && (
         <Alert
           type="error"

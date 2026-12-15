@@ -46,10 +46,10 @@ export function UsageGuideSettings() {
       });
       setValue(next);
       if (visibility) {
-        toast.success(next.guideEnabled ? '已显示教程入口' : '已隐藏教程入口');
+        toast.success(next.guideEnabled ? '已显示使用说明入口' : '已隐藏使用说明入口');
       } else {
         setUrl(next.guideUrl);
-        toast.success('已保存教程链接');
+        toast.success('已保存说明链接');
       }
     } catch (cause) {
       setError(messageOf(cause));
@@ -61,12 +61,12 @@ export function UsageGuideSettings() {
 
   return (
     <Card
-      title="使用教程"
+      title="使用说明"
       extra={
         <Space size={8}>
-          <span>显示教程入口</span>
+          <span>显示使用说明入口</span>
           <Switch
-            aria-label="显示教程入口"
+            aria-label="显示使用说明入口"
             checked={Boolean(value?.guideUrl && value.guideEnabled)}
             loading={pending === 'visibility'}
             disabled={!value?.guideUrl || busy || conflict}
@@ -106,14 +106,16 @@ export function UsageGuideSettings() {
             onChange={(event) => setUrl(event.target.value)}
             placeholder="粘贴飞书文档的 HTTPS 链接"
           />
-          <p className="settings-note">保存飞书文档链接后，可通过上方开关控制教程入口。</p>
+          <p className="settings-note">
+            保存链接并开启后，用户可在控制台顶栏的「返回首页」左侧查看使用说明。
+          </p>
           <Button
             type="primary"
             htmlType="submit"
             loading={pending === 'link'}
             disabled={!value || busy || conflict || url.trim() === value.guideUrl}
           >
-            保存教程链接
+            保存说明链接
           </Button>
         </Space>
       </form>

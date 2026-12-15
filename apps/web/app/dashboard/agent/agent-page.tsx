@@ -6,7 +6,6 @@ import { hotelProfileTypeLabel } from '../../../../../packages/contracts/src/age
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
 import { generationFailureMessage } from '../../../../../packages/contracts/src/generation';
@@ -310,7 +309,6 @@ function Execution({ run }: { run: Run }) {
 
 export default function AgentWorkspace() {
   const limits = useGenerationLimits();
-  const router = useRouter();
   const { refresh, user, isGuest, requireAuth, agentView, summary } = useDashboard();
   const [guestShowcase, setGuestShowcase] = useState<PublicAgentShowcaseResponse>();
   const [activeGuestSampleId, setActiveGuestSampleId] = useState('');
@@ -353,7 +351,7 @@ export default function AgentWorkspace() {
     items: AgentRunAttachmentView[];
     index: number;
   } | null>(null);
-  const readOnlyHistory = useRef(false);
+  const deferOnboarding = useRef(false);
   const openProfileOnLoad = useRef(false);
   const [compact, setCompact] = useState(false),
     [rename, setRename] = useState(false),
@@ -678,7 +676,7 @@ export default function AgentWorkspace() {
     }
   }, [task?.id, run?.status]);
   useEffect(() => {
-    if (!isGuest && memory && !assistantAvailable && !readOnlyHistory.current) setEditor(true);
+    if (!isGuest && memory && !assistantAvailable && !deferOnboarding.current) setEditor(true);
   }, [isGuest, memory?.revision, assistantAvailable]);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -1817,7 +1815,9 @@ export default function AgentWorkspace() {
                 ) : assistantAvailable ? (
                   '可随时补充酒店资料与创作偏好'
                 ) : (
-                  '请完成基础设置或点击「跳过」'
+                  <button type="button" className="text-button" onClick={() => setEditor(true)}>
+                    继续填写酒店资料或跳过
+                  </button>
                 )}
               </span>
               <span>Enter 发送 · Shift + Enter 换行</span>
@@ -2002,9 +2002,12 @@ export default function AgentWorkspace() {
           key={editorVersion}
           value={memory}
           onClose={() => setEditor(false)}
-          onExit={() => router.push('/dashboard')}
+          onExit={() => {
+            deferOnboarding.current = true;
+            setEditor(false);
+          }}
           onReadOnly={() => {
-            readOnlyHistory.current = true;
+            deferOnboarding.current = true;
             setEditor(false);
             setHistoryOpen(true);
           }}
@@ -2015,7 +2018,7 @@ export default function AgentWorkspace() {
           }}
           running={!!running}
           onSaved={(v, intent) => {
-            readOnlyHistory.current = false;
+            deferOnboarding.current = false;
             setMemory(v);
             const available = canUseAgentMemory(v);
             if (!available) setEditorVersion((n) => n + 1);
@@ -2029,7 +2032,7 @@ export default function AgentWorkspace() {
                     ? '酒店资料已清空'
                     : available
                       ? '酒店资料已保存为草稿'
-                      : '资料已保存，请完成基础设置或点击「跳过」',
+                      : '草稿已保存，可随时继续填写或跳过',
             );
           }}
         />

@@ -16,7 +16,7 @@ import { PlanBenefits } from '../plan-benefits';
 import { PlanSaleBanner, PlanSaleCompare, planPrice, usePlanTime } from '../plan-sale';
 import { date, ErrorNotice, Icon, number, Skeleton } from '../ui';
 import type { PaymentCapability } from '../../../../packages/contracts/src/payments';
-import { availableGrantCredits, creditBatchRows } from './overview/helpers';
+import { availableGrantCredits, creditBatchRows } from './billing/usage';
 
 export default function Subscription({
   planId,

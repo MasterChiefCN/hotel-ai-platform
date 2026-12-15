@@ -171,6 +171,13 @@ export function AppShell({
             >
               使用帮助
             </Button>
+            <Button
+              type="text"
+              href="/api/v1/auth/user-console"
+              icon={<Icon name="home" size={16} />}
+            >
+              返回控制台
+            </Button>
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className="content">

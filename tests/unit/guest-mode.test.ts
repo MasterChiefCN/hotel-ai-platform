@@ -9,10 +9,11 @@ import {
 
 describe('游客模式工具与校验逻辑', () => {
   it('safeReturnTo 仅放行站内控制台路径并阻断开放重定向', () => {
-    expect(safeReturnTo('/dashboard')).toBe('/dashboard');
+    expect(safeReturnTo('/dashboard')).toBe('/dashboard/agent');
     expect(safeReturnTo('/dashboard/agent')).toBe('/dashboard/agent');
     expect(safeReturnTo('  /dashboard/ota?tab=listing  ')).toBe('/dashboard/ota?tab=listing');
-    expect(safeReturnTo('/dashboard?filter=1')).toBe('/dashboard?filter=1');
+    expect(safeReturnTo('/dashboard?filter=1')).toBe('/dashboard/agent?filter=1');
+    expect(safeReturnTo('/dashboard/')).toBe('/dashboard/agent');
 
     for (const unsafe of [
       undefined,
@@ -27,7 +28,7 @@ describe('游客模式工具与校验逻辑', () => {
       '/dashboard\\evil',
       '/dashboard-other',
     ]) {
-      expect(safeReturnTo(unsafe)).toBe('/dashboard');
+      expect(safeReturnTo(unsafe)).toBe('/dashboard/agent');
     }
   });
 

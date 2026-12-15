@@ -1,6 +1,6 @@
 import { yuan, type OrderView } from '../../../../../packages/contracts/src/billing';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
-import { formatRelativeTime } from '../overview/helpers';
+import { formatRelativeTime } from './usage';
 
 const DAY_MS = 86400000;
 const BILLING_DAYS = 30;

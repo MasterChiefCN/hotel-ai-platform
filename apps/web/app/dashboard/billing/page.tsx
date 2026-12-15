@@ -21,7 +21,7 @@ import {
   planPrice,
   usePlanTime,
 } from '../../plan-sale';
-import { creditUsageStats } from '../overview/helpers';
+import { creditUsageStats } from './usage';
 import { useDashboard } from '../shell';
 import { compactDate, cycleProgress, LEDGER_FILTER_OPTIONS, type LedgerFilterKey } from './format';
 import BillingOverview from './overview';

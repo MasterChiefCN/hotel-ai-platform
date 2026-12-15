@@ -1,19 +1,17 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { api, messageOf } from '../../../../../packages/client/src';
-import type { CustomerSupportView } from '../../../../../packages/contracts/src/customer-support';
-import Modal from '../../modal';
-import { Icon, Skeleton } from '../../ui';
+import { api, messageOf } from '../../../../packages/client/src';
+import type { CustomerSupportView } from '../../../../packages/contracts/src/customer-support';
+import Modal from '../modal';
+import { Icon, Skeleton } from '../ui';
 
-export default function OverviewHelp({ isGuest }: { isGuest: boolean }) {
+export default function DashboardHelp({ isGuest }: { isGuest: boolean }) {
   const path = isGuest ? '/public/customer-support' : '/customer-support';
   const [config, setConfig] = useState<CustomerSupportView>();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [docked, setDocked] = useState(false);
   const requestId = useRef(0);
-  const actions = useRef<HTMLDivElement>(null);
   const showSupport = Boolean(config?.enabled && config.revision);
   const guideUrl = config?.guideEnabled ? config.guideUrl : '';
   const showGuide = Boolean(guideUrl);
@@ -35,41 +33,6 @@ export default function OverviewHelp({ isGuest }: { isGuest: boolean }) {
     };
   }, [path, open]);
 
-  useEffect(() => {
-    const page = actions.current?.closest('.ov-page');
-    const footer = page?.closest('.console-body')?.querySelector('.console-footer');
-    if (!page || !footer) return;
-    let frame = 0;
-    const desktop = window.matchMedia('(min-width: 960px)');
-    // Reserve the existing footer space once the floating controls reach the content column.
-    function update() {
-      frame = 0;
-      const column = page?.querySelector('.ov-workspace-grid > .ov-col-stack:last-child');
-      const floatingInset = showSupport && showGuide ? 152 : 100;
-      setDocked(
-        desktop.matches &&
-          Boolean(footer && footer.getBoundingClientRect().top < window.innerHeight) &&
-          Boolean(
-            column && column.getBoundingClientRect().bottom > window.innerHeight - floatingInset,
-          ),
-      );
-    }
-    function schedule() {
-      if (!frame) frame = window.requestAnimationFrame(update);
-    }
-    const sizes = new ResizeObserver(schedule);
-    sizes.observe(page);
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    schedule();
-    return () => {
-      sizes.disconnect();
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
-  }, [showSupport, showGuide]);
-
   async function show() {
     const id = ++requestId.current;
     setOpen(true);
@@ -89,35 +52,39 @@ export default function OverviewHelp({ isGuest }: { isGuest: boolean }) {
 
   if (!config || (!showSupport && !showGuide)) return null;
   return (
-    <div ref={actions} className="ov-help-actions" data-docked={docked ? '' : undefined}>
+    <div className="dashboard-help">
       {showSupport && (
         <button
           type="button"
-          className="ov-help-trigger ov-support-button"
+          className="text-button"
+          aria-label="联系客服"
+          title="联系客服"
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => void show()}
         >
           <Icon name="headset" size={17} />
-          联系客服
+          <span>联系客服</span>
         </button>
       )}
       {guideUrl && (
         <Link
           href={guideUrl}
-          className="ov-help-trigger ov-guide-link"
+          aria-label="使用说明"
+          title="使用说明"
+          className="text-button"
           target="_blank"
           rel="noreferrer"
           prefetch={false}
         >
           <Icon name="bookOpen" size={17} />
-          使用教程
+          <span>使用说明</span>
         </Link>
       )}
       {showSupport && open && (
         <Modal
           title="联系客服"
-          className="ov-support-dialog"
+          className="support-dialog"
           onClose={() => {
             requestId.current++;
             setOpen(false);
@@ -127,7 +94,7 @@ export default function OverviewHelp({ isGuest }: { isGuest: boolean }) {
           {pending ? (
             <Skeleton label="正在读取客服二维码" />
           ) : error ? (
-            <div className="ov-support-error">
+            <div className="support-error">
               <p role="alert">{error}</p>
               <button type="button" className="secondary-button" onClick={() => void show()}>
                 重新加载
@@ -137,12 +104,12 @@ export default function OverviewHelp({ isGuest }: { isGuest: boolean }) {
             <>
               <img
                 key={config.revision}
-                className="ov-support-qr"
+                className="support-qr"
                 src={`/api/v1${path}/qr/${config.revision}`}
                 alt="客服二维码"
                 onError={() => setError('暂时无法显示客服二维码')}
               />
-              {config.description && <p className="ov-support-note">{config.description}</p>}
+              {config.description && <p className="support-note">{config.description}</p>}
             </>
           )}
         </Modal>

@@ -7,6 +7,7 @@ import {
   Inject,
   Param,
   Post,
+  Redirect,
   Req,
   Res,
   UseGuards,
@@ -44,6 +45,9 @@ export class IdentityController {
   }
   @Get('options') options() {
     return this.identity.options();
+  }
+  @Get('user-console') @Redirect() userConsole() {
+    return { url: new URL('/dashboard/agent', this.infra.env.WEB_ORIGIN).href };
   }
   @Get('csrf') csrf(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     return this.security.csrf(req, res);
