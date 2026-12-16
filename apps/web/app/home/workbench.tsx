@@ -202,7 +202,7 @@ export function HomeHero() {
           ) : (
             <>
               <Suspense fallback={<p className="home-auth-loading">正在准备账号入口…</p>}>
-                <HomeAccessForm target={slide.href} />
+                <HomeAccessForm />
               </Suspense>
               {guest && (
                 <Link href={slide.href} className="home-guest">

@@ -3,12 +3,10 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import AuthForm from '../auth-form';
-import { safeReturnTo } from '../guest-intent';
 
-export function HomeAccessForm({ target }: { target: string }) {
+export function HomeAccessForm() {
   const params = useSearchParams();
   const mode = params.get('auth') === 'register' ? 'register' : 'login';
-  const returnTo = params.get('returnTo');
   const query = new URLSearchParams(params.toString());
   const authLink = (next: 'login' | 'register') => {
     query.set('auth', next);
@@ -20,7 +18,6 @@ export function HomeAccessForm({ target }: { target: string }) {
       key={mode}
       mode={mode}
       embedded
-      targetPath={returnTo ? safeReturnTo(returnTo) : target}
       switcher={
         <nav className="home-auth-switch" aria-label="账号入口">
           <Link

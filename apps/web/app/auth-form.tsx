@@ -49,12 +49,10 @@ const SHELL_COPY = {
 export default function AuthForm({
   mode,
   embedded = false,
-  targetPath,
   switcher,
 }: {
   mode: 'login' | 'register' | 'setup';
   embedded?: boolean;
-  targetPath?: string;
   switcher?: ReactNode;
 }) {
   const router = useRouter();
@@ -83,10 +81,10 @@ export default function AuthForm({
         setReturnTo(safe);
         rememberGuestReturnTo(safe);
       } else {
-        setReturnTo(targetPath ?? peekGuestReturnTo());
+        setReturnTo(peekGuestReturnTo());
       }
     }
-  }, [mode, targetPath]);
+  }, [mode]);
 
   useEffect(() => {
     if (!cooldown) return;
