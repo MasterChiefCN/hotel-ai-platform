@@ -118,9 +118,10 @@ export class IdentityService {
     mfa: boolean,
     userAgent?: string,
     externalIdentityId?: string,
+    handoff?: { expiresAt: Date; sourceSessionId: string },
   ) {
     const token = randomToken();
-    const expiresAt = new Date(Date.now() + 7 * 86400000);
+    const expiresAt = handoff?.expiresAt ?? new Date(Date.now() + 7 * 86400000);
     await tx.session.create({
       data: {
         userId: user.id,
@@ -135,9 +136,14 @@ export class IdentityService {
     });
     // 最多保留 20 个有效设备会话。
     const excess = await tx.session.findMany({
-      where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        userId: user.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        ...(handoff && { id: { not: handoff.sourceSessionId } }),
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: 20,
+      skip: handoff ? 19 : 20,
       select: { id: true },
     });
     if (excess.length)
@@ -150,6 +156,73 @@ export class IdentityService {
       expiresAt,
       user: await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: userSelect }),
     };
+  }
+  async issueAdminHandoff(req: AuthRequest) {
+    const { session } = req.identity;
+    const code = randomToken();
+    const now = new Date();
+    const updated = await this.infra.database.session.updateMany({
+      where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
+      data: {
+        adminHandoffHash: tokenHash(code),
+        adminHandoffExpiresAt: new Date(Math.min(+session.expiresAt, +now + 60_000)),
+      },
+    });
+    if (!updated.count) throw new UnauthorizedException('会话已失效，请重新登录');
+    return {
+      code,
+      action: new URL('/api/v1/auth/admin-console/redeem', this.infra.env.ADMIN_ORIGIN).href,
+    };
+  }
+  async redeemAdminHandoff(code: string, currentToken: string, userAgent?: string) {
+    const expired = () =>
+      new UnauthorizedException('跳转已失效，请返回用户控制台后重新进入管理后台');
+    if (!/^[\w-]{43}$/.test(code)) throw expired();
+    const hash = tokenHash(code);
+    return this.infra.database.$transaction(async (tx) => {
+      const policy = await this.lockPolicy(tx);
+      const now = new Date();
+      const source = await tx.session.findUnique({
+        where: { adminHandoffHash: hash },
+        include: { user: true },
+      });
+      if (!source || source.user.platformRole !== 'ADMIN' || source.user.status !== 'ACTIVE')
+        throw expired();
+      const consumed = await tx.session.updateMany({
+        where: {
+          id: source.id,
+          adminHandoffHash: hash,
+          adminHandoffExpiresAt: { gt: now },
+          authPolicyVersion: policy.authPolicyVersion,
+          expiresAt: { gt: now },
+          revokedAt: null,
+        },
+        data: { adminHandoffHash: null, adminHandoffExpiresAt: null },
+      });
+      if (!consumed.count) throw expired();
+
+      const current = /^[\w-]{43}$/.test(currentToken)
+        ? await tx.session.findFirst({
+            where: {
+              tokenHash: tokenHash(currentToken),
+              userId: source.userId,
+              authPolicyVersion: policy.authPolicyVersion,
+              expiresAt: { gt: now },
+              revokedAt: null,
+            },
+          })
+        : null;
+      if (current) return null;
+      return this.createSession(
+        tx,
+        source.user,
+        policy.authPolicyVersion,
+        source.emailMfaVerified,
+        userAgent,
+        source.externalIdentityId ?? undefined,
+        { expiresAt: source.expiresAt, sourceSessionId: source.id },
+      );
+    });
   }
   async setup(input: unknown, ip: string, userAgent?: string) {
     const data = parse(credentialsSchema.strict(), input);

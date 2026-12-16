@@ -2,7 +2,9 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  Header,
   HttpCode,
   Inject,
   Param,
@@ -13,18 +15,25 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
-import { userSelect, uuid } from '../validation';
+import { parse, userSelect, uuid } from '../validation';
 import { IdentityService } from './identity.service';
 import { RecoveryService } from './recovery.service';
 import {
   CsrfGuard,
+  PlatformGuard,
   SecurityService,
+  SESSION_COOKIE,
   SessionGuard,
   cookie,
   type AuthRequest,
 } from './security.service';
 import { PROMOTION_COOKIE } from '../../../../../packages/promotion/src/referral';
+
+const adminHandoffCookie = 'hotel_admin_handoff';
+const adminHandoffPath = '/api/v1/auth/admin-console/redeem';
+const handoffCode = z.string().regex(/^[\w-]{43}$/);
 
 @Controller('auth')
 @UseGuards(CsrfGuard)
@@ -48,6 +57,42 @@ export class IdentityController {
   }
   @Get('user-console') @Redirect() userConsole() {
     return { url: new URL('/dashboard/agent', this.infra.env.WEB_ORIGIN).href };
+  }
+  @Post('admin-console')
+  @HttpCode(200)
+  @UseGuards(SessionGuard, PlatformGuard)
+  @Header('Cache-Control', 'no-store')
+  adminConsole(@Req() req: AuthRequest) {
+    return this.identity.issueAdminHandoff(req);
+  }
+  @Post('admin-console/redeem')
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  acceptAdminHandoff(@Res() res: Response, @Body() body: unknown) {
+    const { code } = parse(z.object({ code: handoffCode }).strict(), body);
+    res.cookie(adminHandoffCookie, code, { ...this.adminHandoffCookieOptions(), maxAge: 60_000 });
+    res.redirect(303, adminHandoffPath);
+  }
+  @Get('admin-console/redeem')
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  async redeemAdminConsole(@Req() req: Request, @Res() res: Response) {
+    if (req.get('x-hotel-client') !== 'admin')
+      throw new ForbiddenException('请从用户控制台进入管理后台');
+    res.clearCookie(adminHandoffCookie, this.adminHandoffCookieOptions());
+    const session = await this.identity.redeemAdminHandoff(
+      cookie(req, adminHandoffCookie),
+      cookie(req, SESSION_COOKIE),
+      req.get('user-agent'),
+    );
+    if (session) this.security.setSession(req, res, session.token, session.expiresAt, true);
+    res.redirect(303, '/');
+  }
+  private adminHandoffCookieOptions() {
+    return {
+      ...this.security.adminSessionCookieOptions(),
+      path: adminHandoffPath,
+    };
   }
   @Get('csrf') csrf(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     return this.security.csrf(req, res);

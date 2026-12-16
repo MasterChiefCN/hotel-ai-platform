@@ -86,6 +86,91 @@ describe('生产配置下的反代入口、Cookie 与无安装码初始化', () 
         .expect(403);
     }
   });
+  it('管理员可使用一次性凭证跨域进入后台，兑换要求用户端来源并继承会话期限', async () => {
+    const proof = await csrf('web');
+    const login = await api()
+      .post('/api/v1/auth/login')
+      .set('Origin', webOrigin)
+      .set('Cookie', proof.header)
+      .set('x-csrf-token', proof.token)
+      .send({ identifier: username, password: fixturePassword })
+      .expect(200);
+    const loginCookie = (login.headers['set-cookie'] as unknown as string[]).find((v) =>
+      v.startsWith('hotel_session='),
+    )!;
+    const sourceCookie = loginCookie.split(';')[0]!;
+    const sessionProof = await api()
+      .get('/api/v1/auth/csrf')
+      .set('Cookie', sourceCookie)
+      .expect(200);
+    const csrfCookie = (sessionProof.headers['set-cookie'] as unknown as string[])[0]!.split(
+      ';',
+    )[0];
+    const issue = () =>
+      api()
+        .post('/api/v1/auth/admin-console')
+        .set('Origin', webOrigin)
+        .set('Cookie', sourceCookie + '; ' + csrfCookie)
+        .set('x-csrf-token', sessionProof.body.csrfToken)
+        .send({})
+        .expect(200);
+    const accept = (code: string, origin = webOrigin, client = 'admin') =>
+      api()
+        .post('/api/v1/auth/admin-console/redeem')
+        .set('Origin', origin)
+        .set('x-hotel-client', client)
+        .type('form')
+        .send({ code });
+    const { body } = await issue();
+    expect(body.action).toBe(adminOrigin + '/api/v1/auth/admin-console/redeem');
+    await accept(body.code, adminOrigin).expect(403);
+    await accept(body.code, webOrigin, 'web').expect(403);
+    const redeem = async (code: string, session?: string) => {
+      const accepted = await accept(code).expect(303);
+      expect(accepted.headers.location).toBe('/api/v1/auth/admin-console/redeem');
+      const cookie = (accepted.headers['set-cookie'] as unknown as string[])[0]!;
+      expect(cookie).toMatch(/;\s*secure(?:;|$)/i);
+      return api()
+        .get('/api/v1/auth/admin-console/redeem')
+        .set('x-hotel-client', 'admin')
+        .set('Cookie', [cookie.split(';')[0], session].filter(Boolean).join('; '));
+    };
+    const results = await Promise.all([redeem(body.code), redeem(body.code)]);
+    expect(results.map((response) => response.status).sort()).toEqual([303, 401]);
+    const success = results.find((response) => response.status === 303)!;
+    expect(success.headers.location).toBe('/');
+    const adminCookie = (success.headers['set-cookie'] as unknown as string[]).find((v) =>
+      v.startsWith('hotel_session='),
+    )!;
+    expect(adminCookie).toMatch(/;\s*secure(?:;|$)/i);
+    expect(adminCookie).toContain(loginCookie.match(/Expires=[^;]+/)![0]);
+    expect(adminCookie).not.toContain(sourceCookie);
+    const adminSession = adminCookie.split(';')[0]!;
+    await api().get('/api/v1/admin/users').set('Cookie', adminSession).expect(200);
+    const reused = await redeem((await issue()).body.code, adminSession);
+    expect(reused.status).toBe(303);
+    expect(
+      (reused.headers['set-cookie'] as unknown as string[]).some((v) =>
+        v.startsWith('hotel_session='),
+      ),
+    ).toBe(false);
+
+    const expired = (await issue()).body.code;
+    await fixture.database.session.updateMany({
+      where: { adminHandoffHash: { not: null } },
+      data: { adminHandoffExpiresAt: new Date(0) },
+    });
+    expect((await redeem(expired)).status).toBe(401);
+    const revoked = (await issue()).body.code;
+    await api()
+      .post('/api/v1/auth/logout')
+      .set('Origin', webOrigin)
+      .set('Cookie', sourceCookie + '; ' + csrfCookie)
+      .set('x-csrf-token', sessionProof.body.csrfToken)
+      .send({})
+      .expect(200);
+    expect((await redeem(revoked)).status).toBe(401);
+  });
   it('允许的反代来源仍须正确 CSRF，错误信息区分入口配置和 Cookie 问题', async () => {
     const denied = await api()
       .post('/api/v1/auth/login')

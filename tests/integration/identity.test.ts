@@ -194,6 +194,8 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
     await outsider.get('/api/v1/admin/smtp').expect(403);
     await agent().get('/api/v1/admin/users').expect(401);
     await owner.get('/api/v1/admin/users').expect(200);
+    await post(member, '/auth/admin-console', {}, 'post', 403);
+    await post(agent(), '/auth/admin-console', {}, 'post', 401);
   });
   it('工作空间、酒店与邀请接口已移除，管理员也不能再调用', async () => {
     for (const client of [owner, member]) {

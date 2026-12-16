@@ -25,6 +25,10 @@ import {
   type AuthRequest,
 } from '../identity/security.service';
 import { paymentActor } from '../../../../../packages/payments/src/engine';
+import {
+  adminUserFilters,
+  type AdminUserPage,
+} from '../../../../../packages/contracts/src/identity';
 import { emailSchema, parse, usernameSchema, userSelect, uuid } from '../validation';
 import { MailService } from '../mail/mail.service';
 import { previewMail } from '../../../../../packages/mail/src/templates';
@@ -35,6 +39,10 @@ import { AdminCallLogsService, adminCallLogQuery } from './admin-call-logs.servi
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   search: z.string().trim().max(100).default(''),
+});
+const userPageSchema = pageSchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  filter: z.enum(adminUserFilters).default('ALL'),
 });
 
 @Controller('admin')
@@ -199,19 +207,46 @@ export class PlatformController {
     });
   }
   @Get('users') async users(@Query() query: unknown) {
-    const { page, search } = parse(pageSchema, query);
-    const where = { OR: [{ username: { contains: search } }, { email: { contains: search } }] };
-    const [items, total] = await Promise.all([
-      this.infra.database.user.findMany({
-        where,
-        select: userSelect,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * 20,
-        take: 20,
-      }),
-      this.infra.database.user.count({ where }),
-    ]);
-    return { items, total, page };
+    const { page, pageSize, search, filter } = parse(userPageSchema, query);
+    const matching: Prisma.UserWhereInput = search
+      ? { OR: [{ username: { contains: search } }, { email: { contains: search } }] }
+      : {};
+    const where: Prisma.UserWhereInput = {
+      ...matching,
+      ...(filter === 'DISABLED'
+        ? { status: 'DISABLED' }
+        : filter === 'ALL'
+          ? {}
+          : { platformRole: filter }),
+    };
+
+    return this.infra.database.$transaction(
+      async (tx) => {
+        const groups = await tx.user.groupBy({
+          by: ['platformRole', 'status'],
+          where: matching,
+          _count: { _all: true },
+        });
+        const counts: AdminUserPage['counts'] = { ALL: 0, ADMIN: 0, USER: 0, DISABLED: 0 };
+        for (const { platformRole, status, _count } of groups) {
+          counts.ALL += _count._all;
+          if (platformRole === 'ADMIN' || platformRole === 'USER')
+            counts[platformRole] += _count._all;
+          if (status === 'DISABLED') counts.DISABLED += _count._all;
+        }
+        const total = counts[filter];
+        const currentPage = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+        const items = await tx.user.findMany({
+          where,
+          select: userSelect,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (currentPage - 1) * pageSize,
+          take: pageSize,
+        });
+        return { items, total, page: currentPage, counts };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
   @Patch('users/:id') async updateUser(
     @Req() req: AuthRequest,

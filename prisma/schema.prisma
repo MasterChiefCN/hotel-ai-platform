@@ -85,20 +85,22 @@ model User {
 }
 
 model Session {
-  id                 String            @id @default(uuid()) @db.Uuid
-  userId             String            @db.Uuid
-  tokenHash          String            @unique
-  expiresAt          DateTime          @db.Timestamptz(3)
-  revokedAt          DateTime?         @db.Timestamptz(3)
-  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
-  lastSeenAt         DateTime          @default(now()) @db.Timestamptz(3)
-  userAgent          String?           @db.VarChar(300)
-  emailMfaVerified   Boolean           @default(false)
-  authPolicyVersion  Int               @default(1)
-  authMethod         String            @default("PASSWORD") @db.VarChar(20)
-  externalIdentityId String?           @db.Uuid
-  externalIdentity   ExternalIdentity? @relation(fields: [externalIdentityId, userId], references: [id, userId], onDelete: Restrict)
-  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                    String            @id @default(uuid()) @db.Uuid
+  userId                String            @db.Uuid
+  tokenHash             String            @unique
+  expiresAt             DateTime          @db.Timestamptz(3)
+  revokedAt             DateTime?         @db.Timestamptz(3)
+  createdAt             DateTime          @default(now()) @db.Timestamptz(3)
+  lastSeenAt            DateTime          @default(now()) @db.Timestamptz(3)
+  userAgent             String?           @db.VarChar(300)
+  emailMfaVerified      Boolean           @default(false)
+  authPolicyVersion     Int               @default(1)
+  authMethod            String            @default("PASSWORD") @db.VarChar(20)
+  externalIdentityId    String?           @db.Uuid
+  adminHandoffHash      String?           @unique @db.Char(64)
+  adminHandoffExpiresAt DateTime?         @db.Timestamptz(3)
+  externalIdentity      ExternalIdentity? @relation(fields: [externalIdentityId, userId], references: [id, userId], onDelete: Restrict)
+  user                  User              @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([id, userId])
   @@index([userId, expiresAt])
@@ -201,6 +203,18 @@ model CustomerSupportSettings {
   guideRevision Int     @default(0)
   guideUrl      String  @default("") @db.VarChar(2048)
   guideEnabled  Boolean @default(true)
+}
+
+model HomeCase {
+  id          String  @id @default(uuid()) @db.Uuid
+  title       String  @db.VarChar(60)
+  description String  @default("") @db.VarChar(240)
+  sortOrder   Int     @default(0)
+  revision    Int     @default(1)
+  presetImage String? @db.VarChar(160)
+  image       Bytes?
+
+  @@index([sortOrder, id])
 }
 
 model Announcement {

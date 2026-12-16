@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { ErrorNotice, Icon } from './ui';
 import WechatIcon from './wechat-icon';
@@ -46,7 +46,17 @@ const SHELL_COPY = {
   },
 } as const;
 
-export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup' }) {
+export default function AuthForm({
+  mode,
+  embedded = false,
+  targetPath,
+  switcher,
+}: {
+  mode: 'login' | 'register' | 'setup';
+  embedded?: boolean;
+  targetPath?: string;
+  switcher?: ReactNode;
+}) {
   const router = useRouter();
   const idPrefix = useId();
   const [options, setOptions] = useState<AuthOptions>();
@@ -73,10 +83,10 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
         setReturnTo(safe);
         rememberGuestReturnTo(safe);
       } else {
-        setReturnTo(peekGuestReturnTo());
+        setReturnTo(targetPath ?? peekGuestReturnTo());
       }
     }
-  }, [mode]);
+  }, [mode, targetPath]);
 
   useEffect(() => {
     if (!cooldown) return;
@@ -89,7 +99,12 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
       .then((value) => {
         setOptions(value);
         setError('');
-        if (value.setupRequired && mode !== 'setup') router.replace('/setup');
+        if (
+          value.setupRequired &&
+          mode !== 'setup' &&
+          (!embedded || new URLSearchParams(window.location.search).has('auth'))
+        )
+          router.replace('/setup');
       })
       .catch((e) => setError(messageOf(e)));
   }, [mode, router, revision]);
@@ -148,15 +163,12 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
   const emailId = `${idPrefix}-email`;
   const codeId = `${idPrefix}-code`;
 
-  return (
-    <AuthSplitShell
-      eyebrow={shellCopy.eyebrow}
-      headline={shellCopy.headline}
-      summary={shellCopy.summary}
-    >
-      <div className="auth-card-head">
+  const fields = (
+    <>
+      {switcher}
+      <div className={embedded ? 'sr-only' : 'auth-card-head'}>
         {mode === 'setup' && <span className="auth-card-eyebrow neutral">首次安装</span>}
-        <h1>{title}</h1>
+        {embedded ? <h2>{title}</h2> : <h1>{title}</h1>}
         {mode === 'setup' && options && !options.setupRequired ? (
           <p className="auth-description">平台已完成初始化，请直接登录后台或控制台。</p>
         ) : (
@@ -170,7 +182,11 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
         )}
       </div>
 
-      {mode === 'setup' && options && !options.setupRequired ? (
+      {embedded && options?.setupRequired ? (
+        <Link className="button full-width" href="/setup">
+          初始化智宿AI
+        </Link>
+      ) : mode === 'setup' && options && !options.setupRequired ? (
         <Link className="button full-width" href="/login">
           前往登录 <Icon name="arrow" size={17} />
         </Link>
@@ -314,6 +330,11 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             </div>
           </form>
 
+          {embedded && options && !options.wechatLoginAvailable && (
+            <button type="button" className="home-wechat-unavailable" disabled>
+              <WechatIcon /> 微信登录 <span>未启用</span>
+            </button>
+          )}
           {(mode === 'login' || mode === 'register') && options?.wechatLoginAvailable && (
             <div className="wechat-login-entry">
               <p className="auth-divider">{mode === 'login' ? '其他登录方式' : '或使用微信'}</p>
@@ -334,7 +355,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             </div>
           )}
 
-          {mode === 'register' ? (
+          {embedded ? null : mode === 'register' ? (
             <p className="auth-switch">
               已有账号？{' '}
               <Link href={returnTo ? `/login?returnTo=${encodeURIComponent(returnTo)}` : '/login'}>
@@ -352,13 +373,13 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
             </p>
           ) : null}
 
-          {(mode === 'login' || mode === 'register') && options?.guestModeEnabled && (
+          {!embedded && (mode === 'login' || mode === 'register') && options?.guestModeEnabled && (
             <p className="auth-guest-entry">
               <Link href={returnTo ?? dashboardHome}>暂不登录，以游客身份浏览控制台 →</Link>
             </p>
           )}
 
-          {mode !== 'login' && (
+          {!embedded && mode !== 'login' && (
             <p className="auth-note">
               {mode === 'setup'
                 ? '初始化完成后，此入口将自动关闭。'
@@ -369,6 +390,17 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' | 'setup
           )}
         </>
       )}
+    </>
+  );
+  return embedded ? (
+    <div className="auth home-auth">{fields}</div>
+  ) : (
+    <AuthSplitShell
+      eyebrow={shellCopy.eyebrow}
+      headline={shellCopy.headline}
+      summary={shellCopy.summary}
+    >
+      {fields}
     </AuthSplitShell>
   );
 }

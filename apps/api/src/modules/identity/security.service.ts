@@ -30,8 +30,10 @@ export function cookie(req: Request, name: string): string {
 export class SecurityService {
   constructor(@Inject(InfrastructureService) private readonly infra: InfrastructureService) {}
 
-  private allowedOrigins() {
-    const origins = new Set([this.infra.env.WEB_ORIGIN, this.infra.env.ADMIN_ORIGIN]);
+  private allowedOrigins(
+    configured: string[] = [this.infra.env.WEB_ORIGIN, this.infra.env.ADMIN_ORIGIN],
+  ) {
+    const origins = new Set(configured);
     if (this.infra.env.NODE_ENV !== 'production') {
       for (const origin of [...origins]) {
         const url = new URL(origin);
@@ -53,17 +55,24 @@ export class SecurityService {
         : req.get('x-hotel-client') === 'admin'
           ? this.infra.env.ADMIN_ORIGIN
           : this.infra.env.WEB_ORIGIN;
+    return this.sessionCookieOptions(publicOrigin);
+  }
+  adminSessionCookieOptions() {
+    return this.sessionCookieOptions(this.infra.env.ADMIN_ORIGIN);
+  }
+  private sessionCookieOptions(origin: string) {
     return {
       httpOnly: true,
-      secure: publicOrigin.startsWith('https://'),
+      secure: origin.startsWith('https://'),
       sameSite: 'lax' as const,
       path: '/api/v1',
     };
   }
-  setSession(req: Request, res: Response, token: string, expires: Date) {
-    res.cookie(SESSION_COOKIE, token, { ...this.cookieOptions(req), expires });
-    res.clearCookie(CSRF_COOKIE, this.cookieOptions(req));
-    if (cookie(req, PROMOTION_COOKIE)) res.clearCookie(PROMOTION_COOKIE, this.cookieOptions(req));
+  setSession(req: Request, res: Response, token: string, expires: Date, adminHandoff = false) {
+    const options = adminHandoff ? this.adminSessionCookieOptions() : this.cookieOptions(req);
+    res.cookie(SESSION_COOKIE, token, { ...options, expires });
+    res.clearCookie(CSRF_COOKIE, options);
+    if (cookie(req, PROMOTION_COOKIE)) res.clearCookie(PROMOTION_COOKIE, options);
   }
   clearSession(req: Request, res: Response) {
     res.clearCookie(SESSION_COOKIE, this.cookieOptions(req));
@@ -106,6 +115,16 @@ export class SecurityService {
   }
   checkCsrf(req: Request) {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
+    if (req.method === 'POST' && req.path === '/api/v1/auth/admin-console/redeem') {
+      // 跨域表单使用一次性凭证，仅允许用户端来源提交到后台代理。
+      if (
+        req.get('x-hotel-client') !== 'admin' ||
+        !this.allowedOrigins([this.infra.env.WEB_ORIGIN]).has(req.get('origin') ?? '') ||
+        !/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.get('content-type') ?? '')
+      )
+        throw new ForbiddenException('请从用户控制台进入管理后台');
+      return;
+    }
     const allowed = this.allowedOrigins();
     const token = req.get('x-csrf-token') ?? '';
     if (!allowed.has(req.get('origin') ?? ''))
@@ -121,6 +140,7 @@ export class SecurityService {
         '/api/v1/admin/ota/rule-assets',
         '/api/v1/admin/announcements/assets',
         '/api/v1/admin/customer-support',
+        '/api/v1/admin/home-cases',
         '/api/v1/admin/promotion/mall/products/save',
         // 卡面图的路径里带模板标识与位置，只能按模式放行。
       ].includes(req.path) ||
