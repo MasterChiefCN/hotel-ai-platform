@@ -145,7 +145,8 @@ export default function Billing() {
       })
       .catch((cause) => {
         if (active) {
-          if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+          if (cause instanceof ApiError && cause.status === 401)
+            router.replace('/?auth=login#home-access');
           else setError(messageOf(cause));
         }
       })
@@ -174,7 +175,8 @@ export default function Billing() {
       })
       .catch((cause) => {
         if (active) {
-          if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+          if (cause instanceof ApiError && cause.status === 401)
+            router.replace('/?auth=login#home-access');
           else setError(messageOf(cause));
         }
       })
@@ -199,7 +201,8 @@ export default function Billing() {
       })
       .catch((cause) => {
         if (!active) return;
-        if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+        if (cause instanceof ApiError && cause.status === 401)
+          router.replace('/?auth=login#home-access');
         else setGiftError(messageOf(cause));
       })
       .finally(() => {

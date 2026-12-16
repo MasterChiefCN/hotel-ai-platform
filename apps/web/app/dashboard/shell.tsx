@@ -129,7 +129,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       setSummary(undefined);
       setSummaryError('');
       if (hadSessionRef.current || !nextOptions?.guestModeEnabled) {
-        router.replace('/login');
+        router.replace('/?auth=login#home-access');
         return;
       }
       setError('');
@@ -150,7 +150,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 401) {
           setUser(null);
-          router.replace('/login');
+          router.replace('/?auth=login#home-access');
           return;
         }
         setSummary(undefined);
@@ -234,9 +234,10 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     setBusy(true);
     try {
       await api('/auth/logout', 'POST');
-      router.replace('/login');
+      router.replace('/?auth=login#home-access');
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+      if (cause instanceof ApiError && cause.status === 401)
+        router.replace('/?auth=login#home-access');
       else setError(messageOf(cause));
     } finally {
       setBusy(false);
