@@ -5061,6 +5061,8 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
   await skipSetup(page);
   const oldDevice = await browser.newContext({ storageState: await page.context().storageState() });
   try {
+    // 首页只对未登录访客显示登录表单，先退出这台设备，oldDevice 的会话副本仍保留。
+    await logout(page);
     await page.goto(`${web}/login`);
     await page.getByRole('link', { name: '忘记密码？' }).click();
     await expect(page.getByRole('heading', { name: '找回密码', exact: true })).toBeVisible();
