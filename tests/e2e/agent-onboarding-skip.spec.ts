@@ -75,9 +75,9 @@ test('新账号可跳过空白资料，刷新后可使用快捷卡片、发送�
     await page.reload();
     await expect(page.getByText('可随时补充酒店资料与创作偏好')).toBeVisible();
     await expect(dialog).toBeHidden();
-    const cards = page.getByRole('region', { name: '快捷卡片' }).locator('.agent-starter');
-    await expect(cards).toHaveCount(3);
-    const firstCard = cards.first();
+    const shortcuts = page.getByRole('region', { name: '快捷卡片' });
+    await shortcuts.hover();
+    const firstCard = shortcuts.getByRole('button').first();
     const composer = page.getByLabel('创作需求', { exact: true });
     await firstCard.click();
     await expect(composer).toHaveValue((await firstCard.getAttribute('title'))!);

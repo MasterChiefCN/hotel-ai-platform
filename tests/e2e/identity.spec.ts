@@ -4707,10 +4707,9 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await memory.getByRole('button', { name: '移除酒店 Logo 1', exact: true }).click();
     await memory.getByRole('button', { name: '保存资料', exact: true }).click();
     await expect(memory).toBeHidden();
-    const starter = user
-      .getByRole('region', { name: '快捷卡片' })
-      .locator('.agent-starter')
-      .first();
+    const shortcuts = user.getByRole('region', { name: '快捷卡片' });
+    await shortcuts.hover();
+    const starter = shortcuts.getByRole('button').first();
     const starterPrompt = (await starter.getAttribute('title'))!;
     await starter.click();
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(starterPrompt);

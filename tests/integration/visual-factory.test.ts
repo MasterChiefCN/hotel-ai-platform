@@ -10,9 +10,11 @@ import { VisualFactoryService } from '../../apps/api/src/modules/visual-factory/
 import { encryptSecret } from '../../packages/security/src';
 import type {
   AdminVisualTemplate,
+  VisualBatchView,
   VisualCatalog,
   VisualCreationView,
   VisualForm,
+  VisualHistoryPage,
 } from '../../packages/contracts/src/visual-factory';
 type Agent = ReturnType<typeof request.agent>;
 describe('视图工厂：持久创作、模板版本、原任务幂等与用户隔离', () => {
@@ -1009,6 +1011,19 @@ describe('视图工厂：持久创作、模板版本、原任务幂等与用户�
     row = (await user.get('/api/v1/visual-factory/batches/' + first.id).expect(200)).body;
     expect(row.items.map((i) => i.status)).toEqual(Array(4).fill('SUCCEEDED'));
     expect(row.items.map((i) => i.charged)).toEqual(Array(4).fill('2.35'));
+    const result = row as VisualBatchView;
+    const history = (await user.get('/api/v1/visual-factory/history').expect(200))
+      .body as VisualHistoryPage;
+    const creationIds = new Set(result.items.map((item) => item.creationId));
+    expect(creationIds.size).toBe(4);
+    expect(history.items.filter((item) => creationIds.has(item.id))).toMatchObject(
+      Array.from({ length: 4 }, () => ({
+        title: expect.stringContaining(config.name + '创作'),
+        status: 'SUCCEEDED',
+        versionCount: 1,
+        thumbnailUrl: expect.any(String),
+      })),
+    );
     expect(await f.database.aiRequest.count()).toBe(countsBefore + 4);
     expect(upstream.state.calls).toHaveLength(callCount + 4);
     for (const call of upstream.state.calls.slice(callCount)) {

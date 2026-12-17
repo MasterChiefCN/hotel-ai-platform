@@ -45,6 +45,12 @@
   background: #fafaf8;
 }
 .agent-page:not(.agent-in-chat) {
+  --agent-home-gutter: 32px;
+  --agent-home-width: clamp(
+    920px,
+    calc(150vw - 1240px),
+    calc(var(--console-workbench-width) + 2 * var(--agent-home-gutter))
+  );
   background-color: #fafaf8;
   background-image:
     radial-gradient(ellipse 92% 58% at 50% 0%, rgba(255, 255, 255, 0.96) 0%, transparent 72%),
@@ -385,8 +391,8 @@
   overflow: visible;
 }
 .agent-page:not(.agent-in-chat) .agent-chat-content {
-  max-width: 920px;
-  padding: 26px 32px 10px;
+  max-width: var(--agent-home-width);
+  padding: 26px var(--agent-home-gutter) 10px;
 }
 
 /* Homepage Welcome Hero & Stagger Choreography */
@@ -470,10 +476,9 @@
   padding: 8px 28px max(12px, env(safe-area-inset-bottom));
 }
 .agent-page:not(.agent-in-chat) .agent-compose-region {
-  max-width: 920px;
+  max-width: var(--agent-home-width);
   margin-bottom: auto;
-  padding-top: 2px;
-  padding-bottom: 28px;
+  padding: 2px var(--agent-home-gutter) 28px;
 }
 .agent-composer-shell {
   padding: 6px;
@@ -783,30 +788,14 @@
   margin-top: 8px;
 }
 .agent-starter-viewport {
-  overflow: clip;
-  padding: 8px 0;
-  touch-action: pan-y pinch-zoom;
-  border-radius: 16px;
-}
-.agent-starters {
-  --step: calc((100% + 12px) / var(--visible));
-  --slide-duration: 0.34s;
+  --starter-gap: 12px;
   display: flex;
-  gap: 12px;
-}
-.agent-starters[data-slide='1'] {
-  animation: starter-slide var(--slide-duration) var(--agent-ease) both;
-}
-.agent-starters[data-slide='-1'] {
-  animation: starter-slide var(--slide-duration) cubic-bezier(0.64, 0, 0.78, 0) reverse both;
-}
-@keyframes starter-slide {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(calc(-1 * var(--step)));
-  }
+  gap: var(--starter-gap);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  padding: 8px 0;
+  border-radius: 16px;
 }
 .agent-page .agent-starter,
 .agent-page .agent-starter:not(:disabled):hover {
@@ -822,7 +811,7 @@
   position: relative;
   isolation: isolate;
   display: flex;
-  flex: 0 0 calc(var(--step) - 12px);
+  flex: 0 0 calc((100% + var(--starter-gap)) / var(--visible) - var(--starter-gap));
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-start;
@@ -916,7 +905,7 @@
   max-height: 133px;
   object-fit: contain;
   filter: saturate(1.12) contrast(1.04);
-  animation: starter-float 4.6s ease-in-out infinite;
+  animation: starter-float 4.6s ease-in-out var(--starter-float-delay) infinite;
 }
 
 .agent-starter-art:is([data-art='plan'], [data-art='rewrite'], [data-art='poster']) img {
@@ -939,12 +928,6 @@
   border-radius: 12px;
   filter: none;
   max-height: 118px;
-}
-.agent-starter:nth-child(2) img {
-  animation-delay: -1.5s;
-}
-.agent-starter:nth-child(3) img {
-  animation-delay: -3s;
 }
 .agent-starter:hover .agent-starter-art {
   transform: scale(1.09) rotate(-3deg);
@@ -1004,9 +987,6 @@
   .agent-starter-art,
   .agent-starter-action svg {
     transition: none;
-  }
-  .agent-starters[data-slide] {
-    animation-duration: 1ms;
   }
 }
 
@@ -3358,6 +3338,53 @@
 }
 
 /* Responsive Breakpoints */
+@media (min-width: 1500px) {
+  .agent-page:not(.agent-in-chat) .agent-topbar {
+    padding-inline: max(
+      var(--agent-home-gutter),
+      calc((100% - var(--agent-home-width)) / 2 + var(--agent-home-gutter))
+    );
+  }
+  .agent-page:not(.agent-in-chat) .agent-chat-content {
+    padding-top: 36px;
+  }
+  .agent-welcome h2 {
+    font-size: 42px;
+  }
+  .agent-welcome-sub {
+    max-width: 640px;
+    font-size: 16px;
+  }
+  .agent-page:not(.agent-in-chat) .agent-composer textarea {
+    min-height: 72px;
+    font-size: 16px;
+  }
+  .agent-starter-viewport {
+    --starter-gap: 16px;
+  }
+  .agent-page .agent-starter {
+    height: 184px;
+    padding: 20px 0 18px 22px;
+  }
+  .agent-page .agent-starter[data-has-cover='false'] {
+    padding-inline-end: 22px;
+  }
+  .agent-starter strong {
+    font-size: 21px;
+  }
+  .agent-starter small {
+    font-size: 14px;
+  }
+  .agent-starter-action {
+    font-size: 13px;
+  }
+  .agent-starter-art img {
+    max-height: 160px;
+  }
+  .agent-starter-art[data-art='custom'] img {
+    max-height: 144px;
+  }
+}
 @media (max-width: 1250px) {
   .agent-preview {
     width: 340px;

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import type { VisualCatalog } from '../../packages/contracts/src/visual-factory';
+import type { VisualCatalog, VisualHistoryItem } from '../../packages/contracts/src/visual-factory';
 
-test('视图工厂批量历史上限、跳转及按实际张数提交', async ({ page }, info) => {
+test('批量结果逐张进入创作记录，原进度链接可恢复，并按实际张数提交', async ({ page }, info) => {
   const base = {
     scene: 'room' as const,
     category: '客房',
@@ -41,22 +41,29 @@ test('视图工厂批量历史上限、跳转及按实际张数提交', async ({
   let uploads = 0;
   let batchLimit: number | null = null;
   const submissions: { path: string; materialIds: string[] }[] = [];
-  const batchNames = [
-    '白天补光',
-    '婚宴宣传',
-    '去除杂物',
-    '更换菜品背景',
-    '智能扩图',
-    '门前清场',
-    '专业摄影精修',
-    '天空修正',
-  ];
-  const batches = batchNames.map((name, index) => ({
-    id: 'review-batch-' + index,
-    name,
-    createdAt: new Date(Date.UTC(2026, 10, 19, 1, 30 - index * 3)).toISOString(),
-    itemCount: 2 + (index % 3),
+  let batchListRequests = 0;
+  const title = '白天补光创作 2026-11-19';
+  const creations: VisualHistoryItem[] = [1, 2].map((index) => ({
+    id: 'review-creation-' + index,
+    title,
+    scene: 'room',
+    updatedAt: '2026-11-19T01:30:00.000Z',
+    status: 'SUCCEEDED',
+    versionCount: 1,
+    thumbnailUrl: '/visual-factory/room-daylight.webp',
   }));
+  const batch = {
+    id: 'review-batch',
+    template: { name: '白天补光' },
+    items: creations.map((creation, position) => ({
+      id: 'review-item-' + position,
+      position,
+      creationId: creation.id,
+      thumbnailUrl: creation.thumbnailUrl,
+      status: 'SUCCEEDED',
+      charged: '6.00',
+    })),
+  };
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === 'POST' && path.startsWith('/api/v1/visual-factory/')) {
@@ -88,44 +95,44 @@ test('视图工厂批量历史上限、跳转及按实际张数提交', async ({
       };
     if (path.endsWith('/visual-factory/templates')) json = catalog;
     if (path.endsWith('/visual-factory/cards')) json = [];
-    if (path.endsWith('/visual-factory/creations')) json = { page: 1, total: 0, items: [] };
-    if (path.endsWith('/visual-factory/batches')) json = batches;
-    const batch = batches.find(({ id }) => path.endsWith('/visual-factory/batches/' + id));
-    if (batch) json = { id: batch.id, template: { name: batch.name }, form: {}, items: [] };
+    if (path.endsWith('/visual-factory/history'))
+      json = { page: 1, total: creations.length, items: creations };
+    if (path.endsWith('/visual-factory/batches')) batchListRequests++;
+    if (path.endsWith('/visual-factory/batches/' + batch.id)) json = batch;
+    const creation = creations.find(({ id }) => path.endsWith('/visual-factory/creations/' + id));
+    if (creation) json = { ...creation, revisions: [] };
     await route.fulfill({ json });
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('http://127.0.0.1:3000/dashboard/visual-factory');
-  const recent = page.getByRole('region', { name: '批量修图记录' });
-  const entries = recent.getByRole('button', { name: / · \d+ 张 · / });
-  const expand = recent.getByRole('button', { name: '查看全部批次（8）', exact: true });
-  await expect(entries).toHaveCount(3);
-  await expect(entries.first()).toContainText(/^白天补光 · 2 张 · /);
-  await expect(expand).toHaveCount(0);
-  const scenes = await page.locator('.vf-bento-grid').boundingBox();
-  const list = await recent.boundingBox();
-  expect(scenes && list ? list.y - (scenes.y + scenes.height) : 0).toBeGreaterThanOrEqual(24);
-  await page.locator('.vf-page').screenshot({ path: info.outputPath('start-batches.png') });
-  await page.getByRole('button', { name: '创作记录', exact: true }).click();
-  await expect(entries).toHaveCount(6);
-  await expect(entries.last()).toContainText(/^门前清场 · 4 张 · /);
-  await recent.screenshot({ path: info.outputPath('history-batches.png') });
-  await expand.click();
-  await expect(entries).toHaveCount(8);
-  await recent.getByRole('button', { name: '收起批次', exact: true }).click();
-  await expect(entries).toHaveCount(6);
-  await expand.click();
-  await entries.last().click();
-  await expect(page.locator('h1')).toHaveText('天空修正 · 批量结果');
+  const history = page.getByRole('region', { name: '创作记录' });
+  const entries = history.getByRole('article', { name: title });
+  const batchSection = page.getByRole('region', { name: '批量修图记录' });
+  await expect(history.getByRole('heading', { name: '最近创作' })).toBeVisible();
+  await expect(entries).toHaveCount(2);
+  await expect(batchSection).toHaveCount(0);
+  await entries.nth(1).locator('.vf-work-card').click();
+  await expect(page).toHaveURL(/creation=review-creation-2$/);
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(entries).toHaveCount(2);
+  await history.getByRole('button', { name: '查看全部（2）' }).click();
+  await expect(page).toHaveURL(/history=1/);
+  await expect(entries).toHaveCount(2);
+  await expect(batchSection).toHaveCount(0);
+  expect(batchListRequests).toBe(0);
+  await page.goto('http://127.0.0.1:3000/dashboard/visual-factory?batch=' + batch.id);
+  await expect(page.locator('h1')).toHaveText('白天补光 · 批量结果');
+  await expect(page.getByRole('link', { name: /查看结果/ })).toHaveCount(2);
   await page.goBack();
   await expect(page).toHaveURL(/history=1/);
-  await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+  await expect(entries).toHaveCount(2);
   await page.goForward();
-  await expect(page).toHaveURL(/batch=review-batch-7$/);
-  await expect(page.locator('h1')).toHaveText('天空修正 · 批量结果');
+  await expect(page).toHaveURL(/batch=review-batch$/);
+  await expect(page.locator('h1')).toHaveText('白天补光 · 批量结果');
   await page.getByRole('button', { name: '返回创作记录' }).click();
   await expect(page).toHaveURL(/history=1/);
-  await expect(page.getByRole('heading', { name: '视图工厂', exact: true })).toBeVisible();
+  await expect(entries).toHaveCount(2);
 
   await page.goto('http://127.0.0.1:3000/dashboard/visual-factory?board=room');
   const wall = page.locator('.vf-action-grid');
@@ -157,9 +164,9 @@ test('视图工厂批量历史上限、跳转及按实际张数提交', async ({
     { path: '/api/v1/visual-factory/creations', materialIds: ['review-material-1'] },
   ]);
   await upload.setInputFiles({ ...image, name: 'review-second.png' });
-  const batch = page.getByRole('button', { name: '批量修图（2张）', exact: true });
-  await expect(batch).toBeEnabled();
-  await batch.click();
+  const submitBatch = page.getByRole('button', { name: '批量修图（2张）', exact: true });
+  await expect(submitBatch).toBeEnabled();
+  await submitBatch.click();
   await expect(page.getByText(/验收环境不发起生成/)).toBeVisible();
   expect(submissions.at(1)).toEqual({
     path: '/api/v1/visual-factory/batches',

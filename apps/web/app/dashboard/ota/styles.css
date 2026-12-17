@@ -11,7 +11,7 @@
   --ota-red-border: #fecaca;
   --ota-accent-soft: #eff6ff;
   --ota-accent-border: #bfdbfe;
-  max-width: 1320px;
+  max-width: var(--console-workbench-width);
   margin: auto;
   min-width: 0;
 }
