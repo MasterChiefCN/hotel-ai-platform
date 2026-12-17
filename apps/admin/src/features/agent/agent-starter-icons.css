@@ -34,3 +34,16 @@
   font-size: 12px;
   line-height: 1.25;
 }
+
+.starter-thumbnail {
+  display: block;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.starter-cover-picker.ant-radio-group {
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+}
+.starter-cover-picker .ant-radio-button-wrapper {
+  padding: 7px 2px;
+  min-height: 80px;
+}

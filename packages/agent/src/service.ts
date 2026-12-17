@@ -49,6 +49,7 @@ import {
   agentStarterCardsSchema,
   agentStarterSettingsSchema,
   defaultAgentStarters,
+  validStarterImages,
 } from './starters';
 
 type Tx = Prisma.TransactionClient;
@@ -472,6 +473,7 @@ export class AgentPlatform {
     body: unknown,
   ): Promise<AgentStarterSettings> {
     const { revision, cards } = parse(agentStarterSettingsSchema, body);
+    if (!(await validStarterImages(cards))) fail('卡片配图无效，请重新上传');
     return this.db.$transaction(async (tx) => {
       await this.engine.authorize(tx, userId, sessionId, true);
       await lockAccount(tx, userId);

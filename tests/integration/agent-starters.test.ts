@@ -79,6 +79,11 @@ it('快捷卡片由管理员维护，普通用户读取最新版，清空列表�
     (await write(admin, 'patch', adminPath, { ...patch, cards: [{ ...card, icon: 'unknown' }] }))
       .status,
   ).toBe(400);
+  for (const cover of ['https://example.com/a.jpg', 'unknown', 'data:image/webp;base64,AAAA']) {
+    expect(
+      (await write(admin, 'patch', adminPath, { ...patch, cards: [{ ...card, cover }] })).status,
+    ).toBe(400);
+  }
   const created = await write(admin, 'patch', adminPath, patch);
   expect(created.status).toBe(200);
   const saved = { ...card, title: card.title.trim() };
@@ -92,7 +97,12 @@ it('快捷卡片由管理员维护，普通用户读取最新版，清空列表�
   expect((await write(admin, 'patch', settingsPath, { revision, config })).status).toBe(200);
   await user.get(publicPath).expect(200, [saved]);
 
-  const changed = { ...saved, prompt: '先列出庭院的三个宣传卖点。', icon: 'sparkle' };
+  const changed = {
+    ...saved,
+    prompt: '先列出庭院的三个宣传卖点。',
+    icon: 'sparkle',
+    cover: 'plan',
+  };
   const edited = await write(admin, 'patch', adminPath, { revision: 1, cards: [changed] });
   expect(edited.status).toBe(200);
   await user.get(publicPath).expect(200, [changed]);
