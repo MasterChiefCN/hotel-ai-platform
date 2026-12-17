@@ -87,6 +87,12 @@ import {
   PromotionMallController,
 } from './modules/promotion/promotion-mall.controller';
 import { PromotionMallService } from './modules/promotion/promotion-mall.service';
+import {
+  AdminHotelSuppliersController,
+  HotelSuppliersController,
+  PublicHotelSuppliersController,
+} from './modules/hotel-suppliers/hotel-suppliers.controller';
+import { HotelSuppliersService } from './modules/hotel-suppliers/hotel-suppliers.service';
 
 @Module({
   controllers: [
@@ -113,6 +119,9 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     LocalDownloadController,
     IdentityController,
     HomeCasesController,
+    PublicHotelSuppliersController,
+    HotelSuppliersController,
+    AdminHotelSuppliersController,
     SocialLoginController,
     AdminSocialLoginController,
     PlatformController,
@@ -131,6 +140,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
   providers: [
     PromotionService,
     PromotionMallService,
+    HotelSuppliersService,
     DashboardService,
     OtaService,
     DeepSeekSearchTransport,

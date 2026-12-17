@@ -14,6 +14,7 @@ export type AdminModuleKey =
   | 'materials'
   | 'announcements'
   | 'home-cases'
+  | 'hotel-suppliers'
   | 'storage'
   | 'smtp'
   | 'social-login'
@@ -89,6 +90,13 @@ export const ADMIN_MODULES: readonly AdminModuleMeta[] = [
     group: 'AI 能力与内容',
     icon: 'template',
     keywords: 'homepage cases landing 首页 案例 效果 展示',
+  },
+  {
+    key: 'hotel-suppliers',
+    label: '酒店用品供应商',
+    group: 'AI 能力与内容',
+    icon: 'cube',
+    keywords: 'hotel supplier products 酒店用品 供应商 耗材 消耗品',
   },
   {
     key: 'users',

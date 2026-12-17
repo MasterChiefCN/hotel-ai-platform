@@ -14,6 +14,11 @@ describe('游客模式工具与校验逻辑', () => {
     expect(safeReturnTo('  /dashboard/ota?tab=listing  ')).toBe('/dashboard/ota?tab=listing');
     expect(safeReturnTo('/dashboard?filter=1')).toBe('/dashboard/agent?filter=1');
     expect(safeReturnTo('/dashboard/')).toBe('/dashboard/agent');
+    const supplier = '/suppliers/123e4567-e89b-42d3-a456-426614174000';
+    expect(safeReturnTo('/suppliers')).toBe('/dashboard/suppliers');
+    expect(safeReturnTo(supplier)).toBe('/dashboard' + supplier);
+    expect(safeReturnTo('/dashboard' + supplier)).toBe('/dashboard' + supplier);
+    expect(safeReturnTo(supplier + '//external.example')).toBe('/dashboard/agent');
 
     for (const unsafe of [
       undefined,

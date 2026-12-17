@@ -20,6 +20,7 @@ const Promotion = lazy(() => import('../features/promotion/PromotionPage'));
 const Storage = lazy(() => import('../features/integrations/StoragePage'));
 const Announcements = lazy(() => import('../features/announcements/AnnouncementsPage'));
 const HomeCases = lazy(() => import('../features/home-cases/HomeCasesPage'));
+const HotelSuppliers = lazy(() => import('../features/hotel-suppliers/HotelSuppliersPage'));
 const SocialLogin = lazy(() => import('../features/integrations/SocialLoginPage'));
 const PlatformSettings = lazy(() => import('../features/integrations/PlatformSettingsPage'));
 const Materials = lazy(() => import('../features/materials/MaterialsPage'));
@@ -150,6 +151,8 @@ export function App() {
           <Channels subTab={route.sub} onSubTabChange={(sub) => navigate('channels', sub)} />
         ) : route.module === 'announcements' ? (
           <Announcements />
+        ) : route.module === 'hotel-suppliers' ? (
+          <HotelSuppliers />
         ) : route.module === 'home-cases' ? (
           <HomeCases />
         ) : route.module === 'payments' ? (

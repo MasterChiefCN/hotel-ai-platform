@@ -62,6 +62,17 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
     await guest.goto(web + '/dashboard');
     await expect(guest).toHaveURL(/auth=login/);
 
+    await guest.goto(web + '/suppliers');
+    await expect(guest).toHaveURL(web + '/dashboard/suppliers');
+    await expect(guest.getByRole('main').getByRole('heading', { name: '酒店用品' })).toBeVisible();
+    const supplierNav = guest.getByRole('navigation', { name: '控制台导航' });
+    await expect(supplierNav.getByRole('link', { name: '酒店用品' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await supplierNav.getByRole('link', { name: '视图工厂' }).click();
+    await expect(guest).toHaveURL(/auth=login/);
+
     // 2. Admin signs in, turns ON Guest Mode in 平台设置, and configures Agent Guest Showcase
     const manager = await managerContext.newPage();
     await write(manager, '/auth/login', {

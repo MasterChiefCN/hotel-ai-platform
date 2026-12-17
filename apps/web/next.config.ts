@@ -5,6 +5,7 @@ const config: NextConfig = {
   devIndicators: false,
   redirects: async () => [
     { source: '/dashboard', destination: '/dashboard/agent', permanent: false },
+    { source: '/suppliers/:path*', destination: '/dashboard/suppliers/:path*', permanent: false },
     { source: '/login', destination: '/?auth=login#home-access', permanent: false },
     { source: '/register', destination: '/?auth=register#home-access', permanent: false },
   ],
