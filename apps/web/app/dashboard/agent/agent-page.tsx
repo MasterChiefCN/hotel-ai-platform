@@ -1,7 +1,6 @@
 'use client';
 import { useGenerationLimits } from '../content-limits';
 import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/references';
-import { hotelProfileTypeLabel } from '../../../../../packages/contracts/src/agent-memory';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
@@ -321,7 +320,6 @@ export default function AgentWorkspace() {
   const [skillsReady, setSkillsReady] = useState(false);
   const canUseSkills = skillMode === 'auto' || skillsReady;
   const [history, setHistory] = useState<TaskPage>(),
-    [recent, setRecent] = useState<TaskPage>(),
     [historyError, setHistoryError] = useState(''),
     [historySearch, setHistorySearch] = useState(''),
     [historyQuery, setHistoryQuery] = useState(''),
@@ -428,7 +426,6 @@ export default function AgentWorkspace() {
           return;
         }
         setHistory(next);
-        if (!trimmed && p === 1) setRecent(next);
         setHistoryError('');
       }
     } catch (e) {
@@ -1205,16 +1202,6 @@ export default function AgentWorkspace() {
   );
   const knownRuns = new Set(effectiveTask?.runs.map((r) => r.id));
   const hotelProfile = memory?.hotelProfile;
-  const hotelType = hotelProfile ? hotelProfileTypeLabel(hotelProfile) : '';
-  const hotelMeta = [
-    hotelProfile?.city,
-    hotelProfile?.district,
-    hotelType,
-    hotelProfile?.starRating,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const recentItems = (recent?.items ?? history?.items ?? []).slice(0, 3);
   return (
     <section
       ref={root}
@@ -1823,166 +1810,14 @@ export default function AgentWorkspace() {
               <span>Enter 发送 · Shift + Enter 换行</span>
             </div>
             {!effectiveTaskId && (
-              <>
-                <AgentStarterCards
-                  isGuest={isGuest}
-                  guestItems={guestShowcase?.starters}
-                  onSelect={(prompt) => {
-                    setMessage(prompt);
-                    input.current?.focus();
-                  }}
-                />
-                <div className="agent-home-dock agent-stagger-item agent-stagger-5">
-                  <section
-                    className="agent-dock-card agent-recent-card"
-                    aria-label={isGuest ? '示范对话' : '近期对话'}
-                  >
-                    <div className="agent-dock-head">
-                      <h3>
-                        {isGuest
-                          ? '示范对话'
-                          : recentItems.length
-                            ? '继续近期对话'
-                            : '三步完成酒店创作'}
-                      </h3>
-                      {(isGuest ? guestSamples.length > 0 : recentItems.length > 0) && (
-                        <button
-                          type="button"
-                          className="agent-dock-link"
-                          disabled={busy || uploading}
-                          onClick={() => {
-                            setPanel(false);
-                            setHistoryOpen(true);
-                          }}
-                        >
-                          {isGuest ? '全部示范 →' : '全部记录 →'}
-                        </button>
-                      )}
-                    </div>
-                    {isGuest ? (
-                      <div className="agent-recent-list">
-                        {guestSamples.map((item) => (
-                          <button
-                            type="button"
-                            key={item.id}
-                            className="agent-recent-item"
-                            onClick={() => selectGuestSample(item.id)}
-                          >
-                            <span className="agent-history-dot SUCCEEDED" aria-hidden="true" />
-                            <span className="agent-recent-title">{item.task.title}</span>
-                            <small>{item.label}</small>
-                            <Icon name="arrow" size={13} />
-                          </button>
-                        ))}
-                      </div>
-                    ) : recentItems.length ? (
-                      <div className="agent-recent-list">
-                        {recentItems.map((t) => (
-                          <button
-                            type="button"
-                            key={t.id}
-                            className="agent-recent-item"
-                            disabled={busy || uploading}
-                            onClick={() => navigate(t.id)}
-                          >
-                            <span className={'agent-history-dot ' + t.status} aria-hidden="true" />
-                            <span className="agent-recent-title">{t.title}</span>
-                            <small>{date(t.updatedAt)}</small>
-                            <Icon name="arrow" size={13} />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <ol className="agent-workflow-steps">
-                        <li>
-                          <span>01</span>
-                          <div>
-                            <strong>描述目标</strong>
-                            <p>输入运营想法，或附带酒店实景参考图</p>
-                          </div>
-                        </li>
-                        <li>
-                          <span>02</span>
-                          <div>
-                            <strong>审核方案与依据</strong>
-                            <p>自动结合联网热点与酒店档案整理方案</p>
-                          </div>
-                        </li>
-                        <li>
-                          <span>03</span>
-                          <div>
-                            <strong>交付与多轮精修</strong>
-                            <p>文案在对话中继续修改，图片可预览并打开专业工作台</p>
-                          </div>
-                        </li>
-                      </ol>
-                    )}
-                  </section>
-                  <section className="agent-dock-card agent-brain-card" aria-label="酒店大脑摘要">
-                    {isGuest ? (
-                      <div className="agent-onboarding">
-                        <div>
-                          <h3>让助手更了解你的酒店</h3>
-                          <p>补充位置、特色与客群，创作时会自动参考。</p>
-                        </div>
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() =>
-                            requireAuth({
-                              actionLabel: '配置专属酒店档案与创作偏好',
-                              returnTo: '/dashboard/agent?profile=1',
-                            })
-                          }
-                        >
-                          完善酒店资料
-                        </button>
-                      </div>
-                    ) : memory && memory.readiness !== 'READY' ? (
-                      <div className="agent-onboarding">
-                        <div>
-                          <h3>让助手更了解你的酒店</h3>
-                          <p>补充位置、特色与客群，创作时会自动参考。</p>
-                        </div>
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setEditor(true)}
-                        >
-                          完善酒店资料
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="agent-dock-head">
-                          <h3>酒店上下文记忆</h3>
-                          <button
-                            type="button"
-                            className="agent-dock-link"
-                            disabled={!memory}
-                            onClick={() => setEditor(true)}
-                          >
-                            管理资料 →
-                          </button>
-                        </div>
-                        <div className="agent-brain-body">
-                          <strong>{hotelProfile?.name || '酒店资料与创作偏好已启用'}</strong>
-                          {hotelMeta && <p>{hotelMeta}</p>}
-                          <div className="agent-brain-chips">
-                            {hotelProfile?.sellingPoints.slice(0, 3).map((point) => (
-                              <span key={point}>{point}</span>
-                            ))}
-                            {memory?.creativePreferences.tones[0] && (
-                              <span className="tone">{memory.creativePreferences.tones[0]}</span>
-                            )}
-                            {memory?.logoMaterialId && <span className="logo">真实 Logo</span>}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </section>
-                </div>
-              </>
+              <AgentStarterCards
+                isGuest={isGuest}
+                guestItems={guestShowcase?.starters}
+                onSelect={(prompt) => {
+                  setMessage(prompt);
+                  input.current?.focus();
+                }}
+              />
             )}
           </div>
         </div>

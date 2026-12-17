@@ -1,12 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, Radio, Space, Table } from 'antd';
+import { Alert, Button, Card, Form, Input, Space, Table } from 'antd';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
-import {
-  agentStarterIconLabels,
-  agentStarterIconNames,
-  agentStarterIconPaths,
-  type AgentStarterIcon,
-} from '../../../../../packages/contracts/src/agent-starter-icons';
 import {
   agentStarterLimits,
   starterCover,
@@ -14,14 +8,10 @@ import {
   type AgentStarterSettings,
 } from '../../../../../packages/contracts/src/agent-starters';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
-import { Icon } from '../../design-system/icons';
 import { toast } from '../../shared/toast';
 import { StarterCoverPicker, StarterThumbnail } from './StarterCoverPicker';
-import './agent-starter-icons.css';
 
-type StarterFields = Omit<AgentStarterCard, 'id' | 'icon'> & {
-  icon: AgentStarterIcon | 'auto';
-};
+type StarterFields = Omit<AgentStarterCard, 'id' | 'icon'>;
 const emptyStarter: AgentStarterCard = { id: '', title: '', description: '', prompt: '' };
 const endpoint = '/admin/agent/starters';
 const editorId = 'agent-starter-editor';
@@ -85,12 +75,11 @@ export function AgentStartersTab() {
     void save(cards, '滚动顺序已更新');
   }
 
-  function submit({ icon, ...fields }: StarterFields) {
+  function submit(fields: StarterFields) {
     if (!settings || !editing || uploading) return;
     const card: AgentStarterCard = {
       ...fields,
       id: editing.id || crypto.randomUUID(),
-      ...(icon === 'auto' ? {} : { icon }),
     };
     const cards = editing.id
       ? settings.cards.map((item) => (item.id === card.id ? card : item))
@@ -239,9 +228,10 @@ export function AgentStartersTab() {
             id={editorId}
             name={editorId}
             initialValues={{
-              ...editing,
+              title: editing.title,
+              description: editing.description,
+              prompt: editing.prompt,
               cover: starterCover(editing),
-              icon: editing.icon ?? 'auto',
             }}
             layout="vertical"
             disabled={saving || uploading}
@@ -267,48 +257,9 @@ export function AgentStartersTab() {
             <Form.Item
               name="cover"
               label="卡片配图"
-              extra="建议使用 4:3 图片，支持 PNG、JPEG、WebP，最大 10 MB。"
+              extra="自定义配图会按图片主色生成卡片底色。建议上传 4:3 的 PNG、JPEG 或 WebP，最大 10 MB。"
             >
               <StarterCoverPicker onBusy={setUploading} busy={uploading} />
-            </Form.Item>
-            <Form.Item noStyle shouldUpdate={(prev, next) => prev.cover !== next.cover}>
-              {({ getFieldValue }) => (
-                <Form.Item
-                  hidden={getFieldValue('cover') !== 'icon'}
-                  name="icon"
-                  label="图标"
-                  extra="「自动」按卡片标题和说明匹配图标。"
-                >
-                  <Radio.Group className="agent-starter-icon-picker" aria-label="图标">
-                    <Radio.Button value="auto">
-                      <span className="agent-starter-icon-option">
-                        <Icon name="refresh" size={20} />
-                        自动
-                      </span>
-                    </Radio.Button>
-                    {agentStarterIconNames.map((name) => (
-                      <Radio.Button value={name} key={name}>
-                        <span className="agent-starter-icon-option">
-                          <svg
-                            width="20"
-                            height="20"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d={agentStarterIconPaths[name]} />
-                          </svg>
-                          {agentStarterIconLabels[name]}
-                        </span>
-                      </Radio.Button>
-                    ))}
-                  </Radio.Group>
-                </Form.Item>
-              )}
             </Form.Item>
           </Form>
         )}

@@ -5,6 +5,7 @@ export interface AgentStarterCard {
   title: string;
   description: string;
   prompt: string;
+  /** Retained for cards saved before icon selection was removed. */
   icon?: AgentStarterIcon;
   cover?: AgentStarterCover;
 }
@@ -38,7 +39,10 @@ export type StarterPreset = keyof typeof starterCovers;
 export const starterPresets = Object.keys(starterCovers) as StarterPreset[];
 export const starterImagePrefix = 'data:image/webp;base64,';
 export type StarterImage = `${typeof starterImagePrefix}${string}`;
-export type AgentStarterCover = StarterPreset | 'icon' | StarterImage;
+
+// Preserve the stored value used by existing cards when the editor selects no image.
+export const starterNoCover = 'icon';
+export type AgentStarterCover = StarterPreset | typeof starterNoCover | StarterImage;
 
 // Existing cards have no cover field. Keep artwork attached to the scene, never the row number.
 export function starterCover(card: AgentStarterCard): AgentStarterCover {
@@ -46,7 +50,7 @@ export function starterCover(card: AgentStarterCard): AgentStarterCover {
     card.cover ??
     starterPresets.find((key) => key === card.id) ??
     starterPresets.find((key) => starterCovers[key].title === card.title) ??
-    'icon'
+    starterNoCover
   );
 }
 

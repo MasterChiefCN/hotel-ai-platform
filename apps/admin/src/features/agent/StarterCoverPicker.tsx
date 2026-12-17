@@ -5,15 +5,16 @@ import {
   isStarterImage,
   starterCovers,
   starterImagePrefix,
+  starterNoCover,
   starterPresets,
   type AgentStarterCover,
   type StarterImage,
 } from '../../../../../packages/contracts/src/agent-starters';
-import { Icon } from '../../design-system/icons';
 import { toast } from '../../shared/toast';
+import './starter-cover-picker.css';
 
 export function StarterThumbnail({ cover }: { cover: AgentStarterCover }) {
-  if (cover === 'icon') return <Icon name="image" size={22} />;
+  if (cover === starterNoCover) return <span>无配图</span>;
   const src = isStarterImage(cover)
     ? cover
     : new URL(`../../../../web/public/agent-starters/${cover}.webp`, import.meta.url).href;
@@ -49,7 +50,7 @@ async function makeThumbnail(file: File): Promise<StarterImage> {
 }
 
 export function StarterCoverPicker({
-  value = 'icon',
+  value = starterNoCover,
   onChange,
   onBusy,
   busy,
@@ -76,28 +77,25 @@ export function StarterCoverPicker({
   return (
     <>
       <Radio.Group
-        className="agent-starter-icon-picker starter-cover-picker"
+        className="starter-cover-picker"
         aria-label="卡片配图"
         value={custom ? 'custom' : value}
         onChange={(event) => onChange?.(event.target.value)}
       >
         {starterPresets.map((key) => (
           <Radio.Button key={key} value={key}>
-            <span className="agent-starter-icon-option">
+            <span className="starter-cover-option">
               <StarterThumbnail cover={key} />
               {starterCovers[key].title}
             </span>
           </Radio.Button>
         ))}
-        <Radio.Button value="icon">
-          <span className="agent-starter-icon-option">
-            <Icon name="image" size={24} />
-            使用图标
-          </span>
+        <Radio.Button value={starterNoCover}>
+          <span className="starter-cover-option">无配图</span>
         </Radio.Button>
         {custom && (
           <Radio.Button value="custom">
-            <span className="agent-starter-icon-option">
+            <span className="starter-cover-option">
               <StarterThumbnail cover={value} />
               自定义
             </span>

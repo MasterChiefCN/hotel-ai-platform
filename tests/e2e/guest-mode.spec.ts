@@ -106,9 +106,11 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
 
     await guest.goto(web + '/dashboard/agent');
     await expect(guest.getByText('今天，为酒店创造些什么？')).toBeVisible();
+    const examples = guest.locator('.agent-toolbar-btn', { hasText: '示范对话' });
+    await examples.click();
     await guest.getByRole('button', { name: /E2E 商务酒店淡季促活示例/ }).click();
     await expect(guest.getByRole('heading', { name: 'E2E 商务酒店淡季促活示例' })).toBeVisible();
-    await guest.locator('.agent-toolbar-btn', { hasText: '示范对话' }).click();
+    await examples.click();
     await guest.getByRole('button', { name: /周末亲子度假套餐策划与全渠道营销方案/ }).click();
     await expect(
       guest.getByRole('heading', { name: '周末亲子度假套餐策划与全渠道营销方案' }),

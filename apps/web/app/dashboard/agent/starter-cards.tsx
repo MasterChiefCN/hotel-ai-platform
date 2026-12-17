@@ -1,58 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../../../../../packages/client/src';
-import type { AgentStarterIcon } from '../../../../../packages/contracts/src/agent-starter-icons';
 import {
   isStarterImage,
   starterCover,
   starterCovers,
+  starterNoCover,
   type AgentStarterCard,
+  type StarterImage,
 } from '../../../../../packages/contracts/src/agent-starters';
 import { Icon } from '../../ui';
-
-// Keep this palette stable because saved card IDs select an entry from it.
-const starterTones = [
-  'amber',
-  'blue',
-  'blue-gray',
-  'violet',
-  'pink',
-  'teal',
-  'green',
-  'indigo',
-  'sand',
-] as const;
-
-const starterIconRules = [
-  [/海报|展板|立牌|易拉宝/, 'poster'],
-  [/直播|主播/, 'microphone'],
-  [/视频|分镜|短片|vlog/i, 'video'],
-  [/小红书|种草|笔记/, 'bookOpen'],
-  [/社群|会员|老客|客户群|微信群|群发/, 'users'],
-  [/改写|润色|重写/, 'edit'],
-  [/图片|摄影|修图|配图|插画|封面|主图/, 'image'],
-  [/策划|方案|排期/, 'bulb'],
-  [/朋友圈|推广|宣传|投放|引流|营销/, 'speaker'],
-  [/活动|节日|促销/, 'bulb'],
-  [/文案|口号|标题|话术/, 'edit'],
-] as const;
-
-function starterIcon({ title, description, icon }: AgentStarterCard): AgentStarterIcon {
-  return (
-    icon ??
-    starterIconRules.find(([pattern]) => pattern.test(title))?.[1] ??
-    starterIconRules.find(([pattern]) => pattern.test(description))?.[1] ??
-    'document'
-  );
-}
-
-function starterTone(id: string) {
-  // The saved ID is random for new cards and stays the same when a card is edited.
-  let toneIndex = 0;
-  for (let index = 0; index < id.length; index++) {
-    toneIndex = (toneIndex * 31 + id.charCodeAt(index)) % starterTones.length;
-  }
-  return starterTones[toneIndex]!;
-}
+import { starterImageColor } from './starter-image-color';
 
 function StarterCard({
   card,
@@ -62,14 +19,19 @@ function StarterCard({
   onSelect: (prompt: string) => void;
 }) {
   const cover = starterCover(card);
-  const preset = cover !== 'icon' && !isStarterImage(cover) ? starterCovers[cover] : null;
-  const icon = starterIcon(card);
+  const custom = isStarterImage(cover);
+  const hasCover = cover !== starterNoCover;
+  const preset = !custom && hasCover ? starterCovers[cover] : undefined;
+  const [sample, setSample] = useState<{ source: StarterImage; color: string }>();
+  const imageColor = sample?.source === cover ? sample.color : undefined;
+  const tint = imageColor ? `color-mix(in srgb, ${imageColor} 28%, white)` : preset?.tint;
   return (
     <button
       type="button"
       className="agent-starter"
+      data-has-cover={hasCover}
       title={card.prompt}
-      style={{ '--starter-tint': preset?.tint ?? '#d9e4fc' } as CSSProperties}
+      style={{ '--starter-tint': tint } as CSSProperties}
       onClick={() => onSelect(card.prompt)}
     >
       <strong>{card.title}</strong>
@@ -77,23 +39,21 @@ function StarterCard({
       <span className="agent-starter-action" aria-hidden="true">
         立即创作 <Icon name="arrow" size={13} />
       </span>
-      <span
-        className="agent-starter-art"
-        data-art={isStarterImage(cover) ? 'custom' : cover}
-        aria-hidden="true"
-      >
-        {cover === 'icon' ? (
-          <span className="agent-starter-icon" data-icon={icon} data-tone={starterTone(card.id)}>
-            <Icon name={icon} size={44} />
-          </span>
-        ) : (
+      {hasCover && (
+        <span className="agent-starter-art" data-art={custom ? 'custom' : cover} aria-hidden="true">
           <img
+            key={cover}
             draggable={false}
             alt=""
-            src={isStarterImage(cover) ? cover : `/agent-starters/${cover}.webp`}
+            src={custom ? cover : `/agent-starters/${cover}.webp`}
+            onLoad={(event) => {
+              if (!custom) return;
+              const color = starterImageColor(event.currentTarget);
+              if (color) setSample({ source: cover, color });
+            }}
           />
-        )}
-      </span>
+        </span>
+      )}
     </button>
   );
 }
@@ -110,7 +70,6 @@ function StarterCarousel({
   const [columns, setColumns] = useState(3);
   const [start, setStart] = useState(0);
   const [direction, setDirection] = useState(0);
-  const [paused, setPaused] = useState(false);
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
   const [reduced, setReduced] = useState(false);
@@ -141,12 +100,12 @@ function StarterCarousel({
   }
 
   useEffect(() => {
-    if (!canScroll || direction || paused || hover || focused || reduced) return;
+    if (!canScroll || direction || hover || focused || reduced) return;
     const timer = window.setInterval(() => {
       if (!document.hidden && !touch.current) setDirection(1);
-    }, 3800);
+    }, 2000);
     return () => window.clearInterval(timer);
-  }, [canScroll, direction, paused, hover, focused, reduced]);
+  }, [canScroll, direction, hover, focused, reduced]);
 
   // Mount just the entering card during a slide. Stable IDs keep the other artwork moving continuously.
   const first = canScroll ? start : 0;
@@ -158,7 +117,6 @@ function StarterCarousel({
     <section
       className="agent-starters-section agent-stagger-item agent-stagger-5"
       aria-label="快捷卡片"
-      data-paused={paused}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse') setHover(true);
       }}
@@ -218,21 +176,9 @@ function StarterCarousel({
           >
             <Icon name="arrow" size={15} />
           </button>
-          <span aria-live="off">
-            {first + 1} / {count}
-          </span>
           <button type="button" aria-label="下一张" onClick={() => move(1)}>
             <Icon name="arrow" size={15} />
           </button>
-          {!reduced && (
-            <button
-              type="button"
-              aria-label={paused ? '继续滚动' : '暂停滚动'}
-              onClick={() => setPaused(!paused)}
-            >
-              <Icon name={paused ? 'play' : 'pause'} size={14} />
-            </button>
-          )}
         </div>
       )}
     </section>
@@ -278,11 +224,11 @@ export function AgentStarterCards({
 
   if (failed && !isGuest && !cards.length)
     return (
-      <div className="agent-starters-controls">
+      <div className="agent-starters-error">
         <span role="status">快捷卡片加载失败</span>
         <button
           type="button"
-          className="agent-dock-link"
+          className="text-button"
           onClick={() => {
             setFailed(false);
             setAttempt((current) => current + 1);

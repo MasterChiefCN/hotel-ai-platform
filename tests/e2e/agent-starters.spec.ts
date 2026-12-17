@@ -1,6 +1,7 @@
 import { fork } from 'node:child_process';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import type { AgentStarterSettings } from '../../packages/contracts/src/agent-starters';
 import { readyMemory } from '../support/agent-memory';
 import { fixturePassword } from '../support/constants';
@@ -83,11 +84,18 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
     const cards = region.locator('.agent-starter');
     const shown = cards.locator('strong');
     const composer = assistant.getByLabel('创作需求', { exact: true });
-    await expect(region.getByText('换一批')).toHaveCount(0);
+    const controls = region.locator('.agent-starters-controls');
+    await expect(controls.getByRole('button')).toHaveCount(2);
+    await expect(controls).toHaveText('');
+    await expect(assistant.locator('.agent-home-dock')).toHaveCount(0);
     await expect(shown).toHaveText(['活动策划', '内容改写', '图片创作']);
     await expect(cards.first().locator('img')).toHaveAttribute('src', '/agent-starters/plan.webp');
     await expect(shown).toHaveText(['内容改写', '图片创作', '短视频脚本'], { timeout: 8000 });
-    await region.getByRole('button', { name: '暂停滚动' }).click();
+    const card = cards.first();
+    const background = await card.evaluate((element) => getComputedStyle(element).backgroundImage);
+    expect(background).toContain('linear-gradient');
+    await card.hover();
+    await expect(card).toHaveCSS('background-image', background);
     await region.getByRole('button', { name: '下一张' }).click();
     await expect(shown).toHaveText(['图片创作', '短视频脚本', '视频生成']);
     await cards.nth(1).click();
@@ -113,25 +121,26 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
       cards: settings.cards
         .filter(({ id }) => id === 'plan' || id === 'poster')
         .map((card) =>
-          card.id === 'poster' ? { ...card, id: 'poster-from-admin', title: '开业物料' } : card,
+          card.id === 'poster'
+            ? { ...card, id: 'poster-from-admin', title: '开业物料', cover: 'icon', icon: 'poster' }
+            : card,
         ),
     });
     await manager.reload();
     await manager.getByRole('button', { name: '新增卡片' }).click();
     const create = manager.getByRole('dialog', { name: '新增快捷卡片' });
-    const title = '下午茶推广';
+    const title = '婚宴宣传';
     await create.getByLabel('卡片标题').fill(title);
-    await create.getByLabel('卡片说明').fill('推广酒店下午茶套餐');
-    await create.getByLabel('点击后预填').fill('帮我写一条酒店下午茶宣传文案。');
-    await expect(create.getByRole('radio', { name: '自动', exact: true })).toBeChecked();
-    await create.getByText('火苗', { exact: true }).click();
-    await expect(create.getByRole('radio', { name: '火苗', exact: true })).toBeChecked();
+    await create.getByLabel('卡片说明').fill('dscsd');
+    await create.getByLabel('点击后预填').fill('cdc');
+    await expect(create.getByRole('radio', { name: '无配图', exact: true })).toBeChecked();
+    await expect(create.getByRole('radiogroup', { name: '图标', exact: true })).toHaveCount(0);
     await create.getByRole('button', { name: '保存卡片' }).click();
     await expect(create).toBeHidden();
     await manager.getByRole('button', { name: '编辑 ' + title }).click();
     const edit = manager.getByRole('dialog', { name: '编辑快捷卡片' });
-    await expect(edit.getByRole('radio', { name: '火苗', exact: true })).toBeChecked();
-    const updated = '帮我写一条酒店下午茶双人套餐的宣传文案。';
+    await expect(edit.getByRole('radio', { name: '无配图', exact: true })).toBeChecked();
+    const updated = '帮我写一条酒店婚宴套餐的宣传文案。';
     await edit.getByLabel('点击后预填').fill(updated);
     await edit.getByRole('button', { name: '保存卡片' }).click();
     await expect(edit).toBeHidden();
@@ -143,15 +152,13 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
     await next.click();
     await expect(shown).toHaveText(['开业物料']);
     const poster = cards.filter({ hasText: '开业物料' });
-    await expect(poster.locator('.agent-starter-icon')).toHaveAttribute('data-icon', 'poster');
+    await expect(poster.locator('.agent-starter-art')).toHaveCount(0);
     await poster.click();
     await expect(composer).toHaveValue('帮我为酒店的活动制作一张宣传海报。');
     await next.click();
     const customCard = cards.filter({ hasText: title });
-    const customIcon = customCard.locator('.agent-starter-icon');
-    await expect(customIcon).toHaveAttribute('data-icon', 'flame');
-    const customTone = (await customIcon.getAttribute('data-tone'))!;
-    expect(customTone).toMatch(/^[a-z-]+$/);
+    await expect(customCard.locator('.agent-starter-art')).toHaveCount(0);
+    await expect(customCard).toHaveCSS('--starter-tint', '#efeeeb');
     await customCard.click();
     await expect(composer).toHaveValue(updated);
     expect(
@@ -160,28 +167,38 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
 
     await manager.setViewportSize({ width: 390, height: 844 });
     await manager.getByRole('button', { name: '编辑 ' + title }).click();
-    await edit.getByText('自动', { exact: true }).click();
-    await expect(edit.getByRole('radio', { name: '自动', exact: true })).toBeChecked();
     expect(await manager.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
-    await edit.getByRole('button', { name: '保存卡片' }).click();
-    await expect(edit).toBeHidden();
-    await assistant.reload();
-    await region.getByRole('button', { name: '上一张' }).click();
-    await expect(customIcon).toHaveAttribute('data-icon', 'speaker');
-    await expect(customIcon).toHaveAttribute('data-tone', customTone);
 
-    await manager.getByRole('button', { name: '编辑 ' + title }).click();
-    await edit
-      .locator('input[type=file]')
-      .setInputFiles(resolve('apps/web/public/agent-starters/visual.webp'));
+    const redSubject = await sharp({
+      create: { width: 36, height: 36, channels: 3, background: '#e81c27' },
+    })
+      .png()
+      .toBuffer();
+    const cover = await sharp({
+      create: { width: 120, height: 90, channels: 3, background: 'white' },
+    })
+      .composite([{ input: redSubject, gravity: 'centre' }])
+      .png()
+      .toBuffer();
+    await edit.locator('input[type=file]').setInputFiles({
+      name: 'red-subject.png',
+      mimeType: 'image/png',
+      buffer: cover,
+    });
     await expect(edit.getByText('自定义', { exact: true })).toBeVisible();
     await edit.getByRole('button', { name: '保存卡片' }).click();
     await expect(edit).toBeHidden();
     await assistant.reload();
     await region.getByRole('button', { name: '上一张' }).click();
     await expect(customCard.locator('img')).toHaveAttribute('src', /^data:image\/webp;base64,/);
+    await expect(customCard).toHaveCSS('--starter-tint', /rgb\(2\d{2} [0-6]?\d [0-6]?\d\)/);
+    const customBackground = await customCard.evaluate(
+      (element) => getComputedStyle(element).backgroundImage,
+    );
+    await customCard.hover();
+    await expect(customCard).toHaveCSS('background-image', customBackground);
     await manager.getByRole('button', { name: '删除 ' + title }).click();
     await expect(manager.getByRole('button', { name: '编辑 ' + title })).toHaveCount(0);
     await assistant.reload();

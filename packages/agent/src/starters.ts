@@ -5,6 +5,7 @@ import {
   agentStarterLimits,
   starterPresets,
   starterImagePrefix,
+  starterNoCover,
   isStarterImage,
   type StarterImage,
   type AgentStarterCard,
@@ -40,7 +41,6 @@ export const defaultAgentStarters: AgentStarterCard[] = [
     title: '视频生成',
     description: '用文字描述或参考照片制作视频',
     prompt: '我想制作一条酒店短视频，请先帮我整理视频方案。',
-    icon: 'video',
   },
   {
     id: 'xiaohongshu',
@@ -75,7 +75,7 @@ export const defaultAgentStarters: AgentStarterCard[] = [
 ];
 
 const coverSchema = z.union([
-  z.enum(['icon', ...starterPresets] as const),
+  z.enum([starterNoCover, ...starterPresets] as const),
   z
     .string()
     .max(agentStarterLimits.coverLength)

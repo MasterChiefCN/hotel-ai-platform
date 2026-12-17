@@ -26,22 +26,3 @@ export const agentStarterIconPaths = {
 export type AgentStarterIcon = keyof typeof agentStarterIconPaths;
 
 export const agentStarterIconNames = Object.keys(agentStarterIconPaths) as AgentStarterIcon[];
-
-export const agentStarterIconLabels: Record<AgentStarterIcon, string> = {
-  flame: '火苗',
-  sparkle: '四角星',
-  square: '方形',
-  globe: '地球',
-  card: '卡片',
-  grid: '四宫格',
-  bulb: '灯泡',
-  edit: '铅笔',
-  image: '图片',
-  video: '播放框',
-  bookOpen: '笔记本',
-  microphone: '麦克风',
-  speaker: '喇叭',
-  users: '群组',
-  poster: '海报',
-  document: '文档',
-};
