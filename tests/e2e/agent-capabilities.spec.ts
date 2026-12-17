@@ -58,7 +58,7 @@ test('后台技能直接保存和覆盖、任务计划、用户技能选择和�
         .click();
       if (origin.endsWith('3001'))
         await expect(page.getByRole('button', { name: '登录后台', exact: true })).not.toBeVisible();
-      else await expect(page).not.toHaveURL(/\/login/);
+      else await expect(page).toHaveURL(origin + '/dashboard/agent');
     }
     const manager = await pageFor();
     await login(manager, 'http://127.0.0.1:3001');
@@ -151,7 +151,6 @@ test('后台技能直接保存和覆盖、任务计划、用户技能选择和�
 
     const user = await pageFor();
     await login(user, 'http://127.0.0.1:3000');
-    await user.goto('http://127.0.0.1:3000/dashboard/agent');
     const sendRpc = async (type: string) => {
       const token = randomUUID();
       await new Promise<void>((done, reject) => {
