@@ -28,7 +28,7 @@ import { useDashboard } from '../shell';
 import ReferencePicker from '../reference-picker';
 import VisualResult from './result';
 import VisualHistory from './history';
-import { VisualBatchResults, RecentBatches } from './batch-results';
+import { VisualBatchResults } from './batch-results';
 import {
   creditsString,
   parseCredits,
@@ -915,16 +915,6 @@ export default function FactoryPage() {
                 </div>
               )}
             </>
-          )}
-          {catalog && !videoJobId && (
-            <RecentBatches
-              key={'batches-' + settled}
-              compact={tab === 'start'}
-              onOpen={(id) => {
-                setBatchId(id);
-                url('batch=' + id);
-              }}
-            />
           )}
           {(catalog || tab === 'history') && (
             // reload 会重跑整个 bootstrap 冲掉表单，所以列表用独立计数，两者只增

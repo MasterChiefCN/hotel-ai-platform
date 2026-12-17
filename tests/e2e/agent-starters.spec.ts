@@ -6,7 +6,7 @@ import type { AgentStarterSettings } from '../../packages/contracts/src/agent-st
 import { readyMemory } from '../support/agent-memory';
 import { fixturePassword } from '../support/constants';
 
-test('后台可调整顺序和配图，用户端逐张循环，点击只预填', async ({ browser }) => {
+test('后台可调整顺序和配图，用户端连续滚动，点击只预填', async ({ browser }) => {
   test.setTimeout(120000);
   const server = fork(resolve(__dirname, '../support/visual-cards-server.ts'), {
     execArgv: ['--import', 'tsx'],
@@ -81,29 +81,58 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
 
     await assistant.goto(webOrigin + '/dashboard/agent');
     const region = assistant.getByRole('region', { name: '快捷卡片' });
-    const cards = region.locator('.agent-starter');
-    const shown = cards.locator('strong');
+    const cards = region.locator('.agent-starter:not([aria-hidden])');
+    const viewport = region.locator('.agent-starter-viewport');
+    const shown = () =>
+      viewport.evaluate((row) => {
+        const { left, right } = row.getBoundingClientRect();
+        return Array.from(row.querySelectorAll('strong')).flatMap((title) => {
+          const bounds = title.closest('button')!.getBoundingClientRect();
+          const center = (bounds.left + bounds.right) / 2;
+          return center >= left && center < right ? [title.textContent] : [];
+        });
+      });
+    const offset = () => viewport.evaluate((row) => row.scrollLeft);
+    const alignment = (index: number) =>
+      cards.nth(index).evaluate((card) => {
+        const left = card.parentElement!.getBoundingClientRect().left;
+        return Math.abs(card.getBoundingClientRect().left - left);
+      });
     const composer = assistant.getByLabel('创作需求', { exact: true });
     const controls = region.locator('.agent-starters-controls');
-    await expect(controls.getByRole('button')).toHaveCount(2);
+    const pause = controls.getByRole('button', { name: '暂停卡片滚动' });
+    await expect(controls.getByRole('button')).toHaveCount(3);
     await expect(controls).toHaveText('');
     await expect(assistant.locator('.agent-home-dock')).toHaveCount(0);
-    await expect(shown).toHaveText(['活动策划', '内容改写', '图片创作']);
+    await expect.poll(shown).toEqual(['活动策划', '内容改写', '图片创作']);
     await expect(cards.first().locator('img')).toHaveAttribute('src', '/agent-starters/plan.webp');
-    await expect(shown).toHaveText(['内容改写', '图片创作', '短视频脚本'], { timeout: 8000 });
+    const initialOffset = await offset();
+    await expect.poll(offset).toBeGreaterThan(initialOffset + 12);
+    expect(await offset()).toBeLessThan(initialOffset + 100);
     const card = cards.first();
     const background = await card.evaluate((element) => getComputedStyle(element).backgroundImage);
     expect(background).toContain('linear-gradient');
-    await card.hover();
+    const cardBox = (await card.boundingBox())!;
+    await assistant.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
     await expect(card).toHaveCSS('background-image', background);
+    expect(
+      await viewport.evaluate(async (row) => {
+        const hovered = row.scrollLeft;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return row.scrollLeft - hovered;
+      }),
+    ).toBe(0);
+    await pause.click();
+    await expect(controls.getByRole('button', { name: '播放卡片滚动' })).toBeVisible();
     await region.getByRole('button', { name: '下一张' }).click();
-    await expect(shown).toHaveText(['图片创作', '短视频脚本', '视频生成']);
-    await cards.nth(1).click();
+    await expect.poll(() => alignment(1)).toBeLessThan(1);
+    await expect.poll(shown).toEqual(['内容改写', '图片创作', '短视频脚本']);
+    await cards.nth(2).click();
     await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue(settings.cards[3]!.prompt);
+    await expect(composer).toHaveValue(settings.cards[2]!.prompt);
     await composer.fill('我想补充活动日期');
     await region.getByRole('button', { name: '上一张' }).click();
-    await expect(shown).toHaveText(['内容改写', '图片创作', '短视频脚本']);
+    await expect.poll(shown).toEqual(['活动策划', '内容改写', '图片创作']);
     await expect(composer).toHaveValue('我想补充活动日期');
     await expect(assistant).toHaveURL(webOrigin + '/dashboard/agent');
 
@@ -111,11 +140,12 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
     await expect(manager.getByRole('button', { name: '上移 内容改写' })).toBeDisabled();
     await assistant.emulateMedia({ reducedMotion: 'reduce' });
     await assistant.reload();
-    await expect(shown).toHaveText(['内容改写', '活动策划', '图片创作']);
+    await expect(pause).toHaveCount(0);
+    await expect.poll(shown).toEqual(['内容改写', '活动策划', '图片创作']);
     await region.getByRole('button', { name: '上一张' }).click();
-    await expect(shown).toHaveText(['海报制作', '内容改写', '活动策划']);
-    await cards.first().press('ArrowRight');
-    await expect(shown).toHaveText(['内容改写', '活动策划', '图片创作']);
+    await expect.poll(shown).toEqual(['海报制作', '内容改写', '活动策划']);
+    await viewport.press('ArrowRight');
+    await expect.poll(shown).toEqual(['内容改写', '活动策划', '图片创作']);
     await write(manager, 'PATCH', starterPath, {
       revision: settings.revision + 1,
       cards: settings.cards
@@ -147,10 +177,31 @@ test('后台可调整顺序和配图，用户端逐张循环，点击只预填',
 
     await assistant.setViewportSize({ width: 390, height: 844 });
     await assistant.reload();
-    await expect(shown).toHaveText(['活动策划']);
+    await expect.poll(shown).toEqual(['活动策划']);
+    const track = (await viewport.boundingBox())!;
+    const touch = await user.newCDPSession(assistant);
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const beforeSwipe = await offset();
+    const touchY = Math.round(track.y + track.height / 2);
+    const touchX = Math.round(track.x + track.width * 0.8);
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: touchX, y: touchY }],
+    });
+    for (const distance of [36, 85, 135]) {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: touchX - distance, y: touchY }],
+      });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(offset).toBeGreaterThan(beforeSwipe + 60);
+    await touch.detach();
+    await assistant.reload();
+    await expect.poll(shown).toEqual(['活动策划']);
     const next = region.getByRole('button', { name: '下一张' });
     await next.click();
-    await expect(shown).toHaveText(['开业物料']);
+    await expect.poll(shown).toEqual(['开业物料']);
     const poster = cards.filter({ hasText: '开业物料' });
     await expect(poster.locator('.agent-starter-art')).toHaveCount(0);
     await poster.click();

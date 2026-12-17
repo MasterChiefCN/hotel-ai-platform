@@ -989,6 +989,7 @@ textarea:focus {
   margin-bottom: 40px;
 }
 .console-shell {
+  --console-workbench-width: 1320px;
   min-height: 100dvh;
   display: flex;
 }
@@ -1054,7 +1055,7 @@ textarea:focus {
 }
 .sidebar-nav a[aria-current='page'],
 .settings-link[aria-current='page'] {
-  background: #fff;
+  background: #ddb16b;
   color: var(--ink);
 }
 .sidebar-nav a[aria-current='page']:before,
@@ -1065,11 +1066,11 @@ textarea:focus {
   top: 11px;
   bottom: 11px;
   width: 3px;
-  background: var(--accent);
+  background: #895515;
   border-radius: 2px;
 }
-.sidebar-nav a:hover,
-.settings-link:hover {
+.sidebar-nav a:not([aria-current='page']):hover,
+.settings-link:not([aria-current='page']):hover {
   background: #fff;
 }
 .sidebar-nav .billing-nav {

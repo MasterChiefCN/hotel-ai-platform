@@ -1,72 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
-import type {
-  VisualBatchView,
-  VisualBatchSummary,
-} from '../../../../../packages/contracts/src/visual-factory';
+import type { VisualBatchView } from '../../../../../packages/contracts/src/visual-factory';
 import { generationStatus } from '../../../../../packages/contracts/src/generation';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
-import { date, ErrorNotice } from '../../ui';
+import { ErrorNotice } from '../../ui';
 import { useDashboard } from '../shell';
-
-export function RecentBatches({ compact, onOpen }: { compact: boolean; onOpen(id: string): void }) {
-  const { isGuest } = useDashboard();
-  const [rows, setRows] = useState<VisualBatchSummary[]>([]);
-  const [error, setError] = useState('');
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    if (isGuest) return;
-    let live = true;
-    void api<VisualBatchSummary[]>('/visual-factory/batches')
-      .then((v) => {
-        if (live) setRows(v);
-      })
-      .catch((e) => {
-        if (live) setError(messageOf(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, [isGuest]);
-  if (isGuest || (!rows.length && !error)) return null;
-  const visibleRows = !compact && expanded ? rows : rows.slice(0, compact ? 3 : 6);
-  return (
-    <section className={compact ? 'vf-recent-batches-spaced' : undefined} aria-label="批量修图记录">
-      {error && <ErrorNotice message={error} />}
-      {!!rows.length && (
-        <>
-          <div className="vf-section-heading">
-            <h2>最近批量修图</h2>
-            {!compact && rows.length > 6 && (
-              <button
-                type="button"
-                className="text-link"
-                aria-expanded={expanded}
-                aria-controls="vf-recent-batch-list"
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? '收起批次' : `查看全部批次（${rows.length}）`}
-              </button>
-            )}
-          </div>
-          <div className="vf-batch-list" id="vf-recent-batch-list">
-            {visibleRows.map((batch) => (
-              <button
-                type="button"
-                className="outline"
-                key={batch.id}
-                onClick={() => onOpen(batch.id)}
-              >
-                {batch.name} · {batch.itemCount} 张 · {date(batch.createdAt)}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
 
 export function VisualBatchResults({ id, onBack }: { id: string; onBack(): void }) {
   const { refresh } = useDashboard();
@@ -107,7 +46,9 @@ export function VisualBatchResults({ id, onBack }: { id: string; onBack(): void 
         ← 返回创作记录
       </button>
       <h1>{batch?.template.name ?? '批量修图'} · 批量结果</h1>
-      <p className="muted">每张原图独立处理。关闭或刷新页面后仍会继续，可从创作记录重新打开。</p>
+      <p className="muted">
+        关闭或刷新页面后仍会继续处理。完成的图片可在「最近创作」和「创作记录」中逐张查看。
+      </p>
       {error && (
         <>
           <ErrorNotice message={error} />

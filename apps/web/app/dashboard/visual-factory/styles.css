@@ -16,6 +16,9 @@
   margin: 0 auto;
   min-width: 0;
 }
+.vf-page:has(> .vf-home-hero) {
+  max-width: var(--console-workbench-width);
+}
 .vf-page h2 {
   font-size: 20px;
   margin: 0;
@@ -1804,27 +1807,13 @@
   place-items: center;
   color: #777;
 }
-.vf-recent-batches-spaced {
-  margin-block-start: 28px;
-}
-.vf-batch-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 16px 0 28px;
-}
-.vf-batch-list > button {
-  overflow-wrap: anywhere;
-}
 @media (max-width: 900px) {
-  .vf-batch-grid,
-  .vf-batch-list {
+  .vf-batch-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 600px) {
-  .vf-batch-grid,
-  .vf-batch-list {
+  .vf-batch-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

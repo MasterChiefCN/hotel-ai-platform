@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../../../../../packages/client/src';
 import {
   isStarterImage,
@@ -14,9 +14,13 @@ import { starterImageColor } from './starter-image-color';
 function StarterCard({
   card,
   onSelect,
+  duplicate,
+  index,
 }: {
   card: AgentStarterCard;
   onSelect: (prompt: string) => void;
+  duplicate: boolean;
+  index: number;
 }) {
   const cover = starterCover(card);
   const custom = isStarterImage(cover);
@@ -31,7 +35,15 @@ function StarterCard({
       className="agent-starter"
       data-has-cover={hasCover}
       title={card.prompt}
-      style={{ '--starter-tint': tint } as CSSProperties}
+      aria-hidden={duplicate || undefined}
+      tabIndex={duplicate ? -1 : undefined}
+      style={
+        {
+          '--starter-tint': tint,
+          '--starter-float-delay': `${-(index % 3) * 1.5}s`,
+        } as CSSProperties
+      }
+      onMouseDown={duplicate ? (event) => event.preventDefault() : undefined}
       onClick={() => onSelect(card.prompt)}
     >
       <strong>{card.title}</strong>
@@ -58,6 +70,12 @@ function StarterCard({
   );
 }
 
+function wrapOffset(offset: number, width: number) {
+  const phase = ((offset % width) + width) % width;
+  // The browser can round scrollLeft below the start of a fractional-width copy.
+  return width + (width - phase <= 0.5 ? 0 : phase);
+}
+
 function StarterCarousel({
   cards,
   onSelect,
@@ -66,13 +84,13 @@ function StarterCarousel({
   onSelect: (prompt: string) => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const cycleWidth = useRef(0);
+  const hovering = useRef(false);
+  const touching = useRef(false);
+  const holdUntil = useRef(0);
   const [columns, setColumns] = useState(3);
-  const [start, setStart] = useState(0);
-  const [direction, setDirection] = useState(0);
-  const [hover, setHover] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [paused, setPaused] = useState(false);
   const count = cards.length;
   const visible = Math.min(columns, count);
   const canScroll = count > visible;
@@ -82,45 +100,112 @@ function StarterCarousel({
     const change = () => setReduced(media.matches);
     change();
     media.addEventListener('change', change);
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      setColumns(width >= 780 ? 3 : width >= 520 ? 2 : 1);
-    });
-    observer.observe(viewport.current!);
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', change);
-    };
+    return () => media.removeEventListener('change', change);
   }, []);
 
-  function move(step: number) {
-    if (!canScroll || direction) return;
-    if (reduced) setStart((current) => (current + step + count) % count);
-    else setDirection(step);
-  }
+  useLayoutEffect(() => {
+    const row = viewport.current;
+    if (!row) return;
+    function measure(width: number) {
+      setColumns(width >= 780 ? 3 : width >= 520 ? 2 : 1);
+    }
+    measure(row.clientWidth);
+    const observer = new ResizeObserver(([entry]) => {
+      measure(entry.contentRect.width);
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const row = viewport.current;
+    const first = row?.children[0];
+    const middle = row?.children[count];
+    if (!canScroll || !row || !first || !middle) {
+      cycleWidth.current = 0;
+      return;
+    }
+    const measure = () => {
+      const width = middle.getBoundingClientRect().left - first.getBoundingClientRect().left;
+      const previous = cycleWidth.current;
+      if (!width || width === previous) return;
+      const phase = previous ? (wrapOffset(row.scrollLeft, previous) - previous) / previous : 0;
+      cycleWidth.current = width;
+      row.scrollLeft = width * (1 + phase);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(first);
+    return () => observer.disconnect();
+  }, [canScroll, count]);
 
   useEffect(() => {
-    if (!canScroll || direction || hover || focused || reduced) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden && !touch.current) setDirection(1);
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [canScroll, direction, hover, focused, reduced]);
+    const row = viewport.current;
+    if (!row || !canScroll || paused || reduced) return;
+    const section = row.parentElement;
+    let previousTime = 0;
+    let remainder = 0;
+    let frame = 0;
+    const advance = (time: number) => {
+      const width = cycleWidth.current;
+      const focus = document.activeElement;
+      if (
+        width &&
+        previousTime &&
+        !document.hidden &&
+        !hovering.current &&
+        !touching.current &&
+        time > holdUntil.current &&
+        !(focus?.matches(':focus-visible') && section?.contains(focus))
+      ) {
+        // Carry fractional pixels across frames for a steady speed at any refresh rate.
+        remainder += Math.min(40, time - previousTime) * 0.047;
+        const pixels = Math.floor(remainder);
+        if (pixels) {
+          row.scrollLeft = wrapOffset(row.scrollLeft + pixels, width);
+          remainder -= pixels;
+        }
+      }
+      previousTime = time;
+      frame = requestAnimationFrame(advance);
+    };
+    frame = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(frame);
+  }, [canScroll, paused, reduced]);
 
-  // Mount just the entering card during a slide. Stable IDs keep the other artwork moving continuously.
-  const first = canScroll ? start : 0;
-  const row = Array.from(
-    { length: visible + Number(canScroll && !!direction) },
-    (_, index) => cards[(first + index + (direction < 0 ? -1 : 0) + count) % count],
-  );
+  function hold() {
+    holdUntil.current = performance.now() + 1500;
+  }
+
+  function finishTouch() {
+    touching.current = false;
+    hold();
+  }
+
+  function move(direction: number) {
+    const row = viewport.current;
+    const width = cycleWidth.current;
+    if (!row || !width) return;
+    hold();
+    const offset = wrapOffset(row.scrollLeft, width);
+    if (Math.abs(row.scrollLeft - offset) > 1) row.scrollLeft = offset;
+    const step = width / count;
+    row.scrollTo({
+      left: (Math.round(offset / step) + direction) * step,
+      behavior: reduced ? 'instant' : 'smooth',
+    });
+  }
+
   return (
     <section
       className="agent-starters-section agent-stagger-item agent-stagger-5"
       aria-label="快捷卡片"
       onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse') setHover(true);
+        if (event.pointerType === 'mouse') hovering.current = true;
       }}
-      onPointerLeave={() => setHover(false)}
+      onPointerLeave={() => {
+        hovering.current = false;
+      }}
       onKeyDown={(event) => {
         if (!canScroll || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
         event.preventDefault();
@@ -132,39 +217,34 @@ function StarterCarousel({
         className="agent-starter-viewport"
         ref={viewport}
         tabIndex={-1}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onTouchStart={(event) => {
-          const point = event.touches[0];
-          touch.current = { x: point.clientX, y: point.clientY };
+        style={{ '--visible': visible } as CSSProperties}
+        onTouchStart={() => {
+          touching.current = true;
+          hold();
         }}
-        onTouchCancel={() => {
-          touch.current = null;
-        }}
-        onTouchEnd={(event) => {
-          const origin = touch.current;
-          touch.current = null;
-          if (!origin) return;
-          const point = event.changedTouches[0];
-          const dx = point.clientX - origin.x;
-          if (Math.abs(dx) > Math.max(38, Math.abs(point.clientY - origin.y)))
-            move(dx < 0 ? 1 : -1);
+        onTouchCancel={finishTouch}
+        onTouchEnd={finishTouch}
+        onWheel={hold}
+        onScrollEnd={(event) => {
+          const row = event.currentTarget;
+          const width = cycleWidth.current;
+          if (!width || touching.current || row.matches(':focus-visible, :has(:focus-visible)'))
+            return;
+          const offset = wrapOffset(row.scrollLeft, width);
+          if (Math.abs(row.scrollLeft - offset) > 1) row.scrollLeft = offset;
         }}
       >
-        <div
-          className="agent-starters"
-          style={{ '--visible': visible } as CSSProperties}
-          data-slide={direction}
-          onAnimationEnd={(event) => {
-            if (event.target !== event.currentTarget) return;
-            setStart((first + direction + count) % count);
-            setDirection(0);
-          }}
-        >
-          {row.map((card) => (
-            <StarterCard key={card.id} card={card} onSelect={onSelect} />
-          ))}
-        </div>
+        {(canScroll ? [0, 1, 2] : [1]).map((copy) =>
+          cards.map((card, index) => (
+            <StarterCard
+              key={copy + ':' + card.id}
+              card={card}
+              onSelect={onSelect}
+              duplicate={copy !== 1}
+              index={index}
+            />
+          )),
+        )}
       </div>
       {canScroll && (
         <div className="agent-starters-controls">
@@ -179,6 +259,15 @@ function StarterCarousel({
           <button type="button" aria-label="下一张" onClick={() => move(1)}>
             <Icon name="arrow" size={15} />
           </button>
+          {!reduced && (
+            <button
+              type="button"
+              aria-label={paused ? '播放卡片滚动' : '暂停卡片滚动'}
+              onClick={() => setPaused((value) => !value)}
+            >
+              <Icon name={paused ? 'play' : 'pause'} size={15} />
+            </button>
+          )}
         </div>
       )}
     </section>
