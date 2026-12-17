@@ -23,6 +23,18 @@ export interface UserView {
   platformRole: 'USER' | 'ADMIN';
   createdAt: string;
 }
+
+export const adminUserFilters = ['ALL', 'ADMIN', 'USER', 'DISABLED'] as const;
+export type AdminUserFilter = (typeof adminUserFilters)[number];
+export const adminUserPageSizes = [10, 20, 50, 100] as const;
+
+export interface AdminUserPage {
+  items: UserView[];
+  total: number;
+  page: number;
+  counts: Record<AdminUserFilter, number>;
+}
+
 export interface AuthOptions {
   setupRequired: boolean;
   emailVerificationRequired: boolean;

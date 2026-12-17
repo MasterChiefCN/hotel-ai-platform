@@ -80,13 +80,7 @@ const links = [
   { href: '/dashboard/promotion', label: '推广中心', icon: 'speaker' as const },
 ];
 
-export default function DashboardShell({
-  children,
-  adminUrl,
-}: {
-  children: React.ReactNode;
-  adminUrl?: string;
-}) {
+export default function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const activeLink = links.find((link) => path === link.href || path.startsWith(link.href + '/'));
@@ -98,6 +92,7 @@ export default function DashboardShell({
   const [summaryError, setSummaryError] = useState('');
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [openingAdmin, setOpeningAdmin] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [paying, setPaying] = useState<string>();
@@ -134,7 +129,7 @@ export default function DashboardShell({
       setSummary(undefined);
       setSummaryError('');
       if (hadSessionRef.current || !nextOptions?.guestModeEnabled) {
-        router.replace('/login');
+        router.replace('/?auth=login#home-access');
         return;
       }
       setError('');
@@ -155,7 +150,7 @@ export default function DashboardShell({
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 401) {
           setUser(null);
-          router.replace('/login');
+          router.replace('/?auth=login#home-access');
           return;
         }
         setSummary(undefined);
@@ -239,12 +234,39 @@ export default function DashboardShell({
     setBusy(true);
     try {
       await api('/auth/logout', 'POST');
-      router.replace('/login');
+      router.replace('/?auth=login#home-access');
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) router.replace('/login');
+      if (cause instanceof ApiError && cause.status === 401)
+        router.replace('/?auth=login#home-access');
       else setError(messageOf(cause));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openAdminConsole() {
+    setOpeningAdmin(true);
+    try {
+      const { action, code } = await api<{ action: string; code: string }>(
+        '/auth/admin-console',
+        'POST',
+      );
+      const form = document.createElement('form');
+      form.method = 'post';
+      form.action = action;
+      form.hidden = true;
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'code';
+      input.value = code;
+      form.append(input);
+      document.body.append(form);
+      form.submit();
+      form.remove();
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setOpeningAdmin(false);
     }
   }
 
@@ -308,11 +330,16 @@ export default function DashboardShell({
           <Icon name="settings" />
           <span>账号设置</span>
         </Link>
-        {user?.platformRole === 'ADMIN' && adminUrl && (
-          <a className="settings-link" href={adminUrl}>
+        {user?.platformRole === 'ADMIN' && (
+          <button
+            type="button"
+            className="settings-link admin-console-link"
+            disabled={openingAdmin}
+            onClick={() => void openAdminConsole()}
+          >
             <Icon name="external" />
-            管理后台
-          </a>
+            <span>管理后台</span>
+          </button>
         )}
         {user ? (
           <div className="sidebar-user">

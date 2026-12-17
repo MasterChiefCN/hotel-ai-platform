@@ -230,6 +230,8 @@ strong {
   height: 36px;
 }
 .public-shell {
+  --marketing-width: 1400px;
+  --marketing-gutter: clamp(28px, 6.95vw, 120px);
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -290,6 +292,53 @@ strong {
 }
 .mobile-navigation a {
   padding: 10px 0;
+}
+.marketing-header {
+  background: #fff;
+  border-color: #f0f0ef;
+}
+.marketing-header .header-inner {
+  width: min(calc(100% - 2 * var(--marketing-gutter)), var(--marketing-width));
+  max-width: none;
+  height: 80px;
+  padding-inline: 0;
+}
+.marketing-header .brand {
+  gap: 9px;
+  font-weight: 700;
+}
+.marketing-header .desktop-nav {
+  gap: 52px;
+}
+.marketing-header .desktop-nav a {
+  font-size: 16px;
+}
+.marketing-header .desktop-nav a[aria-current='page']::after {
+  bottom: 17px;
+  background: var(--ink);
+}
+.marketing-header .header-actions {
+  gap: 22px;
+}
+.marketing-header .header-actions .button {
+  border-radius: 13px;
+}
+@media (max-width: 1140px) {
+  .public-shell {
+    --marketing-gutter: clamp(26px, 5vw, 60px);
+  }
+}
+@media (max-width: 600px) {
+  .public-shell {
+    --marketing-gutter: clamp(14px, 5vw, 24px);
+  }
+  .marketing-header .header-inner {
+    height: 64px;
+    gap: 9px;
+  }
+  .marketing-header .brand {
+    font-size: 21px;
+  }
 }
 .public-main {
   width: 100%;
@@ -985,6 +1034,16 @@ textarea:focus {
 }
 .sidebar-nav a > span:not(.badge) {
   white-space: nowrap;
+}
+.admin-console-link {
+  width: 100%;
+  justify-content: flex-start;
+  border: none;
+  background: transparent;
+  font-weight: 400;
+}
+.admin-console-link:not(:disabled):hover {
+  background: #fff;
 }
 .sidebar-nav .badge {
   margin-left: auto;

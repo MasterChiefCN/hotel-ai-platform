@@ -5,6 +5,8 @@ const config: NextConfig = {
   devIndicators: false,
   redirects: async () => [
     { source: '/dashboard', destination: '/dashboard/agent', permanent: false },
+    { source: '/login', destination: '/?auth=login#home-access', permanent: false },
+    { source: '/register', destination: '/?auth=register#home-access', permanent: false },
   ],
   output: process.env.DOCKER_BUILD === 'true' ? 'standalone' : undefined,
   outputFileTracingRoot: path.resolve(__dirname, '../..'),

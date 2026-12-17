@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Avatar, Button, Input, Space, Table } from 'antd';
 import { api, messageOf } from '../../../../../packages/client/src';
-import type { UserView } from '../../../../../packages/contracts/src/identity';
+import {
+  adminUserPageSizes,
+  type AdminUserFilter,
+  type AdminUserPage,
+  type UserView,
+} from '../../../../../packages/contracts/src/identity';
 import { FilterBar } from '../../design-system/components/FilterBar';
 import { PageShell } from '../../design-system/components/PageShell';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
@@ -9,14 +14,6 @@ import { Icon } from '../../design-system/icons';
 import { formatBeijingTime } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { User360Drawer } from './User360Drawer';
-
-interface UserPageResponse {
-  items: UserView[];
-  total: number;
-  page: number;
-}
-
-type UserFilter = 'ALL' | 'ADMIN' | 'USER' | 'DISABLED';
 
 export function UsersPage({
   currentUser,
@@ -26,53 +23,43 @@ export function UsersPage({
   onGroups: () => void;
 }) {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const [filter, setFilter] = useState<UserFilter>('ALL');
-  const [data, setData] = useState<UserPageResponse>({ items: [], total: 0, page: 1 });
+  const [filter, setFilter] = useState<AdminUserFilter>('ALL');
+  const [data, setData] = useState<AdminUserPage>();
+  const [reloadVersion, setReloadVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [drawerUserId, setDrawerUserId] = useState<string | null>(null);
+  const [drawerUser, setDrawerUser] = useState<UserView | null>(null);
 
-  async function load(targetPage = page, targetSearch = searchTerm) {
-    setLoading(true);
-    setError('');
-    try {
-      const qs = new URLSearchParams({ page: String(targetPage) });
-      if (targetSearch.trim()) qs.set('search', targetSearch.trim());
-      setData(await api<UserPageResponse>(`/admin/users?${qs.toString()}`));
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setLoading(false);
-    }
+  function reload() {
+    setReloadVersion((version) => version + 1);
   }
 
   useEffect(() => {
-    void load(page, searchTerm);
-  }, [page, searchTerm]);
-
-  const filteredItems = useMemo(() => {
-    return data.items.filter((u) => {
-      if (filter === 'ADMIN') return u.platformRole === 'ADMIN';
-      if (filter === 'USER') return u.platformRole === 'USER';
-      if (filter === 'DISABLED') return u.status === 'DISABLED';
-      return true;
-    });
-  }, [data.items, filter]);
-
-  const drawerUser = useMemo(
-    () => data.items.find((u) => u.id === drawerUserId) ?? null,
-    [data.items, drawerUserId],
-  );
-
-  function mergeUpdated(updated: UserView) {
-    setData((prev) => ({
-      ...prev,
-      items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
-    }));
-  }
+    let active = true;
+    setLoading(true);
+    setError('');
+    const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize), filter });
+    if (searchTerm) qs.set('search', searchTerm);
+    void api<AdminUserPage>(`/admin/users?${qs.toString()}`)
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        if (result.page !== page) setPage(result.page);
+      })
+      .catch((e) => {
+        if (active) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, pageSize, searchTerm, filter, reloadVersion]);
 
   async function patchUser(
     target: UserView,
@@ -82,7 +69,7 @@ export function UsersPage({
     setError('');
     try {
       const res = await api<{ message: string }>(`/admin/users/${target.id}`, 'PATCH', patch);
-      await load(page, searchTerm);
+      reload();
       toast.success(res.message);
     } catch (e) {
       setError(messageOf(e));
@@ -102,27 +89,30 @@ export function UsersPage({
       <div className="panel-surface list-panel">
         <FilterBar
           title="平台用户"
-          count={data.total}
+          count={data?.counts?.ALL}
           pills={[
-            { key: 'ALL', label: '全部', count: data.items.length },
+            { key: 'ALL', label: '全部', count: data?.counts?.ALL },
             {
               key: 'ADMIN',
               label: '管理员',
-              count: data.items.filter((u) => u.platformRole === 'ADMIN').length,
+              count: data?.counts?.ADMIN,
             },
             {
               key: 'USER',
               label: '普通用户',
-              count: data.items.filter((u) => u.platformRole === 'USER').length,
+              count: data?.counts?.USER,
             },
             {
               key: 'DISABLED',
               label: '已停用',
-              count: data.items.filter((u) => u.status === 'DISABLED').length,
+              count: data?.counts?.DISABLED,
             },
           ]}
           activePill={filter}
-          onPillChange={(k) => setFilter(k as UserFilter)}
+          onPillChange={(key) => {
+            setPage(1);
+            setFilter(key as AdminUserFilter);
+          }}
           controls={
             <Space size={8}>
               <Input.Search
@@ -144,11 +134,7 @@ export function UsersPage({
                   setSearchTerm(val.trim());
                 }}
               />
-              <Button
-                icon={<Icon name="refresh" size={14} />}
-                loading={loading}
-                onClick={() => void load(page, searchTerm)}
-              >
+              <Button icon={<Icon name="refresh" size={14} />} loading={loading} onClick={reload}>
                 刷新
               </Button>
             </Space>
@@ -158,13 +144,18 @@ export function UsersPage({
         <Table<UserView>
           rowKey="id"
           loading={loading}
-          dataSource={filteredItems}
+          dataSource={data?.items ?? []}
           pagination={{
-            current: page,
-            total: data.total,
-            pageSize: 20,
+            current: data?.page ?? page,
+            total: data?.total ?? 0,
+            pageSize,
+            showSizeChanger: true,
+            pageSizeOptions: [...adminUserPageSizes],
             showTotal: (t) => `共 ${t} 位用户`,
-            onChange: setPage,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextSize === pageSize ? nextPage : 1);
+              setPageSize(nextSize);
+            },
           }}
           columns={[
             {
@@ -174,7 +165,7 @@ export function UsersPage({
                 <button
                   type="button"
                   className="user-name user-name-trigger"
-                  onClick={() => setDrawerUserId(row.id)}
+                  onClick={() => setDrawerUser(row)}
                 >
                   <span aria-hidden="true">
                     <Avatar size={32}>{row.username[0]?.toUpperCase() ?? 'U'}</Avatar>
@@ -246,7 +237,7 @@ export function UsersPage({
                     >
                       {row.platformRole === 'ADMIN' ? '撤销平台管理员' : '设为平台管理员'}
                     </Button>
-                    <Button type="text" size="small" onClick={() => setDrawerUserId(row.id)}>
+                    <Button type="text" size="small" onClick={() => setDrawerUser(row)}>
                       档案
                     </Button>
                   </Space>
@@ -260,8 +251,11 @@ export function UsersPage({
       <User360Drawer
         user={drawerUser}
         currentUserId={currentUser.id}
-        onClose={() => setDrawerUserId(null)}
-        onUserUpdated={mergeUpdated}
+        onClose={() => setDrawerUser(null)}
+        onUserUpdated={(updated) => {
+          setDrawerUser(updated);
+          reload();
+        }}
       />
     </PageShell>
   );

@@ -13,6 +13,7 @@ export type AdminModuleKey =
   | 'promotion'
   | 'materials'
   | 'announcements'
+  | 'home-cases'
   | 'storage'
   | 'smtp'
   | 'social-login'
@@ -81,6 +82,13 @@ export const ADMIN_MODULES: readonly AdminModuleMeta[] = [
     icon: 'globe',
     keywords: 'ota 运营 差评 申诉 报备 规则 长图 平台信息',
     defaultSub: 'information',
+  },
+  {
+    key: 'home-cases',
+    label: '首页案例',
+    group: 'AI 能力与内容',
+    icon: 'template',
+    keywords: 'homepage cases landing 首页 案例 效果 展示',
   },
   {
     key: 'users',

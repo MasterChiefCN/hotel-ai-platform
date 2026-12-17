@@ -51,7 +51,8 @@ export default function PlanDrawer({
       })
       .catch((cause) => {
         if (!active) return;
-        if (cause instanceof ApiError && cause.status === 401 && !isGuest) router.replace('/login');
+        if (cause instanceof ApiError && cause.status === 401 && !isGuest)
+          router.replace('/?auth=login#home-access');
         else setError(messageOf(cause));
       });
     return () => {

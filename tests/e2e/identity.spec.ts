@@ -195,7 +195,7 @@ async function recoveryCode(page: Page, email: string) {
 
 test('网页初始化创建首位管理员，默认用户名密码注册登录及后台隔离', async ({ page }, testInfo) => {
   await page.goto(web);
-  await expect(page.locator('.hero').getByRole('link', { name: /登录账号/ })).toBeVisible();
+  await expect(page.locator('.hero').getByRole('link', { name: '初始化智宿AI' })).toBeVisible();
   await page.goto(`${web}/register`);
   await expect(page.getByRole('heading', { name: '欢迎使用智宿AI' })).toBeVisible();
   await expect(page.getByLabel('一次性安装码')).toHaveCount(0);
@@ -205,6 +205,11 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   await page.getByRole('button', { name: '创建管理员并进入控制台' }).click();
   await expectAssistant(page, 'platform_admin');
   await skipSetup(page);
+  await page.getByRole('button', { name: '管理后台', exact: true }).click();
+  await expect(page).toHaveURL(admin + '/');
+  await expect(page.getByRole('heading', { name: '运营总览', exact: true })).toBeVisible();
+  await page.goto(`${web}/dashboard/agent`);
+  await expectAssistant(page, 'platform_admin');
   await logout(page);
   // Keep the real registration pending beyond the default 5 s UI assertion budget.
   let registrationRequests = 0;
@@ -221,6 +226,7 @@ test('网页初始化创建首位管理员，默认用户名密码注册登录�
   expect(registrationRequests).toBe(1);
   await expect(page.getByLabel('邮箱', { exact: true })).toHaveCount(0);
   await expect(page.getByText('普通用户', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '管理后台', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('当前工作空间')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '创建酒店' })).toHaveCount(0);
   await page.goto(admin);
@@ -316,7 +322,7 @@ test('推广中心在手机上生成海报并无感进入原注册页', async ({
     const url = await sharePage.getByRole('textbox', { name: '推广链接' }).inputValue();
     const newPage = await buyer.newPage();
     await newPage.goto(url);
-    await expect(newPage).toHaveURL(`${web}/register`);
+    await expect(newPage).toHaveURL(`${web}/?auth=register#home-access`);
     await expect(newPage.getByRole('heading', { name: '创建你的账号' })).toBeVisible();
     await expect(newPage.getByText(/邀请码|推广人/)).toHaveCount(0);
     const submit = newPage.getByRole('button', { name: '注册并进入控制台' });
@@ -716,6 +722,7 @@ test('系统公告从后台发布到控制台，可经智能助手侧栏进入�
   await expect(systemEdit).toBeHidden();
 
   await page.goto(web);
+  await page.getByRole('tab', { name: '智能助手', exact: true }).click();
   const enter = page.locator('.hero').getByRole('link', { name: /进入控制台/ });
   await expect(enter).toHaveAttribute('href', '/dashboard/agent');
   await enter.click();
@@ -1130,7 +1137,7 @@ test('套餐上架、用户申请、后台确认收款、余额流水及微信�
       .getByRole('article', { name: '浏览器入门套餐' })
       .getByRole('button', { name: '登录后订阅' })
       .click();
-    await expect(subscriber).toHaveURL(`${web}/login`);
+    await expect(subscriber).toHaveURL(`${web}/?auth=login#home-access`);
     await register(subscriber, 'billing_browser_user', 'billing');
     await expect(subscriber.getByRole('dialog', { name: '酒店资料与偏好' })).toHaveCount(0);
     await expect(subscriber.getByTestId('available-credits')).toHaveText('0.00');
@@ -3507,8 +3514,9 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
       errors.push(message.text());
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(web);
-  await expect(page.getByRole('heading', { name: /让酒店经营，\s*多一种可能。/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /智能运营\s*一站搞定/ })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('home-desktop.png'), fullPage: true });
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
@@ -3551,7 +3559,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await expect(page).toHaveURL(`${web}/pricing`);
   await page.screenshot({ path: testInfo.outputPath('pricing-mobile.png'), fullPage: true });
   await page.goto(`${web}/dashboard/visual-factory`);
-  await expect(page).toHaveURL(`${web}/login`);
+  await expect(page).toHaveURL(`${web}/?auth=login#home-access`);
   await page.getByLabel('用户名或邮箱').fill('regular_user');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '显示密码' }).click();
@@ -4169,11 +4177,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${web}/register`);
   await expect(page.getByRole('link', { name: '微信扫码注册 / 登录', exact: true })).toBeVisible();
-  const [regBrandBox, regCardBox] = await Promise.all([
-    page.locator('.auth-brand-panel').boundingBox(),
-    page.locator('.auth-card').boundingBox(),
-  ]);
-  expect(Math.abs(regBrandBox!.y - regCardBox!.y)).toBeLessThanOrEqual(1);
+  await expect(page.locator('#home-access form')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('auth-register-1440.png'), fullPage: true });
   await page.goto(`${web}/login`);
   subject = 'wechat_register_browser';
@@ -4419,11 +4423,7 @@ test('后台保存可选 SMTP、测试投递、绑定管理员邮箱并开启注
   await page.getByLabel('用户名', { exact: true }).fill('verified_hotel');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByLabel('邮箱', { exact: true }).fill('verified@example.test');
-  const [smtpBrandBox, smtpCardBox] = await Promise.all([
-    page.locator('.auth-brand-panel').boundingBox(),
-    page.locator('.auth-card').boundingBox(),
-  ]);
-  expect(Math.abs(smtpBrandBox!.y - smtpCardBox!.y)).toBeLessThanOrEqual(1);
+  await expect(page.locator('#home-access form')).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath('auth-register-smtp-1440.png'),
     fullPage: true,
@@ -5061,6 +5061,8 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
   await skipSetup(page);
   const oldDevice = await browser.newContext({ storageState: await page.context().storageState() });
   try {
+    // 首页只对未登录访客显示登录表单，先退出这台设备，oldDevice 的会话副本仍保留。
+    await logout(page);
     await page.goto(`${web}/login`);
     await page.getByRole('link', { name: '忘记密码？' }).click();
     await expect(page.getByRole('heading', { name: '找回密码', exact: true })).toBeVisible();

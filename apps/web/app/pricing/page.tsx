@@ -73,7 +73,7 @@ export default function Pricing() {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
         rememberPlan(plan.id);
-        router.push('/login');
+        router.push('/?auth=login#home-access');
       } else setError(messageOf(cause));
     } finally {
       setBusy(undefined);

@@ -13,6 +13,11 @@ const paths = {
   copy: 'M8 8h13v13H8zM16 8V3H3v13h5',
   stop: 'M6 6h12v12H6z',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
+  bolt: 'm14 2-10 12h7l-1 8L21 10h-7l1-8Z',
+  layers: 'm12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5',
+  send: 'm3 4 18 7-7 3-3 7-8-17Zm8 10L21 11',
+  pause: 'M9 5v14m6-14v14',
+  play: 'm8 5 11 7-11 7V5Z',
   external: 'M6 18 18 6M6 6h12v12',
   chart: 'M5 20V10m7 10V4m7 16v-7',
   settings:

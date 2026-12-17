@@ -18,6 +18,7 @@ import {
 import { HealthController } from './health.controller';
 import { InfrastructureService } from './infrastructure.service';
 import { IdentityController } from './modules/identity/identity.controller';
+import { HomeCasesController } from './modules/platform/home-cases.controller';
 import { IdentityService } from './modules/identity/identity.service';
 import {
   CsrfGuard,
@@ -111,6 +112,7 @@ import { PromotionMallService } from './modules/promotion/promotion-mall.service
     StorageController,
     LocalDownloadController,
     IdentityController,
+    HomeCasesController,
     SocialLoginController,
     AdminSocialLoginController,
     PlatformController,

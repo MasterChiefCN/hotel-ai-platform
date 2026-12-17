@@ -60,7 +60,7 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
     // 1. Default OFF: unauthenticated /dashboard redirects to /login
     const guest = await guestContext.newPage();
     await guest.goto(web + '/dashboard');
-    await expect(guest).toHaveURL(/\/login/);
+    await expect(guest).toHaveURL(/auth=login/);
 
     // 2. Admin signs in, turns ON Guest Mode in 平台设置, and configures Agent Guest Showcase
     const manager = await managerContext.newPage();
@@ -113,7 +113,8 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
     await expect(dialog).toBeVisible();
     await dialog.getByRole('link', { name: /注册/ }).click();
 
-    await expect(guest).toHaveURL(/\/register\?returnTo=/);
+    await expect(guest).toHaveURL(/auth=register/);
+    expect(new URL(guest.url()).searchParams.get('returnTo')).toBe('/dashboard/agent');
     await guest.getByLabel('用户名', { exact: true }).fill('e2e_guest_converted');
     await guest.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await guest.getByRole('button', { name: '注册并进入控制台', exact: true }).click();
@@ -138,7 +139,7 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
         await route.fulfill({ response });
       });
       await freshGuest.goto(web + '/dashboard');
-      await expect(freshGuest).toHaveURL(/\/login/);
+      await expect(freshGuest).toHaveURL(/auth=login/);
     } finally {
       await freshGuestContext.close();
     }
