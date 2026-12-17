@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../../../packages/client/src';
 import type { AuthOptions, UserView } from '../../../packages/contracts/src/identity';
+import { dashboardSuppliers } from './guest-intent';
 import { Brand, Icon } from './ui';
 
 interface PublicSessionState {
@@ -129,6 +130,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
               <nav aria-label="页脚导航">
                 <Link href="/">首页</Link>
                 <Link href="/pricing">套餐订阅</Link>
+                <Link href={dashboardSuppliers}>酒店用品</Link>
                 <Link href={user ? '/dashboard/agent' : '/?auth=login#home-access'}>
                   {user ? '控制台' : '登录'}
                 </Link>

@@ -12,7 +12,7 @@ describe('全新安装基线', () => {
     await fixture?.close();
   });
 
-  it('安装基线及追加迁移创建 108 张表，初始化默认配置', async () => {
+  it('安装基线及追加迁移创建 111 张表，初始化默认配置', async () => {
     expect(await migrationFolders()).toEqual([
       '202611170001_initial',
       '202611170002_agent_capabilities',
@@ -53,10 +53,11 @@ describe('全新安装基线', () => {
       '202612110001_customer_support',
       '202612160001_admin_console_handoff',
       '202612160002_home_cases',
+      '202612170001_hotel_suppliers',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
-    expect(tables).toHaveLength(108);
+    expect(tables).toHaveLength(111);
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',
@@ -81,6 +82,9 @@ describe('全新安装基线', () => {
         'VideoToolSettings',
         'CustomerSupportSettings',
         'HomeCase',
+        'HotelSupplier',
+        'HotelSupplyProduct',
+        'HotelSupplyImage',
       ]),
     );
     expect(

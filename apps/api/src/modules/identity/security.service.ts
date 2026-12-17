@@ -142,6 +142,7 @@ export class SecurityService {
         '/api/v1/admin/customer-support',
         '/api/v1/admin/home-cases',
         '/api/v1/admin/promotion/mall/products/save',
+        '/api/v1/admin/hotel-suppliers/save',
         // 卡面图的路径里带模板标识与位置，只能按模式放行。
       ].includes(req.path) ||
         /^\/api\/v1\/admin\/visual-factory\/templates\/[\da-f-]{36}\/covers\/(before|after)$/.test(

@@ -7,12 +7,16 @@ const TTL_MS = 3600000;
 export type GuestDraftScope = 'agent' | `ota-${OtaScene}`;
 
 export const dashboardHome = '/dashboard/agent';
+export const dashboardSuppliers = '/dashboard/suppliers';
 
 export function safeReturnTo(raw: string | null | undefined): string {
   const path = raw?.trim();
   if (!path || path.includes('\\')) return dashboardHome;
   if (path === '/dashboard' || path === '/dashboard/') return dashboardHome;
   if (path.startsWith('/dashboard?')) return dashboardHome + path.slice('/dashboard'.length);
+  if (path === '/suppliers') return dashboardSuppliers;
+  if (/^\/suppliers\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(path))
+    return '/dashboard' + path;
   return path.startsWith('/dashboard/') ? path : dashboardHome;
 }
 

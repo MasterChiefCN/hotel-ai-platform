@@ -14,6 +14,7 @@ import { hasPendingPlan, rememberPlan, takePlan } from '../subscription-intent';
 import DashboardHelp from './dashboard-help';
 import {
   dashboardHome,
+  dashboardSuppliers,
   rememberGuestReturnTo,
   safeReturnTo,
   takeGuestReturnTo,
@@ -74,6 +75,7 @@ const links = [
     soon: false,
   },
   { href: '/dashboard/ota', label: 'OTA 运营', icon: 'document' as const },
+  { href: dashboardSuppliers, label: '酒店用品', icon: 'grid' as const },
   { href: '/dashboard/materials', label: '素材库', icon: 'image' as const },
   { href: '/dashboard/announcements', label: '系统公告', icon: 'speaker' as const },
   { href: '/dashboard/billing', label: '订阅与积分', icon: 'card' as const },
@@ -86,6 +88,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const activeLink = links.find((link) => path === link.href || path.startsWith(link.href + '/'));
   const [user, setUser] = useState<UserView | null>(null);
   const [resolved, setResolved] = useState(false);
+  const [guestNeedsSignIn, setGuestNeedsSignIn] = useState(false);
   const [authOptions, setAuthOptions] = useState<AuthOptions>();
   const [summary, setSummary] = useState<BillingSummary>();
   const [error, setError] = useState('');
@@ -128,10 +131,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       setUser(null);
       setSummary(undefined);
       setSummaryError('');
-      if (hadSessionRef.current || !nextOptions?.guestModeEnabled) {
-        router.replace('/?auth=login#home-access');
-        return;
-      }
+      setGuestNeedsSignIn(hadSessionRef.current || !nextOptions?.guestModeEnabled);
       setError('');
       setResolved(true);
       setRevision((v) => v + 1);
@@ -140,6 +140,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
     if (meResult.status === 'fulfilled') {
       hadSessionRef.current = true;
+      setGuestNeedsSignIn(false);
       setUser(meResult.value);
       setError('');
       setResolved(true);
@@ -150,7 +151,9 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 401) {
           setUser(null);
-          router.replace('/?auth=login#home-access');
+          setSummary(undefined);
+          setSummaryError('');
+          setGuestNeedsSignIn(true);
           return;
         }
         setSummary(undefined);
@@ -160,7 +163,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       setError(messageOf(meResult.reason));
     }
     setRevision((v) => v + 1);
-  }, [router]);
+  }, []);
+
+  const requiresSignIn = guestNeedsSignIn && activeLink?.href !== dashboardSuppliers;
+  useEffect(() => {
+    if (requiresSignIn) router.replace('/?auth=login#home-access');
+  }, [requiresSignIn, router]);
 
   useEffect(() => {
     void refresh();
@@ -270,7 +278,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     }
   }
 
-  if (!resolved) {
+  if (!resolved || requiresSignIn) {
     return (
       <div className="loading-page">
         <Brand />

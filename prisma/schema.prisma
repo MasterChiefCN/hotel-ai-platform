@@ -84,6 +84,51 @@ model User {
   giftsRevoked       SubscriptionGift[]     @relation("GiftRevokedBy")
 }
 
+model HotelSupplier {
+  id           String               @id @default(uuid()) @db.Uuid
+  name         String               @db.VarChar(120)
+  contactName  String               @db.VarChar(60)
+  contactPhone String               @db.VarChar(40)
+  categories   String[]
+  terms        String[]
+  partners     String               @default("") @db.VarChar(1000)
+  notes        String               @default("") @db.VarChar(2000)
+  published    Boolean              @default(false)
+  revision     Int                  @default(1)
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(3)
+  products     HotelSupplyProduct[]
+
+  @@index([published, updatedAt])
+}
+
+model HotelSupplyProduct {
+  id          String             @id @default(uuid()) @db.Uuid
+  supplierId  String             @db.Uuid
+  position    Int
+  name        String             @db.VarChar(120)
+  spec        String             @db.VarChar(160)
+  supplyPrice Decimal            @db.Decimal(12, 2)
+  supplyUnit  String             @db.VarChar(24)
+  retailPrice Decimal            @db.Decimal(12, 2)
+  retailUnit  String             @db.VarChar(24)
+  minimum     Decimal            @db.Decimal(12, 3)
+  minimumUnit String             @db.VarChar(24)
+  supplier    HotelSupplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  images      HotelSupplyImage[]
+
+  @@unique([supplierId, position])
+}
+
+model HotelSupplyImage {
+  id        String             @id @default(uuid()) @db.Uuid
+  productId String             @db.Uuid
+  position  Int
+  webp      Bytes
+  product   HotelSupplyProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, position])
+}
+
 model Session {
   id                    String            @id @default(uuid()) @db.Uuid
   userId                String            @db.Uuid
