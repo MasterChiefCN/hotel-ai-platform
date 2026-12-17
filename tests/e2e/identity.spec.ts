@@ -3475,6 +3475,7 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
     await expect(subscriber).toHaveURL(/batch=/);
     const batchUrl = subscriber.url();
     await subscriber.reload();
+    await expect(subscriber).toHaveURL(batchUrl);
     await expect(subscriber.getByRole('status').filter({ hasText: /成功 4 张/ })).toBeVisible({
       timeout: 20000,
     });
@@ -3492,14 +3493,26 @@ test('视图工厂四场景、刷新恢复、版本分支、原图对比、记�
         fullPage: true,
       });
     }
+    const resultLinks = subscriber
+      .locator('.vf-batch-item')
+      .getByRole('link', { name: /查看结果/ });
+    await expect(resultLinks).toHaveCount(4);
+    const batchCreations = await resultLinks.evaluateAll((links) =>
+      links.map((link) => (link as HTMLAnchorElement).href),
+    );
+    expect(new Set(batchCreations).size).toBe(4);
+
     await subscriber.getByRole('button', { name: '返回创作记录' }).click();
-    await subscriber
-      .getByRole('region', { name: '批量修图记录' })
-      .getByRole('button')
-      .first()
-      .click();
-    await expect(subscriber).toHaveURL(batchUrl);
-    await expect(subscriber.locator('.vf-batch-item')).toHaveCount(4);
+    await expect(history.getByRole('heading', { name: '创作记录', exact: true })).toBeVisible();
+    await expect(subscriber.getByRole('region', { name: '批量修图记录' })).toHaveCount(0);
+    await subscriber.getByRole('button', { name: '开始创作', exact: true }).click();
+    await expect(history.getByRole('heading', { name: '最近创作', exact: true })).toBeVisible();
+    const recentCreations = history.getByRole('button', { name: /^白天补光创作/ });
+    await expect(recentCreations).toHaveCount(4);
+    await recentCreations.first().click();
+    await expect(subscriber).toHaveURL(/creation=/);
+    expect(batchCreations).toContain(subscriber.url());
+    await expect(result.getByRole('img', { name: '本次生成的图片' })).toBeVisible();
   } finally {
     await context.close();
   }
