@@ -80,9 +80,7 @@ test('新账号可跳过空白资料，刷新后可使用快捷卡片、发送�
     const firstCard = cards.first();
     const composer = page.getByLabel('创作需求', { exact: true });
     await firstCard.click();
-    await expect(composer).toHaveValue(
-      await firstCard.locator('.agent-starter-footer > span').innerText(),
-    );
+    await expect(composer).toHaveValue((await firstCard.getAttribute('title'))!);
     await composer.fill('请写一句入住欢迎语。');
     await page.getByRole('button', { name: '开始创作', exact: true }).click();
     await expect(page.getByText('欢迎入住，祝您旅途愉快。', { exact: true })).toBeVisible({

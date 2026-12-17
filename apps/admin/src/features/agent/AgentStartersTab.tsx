@@ -1,25 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, Radio, Space, Table } from 'antd';
+import { Alert, Button, Card, Form, Input, Space, Table } from 'antd';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import {
-  agentStarterIconLabels,
-  agentStarterIconNames,
-  agentStarterIconPaths,
-  type AgentStarterIcon,
-} from '../../../../../packages/contracts/src/agent-starter-icons';
-import {
   agentStarterLimits,
+  starterCover,
   type AgentStarterCard,
   type AgentStarterSettings,
 } from '../../../../../packages/contracts/src/agent-starters';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
-import { Icon } from '../../design-system/icons';
 import { toast } from '../../shared/toast';
-import './agent-starter-icons.css';
+import { StarterCoverPicker, StarterThumbnail } from './StarterCoverPicker';
 
-type StarterFields = Omit<AgentStarterCard, 'id' | 'icon'> & {
-  icon: AgentStarterIcon | 'auto';
-};
+type StarterFields = Omit<AgentStarterCard, 'id' | 'icon'>;
 const emptyStarter: AgentStarterCard = { id: '', title: '', description: '', prompt: '' };
 const endpoint = '/admin/agent/starters';
 const editorId = 'agent-starter-editor';
@@ -28,6 +20,7 @@ export function AgentStartersTab() {
   const [settings, setSettings] = useState<AgentStarterSettings>();
   const [editing, setEditing] = useState<AgentStarterCard | null>(null);
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -74,12 +67,19 @@ export function AgentStartersTab() {
     }
   }
 
-  function submit({ icon, ...fields }: StarterFields) {
-    if (!settings || !editing) return;
+  function move(index: number, step: number) {
+    if (!settings || saving) return;
+    const cards = [...settings.cards];
+    const [card] = cards.splice(index, 1);
+    cards.splice(index + step, 0, card);
+    void save(cards, '滚动顺序已更新');
+  }
+
+  function submit(fields: StarterFields) {
+    if (!settings || !editing || uploading) return;
     const card: AgentStarterCard = {
       ...fields,
       id: editing.id || crypto.randomUUID(),
-      ...(icon === 'auto' ? {} : { icon }),
     };
     const cards = editing.id
       ? settings.cards.map((item) => (item.id === card.id ? card : item))
@@ -112,7 +112,7 @@ export function AgentStartersTab() {
         }
       >
         <p className="settings-note">
-          智能助手首页随机展示最多 3 张，点击卡片会把预填内容写入输入框。
+          智能助手按下方顺序循环滚动。上移或下移后自动保存，点击卡片只预填内容。
         </p>
         <Table<AgentStarterCard>
           size="small"
@@ -120,17 +120,39 @@ export function AgentStartersTab() {
           dataSource={settings?.cards ?? []}
           loading={loading}
           pagination={false}
-          scroll={{ x: 680 }}
+          scroll={{ x: 900 }}
           locale={{ emptyText: '暂无快捷卡片' }}
           columns={[
+            { title: '顺序', width: 64, render: (_, __, index) => index + 1 },
+            {
+              title: '配图',
+              width: 80,
+              render: (_, card) => <StarterThumbnail cover={starterCover(card)} />,
+            },
             { title: '卡片标题', dataIndex: 'title', width: 145, ellipsis: true },
             { title: '卡片说明', dataIndex: 'description', ellipsis: true },
             { title: '点击后预填', dataIndex: 'prompt', ellipsis: true },
             {
               title: '操作',
-              width: 142,
-              render: (_, card) => (
-                <Space size={4}>
+              width: 233,
+              render: (_, card, index) => (
+                <Space size={0}>
+                  <Button
+                    type="link"
+                    aria-label={`上移 ${card.title}`}
+                    disabled={loading || saving || index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    上移
+                  </Button>
+                  <Button
+                    type="link"
+                    aria-label={`下移 ${card.title}`}
+                    disabled={loading || saving || index + 1 === settings?.cards.length}
+                    onClick={() => move(index, 1)}
+                  >
+                    下移
+                  </Button>
                   <Button
                     type="link"
                     aria-label={`编辑 ${card.title}`}
@@ -168,9 +190,15 @@ export function AgentStartersTab() {
           setEditing(null);
           setError('');
         }}
-        busy={saving}
+        busy={saving || uploading}
         footer={
-          <Button type="primary" htmlType="submit" form={editorId} loading={saving}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            form={editorId}
+            loading={saving}
+            disabled={uploading}
+          >
             保存卡片
           </Button>
         }
@@ -199,9 +227,14 @@ export function AgentStartersTab() {
           <Form<StarterFields>
             id={editorId}
             name={editorId}
-            initialValues={{ ...editing, icon: editing.icon ?? 'auto' }}
+            initialValues={{
+              title: editing.title,
+              description: editing.description,
+              prompt: editing.prompt,
+              cover: starterCover(editing),
+            }}
             layout="vertical"
-            disabled={saving}
+            disabled={saving || uploading}
             onFinish={submit}
           >
             <Form.Item label="卡片标题" name="title" rules={[{ required: true, whitespace: true }]}>
@@ -221,35 +254,12 @@ export function AgentStartersTab() {
             >
               <Input.TextArea rows={4} maxLength={agentStarterLimits.prompt} />
             </Form.Item>
-            <Form.Item name="icon" label="图标" extra="「自动」按卡片标题和说明匹配图标。">
-              <Radio.Group className="agent-starter-icon-picker" aria-label="图标">
-                <Radio.Button value="auto">
-                  <span className="agent-starter-icon-option">
-                    <Icon name="refresh" size={20} />
-                    自动
-                  </span>
-                </Radio.Button>
-                {agentStarterIconNames.map((name) => (
-                  <Radio.Button value={name} key={name}>
-                    <span className="agent-starter-icon-option">
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d={agentStarterIconPaths[name]} />
-                      </svg>
-                      {agentStarterIconLabels[name]}
-                    </span>
-                  </Radio.Button>
-                ))}
-              </Radio.Group>
+            <Form.Item
+              name="cover"
+              label="卡片配图"
+              extra="自定义配图会按图片主色生成卡片底色。建议上传 4:3 的 PNG、JPEG 或 WebP，最大 10 MB。"
+            >
+              <StarterCoverPicker onBusy={setUploading} busy={uploading} />
             </Form.Item>
           </Form>
         )}

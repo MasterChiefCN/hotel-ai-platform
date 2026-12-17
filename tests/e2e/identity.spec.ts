@@ -4711,7 +4711,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
       .getByRole('region', { name: '快捷卡片' })
       .locator('.agent-starter')
       .first();
-    const starterPrompt = await starter.locator('.agent-starter-footer > span').innerText();
+    const starterPrompt = (await starter.getAttribute('title'))!;
     await starter.click();
     await expect(user.getByLabel('创作需求', { exact: true })).toHaveValue(starterPrompt);
     await expect(user.locator('.agent-composer > small')).toHaveCount(0);

@@ -1,6 +1,15 @@
+import sharp from 'sharp';
 import { z } from 'zod';
 import { agentStarterIconNames } from '../../contracts/src/agent-starter-icons';
-import { agentStarterLimits, type AgentStarterCard } from '../../contracts/src/agent-starters';
+import {
+  agentStarterLimits,
+  starterPresets,
+  starterImagePrefix,
+  starterNoCover,
+  isStarterImage,
+  type StarterImage,
+  type AgentStarterCard,
+} from '../../contracts/src/agent-starters';
 
 export const defaultAgentStarters: AgentStarterCard[] = [
   {
@@ -32,7 +41,6 @@ export const defaultAgentStarters: AgentStarterCard[] = [
     title: '视频生成',
     description: '用文字描述或参考照片制作视频',
     prompt: '我想制作一条酒店短视频，请先帮我整理视频方案。',
-    icon: 'video',
   },
   {
     id: 'xiaohongshu',
@@ -66,6 +74,37 @@ export const defaultAgentStarters: AgentStarterCard[] = [
   },
 ];
 
+const coverSchema = z.union([
+  z.enum([starterNoCover, ...starterPresets] as const),
+  z
+    .string()
+    .max(agentStarterLimits.coverLength)
+    .refine(
+      (value) =>
+        value.startsWith(starterImagePrefix) &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(value.slice(starterImagePrefix.length)),
+    )
+    .transform((value) => value as StarterImage),
+]);
+
+// Decode bounded, single-frame thumbnails before saving. Never accept a remote URL or SVG.
+export async function validStarterImages(cards: AgentStarterCard[]) {
+  for (const { cover } of cards) {
+    if (!cover || !isStarterImage(cover)) continue;
+    try {
+      const image = sharp(Buffer.from(cover.slice(starterImagePrefix.length), 'base64'), {
+        limitInputPixels: 480 * 360,
+      });
+      const { format, width, height, pages } = await image.metadata();
+      if (format !== 'webp' || width > 480 || height > 360 || (pages ?? 1) > 1) return false;
+      await image.raw().toBuffer();
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const agentStarterCardsSchema = z
   .array(
     z
@@ -79,6 +118,7 @@ export const agentStarterCardsSchema = z
         description: z.string().trim().min(1).max(agentStarterLimits.description),
         prompt: z.string().trim().min(1).max(agentStarterLimits.prompt),
         icon: z.enum(agentStarterIconNames).optional(),
+        cover: coverSchema.optional(),
       })
       .strict(),
   )
