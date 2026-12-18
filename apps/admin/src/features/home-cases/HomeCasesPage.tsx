@@ -6,6 +6,7 @@ import {
   HOME_CASE_IMAGE_TYPES,
   type AdminHomeCaseView,
 } from '../../../../../packages/contracts/src/home-cases';
+import { MediaDropzone } from '../../design-system/components/MediaDropzone';
 import { PageShell } from '../../design-system/components/PageShell';
 import { toast } from '../../shared/toast';
 
@@ -204,13 +205,13 @@ export default function HomeCasesPage() {
                 value={editing.sortOrder}
                 onChange={(value) => setEditing({ ...editing, sortOrder: value ?? 0 })}
               />
-              <label htmlFor="home-case-file">{editing.id ? '替换案例图片' : '案例图片'}</label>
-              <input
-                id="home-case-file"
-                type="file"
+              <MediaDropzone
+                ariaLabel={editing.id ? '替换案例图片' : '案例图片'}
+                title={editing.id ? '替换案例图片' : '案例图片'}
                 accept={HOME_CASE_IMAGE_TYPES}
                 disabled={busy}
-                onChange={(event) => setFile(event.currentTarget.files?.[0])}
+                fileName={file?.name}
+                onFile={setFile}
               />
               <small>
                 图片会显示在公开首页。支持 JPG、PNG、WebP，建议使用 3:4 竖图，最大 6 MiB。

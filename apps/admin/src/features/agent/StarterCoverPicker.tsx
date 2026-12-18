@@ -1,5 +1,4 @@
-import { useRef } from 'react';
-import { Button, Radio } from 'antd';
+import { Radio } from 'antd';
 import {
   agentStarterLimits,
   isStarterImage,
@@ -10,6 +9,7 @@ import {
   type AgentStarterCover,
   type StarterImage,
 } from '../../../../../packages/contracts/src/agent-starters';
+import { MediaDropzone } from '../../design-system/components/MediaDropzone';
 import { toast } from '../../shared/toast';
 import './starter-cover-picker.css';
 
@@ -60,7 +60,6 @@ export function StarterCoverPicker({
   onBusy: (busy: boolean) => void;
   busy: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const custom = isStarterImage(value);
   async function upload(file: File) {
     onBusy(true);
@@ -102,21 +101,12 @@ export function StarterCoverPicker({
           </Radio.Button>
         )}
       </Radio.Group>
-      <input
-        type="file"
-        style={{ display: 'none' }}
-        aria-label="自定义配图"
-        ref={input}
-        accept="image/jpeg,image/png,image/webp"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void upload(file);
-        }}
+      <MediaDropzone
+        ariaLabel="自定义配图"
+        title={custom ? '更换配图' : '上传配图'}
+        disabled={busy}
+        onFile={(file) => void upload(file)}
       />
-      <Button loading={busy} onClick={() => input.current?.click()}>
-        {custom ? '更换配图' : '上传配图'}
-      </Button>
     </>
   );
 }

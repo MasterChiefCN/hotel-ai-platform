@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { api, messageOf } from '../../../../../packages/client/src';
+import { handleImagePaste } from '../../../../../packages/client/src/clipboard-images';
 import {
   uploadMaterial,
   type MaterialUploadProgress,
@@ -77,6 +78,7 @@ export default function MaterialsPage() {
   const uploadLock = useRef(false);
   const dragDepth = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async () => {
     if (isGuest) return;
@@ -160,8 +162,19 @@ export default function MaterialsPage() {
     }
   }
 
+  function requireUploadAuth() {
+    requireAuth({
+      actionLabel: '上传图片至个人素材库',
+      returnTo: '/dashboard/materials',
+    });
+  }
+
   async function upload(files: ArrayLike<File>, fromCamera = false) {
     if (busy || uploadLock.current || !files.length) return;
+    if (isGuest) {
+      requireUploadAuth();
+      return;
+    }
     const queue = Array.from(files);
     uploadLock.current = true;
     setBusy(true);
@@ -246,6 +259,29 @@ export default function MaterialsPage() {
   const allVisibleSelected =
     selectableItems.length > 0 && selectableItems.every((m) => selected.includes(m.id));
   const isFull = summary ? BigInt(summary.availableBytes) === 0n : false;
+  const pasteImage = useEffectEvent((event: ClipboardEvent) => {
+    const target = event.target;
+    if (
+      busy ||
+      (!isGuest && isFull) ||
+      document.querySelector('dialog[open]') ||
+      !(target instanceof Element) ||
+      (target !== document.body && !pageRef.current?.contains(target)) ||
+      target.closest(
+        'textarea, input:not([type="file"]), [contenteditable]:not([contenteditable="false"])',
+      )
+    ) {
+      return;
+    }
+    handleImagePaste(event, (files) => void upload(files));
+  });
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => pasteImage(event);
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize));
   const totalDisplay = data?.total ?? summary?.countsBySource?.all ?? summary?.count;
   const uploadFolderLabel =
@@ -281,7 +317,7 @@ export default function MaterialsPage() {
 
   if (isGuest) {
     return (
-      <div className="mat-page">
+      <div ref={pageRef} className="mat-page">
         <header className="mat-header">
           <div className="mat-header-title">
             <div className="mat-title-row">
@@ -290,16 +326,7 @@ export default function MaterialsPage() {
             <p>统一管理上传图片与 AI 生成作品，长期保存随时复用。</p>
           </div>
           <div className="mat-header-controls">
-            <button
-              type="button"
-              className="button small-button"
-              onClick={() =>
-                requireAuth({
-                  actionLabel: '上传图片至个人素材库',
-                  returnTo: '/dashboard/materials',
-                })
-              }
-            >
+            <button type="button" className="button small-button" onClick={requireUploadAuth}>
               <Icon name="upload" size={15} />
               <span>上传图片</span>
             </button>
@@ -311,16 +338,7 @@ export default function MaterialsPage() {
           <p className="muted">
             登录后可使用个人私有素材空间（默认 1 GiB），支持文件夹归档与跨工作台复用。
           </p>
-          <button
-            type="button"
-            className="button"
-            onClick={() =>
-              requireAuth({
-                actionLabel: '上传图片至个人素材库',
-                returnTo: '/dashboard/materials',
-              })
-            }
-          >
+          <button type="button" className="button" onClick={requireUploadAuth}>
             上传图片 <Icon name="arrow" size={16} />
           </button>
         </div>
@@ -330,6 +348,7 @@ export default function MaterialsPage() {
 
   return (
     <div
+      ref={pageRef}
       className="mat-page"
       onDragEnter={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return;
@@ -362,7 +381,7 @@ export default function MaterialsPage() {
               <span className="mat-count-pill">{totalDisplay} 张</span>
             )}
           </div>
-          <p>统一管理上传图片与 AI 生成作品，长期保存随时复用。</p>
+          <p>管理上传图片与 AI 生成作品，支持拖拽或粘贴图片到素材库。</p>
         </div>
 
         <div className="mat-header-controls">

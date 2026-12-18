@@ -855,7 +855,7 @@ export function OtaPage({
             <Space direction="vertical" size={8} className="module-stack">
               <MediaDropzone
                 ariaLabel="上传规则截图"
-                title="点击或拖拽上传规则官方截图"
+                title="上传规则官方截图"
                 disabled={busy || ruleAssetIds.length >= 3}
                 onFile={(file) => void uploadRuleAsset(file)}
               />

@@ -816,7 +816,7 @@ export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boo
                       </div>
                       <MediaDropzone
                         ariaLabel="上传修前卡面图"
-                        title="点击或拖拽替换修前图"
+                        title="替换修前图"
                         disabled={busy}
                         onFile={(file) => void handleCoverUpload('before', file)}
                       />
@@ -841,7 +841,7 @@ export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boo
                       </div>
                       <MediaDropzone
                         ariaLabel="上传修后卡面图"
-                        title="点击或拖拽替换修后图"
+                        title="替换修后图"
                         disabled={busy}
                         onFile={(file) => void handleCoverUpload('after', file)}
                       />
@@ -1142,7 +1142,7 @@ export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boo
               <h4>修前示例图（必传）</h4>
               <MediaDropzone
                 ariaLabel="新卡片修前示例图"
-                title="点击或拖拽上传修前示例图"
+                title="上传修前示例图"
                 fileName={createBeforeFile?.name}
                 disabled={busy}
                 onFile={setCreateBeforeFile}
@@ -1152,7 +1152,7 @@ export function VisualFactoryPage({ initialVideo = false }: { initialVideo?: boo
               <h4>修后示例图（必传）</h4>
               <MediaDropzone
                 ariaLabel="新卡片修后示例图"
-                title="点击或拖拽上传修后示例图"
+                title="上传修后示例图"
                 fileName={createAfterFile?.name}
                 disabled={busy}
                 onFile={setCreateAfterFile}

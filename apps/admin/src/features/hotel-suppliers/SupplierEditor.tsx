@@ -17,6 +17,7 @@ import {
   type SupplierProductPricing,
   type SupplierSave,
 } from '../../../../../packages/contracts/src/hotel-suppliers';
+import { MediaDropzone } from '../../design-system/components/MediaDropzone';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
 
 type Photo = { id: string } | { file: File };
@@ -102,6 +103,20 @@ function PhotoInput({
   disabled: boolean;
 }) {
   const [error, setError] = useState('');
+
+  function addPhotos(files: File[]) {
+    if (files.length + value.length > SUPPLIER_MAX_IMAGES) {
+      setError('每款产品最多上传 3 张图');
+      return;
+    }
+    if (files.some((file) => file.size > SUPPLIER_IMAGE_MAX_BYTES)) {
+      setError('每张产品图须小于或等于 4 MB');
+      return;
+    }
+    setError('');
+    onChange?.([...value, ...files.map((file) => ({ file }))]);
+  }
+
   return (
     <div className="supplier-photo-input">
       {value.length > 0 && (
@@ -125,28 +140,13 @@ function PhotoInput({
           ))}
         </div>
       )}
-      <input
+      <MediaDropzone
         id={id}
-        type="file"
         multiple
         disabled={disabled || value.length >= SUPPLIER_MAX_IMAGES}
-        accept="image/jpeg,image/png,image/webp"
-        aria-label={`产品 ${productNumber} 上传图片`}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = '';
-          if (!files.length) return;
-          if (files.length + value.length > SUPPLIER_MAX_IMAGES) {
-            setError('每款产品最多上传 3 张图');
-            return;
-          }
-          if (files.some((file) => file.size > SUPPLIER_IMAGE_MAX_BYTES)) {
-            setError('每张产品图须小于或等于 4 MB');
-            return;
-          }
-          setError('');
-          onChange?.([...value, ...files.map((file) => ({ file }))]);
-        }}
+        ariaLabel={`产品 ${productNumber} 上传图片`}
+        title="上传产品图片"
+        onFiles={addPhotos}
       />
       {error && (
         <p className="supplier-field-error" role="alert">

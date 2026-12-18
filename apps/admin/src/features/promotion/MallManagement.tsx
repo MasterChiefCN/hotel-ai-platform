@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Form, Input, Select, Space, Switch, Table } from 'antd';
 import { api, getCsrfToken, messageOf } from '../../../../../packages/client/src';
+import { handleImagePaste } from '../../../../../packages/client/src/clipboard-images';
 import { CREDIT_PATTERN } from '../../../../../packages/contracts/src/credits';
 import {
   redemptionStatusLabels,
@@ -159,6 +160,11 @@ export function MallProducts() {
     setSelected(undefined);
     setFile(undefined);
     setPreview('');
+  }
+
+  function selectImage(next: File | undefined) {
+    setFile(next);
+    setPreview(next ? URL.createObjectURL(next) : '');
   }
 
   async function save(values: ProductFields) {
@@ -333,11 +339,18 @@ export function MallProducts() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 disabled={saving}
-                onChange={(event) => {
-                  const next = event.currentTarget.files?.[0];
-                  setFile(next);
-                  setPreview(next ? URL.createObjectURL(next) : '');
+                onChange={(event) => selectImage(event.currentTarget.files?.[0])}
+                onPaste={(event) => {
+                  if (!saving) {
+                    handleImagePaste(event, ([image]) => {
+                      if (image) {
+                        event.currentTarget.value = '';
+                        selectImage(image);
+                      }
+                    });
+                  }
                 }}
+                title="聚焦后可粘贴图片"
               />
             </Form.Item>
             <Form.Item label="所需积分" name="pointCost" rules={decimalRules}>

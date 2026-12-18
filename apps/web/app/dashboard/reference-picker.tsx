@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
+import { handleImagePaste } from '../../../../packages/client/src/clipboard-images';
 import {
   uploadMaterial,
   asReference,
@@ -21,7 +22,12 @@ import { useMaterialFolders } from './materials/folders';
 import MaterialPickerModal from './material-picker-modal';
 import { useDashboard } from './shell';
 
+export type ReferencePickerHandle = {
+  upload(files: ArrayLike<File>): Promise<void>;
+};
+
 export default function ReferencePicker({
+  ref,
   value,
   onChange,
   maximum,
@@ -32,6 +38,7 @@ export default function ReferencePicker({
   label = '参考图片',
   replaceSingle = false,
 }: {
+  ref?: Ref<ReferencePickerHandle>;
   value: SelectedReference[];
   onChange(value: SelectedReference[]): void;
   maximum: number;
@@ -127,7 +134,7 @@ export default function ReferencePicker({
     setPage(1);
   }
 
-  async function upload(files: FileList) {
+  async function upload(files: ArrayLike<File>) {
     if (isGuest) {
       requireAuth({ actionLabel: '上传参考图片' });
       return;
@@ -176,6 +183,8 @@ export default function ReferencePicker({
       }
     }
   }
+
+  useImperativeHandle(ref, () => ({ upload }));
 
   function select(m: MaterialView) {
     if (draft.some((r) => r.id === m.id)) {
@@ -276,6 +285,12 @@ export default function ReferencePicker({
           (isAtLimit ? ' is-at-limit' : '')
         }
         disabled={disabled || uploading}
+        tabIndex={composer || disabled || uploading ? undefined : 0}
+        onPaste={(event) => {
+          if (!disabled && !uploading && !open) {
+            handleImagePaste(event, (files) => void upload(files));
+          }
+        }}
         onDragEnter={(e) => {
           if (disabled || uploading || composer || !e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
@@ -320,8 +335,8 @@ export default function ReferencePicker({
           {dragging
             ? '松开即可上传图片到此区域…'
             : compact
-              ? '支持拖拽到此 · 最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'
-              : 'JPEG、PNG、WebP，单张最多 10 MiB，最多 ' +
+              ? '可拖拽或聚焦后粘贴 · 最多 ' + maximum + ' 张 · 单张 10 MiB · JPEG / PNG / WebP'
+              : '可拖拽或聚焦后粘贴 JPEG、PNG、WebP，单张最多 10 MiB，最多 ' +
                 maximum +
                 ' 张。上传后保存到素材库，可重复使用。'}
         </p>

@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { handleImagePaste } from '../../../../packages/client/src/clipboard-images';
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import type { MaterialUploadProgress } from '../../../../packages/client/src/materials';
 import {
@@ -91,7 +92,7 @@ export default function MaterialPickerModal({
   onMoveDraft(from: number, to: number): void;
   onRemoveDraft(id: string): void;
   onClearDraft(): void;
-  onUpload(files: FileList): void;
+  onUpload(files: ArrayLike<File>): void;
   onTriggerUpload(): void;
   onClose(): void;
   onConfirm(): void;
@@ -151,6 +152,9 @@ export default function MaterialPickerModal({
     >
       <div
         className="mp-shell"
+        onPaste={(event) => {
+          if (!disabled && !uploading) handleImagePaste(event, onUpload);
+        }}
         onDragEnter={(e) => {
           if (disabled || uploading || !e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
@@ -196,7 +200,7 @@ export default function MaterialPickerModal({
                 </div>
               )}
             </div>
-            <p className="muted mp-subtitle">{subtitle}</p>
+            <p className="muted mp-subtitle">{subtitle} 可拖拽或粘贴图片。</p>
           </div>
           <button
             type="button"
