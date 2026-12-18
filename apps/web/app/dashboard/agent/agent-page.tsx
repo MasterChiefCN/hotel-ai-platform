@@ -349,7 +349,6 @@ export default function AgentWorkspace() {
     items: AgentRunAttachmentView[];
     index: number;
   } | null>(null);
-  const deferOnboarding = useRef(false);
   const openProfileOnLoad = useRef(false);
   const [compact, setCompact] = useState(false),
     [rename, setRename] = useState(false),
@@ -673,7 +672,7 @@ export default function AgentWorkspace() {
     }
   }, [task?.id, run?.status]);
   useEffect(() => {
-    if (!isGuest && memory && !assistantAvailable && !deferOnboarding.current) setEditor(true);
+    if (!isGuest && memory && !assistantAvailable) setEditor(true);
   }, [isGuest, memory?.revision, assistantAvailable]);
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -1837,15 +1836,6 @@ export default function AgentWorkspace() {
           key={editorVersion}
           value={memory}
           onClose={() => setEditor(false)}
-          onExit={() => {
-            deferOnboarding.current = true;
-            setEditor(false);
-          }}
-          onReadOnly={() => {
-            deferOnboarding.current = true;
-            setEditor(false);
-            setHistoryOpen(true);
-          }}
           onReload={(v) => {
             setMemory(v);
             setEditorVersion((n) => n + 1);
@@ -1853,7 +1843,6 @@ export default function AgentWorkspace() {
           }}
           running={!!running}
           onSaved={(v, intent) => {
-            deferOnboarding.current = false;
             setMemory(v);
             const available = canUseAgentMemory(v);
             if (!available) setEditorVersion((n) => n + 1);
@@ -1862,7 +1851,9 @@ export default function AgentWorkspace() {
               v.readiness === 'READY'
                 ? '酒店资料与创作偏好已保存并启用'
                 : intent === 'skip'
-                  ? '可以直接发送消息，酒店资料可稍后补充'
+                  ? v.readiness === 'DRAFT'
+                    ? '草稿已保留，可以直接发送消息'
+                    : '可以直接发送消息，酒店资料可稍后补充'
                   : intent === 'clear'
                     ? '酒店资料已清空'
                     : available

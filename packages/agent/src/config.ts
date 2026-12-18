@@ -96,7 +96,7 @@ export const memorySchema = z
     schemaVersion: z.literal(2).nullable().optional(),
     hotelProfile: hotelProfileSchema.nullable().optional(),
     creativePreferences: creativePreferencesSchema.optional(),
-    saveMode: z.enum(['draft', 'complete', 'clear']).optional(),
+    saveMode: z.enum(['draft', 'draft-and-skip', 'complete', 'clear']).optional(),
     readiness: z.enum(['NEEDS_SETUP', 'DRAFT', 'READY']).optional(),
     missingFields: z.array(z.string()).optional(),
     legacyFacts: z.string().optional(),

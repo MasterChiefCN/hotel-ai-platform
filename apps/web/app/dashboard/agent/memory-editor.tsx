@@ -148,16 +148,12 @@ export default function MemoryEditor({
   value: incoming,
   onClose,
   onSaved,
-  onExit,
-  onReadOnly,
   onReload,
   running = false,
 }: {
   value: AgentMemoryView;
   onClose(): void;
   onSaved(v: AgentMemoryView, intent?: 'skip' | 'clear'): void;
-  onExit(): void;
-  onReadOnly(): void;
   onReload(v: AgentMemoryView): void;
   running?: boolean;
 }) {
@@ -166,7 +162,8 @@ export default function MemoryEditor({
   const value = useRef(incoming).current;
   const required = value.readiness !== 'READY';
   const firstSetup = required && !canUseAgentMemory(value);
-  const [profile, setProfile] = useState<HotelProfile>(value.hotelProfile ?? emptyHotelProfile());
+  const initialProfile = value.hotelProfile ?? emptyHotelProfile();
+  const [profile, setProfile] = useState<HotelProfile>(initialProfile);
   const [preferences, setPreferences] = useState<CreativePreferences>(value.creativePreferences);
   const [sellingPoints, setSellingPoints] = useState(profile.sellingPoints.join('\n'));
   const [additional, setAdditional] = useState(preferences.additional.join('\n'));
@@ -176,8 +173,7 @@ export default function MemoryEditor({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [errors, setErrors] = useState<Record<string, string>>({});
-  const [dirty, setDirty] = useState(false),
-    [closing, setClosing] = useState(false),
+  const [closing, setClosing] = useState(false),
     [clearing, setClearing] = useState(false);
   const [conflict, setConflict] = useState<AgentMemoryView>();
   const [logoId, setLogoId] = useState(value.logoMaterialId),
@@ -198,6 +194,10 @@ export default function MemoryEditor({
   };
   const facts = hotelProfileFacts(p),
     blocked = busy || uploading || logoLoading;
+  const dirty =
+    JSON.stringify(p) !== JSON.stringify(initialProfile) ||
+    JSON.stringify(c) !== JSON.stringify(value.creativePreferences) ||
+    logoId !== value.logoMaterialId;
   useEffect(() => {
     if (!value.logoMaterialId) return;
     let alive = true;
@@ -219,7 +219,6 @@ export default function MemoryEditor({
   }, [value.logoMaterialId]);
   function changeProfile<K extends keyof HotelProfile>(key: K, v: HotelProfile[K]) {
     setProfile((old) => ({ ...old, [key]: v }));
-    setDirty(true);
     setErrors({});
   }
   function changePreferences<K extends keyof CreativePreferences>(
@@ -227,7 +226,6 @@ export default function MemoryEditor({
     v: CreativePreferences[K],
   ) {
     setPreferences((old) => ({ ...old, [key]: v }));
-    setDirty(true);
     setErrors({});
   }
   function locate(key: string) {
@@ -277,11 +275,12 @@ export default function MemoryEditor({
     setError('');
     return true;
   }
-  async function save(mode: 'draft' | 'complete' | 'clear' | 'skip', exit = false) {
+  async function save(mode: 'draft' | 'draft-and-skip' | 'complete' | 'clear' | 'skip') {
     if (lock.current || blocked || conflict) return;
-    const skipping = mode === 'skip';
-    const intent = mode === 'skip' || mode === 'clear' ? mode : undefined;
-    if (!skipping && mode !== 'clear' && !check(mode === 'complete')) return;
+    const skipOnly = mode === 'skip';
+    const startChat = skipOnly || mode === 'draft-and-skip';
+    const intent = startChat ? 'skip' : mode === 'clear' ? 'clear' : undefined;
+    if (!skipOnly && mode !== 'clear' && !check(mode === 'complete')) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -298,7 +297,7 @@ export default function MemoryEditor({
         logoMaterialId: logoId,
         saveMode: mode,
       };
-      const next = skipping
+      const next = skipOnly
         ? await api<AgentMemoryView>('/agent/memory/skip', 'POST', { revision: value.revision })
         : await api<AgentMemoryView>(
             '/agent/memory',
@@ -315,9 +314,7 @@ export default function MemoryEditor({
                 }
               : payload,
           );
-      setDirty(false);
       onSaved(next, intent);
-      if (exit) onExit();
     } catch (e) {
       setError(messageOf(e));
       if (e instanceof ApiError && e.code === 'AGENT_PROFILE_INCOMPLETE' && e.missingFields?.[0])
@@ -329,7 +326,7 @@ export default function MemoryEditor({
             hotelProfile: p,
             creativePreferences: c,
           });
-          const matches = skipping
+          const matches = skipOnly
             ? canUseAgentMemory(latest)
             : mode === 'clear'
               ? latest.readiness === 'NEEDS_SETUP' &&
@@ -345,11 +342,10 @@ export default function MemoryEditor({
                 JSON.stringify(latest.creativePreferences) ===
                   JSON.stringify(normalized.data.creativePreferences) &&
                 latest.logoMaterialId === logoId &&
+                (!startChat || latest.onboardingSkipped === true) &&
                 latest.readiness === (mode === 'complete' ? 'READY' : 'DRAFT');
-          if ((skipping || latest.revision > value.revision) && matches) {
-            setDirty(false);
+          if ((skipOnly || latest.revision > value.revision) && matches) {
             onSaved(latest, intent);
-            if (exit) onExit();
           } else if (e instanceof ApiError && e.status === 409) setConflict(latest);
         } catch {
           setError('资料存在版本冲突，读取最新版本失败。请保留当前输入，稍后重试。');
@@ -537,7 +533,6 @@ export default function MemoryEditor({
           aria-invalid={!!errors.sellingPoints}
           onChange={(e) => {
             setSellingPoints(e.target.value);
-            setDirty(true);
             setErrors({});
           }}
         />
@@ -603,10 +598,7 @@ export default function MemoryEditor({
               value={additional}
               maxLength={limits?.textInputChars ?? undefined}
               disabled={blocked}
-              onChange={(e) => {
-                setAdditional(e.target.value);
-                setDirty(true);
-              }}
+              onChange={(e) => setAdditional(e.target.value)}
               placeholder="每行一项，最多 6 项"
             />
             {errors.additional && <span className="memory-field-error">{errors.additional}</span>}
@@ -619,10 +611,7 @@ export default function MemoryEditor({
               maxLength={limits?.textInputChars ?? undefined}
               value={channels}
               disabled={blocked}
-              onChange={(e) => {
-                setChannels(e.target.value);
-                setDirty(true);
-              }}
+              onChange={(e) => setChannels(e.target.value)}
             />
             <small className="memory-hint">多个平台用“、”分隔。</small>
             {errors.channels && <span className="memory-field-error">{errors.channels}</span>}
@@ -722,7 +711,6 @@ export default function MemoryEditor({
           setLogo(next);
           setLogoId(next[0]?.id ?? null);
           setLogoUnavailable(false);
-          setDirty(true);
         }}
       />
       <p className="memory-hint">推荐透明 PNG。移除关联不会删除素材；没有 Logo 也可以使用助手。</p>
@@ -736,7 +724,6 @@ export default function MemoryEditor({
             onClick={() => {
               setLogoId(null);
               setLogoUnavailable(false);
-              setDirty(true);
             }}
           >
             移除关联
@@ -795,7 +782,7 @@ export default function MemoryEditor({
         <p>
           {required
             ? firstSetup
-              ? '你可以先开始聊天，之后再补充酒店资料。保存资料时，带 * 的项目必填。'
+              ? '酒店资料可以稍后补充。启用酒店资料时，带 * 的项目必填。'
               : '保存资料时，带 * 的项目必填。'
             : '维护真实信息，让每次创作更贴合你的品牌。资料仅在智能助手中使用。'}
         </p>
@@ -950,28 +937,17 @@ export default function MemoryEditor({
                   ? '有未保存的修改'
                   : '必填资料已完成'}
             </span>
-            {required ? (
-              <>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={blocked}
-                  onClick={() => void save('draft', firstSetup)}
-                >
-                  {firstSetup ? '保存草稿并退出' : '保存草稿'}
-                </button>
-                {firstSetup && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={blocked || dirty}
-                    onClick={onReadOnly}
-                  >
-                    只读查看历史
-                  </button>
-                )}
-              </>
-            ) : (
+            {required && !firstSetup && (
+              <button
+                type="button"
+                className="text-button"
+                disabled={blocked}
+                onClick={() => void save('draft')}
+              >
+                保存草稿
+              </button>
+            )}
+            {!required && (
               <small
                 className={
                   limits?.textInputChars != null && facts.length > limits.textInputChars
@@ -1007,9 +983,9 @@ export default function MemoryEditor({
               <button
                 type="button"
                 disabled={blocked || !!conflict}
-                onClick={() => void save('skip')}
+                onClick={() => void save(dirty ? 'draft-and-skip' : 'skip')}
               >
-                先开始聊天
+                {dirty ? '保存草稿并开始聊天' : '先开始聊天'}
               </button>
             )}
             <button className="primary" disabled={blocked || !!conflict}>
