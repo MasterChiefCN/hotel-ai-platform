@@ -1803,7 +1803,7 @@ export default function AgentWorkspace() {
                   '可随时补充酒店资料与创作偏好'
                 ) : (
                   <button type="button" className="text-button" onClick={() => setEditor(true)}>
-                    继续填写酒店资料或跳过
+                    继续填写酒店资料或开始聊天
                   </button>
                 )}
               </span>
@@ -1862,13 +1862,14 @@ export default function AgentWorkspace() {
               v.readiness === 'READY'
                 ? '酒店资料与创作偏好已保存并启用'
                 : intent === 'skip'
-                  ? '已跳过基础设置，可以直接发送消息'
+                  ? '可以直接发送消息，酒店资料可稍后补充'
                   : intent === 'clear'
                     ? '酒店资料已清空'
                     : available
                       ? '酒店资料已保存为草稿'
-                      : '草稿已保存，可随时继续填写或跳过',
+                      : '草稿已保存。选择「先开始聊天」即可发送消息。',
             );
+            if (intent === 'skip' && available) requestAnimationFrame(() => input.current?.focus());
           }}
         />
       )}

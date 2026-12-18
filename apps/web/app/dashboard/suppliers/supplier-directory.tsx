@@ -67,7 +67,7 @@ export default function SupplierDirectory() {
     <>
       <div className="page-heading">
         <div>
-          <h1>酒店用品</h1>
+          <h1>酒店供应链</h1>
           <p>
             浏览酒店日常消耗品和建议售价，{isGuest ? '登录后可查看' : '查看'}供货详情并联系供应商。
           </p>

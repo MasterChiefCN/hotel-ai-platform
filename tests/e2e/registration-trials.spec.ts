@@ -90,7 +90,7 @@ test('后台配置不限体验，新用户在手机创作和签到，并可在�
     await expect(person).toHaveURL(web + '/dashboard/agent');
     await person
       .getByRole('dialog', { name: '酒店资料与偏好' })
-      .getByRole('button', { name: '跳过' })
+      .getByRole('button', { name: '先开始聊天', exact: true })
       .click();
     await person.getByRole('button', { name: '打开导航' }).click();
     const drawerNav = person.getByRole('dialog', { name: '控制台导航' });

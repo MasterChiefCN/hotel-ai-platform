@@ -64,9 +64,11 @@ test('管理员配置游客开关与助手示例后，游客免登录预览控�
 
     await guest.goto(web + '/suppliers');
     await expect(guest).toHaveURL(web + '/dashboard/suppliers');
-    await expect(guest.getByRole('main').getByRole('heading', { name: '酒店用品' })).toBeVisible();
+    await expect(
+      guest.getByRole('main').getByRole('heading', { name: '酒店供应链' }),
+    ).toBeVisible();
     const supplierNav = guest.getByRole('navigation', { name: '控制台导航' });
-    await expect(supplierNav.getByRole('link', { name: '酒店用品' })).toHaveAttribute(
+    await expect(supplierNav.getByRole('link', { name: '酒店供应链' })).toHaveAttribute(
       'aria-current',
       'page',
     );

@@ -361,7 +361,7 @@ export default function MemoryEditor({
     }
   }
   function requestClose() {
-    if (blocked) return;
+    if (blocked || firstSetup) return;
     if (dirty) {
       setClosing(true);
       requestAnimationFrame(() =>
@@ -369,8 +369,7 @@ export default function MemoryEditor({
       );
       return;
     }
-    if (firstSetup) onExit();
-    else onClose();
+    onClose();
   }
   function field(
     key: 'name' | 'customType' | 'address' | 'services' | 'background' | 'contact' | 'goal',
@@ -769,7 +768,7 @@ export default function MemoryEditor({
       className={'agent-memory-modal memory-workspace' + (required ? ' memory-onboarding' : '')}
     >
       <header className="memory-header">
-        {required && (
+        {required && !firstSetup && (
           <button
             type="button"
             className="icon-button memory-exit"
@@ -796,7 +795,7 @@ export default function MemoryEditor({
         <p>
           {required
             ? firstSetup
-              ? '你可以先跳过，之后再补资料。保存资料时，带 * 的项目必填。'
+              ? '你可以先开始聊天，之后再补充酒店资料。保存资料时，带 * 的项目必填。'
               : '保存资料时，带 * 的项目必填。'
             : '维护真实信息，让每次创作更贴合你的品牌。资料仅在智能助手中使用。'}
         </p>
@@ -865,16 +864,12 @@ export default function MemoryEditor({
                   继续编辑
                 </button>
                 {required && (
-                  <button type="button" onClick={() => void save('draft', firstSetup)}>
-                    {firstSetup ? '保存草稿并退出' : '保存草稿'}
+                  <button type="button" onClick={() => void save('draft')}>
+                    保存草稿
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="text-button danger"
-                  onClick={() => (firstSetup ? onExit() : onClose())}
-                >
-                  放弃本次修改并{firstSetup ? '退出' : '关闭'}
+                <button type="button" className="text-button danger" onClick={onClose}>
+                  放弃本次修改并关闭
                 </button>
               </div>
             </div>
@@ -1014,7 +1009,7 @@ export default function MemoryEditor({
                 disabled={blocked || !!conflict}
                 onClick={() => void save('skip')}
               >
-                跳过
+                先开始聊天
               </button>
             )}
             <button className="primary" disabled={blocked || !!conflict}>
