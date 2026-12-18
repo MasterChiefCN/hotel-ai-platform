@@ -15,9 +15,9 @@
 .supply-search {
   display: flex;
   align-items: center;
-  gap: 12px;
-  max-width: 570px;
-  padding: 4px 4px 4px 14px;
+  gap: 10px;
+  max-width: 440px;
+  padding: 2px 2px 2px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -32,6 +32,7 @@
 }
 .supply-search input {
   min-width: 0;
+  min-height: 38px;
   flex: 1;
   padding: 6px 0;
   color: var(--ink);
@@ -41,7 +42,7 @@
 }
 .supply-search button {
   min-height: 38px;
-  padding: 6px 18px;
+  padding: 6px 14px;
 }
 .supply-tags {
   display: flex;

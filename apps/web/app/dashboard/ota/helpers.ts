@@ -40,7 +40,6 @@ export const SCENE_META: Record<
     short: string;
     badgeClass: string;
     tags: string;
-    icon: 'document' | 'info' | 'grid';
     feeNote: string;
   }
 > = {
@@ -48,21 +47,18 @@ export const SCENE_META: Record<
     short: '差评',
     badgeClass: 'is-blue',
     tags: '携程 · 美团 · 飞猪 · 抖音',
-    icon: 'document',
     feeNote: '按实际用量计费',
   },
   incident: {
     short: '报备',
     badgeClass: 'is-amber',
     tags: '携程 · 美团',
-    icon: 'info',
     feeNote: '按实际用量计费',
   },
   listing: {
     short: '长图',
     badgeClass: 'is-green',
     tags: '3 套版式 · 最多 22 图',
-    icon: 'grid',
     feeNote: '可选AI优化 · 模板排版免费',
   },
 };

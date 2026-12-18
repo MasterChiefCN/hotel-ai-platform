@@ -41,22 +41,22 @@ export default function OtaWorkbenchHome({
               <button
                 type="button"
                 className="ota-tool"
+                data-scene={s.id}
                 key={s.id}
                 disabled={!template || busy}
                 onClick={() => onNavigate(s.id)}
               >
-                <div className="ota-tool-top">
-                  <span className="ota-tool-icon">
-                    <Icon name={meta.icon} size={20} />
+                <div className="ota-tool-body">
+                  <h2>{template?.config.name ?? s.name}</h2>
+                  <p>{s.description}</p>
+                  {template && <span className="ota-tool-note">{meta.feeNote}</span>}
+                  <span className="ota-tool-action">
+                    {template ? '进入工具' : '暂未开放'}
+                    {template && <Icon name="arrow" size={14} />}
                   </span>
-                  <span className="ota-tool-tag">{meta.tags}</span>
                 </div>
-                <h2>{template?.config.name ?? s.name}</h2>
-                <p>{s.description}</p>
-                <span>
-                  {!template ? '暂未开放' : meta.feeNote}
-                  <Icon name="arrow" size={15} />
-                </span>
+                <span className="ota-tool-tag">{meta.tags}</span>
+                <span className="ota-tool-art" aria-hidden="true" />
               </button>
             );
           })}

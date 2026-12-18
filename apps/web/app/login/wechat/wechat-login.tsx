@@ -23,9 +23,46 @@ import {
 } from '../../auth-shell';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import WechatIcon from '../../wechat-icon';
-import { peekGuestReturnTo, safeReturnTo, takeGuestReturnTo } from '../../guest-intent';
+import {
+  peekGuestReturnTo,
+  rememberGuestReturnTo,
+  safeReturnTo,
+  takeGuestReturnTo,
+} from '../../guest-intent';
 
 type Initial = { flow: WechatFlowView; qr?: WechatQr; username?: string; error?: string };
+
+const HOME_MODE_KEY = 'hotel-ai:wechat-home-mode';
+const QR_WIDTH = 300;
+const QR_HEIGHT = 400;
+
+function WechatQrFrame({ src, embedded }: { src: string; embedded: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const element = box.current;
+    if (!embedded || !element) return;
+    const resize = () => setScale(element.clientWidth / QR_WIDTH);
+    const observer = new ResizeObserver(resize);
+    resize();
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [embedded]);
+
+  return (
+    <div className="wechat-qr-box" ref={box}>
+      <iframe
+        title="微信扫码登录"
+        src={src}
+        width={QR_WIDTH}
+        height={QR_HEIGHT}
+        style={embedded ? { transform: `scale(${scale})` } : undefined}
+        referrerPolicy="no-referrer"
+      />
+    </div>
+  );
+}
 
 function formatCountdown(seconds: number) {
   const mins = Math.floor(seconds / 60);
@@ -102,9 +139,14 @@ function getExplanationCopy(
   };
 }
 
-export default function WechatLogin() {
+export default function WechatLogin({
+  home,
+}: {
+  home?: { mode: 'login' | 'register'; backHref: string };
+}) {
+  const homeMode = home?.mode;
   const idPrefix = useId();
-  const initial = useRef<Promise<Initial> | null>(null);
+  const initial = useRef<Promise<Initial | undefined> | null>(null);
   const bindIntent = useRef(false);
   const [flow, setFlow] = useState<WechatFlowView>();
   const [qr, setQr] = useState<WechatQr>();
@@ -129,10 +171,29 @@ export default function WechatLogin() {
         const url = new URL(window.location.href);
         bindIntent.current = url.searchParams.get('bind') === '1';
         const ticket = new URLSearchParams(url.hash.slice(1)).get('test');
+        const failedAuthorization = url.searchParams.has('error');
+        const returning = url.pathname === '/login/wechat/link' || failedAuthorization;
+        const storedHomeMode = window.sessionStorage.getItem(HOME_MODE_KEY);
+        if (homeMode) {
+          window.sessionStorage.setItem(HOME_MODE_KEY, homeMode);
+          const returnTo = url.searchParams.get('returnTo');
+          if (returnTo) rememberGuestReturnTo(returnTo);
+        } else if (!ticket && !bindIntent.current) {
+          if (returning && (storedHomeMode === 'login' || storedHomeMode === 'register')) {
+            const prior = await api<WechatFlowView>('/auth/wechat/flow').catch(() => undefined);
+            if (prior?.purpose === 'LOGIN') {
+              const query = new URLSearchParams({ auth: storedHomeMode, wechat: '1' });
+              if (failedAuthorization) query.set('error', 'authorization');
+              window.location.replace('/?' + query + '#home-access');
+              return;
+            }
+          }
+          if (!returning) window.sessionStorage.removeItem(HOME_MODE_KEY);
+        }
         if (ticket) window.history.replaceState(null, '', url.pathname);
         let nextQr: WechatQr | undefined;
         if (ticket) nextQr = await api<WechatQr>('/auth/wechat/test/claim', 'POST', { ticket });
-        else if (url.searchParams.has('error')) {
+        else if (failedAuthorization) {
           const failed = await api<WechatFlowView>('/auth/wechat/flow').catch(() => undefined);
           const message = '微信授权未完成，请重新扫码或使用账号登录。';
           if (failed)
@@ -148,10 +209,11 @@ export default function WechatLogin() {
           nextQr = await api<WechatQr>('/auth/wechat/bind/start', 'POST');
         else {
           const prior = await api<WechatFlowView>('/auth/wechat/flow').catch(() => undefined);
-          if (prior?.purpose === 'TEST' && prior.state !== 'DONE')
+          if (!homeMode && prior?.purpose === 'TEST' && prior.state !== 'DONE')
             return { flow: prior, error: '测试页面已刷新或失效，请返回管理后台重新发起扫码验证。' };
           if (
             prior &&
+            (!homeMode || prior.purpose === 'LOGIN') &&
             (prior.state === 'DONE' ||
               (!prior.linked && ['IDENTIFIED', 'EMAIL'].includes(prior.state)))
           ) {
@@ -170,7 +232,7 @@ export default function WechatLogin() {
     let active = true;
     void initial.current
       .then((value) => {
-        if (!active) return;
+        if (!active || !value) return;
         setFlow(value.flow);
         setQr(value.qr);
         setNow(Date.now());
@@ -187,7 +249,7 @@ export default function WechatLogin() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [homeMode]);
 
   useEffect(() => {
     if (!flow || flow.state === 'DONE') return;
@@ -231,7 +293,13 @@ export default function WechatLogin() {
       setCode('');
       setPassword('');
       setVisible(false);
-      window.history.replaceState(null, '', '/login/wechat');
+      if (home) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('error');
+        window.history.replaceState(null, '', url);
+      } else {
+        window.history.replaceState(null, '', '/login/wechat');
+      }
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -243,8 +311,10 @@ export default function WechatLogin() {
     setBusy(true);
     try {
       await api('/auth/wechat/cancel', 'POST');
+      if (home) window.sessionStorage.removeItem(HOME_MODE_KEY);
       window.location.assign(
-        flow?.purpose === 'BIND' || bindIntent.current ? '/dashboard/settings' : '/login',
+        home?.backHref ??
+          (flow?.purpose === 'BIND' || bindIntent.current ? '/dashboard/settings' : '/login'),
       );
     } catch (e) {
       setError(messageOf(e));
@@ -282,6 +352,7 @@ export default function WechatLogin() {
           ...(flow?.emailRequired ? { email, verificationToken: challenge, code } : {}),
         });
       else await api<WechatResult>('/auth/wechat/link', 'POST', { identifier: username, password });
+      if (home) window.sessionStorage.removeItem(HOME_MODE_KEY);
       const target =
         flow?.purpose === 'BIND' ? '/dashboard/settings' : safeReturnTo(takeGuestReturnTo());
       window.location.assign(target);
@@ -300,7 +371,8 @@ export default function WechatLogin() {
     ? Math.max(0, Math.ceil((new Date(flow.expiresAt).getTime() - now) / 1000))
     : 0;
   const backHref =
-    flow?.purpose === 'BIND' || bindIntent.current ? '/dashboard/settings' : '/login';
+    home?.backHref ??
+    (flow?.purpose === 'BIND' || bindIntent.current ? '/dashboard/settings' : '/login');
   const backLabel =
     flow?.purpose === 'BIND' || bindIntent.current ? '返回账号设置' : '返回账号登录';
 
@@ -365,20 +437,8 @@ export default function WechatLogin() {
       </>
     );
 
-    return (
-      <AuthSplitShell className="wechat-auth" sidePanel={scanGuidePanel}>
-        <AuthSteps steps={steps} ariaLabel="微信认证进度" />
-
-        <div className="auth-card-head">
-          {qrMeta.eyebrow && (
-            <span className={`auth-card-eyebrow ${qrMeta.eyebrowNeutral ? 'neutral' : ''}`}>
-              {qrMeta.eyebrow}
-            </span>
-          )}
-          <h1>{qrMeta.title}</h1>
-          <p className="auth-description">{qrMeta.description}</p>
-        </div>
-
+    const scan = (
+      <>
         {loading && <Skeleton label="正在准备微信认证" />}
         {error && !expired && <ErrorNotice message={error} />}
         {notice && (
@@ -411,31 +471,27 @@ export default function WechatLogin() {
           </Link>
         )}
 
-        {qr && !error && !expired && (
+        {src && !error && !expired && (
           <div className="wechat-qr-stage">
-            <div className="wechat-qr-box">
-              <iframe
-                title="微信扫码登录"
-                src={src}
-                width="300"
-                height="400"
-                referrerPolicy="no-referrer"
-              />
-            </div>
+            <WechatQrFrame src={src} embedded={Boolean(home)} />
             {remainingSeconds > 0 && (
               <span className="wechat-qr-countdown">
                 有效期 {formatCountdown(remainingSeconds)}
               </span>
             )}
-            <p className="wechat-qr-hint">请在微信中确认授权。二维码失效时可重新扫码。</p>
+            <p className="wechat-qr-hint">
+              {home ? '请在微信中确认授权。' : '请在微信中确认授权。二维码失效时可重新扫码。'}
+            </p>
           </div>
         )}
 
-        <div className="wechat-mobile-guide" aria-hidden="true">
-          <span>① 打开微信扫一扫</span>
-          <span>② 扫描上方码区</span>
-          <span>③ 确认授权继续</span>
-        </div>
+        {!home && (
+          <div className="wechat-mobile-guide" aria-hidden="true">
+            <span>① 打开微信扫一扫</span>
+            <span>② 扫描上方码区</span>
+            <span>③ 确认授权继续</span>
+          </div>
+        )}
 
         <div className="wechat-qr-footer">
           {!loading && flow?.state !== 'DONE' && !expired && (
@@ -455,13 +511,40 @@ export default function WechatLogin() {
               disabled={busy}
               onClick={() => void cancel()}
             >
-              取消认证
+              {home ? backLabel : '取消认证'}
             </button>
           )}
-          <Link className="auth-back-link" href={backHref}>
-            {backLabel}
-          </Link>
+          {(!home || loading || !flow || flow.state === 'DONE') && (
+            <Link className="auth-back-link" href={backHref}>
+              {backLabel}
+            </Link>
+          )}
         </div>
+      </>
+    );
+
+    if (home) {
+      return (
+        <section className="home-wechat" aria-label="微信登录">
+          <h2 className={src && !error && !expired ? 'sr-only' : undefined}>{qrMeta.title}</h2>
+          {scan}
+        </section>
+      );
+    }
+
+    return (
+      <AuthSplitShell className="wechat-auth" sidePanel={scanGuidePanel}>
+        <AuthSteps steps={steps} ariaLabel="微信认证进度" />
+        <div className="auth-card-head">
+          {qrMeta.eyebrow && (
+            <span className={`auth-card-eyebrow ${qrMeta.eyebrowNeutral ? 'neutral' : ''}`}>
+              {qrMeta.eyebrow}
+            </span>
+          )}
+          <h1>{qrMeta.title}</h1>
+          <p className="auth-description">{qrMeta.description}</p>
+        </div>
+        {scan}
       </AuthSplitShell>
     );
   }
@@ -473,19 +556,25 @@ export default function WechatLogin() {
   const regEmailId = `${idPrefix}-reg-email`;
   const regCodeId = `${idPrefix}-reg-code`;
   const explanation = getExplanationCopy(flow?.purpose, mode, Boolean(flow?.emailRequired));
+  const Heading = home ? 'h2' : 'h1';
 
   return (
-    <section className="auth wechat-auth wechat-link-page">
+    <section className={home ? 'auth home-auth home-wechat' : 'auth wechat-auth wechat-link-page'}>
       <div className="wechat-link-header">
-        <AuthSteps
-          centered
-          ariaLabel="微信关联步骤"
-          steps={[
-            { label: '微信扫码认证', state: 'done' },
-            { label: flow?.purpose === 'BIND' ? '验证当前账号' : '关联平台账号', state: 'active' },
-          ]}
-        />
-        <h1>关联你的平台账号</h1>
+        {!home && (
+          <AuthSteps
+            centered
+            ariaLabel="微信关联步骤"
+            steps={[
+              { label: '微信扫码认证', state: 'done' },
+              {
+                label: flow?.purpose === 'BIND' ? '验证当前账号' : '关联平台账号',
+                state: 'active',
+              },
+            ]}
+          />
+        )}
+        <Heading>关联你的平台账号</Heading>
         <p className="auth-description">微信认证已完成，请选择要关联的智宿AI账号。</p>
       </div>
 
@@ -706,28 +795,32 @@ export default function WechatLogin() {
             </div>
           </form>
 
-          <aside className="wechat-link-explanation">
-            <h2>{explanation.title}</h2>
-            <ul className="wechat-link-list">
-              {explanation.items.map((item) => (
-                <li key={item}>
-                  <Icon name="check" size={14} />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="wechat-link-note">{explanation.note}</p>
-          </aside>
+          {!home && (
+            <aside className="wechat-link-explanation">
+              <h2>{explanation.title}</h2>
+              <ul className="wechat-link-list">
+                {explanation.items.map((item) => (
+                  <li key={item}>
+                    <Icon name="check" size={14} />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="wechat-link-note">{explanation.note}</p>
+            </aside>
+          )}
         </div>
       </div>
 
       <div className="wechat-link-footer">
         <button className="text-button" type="button" disabled={busy} onClick={() => void cancel()}>
-          取消认证
+          {home ? backLabel : '取消认证'}
         </button>
-        <Link className="auth-back-link" href={backHref}>
-          {backLabel}
-        </Link>
+        {!home && (
+          <Link className="auth-back-link" href={backHref}>
+            {backLabel}
+          </Link>
+        )}
       </div>
     </section>
   );
