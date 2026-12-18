@@ -32,11 +32,21 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
   const origin = 'http://127.0.0.1:3000',
     api = 'http://127.0.0.1:' + port;
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let rejectNextDraftSave = false;
   let dropNextMemorySaveResponse = false;
   let lostSaveResponses = 0;
   let recoveryReads = 0;
   await context.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
+    if (
+      rejectNextDraftSave &&
+      url.pathname === '/api/v1/agent/memory' &&
+      route.request().method() === 'PATCH'
+    ) {
+      rejectNextDraftSave = false;
+      await route.fulfill({ status: 503, json: { message: '草稿暂时无法保存，请重试' } });
+      return;
+    }
     const dropResponse =
       dropNextMemorySaveResponse &&
       url.pathname === '/api/v1/agent/memory' &&
@@ -90,12 +100,31 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await expect(modal.getByRole('heading', { name: '先让助手认识你的酒店' })).toBeVisible();
     await modal.getByRole('button', { name: '下一步', exact: true }).click();
     await expect(modal.getByText('请填写或选择酒店名称', { exact: true })).toBeVisible();
-    await modal.getByLabel(/^酒店名称/).fill('澄屿花园酒店');
-    await modal.getByRole('button', { name: '保存草稿并退出', exact: true }).click();
+    const name = modal.getByLabel(/^酒店名称/);
+    const start = modal.getByRole('button', { name: '先开始聊天', exact: true });
+    const saveDraftAndStart = modal.getByRole('button', {
+      name: '保存草稿并开始聊天',
+      exact: true,
+    });
+    await expect(start).toBeVisible();
+    await expect(modal.getByRole('button', { name: /保存草稿并退出|只读查看历史/ })).toHaveCount(0);
+    await name.fill('澄屿花园酒店');
+    await expect(start).toHaveCount(0);
+    await expect(saveDraftAndStart).toBeVisible();
+    await name.clear();
+    await expect(start).toBeVisible();
+    await expect(saveDraftAndStart).toHaveCount(0);
+    await name.fill('澄屿花园酒店');
+    rejectNextDraftSave = true;
+    await saveDraftAndStart.click();
+    await expect(modal.getByText('草稿暂时无法保存，请重试', { exact: true })).toBeVisible();
+    await expect(name).toHaveValue('澄屿花园酒店');
+    expect(await memory()).toMatchObject({ readiness: 'NEEDS_SETUP', onboardingSkipped: false });
+    await saveDraftAndStart.click();
     await expect(modal).toBeHidden();
     await expect(page).toHaveURL(origin + '/dashboard/agent');
-    expect(await memory()).toMatchObject({ readiness: 'DRAFT', onboardingSkipped: false });
-    await page.getByRole('button', { name: '继续填写酒店资料或开始聊天' }).click();
+    expect(await memory()).toMatchObject({ readiness: 'DRAFT', onboardingSkipped: true });
+    await page.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     await expect(modal.getByLabel(/^酒店名称/)).toHaveValue('澄屿花园酒店');
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.screenshot({ path: info.outputPath('agent-onboarding-desktop.png') });
@@ -214,11 +243,9 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await modal.getByRole('tab', { name: '品牌素材', exact: true }).click();
     await expect(modal.getByLabel('上传酒店 Logo', { exact: true })).toBeAttached();
     await modal.getByRole('button', { name: '清空长期资料与偏好', exact: true }).click();
-    await modal.getByRole('button', { name: '清空资料并暂停 Agent', exact: true }).click();
-    await expect(modal.getByRole('heading', { name: '先让助手认识你的酒店' })).toBeVisible();
-    expect((await memory()).readiness).toBe('NEEDS_SETUP');
-    await modal.getByRole('button', { name: '先开始聊天', exact: true }).click();
+    await modal.getByRole('button', { name: '清空资料', exact: true }).click();
     await expect(modal).toBeHidden();
+    expect(await memory()).toMatchObject({ readiness: 'NEEDS_SETUP', onboardingSkipped: true });
     await expect(page).toHaveURL(origin + '/dashboard/agent');
   } finally {
     try {

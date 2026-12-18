@@ -8,7 +8,7 @@ import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { AgentProfileIncompleteError, agentMemoryContext } from '../../packages/agent/src/memory';
 import { encryptSecret } from '../../packages/security/src';
 import type { AgentMemoryView } from '../../packages/contracts/src/agent';
-import type { HotelProfile } from '../../packages/contracts/src/agent-memory';
+import { emptyHotelProfile, type HotelProfile } from '../../packages/contracts/src/agent-memory';
 
 describe('Agent 基础资料与首次引导', () => {
   let f: Awaited<ReturnType<typeof testApplication>>,
@@ -130,7 +130,35 @@ describe('Agent 基础资料与首次引导', () => {
     expect((await client.get('/api/v1/agent/memory').expect(200)).body).toEqual(cleared);
     expect(await f.database.aiRequest.count({ where: { userId: account.body.user.id } })).toBe(0);
   });
-  it('草稿即使完整也不解锁；最终保存才就绪，不要求套餐', async () => {
+  it('保留未填完的草稿并解锁对话，失败时两者都不修改', async () => {
+    const client = request.agent(f.app.getHttpServer());
+    async function write(method: 'post' | 'patch', path: string, data: object, status: number) {
+      const csrf = (await client.get('/api/v1/auth/csrf')).body.csrfToken;
+      return client[method](path)
+        .set('Origin', 'http://localhost:3000')
+        .set('x-csrf-token', csrf)
+        .send(data)
+        .expect(status);
+    }
+    await write(
+      'post',
+      '/api/v1/auth/register',
+      { username: 'onboarding_draft_chat', password: fixturePassword },
+      201,
+    );
+    const path = '/api/v1/agent/memory';
+    const initial = (await client.get(path).expect(200)).body as AgentMemoryView;
+    const hotelProfile = { ...emptyHotelProfile(), name: '还没填完的酒店' };
+    const payload = { ...readyMemory(initial), hotelProfile, saveMode: 'draft-and-skip' };
+    await write('patch', path, { ...payload, hotelProfile: null }, 400);
+    await write('patch', path, { ...payload, revision: initial.revision + 1 }, 409);
+    expect((await client.get(path).expect(200)).body).toEqual(initial);
+    const saved = (await write('patch', path, payload, 200)).body as AgentMemoryView;
+    expect(saved).toMatchObject({ hotelProfile, readiness: 'DRAFT', onboardingSkipped: true });
+    expect(agentMemoryContext(saved)).toMatchObject({ facts: '', preferences: [] });
+    expect((await client.get(path).expect(200)).body).toEqual(saved);
+  });
+  it('仅保存草稿即使完整也不解锁；最终保存才就绪，不要求套餐', async () => {
     let m = await memory();
     m = (await patch({ ...readyMemory(m), saveMode: 'draft' })).body;
     expect(m.readiness).toBe('DRAFT');

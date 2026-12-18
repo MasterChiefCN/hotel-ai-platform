@@ -306,7 +306,12 @@ export class AgentPlatform {
       await this.engine.authorize(tx, userId, sessionId);
       await lockAccount(tx, userId);
       const m = await this.memory(userId, tx);
-      if (m.profileRevision !== q.profileRevision || m.revision !== q.revision)
+      const startChat = q.saveMode === 'draft-and-skip';
+      if (
+        m.profileRevision !== q.profileRevision ||
+        m.revision !== q.revision ||
+        (startChat && canUseAgentMemory(m))
+      )
         fail('资料已更新，请重新读取后修改', 409);
       const clear = q.saveMode === 'clear';
       if (!clear)
@@ -334,7 +339,7 @@ export class AgentPlatform {
           schemaVersion: 2,
           ...validated.data,
           confirmed: mode === 'complete',
-          onboardingSkipped: m.onboardingSkipped || undefined,
+          onboardingSkipped: m.onboardingSkipped || startChat || undefined,
           legacyFacts: sourceRunId ? (q.legacyFacts ?? m.legacyFacts) : m.legacyFacts,
           legacyPreferences: sourceRunId
             ? (q.legacyPreferences ?? m.legacyPreferences)
@@ -359,6 +364,7 @@ export class AgentPlatform {
             q.creativePreferences ?? emptyCreativePreferences(),
           ),
         );
+      if (startChat && (!profile || sourceRunId)) fail('请通过资料引导保存草稿并开始聊天');
       if (!profile && m.onboardingSkipped)
         profile = {
           schemaVersion: 2,
@@ -445,6 +451,7 @@ export class AgentPlatform {
             preferenceCount: preferences.length,
             source: sourceRunId ? 'conversation' : 'form',
             runId: sourceRunId ?? null,
+            ...(startChat ? { onboardingSkipped: true } : {}),
           },
         },
       });

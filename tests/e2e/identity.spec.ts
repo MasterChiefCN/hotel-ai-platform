@@ -4622,10 +4622,10 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await expect(memory).toContainText('仅在智能助手中使用');
     await expectTextFocus(memory.getByLabel(/^酒店名称/));
     await memory.getByLabel(/^酒店名称/).fill('示例杭州酒店');
-    await memory.getByRole('button', { name: '保存草稿并退出', exact: true }).click();
+    await memory.getByRole('button', { name: '保存草稿并开始聊天', exact: true }).click();
     await expect(memory).toBeHidden();
     await expect(user).toHaveURL(web + '/dashboard/agent');
-    await user.getByRole('button', { name: '继续填写酒店资料或开始聊天' }).click();
+    await user.getByRole('button', { name: '酒店资料与偏好', exact: true }).click();
     await expect(memory.getByLabel(/^酒店名称/)).toHaveValue('示例杭州酒店');
     await memory.getByLabel('城市', { exact: true }).fill('杭州市');
     await memory.getByLabel('区/县', { exact: true }).fill('西湖区');
