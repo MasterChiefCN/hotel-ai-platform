@@ -130,7 +130,7 @@ async function expectAssistant(page: Page, username: string) {
 }
 async function skipSetup(page: Page) {
   const setup = page.getByRole('dialog', { name: '酒店资料与偏好' });
-  await setup.getByRole('button', { name: '跳过', exact: true }).click();
+  await setup.getByRole('button', { name: '先开始聊天', exact: true }).click();
   await expect(setup).toBeHidden();
 }
 async function register(page: Page, username: string, destination: 'agent' | 'billing' = 'agent') {
@@ -4625,7 +4625,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     await memory.getByRole('button', { name: '保存草稿并退出', exact: true }).click();
     await expect(memory).toBeHidden();
     await expect(user).toHaveURL(web + '/dashboard/agent');
-    await user.getByRole('button', { name: '继续填写酒店资料或跳过' }).click();
+    await user.getByRole('button', { name: '继续填写酒店资料或开始聊天' }).click();
     await expect(memory.getByLabel(/^酒店名称/)).toHaveValue('示例杭州酒店');
     await memory.getByLabel('城市', { exact: true }).fill('杭州市');
     await memory.getByLabel('区/县', { exact: true }).fill('西湖区');
@@ -4769,7 +4769,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
       '智能助手',
       '视图工厂',
       'OTA 运营',
-      '酒店用品',
+      '酒店供应链',
       '素材库',
       '系统公告',
       '订阅与积分',
@@ -4783,7 +4783,7 @@ test('智能助手配置、首次资料引导、对话文案、图片成果与�
     for (const [name, path] of [
       ['系统公告', '/announcements'],
       ['视图工厂', '/visual-factory'],
-      ['酒店用品', '/suppliers'],
+      ['酒店供应链', '/suppliers'],
       ['素材库', '/materials'],
       ['推广中心', '/promotion'],
     ]) {

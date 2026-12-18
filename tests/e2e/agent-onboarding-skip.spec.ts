@@ -51,17 +51,22 @@ test('新账号可跳过空白资料，刷新后可使用快捷卡片、发送�
     await expect(page).toHaveURL(origin + '/dashboard/agent');
 
     const dialog = page.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
-    const skip = dialog.getByRole('button', { name: '跳过', exact: true });
+    const startChat = dialog.getByRole('button', { name: '先开始聊天', exact: true });
     const next = dialog.getByRole('button', { name: '下一步', exact: true });
+    const composer = page.getByLabel('创作需求', { exact: true });
     await expect(dialog.getByLabel(/^酒店名称/)).toHaveValue('');
+    await expect(dialog.getByRole('button', { name: /^关闭(资料设置|窗口)$/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
     for (const width of [1440, 320]) {
       await page.setViewportSize({ width, height: 860 });
-      await expect(skip).toBeInViewport();
+      await expect(startChat).toBeInViewport();
       await expect(next).toBeInViewport();
-      expect((await skip.boundingBox())!.x).toBeLessThan((await next.boundingBox())!.x);
+      expect((await startChat.boundingBox())!.x).toBeLessThan((await next.boundingBox())!.x);
     }
-    await skip.click();
+    await startChat.click();
     await expect(dialog).toBeHidden();
+    await expect(composer).toBeFocused();
     const memoryResponse = await page.evaluate(async () =>
       (await fetch('/api/v1/agent/memory')).json(),
     );
@@ -78,7 +83,6 @@ test('新账号可跳过空白资料，刷新后可使用快捷卡片、发送�
     const shortcuts = page.getByRole('region', { name: '快捷卡片' });
     await shortcuts.hover();
     const firstCard = shortcuts.getByRole('button').first();
-    const composer = page.getByLabel('创作需求', { exact: true });
     await firstCard.click();
     await expect(composer).toHaveValue((await firstCard.getAttribute('title'))!);
     await composer.fill('请写一句入住欢迎语。');

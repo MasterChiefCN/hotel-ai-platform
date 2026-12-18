@@ -130,7 +130,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
               <nav aria-label="页脚导航">
                 <Link href="/">首页</Link>
                 <Link href="/pricing">套餐订阅</Link>
-                <Link href={dashboardSuppliers}>酒店用品</Link>
+                <Link href={dashboardSuppliers}>酒店供应链</Link>
                 <Link href={user ? '/dashboard/agent' : '/?auth=login#home-access'}>
                   {user ? '控制台' : '登录'}
                 </Link>

@@ -127,7 +127,7 @@ export default function SupplierDetails({ id }: { id: string }) {
     <>
       <Link href={dashboardSuppliers} className="supply-back">
         <Icon name="arrow" size={17} />
-        返回酒店用品
+        返回酒店供应链
       </Link>
       {isGuest || locked ? (
         <div className="supply-empty supply-login">
