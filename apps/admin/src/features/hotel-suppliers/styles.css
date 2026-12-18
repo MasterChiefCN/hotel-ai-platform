@@ -63,12 +63,6 @@
   font-size: inherit;
   font-weight: 600;
 }
-.supplier-photo-input > input {
-  display: block;
-  width: 100%;
-  max-width: 330px;
-  padding: 6px;
-}
 .supplier-photo-thumbnails {
   display: flex;
   gap: 8px;

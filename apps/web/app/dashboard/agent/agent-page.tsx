@@ -4,6 +4,7 @@ import { REFERENCE_MAX_FILES } from '../../../../../packages/contracts/src/refer
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
+import { handleImagePaste } from '../../../../../packages/client/src/clipboard-images';
 import Link from 'next/link';
 import { downloadMaterial } from '../../../../../packages/client/src/download';
 import type { SelectedReference } from '../../../../../packages/client/src/references';
@@ -19,7 +20,7 @@ import {
 } from '../../../../../packages/contracts/src/agent';
 import { ErrorNotice, Skeleton, date, Icon, BrandMark } from '../../ui';
 import Modal from '../../modal';
-import ReferencePicker from '../reference-picker';
+import ReferencePicker, { type ReferencePickerHandle } from '../reference-picker';
 import { VideoResult } from '../visual-factory/video/video-result';
 import { useDashboard } from '../shell';
 import { AttachmentLightbox, UserAttachments } from './attachments';
@@ -361,6 +362,7 @@ export default function AgentWorkspace() {
     currentTaskId = useRef(savedView.current.taskId),
     historySerial = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null),
+    attachmentPicker = useRef<ReferencePickerHandle>(null),
     scroller = useRef<HTMLDivElement>(null),
     content = useRef<HTMLDivElement>(null),
     follow = useRef(true),
@@ -1702,10 +1704,18 @@ export default function AgentWorkspace() {
                   rows={effectiveTaskId ? 1 : 2}
                   maxLength={limits?.textInputChars ?? undefined}
                   placeholder={
-                    effectiveTask ? '继续描述你想调整的内容…' : '说说你的想法，或上传图片开始创作…'
+                    effectiveTask
+                      ? '继续描述你想调整的内容，也可粘贴图片…'
+                      : '说说你的想法，也可粘贴图片…'
                   }
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
+                  onPaste={(event) => {
+                    const picker = attachmentPicker.current;
+                    if (picker && !busy && !uploading) {
+                      handleImagePaste(event, (files) => void picker.upload(files));
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (
                       e.key === 'Enter' &&
@@ -1720,6 +1730,7 @@ export default function AgentWorkspace() {
                 />
                 <div className="agent-composer-toolbar">
                   <ReferencePicker
+                    ref={attachmentPicker}
                     composer
                     value={refs}
                     onChange={setRefs}

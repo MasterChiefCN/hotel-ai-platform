@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Input, Space, Spin, Switch } from 'antd';
 import { api, ApiError, getCsrfToken, messageOf } from '../../../../../packages/client/src';
 import {
@@ -6,10 +6,10 @@ import {
   CUSTOMER_SUPPORT_IMAGE_MAX_BYTES,
   type CustomerSupportView,
 } from '../../../../../packages/contracts/src/customer-support';
+import { MediaDropzone } from '../../design-system/components/MediaDropzone';
 import { toast } from '../../shared/toast';
 
 export function CustomerSupportSettings() {
-  const fileInput = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState<CustomerSupportView>();
   const [description, setDescription] = useState('');
   const [image, setImage] = useState<{ file: File; url: string }>();
@@ -46,8 +46,7 @@ export function CustomerSupportSettings() {
     [image],
   );
 
-  function chooseFile(file?: File) {
-    if (!file) return;
+  function chooseFile(file: File) {
     if (file.size > CUSTOMER_SUPPORT_IMAGE_MAX_BYTES) {
       setError('二维码图片不能超过 4 MiB');
       return;
@@ -162,28 +161,19 @@ export function CustomerSupportSettings() {
               ) : (
                 <p className="settings-note">尚未上传二维码</p>
               )}
-              <input
-                type="file"
-                aria-label="客服二维码图片"
-                hidden
-                ref={fileInput}
-                accept="image/png,image/jpeg,image/webp"
-                onChange={(event) => {
-                  chooseFile(event.currentTarget.files?.[0]);
-                  event.currentTarget.value = '';
-                }}
+              <MediaDropzone
+                ariaLabel="客服二维码图片"
+                title={preview ? '更换二维码' : '上传二维码'}
+                hint="PNG、JPG、WebP，最大 4 MiB"
+                fileName={image?.file.name}
+                disabled={busy || conflict}
+                onFile={chooseFile}
               />
-              <Space wrap>
-                <Button disabled={busy || conflict} onClick={() => fileInput.current?.click()}>
-                  {preview ? '更换二维码' : '上传二维码'}
+              {image && (
+                <Button disabled={busy} onClick={() => setImage(undefined)}>
+                  取消选图
                 </Button>
-                {image && (
-                  <Button disabled={busy} onClick={() => setImage(undefined)}>
-                    取消选图
-                  </Button>
-                )}
-                <span className="settings-note">支持 PNG、JPG、WebP，最大 4 MiB</span>
-              </Space>
+              )}
               <label htmlFor="customer-support-description">说明文字（选填）</label>
               <Input.TextArea
                 id="customer-support-description"

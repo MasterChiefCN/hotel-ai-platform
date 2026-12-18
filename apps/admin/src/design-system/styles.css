@@ -1040,7 +1040,6 @@
 }
 
 .media-dropzone {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1048,12 +1047,12 @@
   border: 1px dashed #c8c8c2;
   border-radius: 8px;
   background: var(--canvas);
-  cursor: pointer;
   color: var(--ink);
   min-width: 0;
 }
 
 .media-dropzone:hover,
+.media-dropzone:focus-within,
 .media-dropzone.is-dragging {
   border-color: var(--accent);
   background: #f7f9ff;
@@ -1064,7 +1063,30 @@
   cursor: not-allowed;
 }
 
-.media-dropzone input[type='file'] {
+.media-dropzone-select {
+  position: relative;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.media-dropzone-select:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.media-dropzone.is-disabled .media-dropzone-select {
+  cursor: inherit;
+}
+
+.media-dropzone-select input[type='file'] {
   position: absolute;
   inset: 0;
   width: 100%;

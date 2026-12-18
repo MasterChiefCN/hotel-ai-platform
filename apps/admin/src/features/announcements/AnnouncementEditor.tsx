@@ -12,6 +12,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Alert, Button, Image, Input, InputNumber, Modal, Progress, Select, Space } from 'antd';
 import { AnnouncementBodyView } from '../../../../../packages/announcement-ui/src/body';
 import { getCsrfToken, messageOf } from '../../../../../packages/client/src';
+import { handleImagePaste } from '../../../../../packages/client/src/clipboard-images';
 import {
   announcementBodySchema,
   announcementFromText,
@@ -85,11 +86,9 @@ export function AnnouncementEditor({
         'aria-multiline': 'true',
       },
       handlePaste(view, event) {
-        const file = event.clipboardData?.files[0];
-        if (!file) return false;
-        event.preventDefault();
-        uploadHandler.current(file, { position: view.state.selection.from });
-        return true;
+        return handleImagePaste(event, ([file]) => {
+          if (file) uploadHandler.current(file, { position: view.state.selection.from });
+        });
       },
       handleDrop(view, event) {
         const file = event.dataTransfer?.files[0];
