@@ -4195,19 +4195,21 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await page.goto(`${web}/login`);
   subject = 'wechat_register_browser';
   await page.getByRole('link', { name: '微信登录', exact: true }).click();
-  await expect(page.locator('.wechat-qr-countdown')).toBeVisible();
-  const [qrBrandBox, qrCardBox] = await Promise.all([
-    page.locator('.auth-brand-panel').boundingBox(),
-    page.locator('.auth-card').boundingBox(),
-  ]);
-  expect(Math.abs(qrBrandBox!.y - qrCardBox!.y)).toBeLessThanOrEqual(1);
-  await expect(page.locator('.wechat-qr-box')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page).toHaveURL(/\/\?auth=login&wechat=1#home-access$/);
+  const access = page.locator('#home-access');
+  await expect(access.locator('.wechat-qr-countdown')).toBeVisible();
+  await expect(access.locator('iframe[title="微信扫码登录"]')).toBeVisible();
+  await expect(access.locator('.wechat-qr-box')).toHaveCSS('aspect-ratio', '300 / 384');
+  const qrBox = (await access.locator('.wechat-qr-box').boundingBox())!;
+  const countdown = (await access.locator('.wechat-qr-countdown').boundingBox())!;
+  expect(countdown.y - (qrBox.y + qrBox.height)).toBeLessThanOrEqual(4);
+  expect((await access.boundingBox())!.x).toBeGreaterThan(1440 / 2);
   await page.screenshot({ path: testInfo.outputPath('wechat-qr-1440.png'), fullPage: true });
   await page
     .frameLocator('iframe[title="微信扫码登录"]')
     .getByRole('link', { name: '测试微信确认授权' })
     .click();
-  await expect(page.getByRole('heading', { name: '关联你的平台账号' })).toBeVisible();
+  await expect(access.getByRole('heading', { name: '关联你的平台账号' })).toBeVisible();
   await expect(page.locator('.status-label')).toHaveCSS('background-color', 'rgb(6, 118, 71)');
   expect((await readApi(page.request, `${web}/api/v1/auth/me`)).status()).toBe(401);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
@@ -4218,15 +4220,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
-    if (width === 1440) {
-      expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(1000);
-      expect(
-        (await page.locator('.wechat-link-columns form').boundingBox())!.width,
-      ).toBeGreaterThan(500);
-      expect((await page.locator('.wechat-link-explanation').boundingBox())!.width).toBeGreaterThan(
-        300,
-      );
-    }
+    await expect(access.locator('.wechat-link-columns form')).toBeVisible();
     if (width === 390 || width === 1440)
       await page.screenshot({
         path: testInfo.outputPath(`wechat-link-${width}.png`),
@@ -4237,9 +4231,8 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await registerTab.hover();
   await expect(registerTab).not.toHaveCSS('background-color', 'rgb(52, 52, 52)');
   await registerTab.click();
-  await expect(page.locator('.wechat-link-explanation h2')).toHaveText('创建新账号并关联');
-  expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(1000);
-  const registerForm = page.locator('.wechat-link-columns form');
+  const registerForm = access.locator('.wechat-link-columns form');
+  await expect(registerForm.getByRole('heading', { name: '创建平台账号并关联' })).toBeVisible();
   const username = registerForm.getByLabel('用户名', { exact: true });
   const password = registerForm.getByLabel('密码', { exact: true });
   await expect(registerForm.locator('label + small')).toHaveText([
@@ -4505,10 +4498,7 @@ test('SMTP 开启时注册验证邮箱，密码登录及微信登录和关联均
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
         .toBe(true);
-      if (width === 1440)
-        expect((await page.locator('.wechat-link-panel').boundingBox())!.width).toBeGreaterThan(
-          1000,
-        );
+      await expect(page.locator('#home-access .wechat-link-columns form')).toBeVisible();
       if (width === 390 || width === 1440)
         await page.screenshot({
           path: testInfo.outputPath(

@@ -50,10 +50,12 @@ export default function AuthForm({
   mode,
   embedded = false,
   switcher,
+  wechatHref = '/login/wechat',
 }: {
   mode: 'login' | 'register' | 'setup';
   embedded?: boolean;
   switcher?: ReactNode;
+  wechatHref?: string;
 }) {
   const router = useRouter();
   const idPrefix = useId();
@@ -338,7 +340,8 @@ export default function AuthForm({
               <p className="auth-divider">{mode === 'login' ? '其他登录方式' : '或使用微信'}</p>
               <Link
                 className="button outline wechat-button"
-                href="/login/wechat"
+                href={wechatHref}
+                scroll={!embedded}
                 onClick={() => {
                   if (returnTo) rememberGuestReturnTo(returnTo);
                 }}
