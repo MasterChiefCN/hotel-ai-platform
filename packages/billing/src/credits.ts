@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { BillingError } from './calendar';
 import { MAX_CREDIT_UNITS } from '../../contracts/src/credits';
-import { DAILY_CHECK_IN_SOURCE } from '../../contracts/src/billing';
+import { DAILY_CHECK_IN_SOURCE, SUBSCRIPTION_REQUIRED } from '../../contracts/src/billing';
 type Tx = Prisma.TransactionClient;
 
 // 所有账务变动先锁个人账户，顺序统一为账户 -> 批次 -> 冻结，避免跨批次死锁。
@@ -26,8 +26,29 @@ export function findActiveSubscriptionPeriod(tx: Tx, userId: string, now: Date) 
 }
 export async function requireActiveSubscription(tx: Tx, userId: string, now = new Date()) {
   const period = await findActiveSubscriptionPeriod(tx, userId, now);
-  if (!period) throw new BillingError(402, '请先开通订阅套餐');
-  return period;
+  if (period) return period;
+
+  const retained = await tx.creditGrant.findFirst({
+    where: {
+      userId,
+      source: DAILY_CHECK_IN_SOURCE,
+      ...validGrantWindow(now, now),
+      remaining: { gt: tx.creditGrant.fields.held },
+    },
+    select: { id: true },
+  });
+  const message = retained
+    ? '请先开通订阅套餐。签到积分仍为你保留，续订后可使用仍在有效期内的余额。'
+    : '请先开通订阅套餐';
+  throw new BillingError(402, message, SUBSCRIPTION_REQUIRED);
+}
+
+function validGrantWindow(submittedAt: Date, now: Date): Prisma.CreditGrantWhereInput {
+  return {
+    revokedAt: null,
+    validFrom: { lte: submittedAt },
+    OR: [{ expiresAt: { gt: now } }, { expiresAt: null }],
+  };
 }
 
 // A request can use grants already issued at submission, including retained grants from earlier upgrades.
@@ -42,12 +63,10 @@ export function spendableGrants(
     where: {
       userId,
       creditEpoch: { lte: creditEpoch },
-      revokedAt: null,
-      validFrom: { lte: submittedAt },
-      expiresAt: { gt: now },
+      ...validGrantWindow(submittedAt, now),
       remaining: { gt: tx.creditGrant.fields.held },
     },
-    orderBy: [{ expiresAt: 'asc' }, { creditEpoch: 'asc' }, { id: 'asc' }],
+    orderBy: [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { creditEpoch: 'asc' }, { id: 'asc' }],
   });
 }
 
@@ -317,7 +336,7 @@ export class Credits {
           allocations: {
             include: { grant: true },
             orderBy: [
-              { grant: { expiresAt: 'asc' } },
+              { grant: { expiresAt: { sort: 'asc', nulls: 'last' } } },
               { grant: { creditEpoch: 'asc' } },
               { grantId: 'asc' },
             ],

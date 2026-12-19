@@ -462,6 +462,7 @@ export async function refundOrder(
     order.status !== 'PAID' ||
     !order.subscriptionId ||
     !grant ||
+    !grant.expiresAt ||
     grant.expiresAt <= now ||
     grant.revokedAt !== null ||
     order.period?.terminatedAt !== null ||

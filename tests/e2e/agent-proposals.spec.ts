@@ -160,3 +160,74 @@ test('对话内创作建议：编辑、刷新、批准响应丢失恢复、聊�
     });
   }
 });
+
+test('套餐到期且有签到余额时，智能助手提示保留积分并打开套餐列表', async ({ browser }) => {
+  test.setTimeout(90000);
+  const server = fork(
+    resolve(__dirname, '../support/agent-proposals-server.ts'),
+    ['--expired-check-in'],
+    {
+      execArgv: ['--import', 'tsx'],
+      silent: true,
+      windowsHide: true,
+    },
+  );
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  try {
+    const port = await new Promise<number>((done, reject) => {
+      const timer = setTimeout(() => reject(new Error('签到续订测试服务启动超时')), 45000);
+      server.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      server.once('message', (result: { port?: number }) => {
+        clearTimeout(timer);
+        if (result.port) done(result.port);
+        else reject(new Error('签到续订测试服务启动失败'));
+      });
+    });
+    await context.route('**/api/v1/**', async (route) => {
+      const url = new URL(route.request().url());
+      const response = await route.fetch({
+        url: 'http://127.0.0.1:' + port + url.pathname + url.search,
+      });
+      await route.fulfill({ response });
+    });
+    const page = await context.newPage();
+    await page.goto('http://127.0.0.1:3000/login');
+    await page.getByLabel('用户名或邮箱').fill('proposal_browser');
+    await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    const draft = page.getByLabel('创作需求', { exact: true });
+    await draft.fill('帮我写一段客房文案');
+    const start = page.getByRole('button', { name: '开始创作', exact: true });
+    await start.click();
+    const notice = page.getByRole('dialog', { name: '开通订阅后继续' });
+    await expect(notice).toContainText('签到积分仍为你保留');
+    await expect(notice).toContainText('续订后可使用仍在有效期内的余额');
+    await notice.getByRole('button', { name: '关闭窗口' }).click();
+    await expect(draft).toHaveValue('帮我写一段客房文案');
+    await start.click();
+    await notice.getByRole('link', { name: '去开通套餐' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/billing\?plans=1$/);
+    await expect(
+      page.getByRole('dialog').getByRole('article', { name: '建议交互测试' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('available-credits')).toHaveText('10.00');
+  } finally {
+    await context.close();
+    if (server.connected) server.send({ type: 'close' });
+    if (server.exitCode === null) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(() => {
+          server.kill();
+          done();
+        }, 1000);
+        server.once('exit', () => {
+          clearTimeout(timer);
+          done();
+        });
+      });
+    }
+  }
+});

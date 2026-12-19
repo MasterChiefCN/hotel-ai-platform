@@ -2077,6 +2077,12 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
     await expect(user.locator('.ota-information-row')).toHaveCount(1);
     await user.getByRole('link', { name: '返回OTA工作台', exact: true }).click();
     await user.locator('.ota-nav').getByRole('button', { name: '差评管理', exact: true }).click();
+    const uploadTitle = user.locator('.ota-input-panel .reference-picker legend .rp-title');
+    const sameEventNotice = '（请上传同一事件的图片，不同事件请分开提交）';
+    await expect(uploadTitle).toContainText('差评截图');
+    await expect(uploadTitle).toContainText(sameEventNotice);
+    await expect(uploadTitle.locator('.ota-required-mark')).toHaveText('*');
+    await expect(user.getByLabel('事件补充说明（选填）')).not.toHaveAttribute('required');
     await user
       .getByRole('group', { name: '来源平台', exact: true })
       .getByRole('button', { name: '飞猪', exact: true })
@@ -2229,6 +2235,10 @@ test('OTA平台信息发布阅读撤下、AI规则隔离、三工具与真实长
       .locator('.ota-nav')
       .getByRole('button', { name: '异常行为报备', exact: true })
       .click();
+    await expect(uploadTitle).toContainText('参考图片（选填）');
+    await expect(uploadTitle).toContainText(sameEventNotice);
+    await expect(user.getByLabel('事件经过', { exact: true })).toHaveAttribute('required', '');
+    await expect(user.locator('.ota-label-row .ota-required-mark')).toHaveText('*');
     await expect(user.locator('.ota-empty .brand')).toBeVisible();
     await expect(user.locator('.ota-empty a.brand')).toHaveCount(0);
     await expect(user.getByLabel('分析模型', { exact: true })).toHaveCount(0);

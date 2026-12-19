@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import Link from 'next/link';
 import { streamGeneration } from '../../../../../packages/client/src/generation';
@@ -37,7 +37,7 @@ import OtaWorkbenchHome from './workbench-home';
 
 export default function OtaWorkspace() {
   const limits = useGenerationLimits();
-  const { refresh, summary, isGuest, requireAuth } = useDashboard();
+  const { refresh, summary, isGuest, requireAuth, showSubscriptionRequired } = useDashboard();
   const [catalog, setCatalog] = useState<OtaCatalog>();
   const [tab, setTab] = useState<OtaTab>('home');
   const [form, setForm] = useState<OtaForm>();
@@ -113,7 +113,7 @@ export default function OtaWorkspace() {
     try {
       await fn();
     } catch (e) {
-      if (alive.current) {
+      if (alive.current && !showSubscriptionRequired(e)) {
         const message = messageOf(e);
         setError(message);
         if (e instanceof ApiError && e.status === 402) setBillingError(message);
@@ -321,12 +321,19 @@ export default function OtaWorkspace() {
     setReferences((old) => ({ ...old, ...Object.fromEntries(items.map((r) => [r.id, r])) }));
   }
 
-  function picker(ids: string[], max: number, label: string, change: (ids: string[]) => void) {
+  function picker(
+    ids: string[],
+    max: number,
+    label: string,
+    change: (ids: string[]) => void,
+    labelSuffix?: ReactNode,
+  ) {
     return (
       <ReferencePicker
         compact
         replaceSingle={max === 1}
         label={label}
+        labelSuffix={labelSuffix}
         value={listRefs(ids)}
         maximum={max}
         disabled={busy || running || uploading}

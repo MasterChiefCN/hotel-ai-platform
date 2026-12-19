@@ -4,6 +4,7 @@ import type {
   DailyCheckInReceipt,
   DailyCheckInStatus,
 } from '../../../../../packages/contracts/src/billing';
+import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
 import { Icon, number } from '../../ui';
 import { compactDate } from './format';
 
@@ -42,12 +43,16 @@ export default function DailyCheckInCard({
 
   if (!status || status.state === 'UNAVAILABLE') return null;
 
-  async function claim(businessDate: string, refreshAfterMs: number) {
+  async function claim({
+    businessDate,
+    refreshAfterMs,
+    streak,
+  }: Extract<DailyCheckInStatus, { state: 'AVAILABLE' }>) {
     setBusy(true);
     setError('');
     try {
       const receipt = await api<DailyCheckInReceipt>('/billing/check-in', 'POST', { businessDate });
-      setStatus({ state: 'CLAIMED', receipt, refreshAfterMs });
+      setStatus({ state: 'CLAIMED', receipt, streak, refreshAfterMs });
       await onClaim();
     } catch (cause) {
       setError(messageOf(cause));
@@ -57,9 +62,24 @@ export default function DailyCheckInCard({
   }
 
   const receipt = status.state === 'CLAIMED' ? status.receipt : null;
+  let validity = '';
+  if (status.state === 'AVAILABLE') {
+    const { expiration } = status;
+    validity =
+      expiration.mode === 'DURATION'
+        ? '领取后 ' + expiration.hours + ' 小时有效'
+        : expiration.mode === 'BUSINESS_DAY_END'
+          ? '签到当天有效'
+          : expiration.mode === 'SUBSCRIPTION_END'
+            ? '随当前套餐到期'
+            : '永久有效';
+  }
   const revoked = Boolean(receipt?.revokedAt);
   const stateClass =
     status.state === 'AVAILABLE' ? 'is-available' : revoked ? 'is-revoked' : 'is-claimed';
+  const todayAmount = status.state === 'AVAILABLE' ? status.amount : status.receipt.amount;
+  const streak = revoked ? undefined : status.streak;
+  const increase = streak ? parseCredits(streak.nextAmount) - parseCredits(todayAmount) : 0n;
 
   return (
     <section
@@ -98,10 +118,30 @@ export default function DailyCheckInCard({
               {revoked
                 ? '今日积分已随订阅退款撤回'
                 : receipt
-                  ? `今日已领取 ${number(receipt.amount)} 积分 · ${compactDate(receipt.expiresAt)} 到期`
-                  : '每天可领一次，北京时间 00:00 刷新。'}
+                  ? '今日已领取 ' +
+                    number(receipt.amount) +
+                    ' 积分 · ' +
+                    (receipt.expiresAt ? compactDate(receipt.expiresAt) + ' 到期' : '永久有效')
+                  : [
+                      status.state === 'AVAILABLE' && status.streakTier !== undefined
+                        ? '连续签到第 ' + status.streakTier + ' 档'
+                        : '',
+                      validity,
+                      '北京时间 00:00 刷新',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
             </p>
           </div>
+          {streak && (
+            <p className="bl-ci-copy bl-num" aria-live="polite">
+              {status.state === 'AVAILABLE' ? '今天签到后，明天继续签到可领' : '明天继续签到可领'}{' '}
+              <strong>{number(streak.nextAmount)} 积分</strong>
+              {increase > 0n && <>，比今天多 {number(creditsString(increase))} 积分</>}
+              {streak.atLastTier && '，末档每天同额'}
+              。漏签一天从第 1 档开始。
+            </p>
+          )}
           {error && (
             <p className="bl-ci-error" role="alert">
               {error}
@@ -118,7 +158,7 @@ export default function DailyCheckInCard({
               className="primary bl-ci-btn"
               type="button"
               disabled={busy}
-              onClick={() => void claim(status.businessDate, status.refreshAfterMs)}
+              onClick={() => void claim(status)}
             >
               {busy ? '正在领取…' : `领取 ${number(status.amount)} 积分`}
             </button>

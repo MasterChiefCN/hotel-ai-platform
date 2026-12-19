@@ -23,6 +23,7 @@ import {
   DAILY_CHECK_IN_SOURCE,
   DEFAULT_PLAN_BENEFITS,
   LEDGER_KINDS,
+  MAX_DAILY_CHECK_IN_HOURS,
   MAX_PLAN_BENEFIT_LENGTH,
   MAX_PLAN_BENEFITS,
   REGISTRATION_TRIAL_SOURCE,
@@ -57,6 +58,7 @@ import {
   claimDailyCheckIn,
   dailyCheckInGrantInclude,
   dailyCheckInReceipt,
+  dailyCheckInSettingsView,
   dailyCheckInStatus,
 } from '../../../../../packages/billing/src/daily-check-in';
 import {
@@ -149,13 +151,34 @@ const pageSchema = z.object({
     .default(20),
 });
 const ledgerKindSet = new Set<string>(LEDGER_KINDS);
+const checkInRewardAmountSchema = creditAmountSchema.refine(
+  (amount) => parseCredits(amount) > 0n,
+  '签到奖励必须大于零',
+);
 const checkInSettingsSchema = z
   .object({
     enabled: z.boolean(),
-    rewardAmount: creditAmountSchema.refine(
-      (amount) => parseCredits(amount) > 0n,
-      '签到奖励必须大于零',
-    ),
+    rewardAmount: checkInRewardAmountSchema.optional(),
+    rewardPolicy: z
+      .discriminatedUnion('mode', [
+        z.strictObject({ mode: z.literal('FIXED') }),
+        z.strictObject({
+          mode: z.literal('STREAK'),
+          streakAmounts: z.array(checkInRewardAmountSchema).min(1, '连续签到奖励至少需要一档'),
+        }),
+      ])
+      .optional(),
+    expiration: z
+      .discriminatedUnion('mode', [
+        z.strictObject({
+          mode: z.literal('DURATION'),
+          hours: z.number().int().min(1).max(MAX_DAILY_CHECK_IN_HOURS),
+        }),
+        z.strictObject({ mode: z.literal('BUSINESS_DAY_END') }),
+        z.strictObject({ mode: z.literal('SUBSCRIPTION_END') }),
+        z.strictObject({ mode: z.literal('PERMANENT') }),
+      ])
+      .optional(),
     expectedRevision: z.number().int().positive(),
   })
   .strict();
@@ -574,9 +597,18 @@ export class BillingService {
       const now = new Date();
       await synchronize(tx, userId, now);
       const grants = await tx.creditGrant.findMany({
-        where: { userId, revokedAt: null, validFrom: { lte: now }, expiresAt: { gt: now } },
+        where: {
+          userId,
+          revokedAt: null,
+          validFrom: { lte: now },
+          OR: [{ expiresAt: { gt: now } }, { expiresAt: null }],
+        },
         include: { period: true },
-        orderBy: [{ expiresAt: 'asc' }, { creditEpoch: 'asc' }, { id: 'asc' }],
+        orderBy: [
+          { expiresAt: { sort: 'asc', nulls: 'last' } },
+          { creditEpoch: 'asc' },
+          { id: 'asc' },
+        ],
       });
       const subscription = await tx.subscription.findFirst({
         where: { userId, status: { in: ['ACTIVE', 'PAST_DUE'] }, paidThrough: { gt: now } },
@@ -631,7 +663,8 @@ export class BillingService {
         FROM "CreditLedger" l JOIN "CreditGrant" g ON g.id=l."grantId"
         LEFT JOIN "AiRequest" r ON r.id=l."requestId"
         WHERE l."userId"=${userId}::uuid AND l.kind='SETTLE'
-          AND g."validFrom"<=${now} AND g."expiresAt">${now} AND g."revokedAt" IS NULL
+          AND g."validFrom"<=${now} AND (g."expiresAt">${now} OR g."expiresAt" IS NULL)
+          AND g."revokedAt" IS NULL
           AND (${current?.id ?? null}::uuid IS NULL OR g."periodId"=${current?.id ?? null}::uuid)
           AND r."failureHandledAt" IS NULL`;
       return {
@@ -875,11 +908,10 @@ export class BillingService {
     return this.run(async (tx) => claimDailyCheckIn(tx, await this.actor(tx, req), businessDate));
   }
   async checkInSettings(): Promise<DailyCheckInSettingsView> {
-    const { enabled, rewardAmount, revision } =
-      await this.infra.database.dailyCheckInSettings.findUniqueOrThrow({
-        where: { id: 'default' },
-      });
-    return { enabled, rewardAmount: creditsString(rewardAmount), revision };
+    const settings = await this.infra.database.dailyCheckInSettings.findUniqueOrThrow({
+      where: { id: 'default' },
+    });
+    return dailyCheckInSettingsView(settings);
   }
   async saveCheckInSettings(req: AuthRequest, body: unknown): Promise<DailyCheckInSettingsView> {
     const data = parse(checkInSettingsSchema, body);
@@ -889,23 +921,29 @@ export class BillingService {
         where: { id: 'default', revision: data.expectedRevision },
         data: {
           enabled: data.enabled,
-          rewardAmount: parseCredits(data.rewardAmount),
+          ...(data.rewardAmount !== undefined && { rewardAmount: parseCredits(data.rewardAmount) }),
+          ...(data.rewardPolicy && { rewardMode: data.rewardPolicy.mode }),
+          ...(data.rewardPolicy?.mode === 'STREAK' && {
+            streakRewards: data.rewardPolicy.streakAmounts.map(parseCredits),
+          }),
+          ...(data.expiration && {
+            expirationMode: data.expiration.mode,
+            expirationHours: data.expiration.mode === 'DURATION' ? data.expiration.hours : null,
+          }),
           revision: { increment: 1 },
         },
       });
       if (updated.count !== 1) throw new ConflictException('签到设置已更新，请刷新后再保存');
-      const view = {
-        enabled: data.enabled,
-        rewardAmount: data.rewardAmount,
-        revision: data.expectedRevision + 1,
-      };
+      const view = dailyCheckInSettingsView(
+        await tx.dailyCheckInSettings.findUniqueOrThrow({ where: { id: 'default' } }),
+      );
       await tx.auditLog.create({
         data: {
           actorId,
           action: 'billing.daily-check-in-settings',
           targetType: 'DailyCheckInSettings',
           targetId: 'default',
-          detail: view,
+          detail: { ...view, rewardPolicy: { ...view.rewardPolicy } },
         },
       });
       return view;

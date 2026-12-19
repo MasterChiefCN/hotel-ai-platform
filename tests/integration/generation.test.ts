@@ -177,7 +177,16 @@ describe('文本/图片网关、完成后结算、任务及私有素材（真实
     await request(f.app.getHttpServer()).get('/api/v1/generations/models').expect(401);
     await user.post('/api/v1/generations').send({}).expect(403);
     const input = { modelId: textId, prompt: '测试' };
-    await mutate(stranger, '/generations', { ...input, idempotencyKey: randomUUID() }, 402);
+    const rejected = await mutate(
+      stranger,
+      '/generations',
+      { ...input, idempotencyKey: randomUUID() },
+      402,
+    );
+    expect(rejected.body).toEqual({
+      code: 'SUBSCRIPTION_REQUIRED',
+      message: '请先开通订阅套餐',
+    });
     await mutate(user, '/generations/quote', input, 404);
     expect(await f.database.aiRequest.count()).toBe(0);
     expect(await f.database.creditReservation.count()).toBe(0);

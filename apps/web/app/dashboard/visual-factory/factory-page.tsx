@@ -161,7 +161,7 @@ export default function FactoryPage() {
   const [cardTouched, setCardTouched] = useState({ name: false, description: false });
   const [savingCard, setSavingCard] = useState(false);
   const [cardNotice, setCardNotice] = useState('');
-  const { refresh, summary, isGuest, requireAuth } = useDashboard();
+  const { refresh, summary, isGuest, requireAuth, showSubscriptionRequired } = useDashboard();
   const [comparePos, setComparePos] = useState(50);
   const [catalog, setCatalog] = useState<VisualCatalog>(),
     [scene, setScene] = useState<VisualScene>(),
@@ -688,7 +688,7 @@ export default function FactoryPage() {
         void refresh();
       }
     } catch (e) {
-      if (alive.current && version === serial.current)
+      if (alive.current && version === serial.current && !showSubscriptionRequired(e))
         setError(messageOf(e) + ' 可在创作记录中查询原请求；重试沿用本次提交标识。');
     } finally {
       submitLock.current = false;
@@ -725,7 +725,8 @@ export default function FactoryPage() {
         void refresh();
       }
     } catch (e) {
-      if (alive.current && version === serial.current) setError(messageOf(e));
+      if (alive.current && version === serial.current && !showSubscriptionRequired(e))
+        setError(messageOf(e));
     } finally {
       submitLock.current = false;
       if (alive.current) setBusy(false);

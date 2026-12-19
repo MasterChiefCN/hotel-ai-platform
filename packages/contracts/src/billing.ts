@@ -120,7 +120,7 @@ export interface LedgerView {
   deltaHeld: string;
   reason: string;
   createdAt: string;
-  checkInExpiresAt?: string;
+  checkInExpiresAt?: string | null;
   subscriptionGift?: true;
   promotionRedemption?: true;
   registrationTrial?: true;
@@ -201,7 +201,7 @@ export interface BillingSummary {
     remaining: string;
     held: string;
     validFrom: string;
-    expiresAt: string;
+    expiresAt: string | null;
     planName: string | null;
     currentPeriod: boolean;
     dailyCheckIn?: true;
@@ -217,12 +217,25 @@ export const BILLING_PAGE_SIZES = [10, 20, 50] as const;
 export interface BillingPageResult<T> extends PageResult<T> {
   pageSize: number;
 }
+export const SUBSCRIPTION_REQUIRED = 'SUBSCRIPTION_REQUIRED';
 export const DAILY_CHECK_IN_SOURCE = 'DAILY_CHECK_IN';
 export const SUBSCRIPTION_GIFT_SOURCE = 'SUBSCRIPTION_GIFT';
 export const PROMOTION_REDEMPTION_SOURCE = 'PROMOTION_REDEMPTION';
 export const REGISTRATION_TRIAL_SOURCE = 'REGISTRATION_TRIAL';
 
+export const MAX_DAILY_CHECK_IN_HOURS = 87600;
+export type DailyCheckInExpiration =
+  | { mode: 'DURATION'; hours: number }
+  | { mode: 'BUSINESS_DAY_END' | 'SUBSCRIPTION_END' | 'PERMANENT' };
+
+export interface DailyCheckInRewardPolicy {
+  mode: 'FIXED' | 'STREAK';
+  streakAmounts: string[];
+}
+
 export interface DailyCheckInSettingsView {
+  rewardPolicy: DailyCheckInRewardPolicy;
+  expiration: DailyCheckInExpiration;
   enabled: boolean;
   rewardAmount: string;
   revision: number;
@@ -232,7 +245,7 @@ export interface DailyCheckInReceipt {
   businessDate: string;
   amount: string;
   claimedAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
   revokedAt: string | null;
 }
 export interface AdminDailyCheckInRecord extends DailyCheckInReceipt {
@@ -240,16 +253,29 @@ export interface AdminDailyCheckInRecord extends DailyCheckInReceipt {
   username: string;
   planName: string;
 }
+interface DailyCheckInStreakPreview {
+  nextAmount: string;
+  atLastTier: boolean;
+}
+
 export type DailyCheckInStatus =
   | { state: 'UNAVAILABLE' }
   | {
       state: 'AVAILABLE';
       businessDate: string;
       amount: string;
-      expiresAt: string;
+      streakTier?: number;
+      streak?: DailyCheckInStreakPreview;
+      expiration: DailyCheckInExpiration;
+      expiresAt: string | null;
       refreshAfterMs: number;
     }
-  | { state: 'CLAIMED'; receipt: DailyCheckInReceipt; refreshAfterMs: number };
+  | {
+      state: 'CLAIMED';
+      receipt: DailyCheckInReceipt;
+      streak?: DailyCheckInStreakPreview;
+      refreshAfterMs: number;
+    };
 
 export const orderStatusLabel: Record<OrderView['status'], string> = {
   PENDING: '待确认收款',
@@ -272,7 +298,9 @@ export function ledgerEntryLabel(entry: LedgerView) {
   if (entry.promotionRedemption) return '推广积分兑换';
   if (entry.registrationTrial) return '注册赠送';
   if (entry.subscriptionGift) return '赠送订阅';
-  return entry.checkInExpiresAt ? '每日签到' : (ledgerKindLabel[entry.kind] ?? entry.kind);
+  return entry.checkInExpiresAt !== undefined
+    ? '每日签到'
+    : (ledgerKindLabel[entry.kind] ?? entry.kind);
 }
 // 金额仅作十进制字符串格式化，不经过 Number 或浮点运算。
 export function yuan(minor: string) {

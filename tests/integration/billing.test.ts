@@ -752,7 +752,7 @@ describe('套餐、30 天订阅及个人积分事务', () => {
     expect(grants).toHaveLength(2);
     expect(grants[0]?.remaining).toBe(0n);
     expect(grants[1]?.remaining).toBe(12000n);
-    expect(grants[1]?.expiresAt.toISOString()).toBe(periodEnd(boundary).toISOString());
+    expect(grants[1]?.expiresAt?.toISOString()).toBe(periodEnd(boundary).toISOString());
     await maintainBilling(f.database, new Date('2028-03-31T16:00:00Z'));
     expect((await f.database.subscription.findFirstOrThrow({ where: { userId: id } })).status).toBe(
       'EXPIRED',

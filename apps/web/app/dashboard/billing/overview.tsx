@@ -201,7 +201,7 @@ export default function BillingOverview({
             </div>
 
             {!subscription && hasExtraCredits && (
-              <small className="bl-muted">开通订阅后可使用。</small>
+              <small className="bl-muted">开通订阅后可使用仍在有效期内的积分。</small>
             )}
           </div>
 
@@ -301,7 +301,14 @@ export default function BillingOverview({
                   <dd className="bl-num">
                     <strong>{number(creditsString(grant.available))} 积分</strong>
                     <span>
-                      <time dateTime={grant.expiresAt}>{compactDate(grant.expiresAt)}</time> 到期
+                      {grant.expiresAt ? (
+                        <>
+                          <time dateTime={grant.expiresAt}>{compactDate(grant.expiresAt)}</time>{' '}
+                          到期
+                        </>
+                      ) : (
+                        '永久有效'
+                      )}
                     </span>
                   </dd>
                 </div>

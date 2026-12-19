@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
-import { claimDailyCheckIn, dailyCheckInStatus } from '../../packages/billing/src/daily-check-in';
+import {
+  businessDateAt,
+  claimDailyCheckIn,
+  dailyCheckInStatus,
+} from '../../packages/billing/src/daily-check-in';
 import { expireCredits, lockAccount, spendableGrants } from '../../packages/billing/src/credits';
 import { confirmOrder, createOrder, refundOrder } from '../../packages/billing/src/subscriptions';
 import { DAILY_CHECK_IN_SOURCE } from '../../packages/contracts/src/billing';
@@ -105,6 +109,8 @@ describe('有效订阅每日签到', () => {
     const businessDate = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
     expect((await admin.get(settingsPath).expect(200)).body).toEqual({
       enabled: false,
+      expiration: { mode: 'DURATION', hours: 24 },
+      rewardPolicy: { mode: 'FIXED', streakAmounts: [] },
       rewardAmount: '10.00',
       revision: 1,
     });
@@ -114,6 +120,15 @@ describe('有效订阅每日签到', () => {
     await write(agent, settingsPath, configuration, 403, 'patch');
     await write(admin, settingsPath, { ...configuration, rewardAmount: '0' }, 400, 'patch');
     await write(admin, settingsPath, { ...configuration, rewardAmount: '10.250' }, 400, 'patch');
+    for (const expiration of [
+      { mode: 'DURATION' },
+      { mode: 'DURATION', hours: 0 },
+      { mode: 'DURATION', hours: 1.5 },
+      { mode: 'DURATION', hours: 87601 },
+      { mode: 'PERMANENT', hours: 24 },
+    ]) {
+      await write(admin, settingsPath, { ...configuration, expiration }, 400, 'patch');
+    }
     expect((await agent.get(path)).body).toEqual({ state: 'UNAVAILABLE' });
     await write(agent, path, { businessDate }, 409);
     await write(admin, settingsPath, configuration, 200, 'patch');
@@ -127,6 +142,7 @@ describe('有效订阅每日签到', () => {
       .expect(403);
     const result = (await write(agent, path, { businessDate: day }, 200)).body;
     expect(result.amount).toBe('10.25');
+    expect(Date.parse(result.expiresAt) - Date.parse(result.claimedAt)).toBe(86400000);
     expect((await write(agent, path, { businessDate: day }, 200)).body).toEqual(result);
     expect((await agent.get(path)).body).toMatchObject({ state: 'CLAIMED', receipt: result });
     expect((await agent.get('/api/v1/billing/summary')).body).toMatchObject({
@@ -157,11 +173,16 @@ describe('有效订阅每日签到', () => {
     await write(
       admin,
       settingsPath,
-      { ...configuration, expectedRevision: 2, rewardAmount: '10.00' },
+      {
+        ...configuration,
+        expectedRevision: 2,
+        rewardAmount: '10.00',
+        expiration: { mode: 'SUBSCRIPTION_END' },
+      },
       200,
       'patch',
     );
-    expect((await agent.get(path)).body.receipt.amount).toBe('10.25');
+    expect((await agent.get(path)).body.receipt).toEqual(result);
     expect(
       await f.database.auditLog.count({ where: { action: 'billing.daily-check-in-settings' } }),
     ).toBe(2);
@@ -291,6 +312,12 @@ describe('有效订阅每日签到', () => {
   });
 
   it('约束拒绝异账号批次、错位日期和改写签到历史', async () => {
+    await expect(
+      f.database.dailyCheckInSettings.update({
+        where: { id: 'default' },
+        data: { expirationMode: 'PERMANENT', expirationHours: 24 },
+      }),
+    ).rejects.toThrow('daily_check_in_expiration_valid');
     const { userId } = await register('daily_constraints');
     const { userId: other } = await register('daily_other');
     const purchase = await buy(userId, basic, start);
@@ -338,5 +365,239 @@ describe('有效订阅每日签到', () => {
         });
       }),
     ).rejects.toThrow('daily_check_in_local_date');
+  });
+
+  it('限时签到积分越过套餐结束仍保留，套餐到期拒绝提交 AI，续订后可用', async () => {
+    const { agent, userId } = await register('daily_renewal');
+    const now = new Date();
+    const beganAt = new Date(now.getTime() - 30 * 86400000 - 60000);
+    const claimedAt = new Date(now.getTime() - 120000);
+    await buy(userId, basic, beganAt);
+    const { revision } = (await admin.get(settingsPath).expect(200)).body;
+    await write(
+      admin,
+      settingsPath,
+      {
+        enabled: true,
+        rewardAmount: '10.00',
+        expectedRevision: revision,
+        expiration: { mode: 'DURATION', hours: 48 },
+      },
+      200,
+      'patch',
+    );
+    const receipt = await claim(userId, businessDateAt(claimedAt), claimedAt);
+    expect(Date.parse(receipt.expiresAt!) - claimedAt.getTime()).toBe(48 * 3600000);
+    expect((await agent.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
+      subscription: null,
+      available: '10.00',
+      grants: [expect.objectContaining({ id: receipt.grantId, dailyCheckIn: true })],
+    });
+    const generation = await write(
+      agent,
+      '/api/v1/generations',
+      {
+        prompt: '写酒店文案',
+        idempotencyKey: randomUUID(),
+      },
+      402,
+    );
+    expect(generation.body).toMatchObject({
+      code: 'SUBSCRIPTION_REQUIRED',
+      message: expect.stringContaining('签到积分仍为你保留'),
+    });
+    expect((await agent.get(checkInPath).expect(200)).body.state).toBe('UNAVAILABLE');
+    await buy(userId, basic, new Date());
+    expect((await agent.get('/api/v1/billing/summary').expect(200)).body).toMatchObject({
+      subscription: { planId: basic },
+      available: '110.00',
+    });
+    const available = await tx((t) => spendableGrants(t, userId, 5, new Date()));
+    expect(available[0]?.id).toBe(receipt.grantId);
+    const expiration = new Date(receipt.expiresAt!);
+    expect(
+      (await tx((t) => spendableGrants(t, userId, 5, expiration))).some(
+        (g) => g.id === receipt.grantId,
+      ),
+    ).toBe(false);
+  });
+
+  it('永久模式无到期时间，配置变更不追溯，先消耗有限期的批次', async () => {
+    const { userId } = await register('daily_permanent');
+    await buy(userId, basic, start);
+    await f.database.dailyCheckInSettings.update({
+      where: { id: 'default' },
+      data: { expirationMode: 'PERMANENT', expirationHours: null },
+    });
+    const receipt = await claim(userId, '2028-06-30', start);
+    expect(receipt.expiresAt).toBeNull();
+    await f.database.dailyCheckInSettings.update({
+      where: { id: 'default' },
+      data: { expirationMode: 'DURATION', expirationHours: 24 },
+    });
+    const next = await claim(userId, '2028-07-01', midnight);
+    const grants = await tx((t) => spendableGrants(t, userId, 0, midnight));
+    expect(grants[0]?.id).toBe(next.grantId);
+    expect(grants.at(-1)?.id).toBe(receipt.grantId);
+    const later = new Date(start.getTime() + 90 * 86400000);
+    await tx(async (t) => {
+      await lockAccount(t, userId);
+      await expireCredits(t, userId, later);
+    });
+    expect((await tx((t) => spendableGrants(t, userId, 0, later))).map((g) => g.id)).toEqual([
+      receipt.grantId,
+    ]);
+  });
+
+  it('当天有效模式以北京时间零点为排他的到期边界', async () => {
+    const { userId } = await register('daily_today');
+    await buy(userId, basic, start);
+    const { revision } = (await admin.get(settingsPath).expect(200)).body;
+    await write(
+      admin,
+      settingsPath,
+      {
+        enabled: true,
+        rewardAmount: '10.00',
+        expectedRevision: revision,
+        expiration: { mode: 'BUSINESS_DAY_END' },
+      },
+      200,
+      'patch',
+    );
+    expect(await statusAt(userId, beforeMidnight)).toMatchObject({
+      state: 'AVAILABLE',
+      expiresAt: midnight.toISOString(),
+      refreshAfterMs: 1,
+    });
+    const receipt = await claim(userId, '2028-06-30', beforeMidnight);
+    expect(receipt.expiresAt).toBe(midnight.toISOString());
+    expect(
+      (await tx((t) => spendableGrants(t, userId, 0, beforeMidnight))).map((g) => g.id),
+    ).toContain(receipt.grantId);
+    expect(
+      (await tx((t) => spendableGrants(t, userId, 0, midnight))).map((g) => g.id),
+    ).not.toContain(receipt.grantId);
+    const next = await claim(userId, '2028-07-01', midnight);
+    expect(next.expiresAt).toBe(new Date(midnight.getTime() + 86400000).toISOString());
+    await f.database.dailyCheckInSettings.update({
+      where: { id: 'default' },
+      data: { expirationMode: 'DURATION', expirationHours: 24 },
+    });
+  });
+
+  it('签到积分未消费而自然过期后，仍可登记套餐退款', async () => {
+    const { userId } = await register('daily_expired_refund');
+    const paid = await buy(userId, basic, start);
+    const reward = await claim(userId, '2028-06-30', start);
+    const now = new Date(start.getTime() + 2 * 86400000);
+    await tx(async (t) => {
+      await lockAccount(t, userId);
+      await expireCredits(t, userId, now);
+    });
+    const refund = await tx((t) => refundOrder(t, paid.id, adminId, '已线下退款', now));
+    expect(refund.status).toBe('REFUNDED');
+    expect(
+      await f.database.creditLedger.count({ where: { grantId: reward.grantId, kind: 'EXPIRE' } }),
+    ).toBe(1);
+  });
+
+  it('连续签到可设七档，末档沿用，漏签重置，切换模式保留原固定额与已发放积分', async () => {
+    const { userId } = await register('daily_streak');
+    await buy(userId, basic, start);
+    async function configure(settings: object, status = 200) {
+      const { revision } = (await admin.get(settingsPath).expect(200)).body;
+      return write(
+        admin,
+        settingsPath,
+        {
+          enabled: true,
+          expectedRevision: revision,
+          ...settings,
+        },
+        status,
+        'patch',
+      );
+    }
+    await configure({ rewardAmount: '9.00', expiration: { mode: 'DURATION', hours: 48 } });
+    const first = await claim(userId, businessDateAt(beforeMidnight), beforeMidnight);
+    expect(first.amount).toBe('9.00');
+
+    for (const streakAmounts of [[], ['0'], ['-1'], ['1.111']]) {
+      await configure({ rewardPolicy: { mode: 'STREAK', streakAmounts } }, 400);
+    }
+    await expect(
+      f.database.dailyCheckInSettings.update({
+        where: { id: 'default' },
+        data: { rewardMode: 'STREAK', streakRewards: [] },
+      }),
+    ).rejects.toThrow('daily_check_in_streak_rewards_valid');
+    await expect(
+      f.database.dailyCheckInSettings.update({
+        where: { id: 'default' },
+        data: { rewardMode: 'STREAK', streakRewards: [100n, -1n] },
+      }),
+    ).rejects.toThrow('daily_check_in_streak_rewards_valid');
+
+    const amounts = ['10.00', '15.00', '20.00', '20.00', '25.00', '30.00', '35.00'];
+    await configure({ rewardPolicy: { mode: 'STREAK', streakAmounts: amounts } });
+    const dateAt = (day: number) => new Date(midnight.getTime() + (day - 2) * 86400000);
+    for (let day = 2; day <= 9; day++) {
+      const date = dateAt(day);
+      const tier = Math.min(day, amounts.length);
+      const amount = amounts[tier - 1]!;
+      const streak = {
+        nextAmount: amounts[Math.min(tier, amounts.length - 1)],
+        atLastTier: tier === amounts.length,
+      };
+      expect(await statusAt(userId, date)).toMatchObject({
+        state: 'AVAILABLE',
+        amount,
+        streakTier: tier,
+        streak,
+      });
+      const claims = await Promise.all([
+        claim(userId, businessDateAt(date), date),
+        claim(userId, businessDateAt(date), date),
+      ]);
+      expect(claims[0]).toEqual(claims[1]);
+      expect(claims[0]).toMatchObject({
+        amount,
+        expiresAt: new Date(date.getTime() + 48 * 3600000).toISOString(),
+      });
+      expect(await statusAt(userId, date)).toMatchObject({ state: 'CLAIMED', streak });
+    }
+
+    const resetDate = dateAt(11);
+    expect(await statusAt(userId, resetDate)).toMatchObject({
+      state: 'AVAILABLE',
+      amount: '10.00',
+      streakTier: 1,
+      streak: { nextAmount: '15.00', atLastTier: false },
+    });
+    const reset = await claim(userId, businessDateAt(resetDate), resetDate);
+    expect(reset.amount).toBe('10.00');
+
+    const fixed = await configure({ rewardPolicy: { mode: 'FIXED' } });
+    expect(fixed.body).toMatchObject({
+      rewardAmount: '9.00',
+      rewardPolicy: { mode: 'FIXED', streakAmounts: amounts },
+    });
+    const fixedDate = dateAt(12);
+    expect(await statusAt(userId, fixedDate)).not.toHaveProperty('streak');
+    expect(await claim(userId, businessDateAt(fixedDate), fixedDate)).toMatchObject({
+      amount: '9.00',
+    });
+    expect(await claim(userId, businessDateAt(resetDate), fixedDate)).toEqual(reset);
+
+    await configure({ rewardPolicy: { mode: 'STREAK', streakAmounts: ['6', '7'] } });
+    const shorter = dateAt(13);
+    expect(await statusAt(userId, shorter)).toMatchObject({
+      state: 'AVAILABLE',
+      amount: '7.00',
+      streakTier: 2,
+    });
+    expect(await claim(userId, businessDateAt(shorter), shorter)).toMatchObject({ amount: '7.00' });
+    expect(await f.database.dailyCheckIn.count({ where: { userId } })).toBe(12);
   });
 });

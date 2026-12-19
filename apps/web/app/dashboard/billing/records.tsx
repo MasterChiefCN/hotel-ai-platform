@@ -250,12 +250,18 @@ export default function BillingRecords({
                             ) : (
                               <span className="ledger-reason">{summaryText}</span>
                             )}
-                            {entry.checkInExpiresAt && (
+                            {entry.checkInExpiresAt !== undefined && (
                               <small className="bl-check-in-expiry">
-                                <time dateTime={entry.checkInExpiresAt}>
-                                  {compactDate(entry.checkInExpiresAt)}
-                                </time>{' '}
-                                到期
+                                {entry.checkInExpiresAt ? (
+                                  <>
+                                    <time dateTime={entry.checkInExpiresAt}>
+                                      {compactDate(entry.checkInExpiresAt)}
+                                    </time>{' '}
+                                    到期
+                                  </>
+                                ) : (
+                                  '永久有效'
+                                )}
                               </small>
                             )}
                           </td>
