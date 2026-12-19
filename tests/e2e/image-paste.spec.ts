@@ -102,7 +102,10 @@ test('后台图片上传支持拖拽和粘贴，优先选中有焦点的区域',
     await page.goto(adminOrigin + '/#hotel-suppliers');
     await page.reload();
     await page.getByRole('button', { name: '新增供应商', exact: true }).click();
-    await page.getByRole('button', { name: '添加产品（1/5）', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: '新增供应商' })
+      .getByRole('button', { name: /^添加产品/ })
+      .click();
     const firstInput = page.getByLabel('产品 1 上传图片', { exact: true });
     const secondZone = dropzone('产品 2 上传图片');
     await firstInput.focus();

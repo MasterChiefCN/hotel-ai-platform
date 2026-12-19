@@ -126,10 +126,11 @@ function PhotoInput({
 }) {
   const [error, setError] = useState('');
   const maxImages = cover ? 1 : SUPPLIER_MAX_IMAGES;
+  const imageLabel = cover ? label : `${label} `;
 
   function addPhotos(files: File[]) {
     if (files.length + value.length > maxImages) {
-      setError(`最多上传 ${maxImages} 张图片`);
+      setError(cover ? '品类封面只能上传 1 张图' : `每款产品最多上传 ${maxImages} 张图`);
       return;
     }
     if (files.some((file) => file.size > SUPPLIER_IMAGE_MAX_BYTES)) {
@@ -146,12 +147,12 @@ function PhotoInput({
         <div className="supplier-photo-thumbnails">
           {value.map((photo, index) => (
             <div key={'id' in photo ? photo.id : photo.file.name + index}>
-              <PhotoThumbnail photo={photo} alt={`${label}图片 ${index + 1}`} cover={cover} />
+              <PhotoThumbnail photo={photo} alt={`${imageLabel}图片 ${index + 1}`} cover={cover} />
               <Button
                 size="small"
                 danger
                 disabled={disabled}
-                aria-label={`移除${label}图片 ${index + 1}`}
+                aria-label={`移除${imageLabel}图片 ${index + 1}`}
                 onClick={() => {
                   setError('');
                   onChange?.(value.filter((_, position) => position !== index));
@@ -169,7 +170,7 @@ function PhotoInput({
           ? { onFile: (file: File) => addPhotos([file]) }
           : { multiple: true as const, onFiles: addPhotos })}
         disabled={disabled || value.length >= maxImages}
-        ariaLabel={`${label}上传图片`}
+        ariaLabel={`${imageLabel}上传图片`}
         title={cover ? '上传品类封面' : '上传产品图片'}
       />
       {error && (
