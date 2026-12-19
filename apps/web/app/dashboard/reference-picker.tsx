@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
 import { handleImagePaste } from '../../../../packages/client/src/clipboard-images';
 import {
@@ -36,6 +36,7 @@ export default function ReferencePicker({
   compact = false,
   composer = false,
   label = '参考图片',
+  labelSuffix,
   replaceSingle = false,
 }: {
   ref?: Ref<ReferencePickerHandle>;
@@ -47,6 +48,7 @@ export default function ReferencePicker({
   compact?: boolean;
   composer?: boolean;
   label?: string;
+  labelSuffix?: ReactNode;
   replaceSingle?: boolean;
 }) {
   const { isGuest, requireAuth } = useDashboard();
@@ -316,7 +318,10 @@ export default function ReferencePicker({
         <legend className={composer ? 'sr-only' : undefined}>
           {compact ? (
             <>
-              <span className="rp-title">{label}</span>
+              <span className="rp-title">
+                {label}
+                {labelSuffix}
+              </span>
               <span
                 className={
                   'reference-count' +

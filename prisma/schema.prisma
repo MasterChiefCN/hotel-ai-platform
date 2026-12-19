@@ -573,7 +573,7 @@ model CreditGrant {
   remaining     BigInt
   held          BigInt                  @default(0)
   validFrom     DateTime                @db.Timestamptz(3)
-  expiresAt     DateTime                @db.Timestamptz(3)
+  expiresAt     DateTime?               @db.Timestamptz(3)
   account       CreditAccount           @relation(fields: [userId], references: [userId], onDelete: Restrict)
   period        SubscriptionPeriod?     @relation(fields: [periodId, userId], references: [id, userId], onDelete: Restrict)
   allocations   ReservationAllocation[]
@@ -584,11 +584,27 @@ model CreditGrant {
   @@index([userId, expiresAt])
 }
 
+enum DailyCheckInExpirationMode {
+  DURATION
+  BUSINESS_DAY_END
+  SUBSCRIPTION_END
+  PERMANENT
+}
+
+enum DailyCheckInRewardMode {
+  FIXED
+  STREAK
+}
+
 model DailyCheckInSettings {
-  id           String  @id @default("default") @db.VarChar(20)
-  enabled      Boolean @default(false)
-  rewardAmount BigInt  @default(1000)
-  revision     Int     @default(1)
+  rewardMode      DailyCheckInRewardMode     @default(FIXED)
+  streakRewards   BigInt[]                   @default([])
+  id              String                     @id @default("default") @db.VarChar(20)
+  enabled         Boolean                    @default(false)
+  rewardAmount    BigInt                     @default(1000)
+  revision        Int                        @default(1)
+  expirationMode  DailyCheckInExpirationMode @default(DURATION)
+  expirationHours Int?                       @default(24)
 }
 
 model DailyCheckIn {

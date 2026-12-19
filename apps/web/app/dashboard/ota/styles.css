@@ -961,6 +961,11 @@
   gap: 8px;
 }
 
+.ota-required-mark {
+  color: #b42318;
+  margin-inline: 3px;
+}
+
 .ota-field-hint {
   font-size: 12px;
   font-weight: 400;

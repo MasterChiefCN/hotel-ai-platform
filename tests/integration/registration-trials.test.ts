@@ -141,7 +141,10 @@ describe('新用户体验', () => {
       'patch',
     );
     const checkIn = (await member.client.get(routes + '/billing/check-in').expect(200)).body;
-    expect(checkIn).toMatchObject({ state: 'AVAILABLE', expiresAt: summary.subscription.endsAt });
+    expect(checkIn).toMatchObject({
+      state: 'AVAILABLE',
+      expiration: { mode: 'DURATION', hours: 24 },
+    });
     const receipt = (
       await write(
         member.client,
@@ -163,7 +166,8 @@ describe('新用户体验', () => {
       )
     ).body;
     expect(repeated).toEqual(receipt);
-    expect(receipt).toMatchObject({ amount: '10.00', expiresAt: summary.subscription.endsAt });
+    expect(receipt.amount).toBe('10.00');
+    expect(Date.parse(receipt.expiresAt) - Date.parse(receipt.claimedAt)).toBe(86400000);
 
     const { body: order } = await write(member.client, '/billing/orders', {
       ...orderInput,
@@ -182,9 +186,12 @@ describe('新用户体验', () => {
     expect((await member.client.get(routes + '/billing/summary').expect(200)).body).toMatchObject({
       available: '52.25',
       subscription: { planId: paid.id, source: 'PURCHASE' },
-      registrationTrial: { status: 'ENDED', expiresAt: receipt.expiresAt },
+      registrationTrial: { status: 'ENDED', expiresAt: summary.subscription.endsAt },
       grants: expect.arrayContaining([
-        expect.objectContaining({ registrationTrial: true, expiresAt: receipt.expiresAt }),
+        expect.objectContaining({
+          registrationTrial: true,
+          expiresAt: summary.subscription.endsAt,
+        }),
         expect.objectContaining({ dailyCheckIn: true, expiresAt: receipt.expiresAt }),
       ]),
     });
@@ -219,7 +226,7 @@ describe('新用户体验', () => {
     });
     expect((await member.client.get(routes + '/billing/summary').expect(200)).body).toMatchObject({
       subscription: null,
-      registrationTrial: { status: 'ENDED', expiresAt: receipt.expiresAt },
+      registrationTrial: { status: 'ENDED', expiresAt: summary.subscription.endsAt },
     });
   });
 

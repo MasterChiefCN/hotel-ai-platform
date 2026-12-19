@@ -76,6 +76,7 @@ export default function ReviewIncidentStudio({
     max: number,
     label: string,
     change: (ids: string[]) => void,
+    labelSuffix?: ReactNode,
   ): ReactNode;
 }) {
   const [checkedEvidence, setCheckedEvidence] = useState<Record<number, boolean>>({});
@@ -89,6 +90,11 @@ export default function ReviewIncidentStudio({
   const output = revision?.output;
   const hasOutputReady = !!(output || revision?.formatError);
   const contextLabel = tab === 'incident' ? '事件经过' : '事件补充说明（选填）';
+  const requiredMark = (
+    <span className="ota-required-mark" aria-hidden="true">
+      *
+    </span>
+  );
   const evidenceTotal = output?.evidence.length ?? 0;
   const evidenceCheckedCount =
     output?.evidence.filter((_, idx) => !!checkedEvidence[idx]).length ?? 0;
@@ -154,11 +160,27 @@ export default function ReviewIncidentStudio({
                 limit,
                 tab === 'review' ? '差评截图' : '参考图片',
                 (materialIds) => setForm({ ...form, materialIds }),
+                <>
+                  {tab === 'review' ? (
+                    <>
+                      {requiredMark}
+                      <span className="sr-only">（必填）</span>
+                    </>
+                  ) : (
+                    <span className="ota-field-hint">（选填）</span>
+                  )}
+                  <span className="ota-field-hint">
+                    （请上传同一事件的图片，不同事件请分开提交）
+                  </span>
+                </>,
               )}
 
             <label className="ota-label-stack">
               <span className="ota-label-row">
-                <span>{contextLabel}</span>
+                <span>
+                  {tab === 'incident' && requiredMark}
+                  {contextLabel}
+                </span>
                 {tab === 'incident' ? (
                   <span className="ota-fact-pills" aria-hidden="true">
                     <span>时间点</span>
@@ -172,6 +194,7 @@ export default function ReviewIncidentStudio({
               </span>
               <ContentTextarea
                 aria-label={contextLabel}
+                required={tab === 'incident'}
                 value={form.context}
                 maxLength={textLimit}
                 rows={tab === 'incident' ? 5 : 4}
@@ -192,7 +215,7 @@ export default function ReviewIncidentStudio({
 
             {work && (
               <label className="ota-label-stack">
-                <span>继续调整要求</span>
+                <span>继续调整要求（选填）</span>
                 <ContentTextarea
                   aria-label="继续调整要求"
                   value={instruction}

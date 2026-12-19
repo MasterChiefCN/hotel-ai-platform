@@ -205,7 +205,13 @@ export default function Subscription({
                   {retainedPreview.map((grant) => (
                     <li key={grant.key}>
                       {grant.label} · {number(creditsString(grant.available))} 积分 ·{' '}
-                      <time dateTime={grant.expiresAt}>{date(grant.expiresAt)}</time> 到期
+                      {grant.expiresAt ? (
+                        <>
+                          <time dateTime={grant.expiresAt}>{date(grant.expiresAt)}</time> 到期
+                        </>
+                      ) : (
+                        '永久有效'
+                      )}
                     </li>
                   ))}
                 </ul>

@@ -309,7 +309,8 @@ function Execution({ run }: { run: Run }) {
 
 export default function AgentWorkspace() {
   const limits = useGenerationLimits();
-  const { refresh, user, isGuest, requireAuth, agentView, summary } = useDashboard();
+  const { refresh, user, isGuest, requireAuth, showSubscriptionRequired, agentView, summary } =
+    useDashboard();
   const [guestShowcase, setGuestShowcase] = useState<PublicAgentShowcaseResponse>();
   const [activeGuestSampleId, setActiveGuestSampleId] = useState('');
   const savedView = useRef(agentView.current),
@@ -771,7 +772,7 @@ export default function AgentWorkspace() {
       if (wasRunning) setNotice('补充要求已排队，将在当前步骤结束后处理');
       void loadHistory(page, historyQuery);
     } catch (e) {
-      if (alive.current && currentTaskId.current === submittingId) {
+      if (alive.current && currentTaskId.current === submittingId && !showSubscriptionRequired(e)) {
         const message = messageOf(e);
         setError(message);
         if (e instanceof ApiError && e.status === 402) setBillingError(message);
@@ -838,7 +839,7 @@ export default function AgentWorkspace() {
       }
       return true;
     } catch (e) {
-      if (alive.current && currentTaskId.current === id) {
+      if (alive.current && currentTaskId.current === id && !showSubscriptionRequired(e)) {
         setError(messageOf(e));
         // Recover the authoritative decision after a lost response; never dispatch generation again.
         try {
@@ -897,7 +898,7 @@ export default function AgentWorkspace() {
         void refresh();
       }
     } catch (e) {
-      if (alive.current && currentTaskId.current === id) {
+      if (alive.current && currentTaskId.current === id && !showSubscriptionRequired(e)) {
         setError(messageOf(e));
         if (e instanceof ApiError && e.code === 'AGENT_PROFILE_INCOMPLETE')
           void api<AgentMemoryView>('/agent/memory')

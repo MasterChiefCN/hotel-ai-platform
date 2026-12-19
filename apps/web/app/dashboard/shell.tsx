@@ -5,7 +5,10 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { SelectedReference } from '../../../../packages/client/src/references';
 import { api, ApiError, messageOf } from '../../../../packages/client/src';
 import type { AuthOptions, UserView } from '../../../../packages/contracts/src/identity';
-import type { BillingSummary } from '../../../../packages/contracts/src/billing';
+import {
+  SUBSCRIPTION_REQUIRED,
+  type BillingSummary,
+} from '../../../../packages/contracts/src/billing';
 import type { SkillMode } from '../../../../packages/contracts/src/agent-capabilities';
 import { Brand, ComingBadge, ErrorNotice, Icon, Skeleton } from '../ui';
 import Modal from '../modal';
@@ -56,6 +59,7 @@ interface DashboardState {
   openSubscription(planId: string): void;
   openPayment(orderId: string): void;
   requireAuth(intent?: AuthGateIntent): boolean;
+  showSubscriptionRequired(cause: unknown): boolean;
   agentView: { current: AgentWorkspaceView };
 }
 
@@ -100,6 +104,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const [selected, setSelected] = useState<string>();
   const [paying, setPaying] = useState<string>();
   const [gateIntent, setGateIntent] = useState<AuthGateIntent | null>(null);
+  const [subscriptionNotice, setSubscriptionNotice] = useState('');
   const hadSessionRef = useRef(false);
   const agentView = useRef<AgentWorkspaceView>({
     taskId: '',
@@ -221,6 +226,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     },
     [user, path],
   );
+
+  const showSubscriptionRequired = useCallback((cause: unknown) => {
+    if (!(cause instanceof ApiError) || cause.code !== SUBSCRIPTION_REQUIRED) return false;
+    setSubscriptionNotice(cause.message);
+    return true;
+  }, []);
 
   const openSubscription = useCallback(
     (planId: string) => {
@@ -406,6 +417,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
         openSubscription,
         openPayment: setPaying,
         requireAuth,
+        showSubscriptionRequired,
         agentView,
       }}
     >
@@ -528,6 +540,25 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                 暂不登录
               </button>
             </div>
+          </div>
+        </Modal>
+      )}
+      {subscriptionNotice && (
+        <Modal
+          title="开通订阅后继续"
+          className="auth-gate-modal"
+          onClose={() => setSubscriptionNotice('')}
+        >
+          <div className="auth-gate-content">
+            <h2>开通订阅后继续</h2>
+            <p className="muted">{subscriptionNotice}</p>
+            <Link
+              className="button full-width"
+              href="/dashboard/billing?plans=1"
+              onClick={() => setSubscriptionNotice('')}
+            >
+              去开通套餐
+            </Link>
           </div>
         </Modal>
       )}

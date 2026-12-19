@@ -395,6 +395,7 @@ export class AgentProposals {
         const source = await tx.agentRun.findUniqueOrThrow({ where: { id: row.runId } });
         if (source.status !== 'WAITING_APPROVAL') fail('方案正在整理或已停止，请刷新后重试', 409);
         if (decision === 'approve') {
+          await requireActiveSubscription(tx, userId);
           await this.p.skills.lockReplay(tx, source);
           const issue = await this.issue(row, tx);
           if (issue) {

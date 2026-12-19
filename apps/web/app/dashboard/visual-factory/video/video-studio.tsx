@@ -20,6 +20,7 @@ import {
 } from '../../../../../../packages/contracts/src/video-tools';
 import { ErrorNotice, Icon } from '../../../ui';
 import ReferencePicker from '../../reference-picker';
+import { useDashboard } from '../../shell';
 import CreativeDisclaimer from '../disclaimer';
 import { OptionSwitches } from '../option-switches';
 import { parseVideoJobId, visualFactoryPath } from '../paths';
@@ -49,6 +50,7 @@ export default function VideoStudio({
   taskId?: string;
   onRefreshSettings(): void;
 }) {
+  const { showSubscriptionRequired } = useDashboard();
   const tool = videoTools[id];
   const isRoom = id === 'room';
   const isHighlights = id === 'highlights';
@@ -237,6 +239,7 @@ export default function VideoStudio({
         window.history.replaceState(null, '', composerUrl);
       }
     } catch (cause) {
+      if (showSubscriptionRequired(cause)) return;
       if (sent && (!(cause instanceof ApiError) || cause.status === 408 || cause.status >= 500)) {
         setUnconfirmed(true);
       } else if (

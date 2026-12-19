@@ -686,6 +686,49 @@
   min-width: 0;
 }
 
+.check-in-settings-form .ant-form-item {
+  margin-bottom: 12px;
+}
+.check-in-settings-form .ant-form-item-control {
+  min-width: 0;
+}
+.check-in-setting-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.check-in-settings-form .check-in-setting-select {
+  width: min(100%, 240px);
+}
+.check-in-settings-form .check-in-setting-amount {
+  width: min(100%, 128px);
+}
+
+.check-in-tiers {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.check-in-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 8px 16px;
+}
+.check-in-tier {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.check-in-tier label {
+  white-space: nowrap;
+}
+.check-in-tier .ant-space-compact {
+  flex: 1;
+  min-width: 0;
+}
+
 .setting-switch-row .settings-note {
   margin: 4px 0 0;
 }

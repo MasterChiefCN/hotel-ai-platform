@@ -54,7 +54,9 @@ describe('全新安装基线', () => {
       '202612160001_admin_console_handoff',
       '202612160002_home_cases',
       '202612170001_hotel_suppliers',
+      '202612190001_check_in_expiration',
       '202612190001_supply_categories_and_series',
+      '202612190002_check_in_streak',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
@@ -98,7 +100,15 @@ describe('全新安装基线', () => {
     ]);
     expect(
       await fixture.database.dailyCheckInSettings.findUnique({ where: { id: 'default' } }),
-    ).toMatchObject({ enabled: false, rewardAmount: 1000n, revision: 1 });
+    ).toMatchObject({
+      enabled: false,
+      rewardAmount: 1000n,
+      revision: 1,
+      expirationMode: 'DURATION',
+      expirationHours: 24,
+      rewardMode: 'FIXED',
+      streakRewards: [],
+    });
     expect(
       await fixture.database.registrationTrialSettings.findUnique({ where: { id: 'default' } }),
     ).toMatchObject({ planId: null, dailyLimit: null, revision: 1 });

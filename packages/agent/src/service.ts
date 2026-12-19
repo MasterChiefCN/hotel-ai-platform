@@ -7,7 +7,7 @@ import { GenerationEngine } from '../../generation/src/engine';
 import { VideoTasks } from '../../generation/src/video';
 import { VisualFactory } from '../../visual-factory/src/service';
 import { BillingError } from '../../billing/src/calendar';
-import { lockAccount } from '../../billing/src/credits';
+import { lockAccount, requireActiveSubscription } from '../../billing/src/credits';
 import { encryptSecret, decryptSecret } from '../../security/src';
 import {
   canUseAgentMemory,
@@ -757,6 +757,7 @@ export class AgentPlatform {
         checkChars(q.message, (await generationPolicy(tx)).limits.textInputChars, '消息');
         const memory = await this.memory(userId, tx);
         requireAgentMemory(memory);
+        await requireActiveSubscription(tx, userId);
         const published = await this.published(tx);
         if (!published?.config.enabled || !published.config.plannerModelId)
           fail('智能助手尚未配置启用', 409);

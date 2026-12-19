@@ -7,12 +7,15 @@ import { readyMemory } from './agent-memory';
 import { encryptSecret } from '../../packages/security/src';
 import { AgentService } from '../../apps/api/src/modules/agent/agent.service';
 import { defaultConfig } from '../../packages/agent/src/config';
+import { confirmOrder, createOrder } from '../../packages/billing/src/subscriptions';
+import { businessDateAt, claimDailyCheckIn } from '../../packages/billing/src/daily-check-in';
 
 // Isolated browser fixture: real API, database, Pi, HTTP upstream and generation queue.
 async function main() {
   const upstream = await testUpstream();
   const webOrigin = process.env.AGENT_TEST_WEB_ORIGIN ?? 'http://127.0.0.1:3000';
   const withoutProfile = process.argv.includes('--without-profile');
+  const expiredCheckIn = process.argv.includes('--expired-check-in');
   const fixture = await testApplication({
     webOrigin,
     adminOrigin: 'http://127.0.0.1:3001',
@@ -27,7 +30,9 @@ async function main() {
       .send(body)
       .expect(method === 'patch' ? 200 : 201);
   }
-  await write('/auth/setup', { username: 'proposal_browser', password: fixturePassword });
+  const { user: administrator } = (
+    await write('/auth/setup', { username: 'proposal_browser', password: fixturePassword })
+  ).body;
   const customer = withoutProfile ? request.agent(fixture.app.getHttpServer()) : client;
   if (withoutProfile)
     await write(
@@ -45,23 +50,44 @@ async function main() {
       priceMinor: '100',
     })
   ).body[0];
-  const order = (
-    await write(
-      '/billing/orders',
-      {
-        planId: plan.id,
-        planRevision: plan.revision,
-        idempotencyKey: randomUUID(),
-        acceptBillingRules: true,
-      },
-      'post',
-      customer,
-    )
-  ).body;
-  await write('/admin/billing/orders/' + order.id + '/confirm', {
-    amountMinor: '100',
-    reason: '隔离浏览器测试',
-  });
+  if (expiredCheckIn) {
+    const now = Date.now();
+    const startedAt = new Date(now - 30 * 86400000 - 60000);
+    const claimedAt = new Date(now - 120000);
+    await fixture.database.dailyCheckInSettings.update({
+      where: { id: 'default' },
+      data: { enabled: true },
+    });
+    await fixture.database.$transaction(async (tx) => {
+      const order = await createOrder(
+        tx,
+        administrator.id,
+        { planId: plan.id, planRevision: plan.revision },
+        randomUUID(),
+        startedAt,
+      );
+      await confirmOrder(tx, order.id, administrator.id, '隔离浏览器测试', startedAt);
+      await claimDailyCheckIn(tx, administrator.id, businessDateAt(claimedAt), () => claimedAt);
+    });
+  } else {
+    const order = (
+      await write(
+        '/billing/orders',
+        {
+          planId: plan.id,
+          planRevision: plan.revision,
+          idempotencyKey: randomUUID(),
+          acceptBillingRules: true,
+        },
+        'post',
+        customer,
+      )
+    ).body;
+    await write('/admin/billing/orders/' + order.id + '/confirm', {
+      amountMinor: '100',
+      reason: '隔离浏览器测试',
+    });
+  }
   const providerId = randomUUID();
   await fixture.database.provider.create({
     data: {

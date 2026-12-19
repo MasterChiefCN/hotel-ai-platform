@@ -30,7 +30,7 @@ export function hasAdditionalCreditBalance(grants: BillingSummary['grants']) {
 export function creditBatchRows(grants: BillingSummary['grants']) {
   const rows = new Map<
     string,
-    { key: string; label: string; available: bigint; expiresAt: string }
+    { key: string; label: string; available: bigint; expiresAt: string | null }
   >();
   for (const grant of grants) {
     const key = grant.dailyCheckIn ? `check-in:${grant.expiresAt}` : grant.id;

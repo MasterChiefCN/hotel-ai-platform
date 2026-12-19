@@ -745,7 +745,8 @@ export class GenerationEngine {
           reservation &&
           (reservation.status !== 'HELD' ||
             reservation.allocations.some(
-              (a) => a.grant.validFrom > now || a.grant.expiresAt <= now,
+              ({ grant }) =>
+                grant.validFrom > now || (grant.expiresAt !== null && grant.expiresAt <= now),
             ))
         )
           invalid('排队期间原冻结积分已到期，请重新提交', 402);

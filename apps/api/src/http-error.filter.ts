@@ -16,7 +16,9 @@ export class HttpErrorFilter implements ExceptionFilter {
       return;
     }
     if (error instanceof BillingError) {
-      response.status(error.status).json({ message: error.message });
+      response
+        .status(error.status)
+        .json({ message: error.message, ...(error.code ? { code: error.code } : {}) });
       return;
     }
     if (error instanceof HttpException) {

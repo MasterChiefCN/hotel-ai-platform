@@ -1,3 +1,4 @@
+import { periodEnd } from '../../packages/contracts/src/subscription-policy';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -381,7 +382,7 @@ describe('微信 Native 支付、配置、幂等开通及交易账单对账', ()
       ).toMatchObject({ status: 'SUCCESS', fulfillment: 'FULFILLED' });
       const grant = await f.database.creditGrant.findFirstOrThrow({ where: { userId: late.id } });
       expect(grant.validFrom.toISOString()).toBe(new Date(lateOrder.endsAt).toISOString());
-      expect(grant.expiresAt.getTime() - grant.validFrom.getTime()).toBe(30 * 86400000);
+      expect(grant.expiresAt).toEqual(periodEnd(grant.validFrom));
     } finally {
       vi.useRealTimers();
     }
