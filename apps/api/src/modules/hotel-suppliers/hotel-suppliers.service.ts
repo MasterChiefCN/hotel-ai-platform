@@ -10,14 +10,18 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import {
   SUPPLIER_MAX_IMAGES,
-  SUPPLIER_MAX_PRODUCTS,
   SUPPLIER_MINIMUM_PATTERN,
   SUPPLIER_PAGE_SIZE,
   SUPPLIER_PHONE_PATTERN,
   SUPPLIER_PRICE_PATTERN,
+  findSupplyCategory,
+  SUPPLY_CATEGORIES,
+  SUPPLIER_UPLOAD_MAX_IMAGES,
   type AdminSupplierDetail,
   type AdminSupplierListItem,
   type PublicSupplyProduct,
+  type SupplyCategoryCard,
+  type SupplyCategoryDetail,
   type SupplierDetail,
   type SupplierPage,
   type SupplierSave,
@@ -27,7 +31,6 @@ import { InfrastructureService } from '../../infrastructure.service';
 import type { AuthRequest } from '../identity/security.service';
 import { parse, uuidSchema } from '../validation';
 
-const MAX_PHOTOS = SUPPLIER_MAX_PRODUCTS * SUPPLIER_MAX_IMAGES;
 const text = (limit: number) => z.string().trim().min(1, '请填写内容').max(limit);
 const tags = (minimum: number) =>
   z
@@ -42,10 +45,20 @@ const minimum = z
   .regex(SUPPLIER_MINIMUM_PATTERN, '请输入最多三位小数的起订量')
   .refine((value) => /[1-9]/.test(value), '起订量必须大于 0');
 const revision = z.number().int().min(1).max(2147483646);
+const categoryKey = z.string().refine((value) => findSupplyCategory(value), '请选择有效的品类');
+const imageReference = z.union([
+  uuidSchema,
+  z
+    .number()
+    .int()
+    .min(0)
+    .max(SUPPLIER_UPLOAD_MAX_IMAGES - 1),
+]);
 
-const productSchema = z
+export const supplierProductMetadataSchema = z
   .object({
-    id: uuidSchema.optional(),
+    category: categoryKey.nullish(),
+    series: z.string().trim().max(120).optional(),
     name: text(120),
     spec: text(160),
     supplyPrice: price,
@@ -54,28 +67,22 @@ const productSchema = z
     retailUnit: text(24),
     minimum,
     minimumUnit: text(24),
+  })
+  .strict();
+
+const productSchema = supplierProductMetadataSchema
+  .extend({
+    id: uuidSchema.optional(),
     images: z
-      .array(
-        z.union([
-          uuidSchema,
-          z
-            .number()
-            .int()
-            .min(0)
-            .max(MAX_PHOTOS - 1),
-        ]),
-      )
+      .array(imageReference)
       .min(1, '每款产品至少需要一张图')
       .max(SUPPLIER_MAX_IMAGES)
       .refine((items) => new Set(items).size === items.length, '产品图片不能重复'),
   })
   .strict();
 
-const saveSchema = z
+export const supplierCompanySchema = z
   .object({
-    id: uuidSchema.optional(),
-    revision: z.union([z.literal(0), revision]),
-    published: z.boolean().optional(),
     name: text(120),
     contactName: text(60),
     contactPhone: text(40)
@@ -85,7 +92,16 @@ const saveSchema = z
     terms: tags(0),
     partners: z.string().trim().max(1000),
     notes: z.string().trim().max(2000),
-    products: z.array(productSchema).min(1).max(SUPPLIER_MAX_PRODUCTS),
+  })
+  .strict();
+
+const saveSchema = supplierCompanySchema
+  .extend({
+    id: uuidSchema.optional(),
+    revision: z.union([z.literal(0), revision]),
+    published: z.boolean().optional(),
+    categoryCovers: z.array(z.object({ category: categoryKey, image: imageReference })).optional(),
+    products: z.array(productSchema).min(1),
   })
   .strict();
 
@@ -98,6 +114,8 @@ const visibilitySchema = z.object({ revision, published: z.boolean() }).strict()
 
 const productFields = {
   id: true,
+  category: true,
+  series: true,
   name: true,
   spec: true,
   supplyPrice: true,
@@ -121,6 +139,24 @@ const supplierFields = {
 } as const;
 
 const positionOrder = { position: 'asc' } as const;
+const publicProductFields = {
+  id: true,
+  supplierId: true,
+  name: true,
+  retailPrice: true,
+  retailUnit: true,
+  images: { where: { position: 0 }, select: { id: true } },
+} as const satisfies Prisma.HotelSupplyProductSelect;
+
+function publicProductView({
+  images,
+  retailPrice,
+  ...item
+}: Prisma.HotelSupplyProductGetPayload<{
+  select: typeof publicProductFields;
+}>): PublicSupplyProduct {
+  return { ...item, retailPrice: retailPrice.toFixed(2), coverImageId: images[0]?.id ?? null };
+}
 
 function productView(
   product: Prisma.HotelSupplyProductGetPayload<{ select: typeof productFields }>,
@@ -180,11 +216,12 @@ async function saveProducts(
 ) {
   const existing = await tx.hotelSupplyProduct.findMany({
     where: { supplierId },
-    select: { id: true, images: { select: { id: true } } },
+    select: { ...productFields, position: true, images: { select: { id: true, position: true } } },
   });
   const productsById = new Map(existing.map((product) => [product.id, product]));
-  const keptProducts = products.flatMap(({ id }) => (id ? [id] : []));
-  await tx.hotelSupplyProduct.deleteMany({ where: { supplierId, id: { notIn: keptProducts } } });
+  const keptProducts = new Set(products.map(({ id }) => id));
+  const removed = existing.filter(({ id }) => !keptProducts.has(id)).map(({ id }) => id);
+  if (removed.length) await tx.hotelSupplyProduct.deleteMany({ where: { id: { in: removed } } });
 
   for (const [position, { id, images, ...data }] of products.entries()) {
     const current = id ? productsById.get(id) : undefined;
@@ -193,24 +230,38 @@ async function saveProducts(
     if (retained.some((image) => !current?.images.some(({ id }) => id === image)))
       throw new BadRequestException('图片不属于当前产品');
 
-    const product = current
-      ? await tx.hotelSupplyProduct.update({
-          where: { id: current.id },
-          data: { ...data, position },
-          select: { id: true },
-        })
-      : await tx.hotelSupplyProduct.create({
-          data: { supplierId, ...data, position },
-          select: { id: true },
-        });
-
-    if (current) {
+    const product =
+      current ??
+      (await tx.hotelSupplyProduct.create({
+        data: { supplierId, ...data, position },
+        select: { id: true },
+      }));
+    if (
+      current &&
+      (current.position !== position ||
+        Object.entries(data).some(([key, value]) => {
+          const previous = current[key as keyof typeof data];
+          if (value === undefined) return false;
+          return previous !== null && typeof previous === 'object'
+            ? !previous.equals(value as string)
+            : previous !== value;
+        }))
+    ) {
+      await tx.hotelSupplyProduct.update({
+        where: { id: current.id },
+        data: { ...data, position },
+        select: { id: true },
+      });
+    }
+    if (current && current.images.some(({ id }) => !retained.includes(id))) {
       await tx.hotelSupplyImage.deleteMany({
         where: { productId: product.id, id: { notIn: retained } },
       });
     }
     for (const [imagePosition, image] of images.entries()) {
       if (typeof image === 'string') {
+        if (current?.images.some(({ id, position }) => id === image && position === imagePosition))
+          continue;
         await tx.hotelSupplyImage.update({
           where: { id: image },
           data: { position: imagePosition },
@@ -226,9 +277,145 @@ async function saveProducts(
   }
 }
 
+async function syncCategoryListings(
+  tx: Prisma.TransactionClient,
+  supplierId: string,
+  published: boolean,
+) {
+  const categories = published
+    ? await tx.hotelSupplyProduct.groupBy({
+        by: ['category'],
+        where: { supplierId, category: { not: null } },
+      })
+    : [];
+  const keys = categories.flatMap(({ category }) => (category ? [category] : [])).sort();
+  await tx.hotelSupplyCategoryListing.deleteMany({
+    where: { supplierId, category: { notIn: keys } },
+  });
+  if (!keys.length) return;
+  await tx.hotelSupplyCategoryListing.createMany({
+    data: keys.map((category) => ({ category, supplierId })),
+    skipDuplicates: true,
+  });
+  const owned = await tx.hotelSupplyCategoryListing.findMany({
+    where: { supplierId },
+    select: { category: true },
+  });
+  const ownedKeys = new Set(owned.map(({ category }) => category));
+  const conflicts = keys.filter((key) => !ownedKeys.has(key));
+  if (conflicts.length)
+    throw new ConflictException(
+      `以下品类已有上架供应商：${conflicts.map((key) => findSupplyCategory(key)?.name ?? key).join('、')}`,
+    );
+}
+
+async function saveCategoryCovers(
+  tx: Prisma.TransactionClient,
+  supplierId: string,
+  covers: NonNullable<SupplierSave['categoryCovers']>,
+  photos: Buffer[],
+) {
+  const categories = covers.map(({ category }) => category);
+  if (new Set(categories).size !== covers.length)
+    throw new BadRequestException('每个品类只能上传一张封面');
+  await tx.hotelSupplyCategoryCover.deleteMany({
+    where: { supplierId, category: { notIn: categories } },
+  });
+  for (const { category, image } of covers) {
+    const where = { supplierId_category: { supplierId, category } };
+    if (typeof image === 'string') {
+      const cover = await tx.hotelSupplyCategoryCover.findUnique({ where, select: { id: true } });
+      if (cover?.id !== image) throw new BadRequestException('封面不属于当前供应商和品类');
+    } else {
+      // 更换封面时换用图片标识，避免同一个地址在浏览器里显示旧图。
+      await tx.hotelSupplyCategoryCover.deleteMany({ where: { supplierId, category } });
+      await tx.hotelSupplyCategoryCover.create({
+        data: { supplierId, category, webp: Uint8Array.from(photos[image]!) },
+      });
+    }
+  }
+}
+
 @Injectable()
 export class HotelSuppliersService {
   constructor(@Inject(InfrastructureService) private readonly infra: InfrastructureService) {}
+
+  async listCategories(query: unknown): Promise<SupplyCategoryCard[]> {
+    const { q } = parse(listSchema, query);
+    const listings = await this.infra.database.hotelSupplyCategoryListing.findMany({
+      where: { supplier: { published: true } },
+      select: {
+        category: true,
+        supplier: {
+          select: {
+            id: true,
+            name: true,
+            categoryCovers: { select: { category: true, id: true } },
+          },
+        },
+      },
+    });
+    const suppliersByCategory = new Map(
+      listings.map(({ category, supplier }) => [category, supplier]),
+    );
+    const term = q.toLowerCase();
+    const cards = await Promise.all(
+      SUPPLY_CATEGORIES.map(async ({ key, name, group }) => {
+        const supplier = suppliersByCategory.get(key);
+        if (!supplier) return null;
+        const searchProducts =
+          term && ![name, group, supplier.name].some((text) => text.toLowerCase().includes(term));
+        const product = await this.infra.database.hotelSupplyProduct.findFirst({
+          where: {
+            supplierId: supplier.id,
+            supplier: { published: true, listings: { some: { category: key } } },
+            category: key,
+            ...(searchProducts && {
+              OR: [
+                { name: { contains: q, mode: 'insensitive' } },
+                { series: { contains: q, mode: 'insensitive' } },
+              ],
+            }),
+          },
+          select: { id: true },
+        });
+        if (!product) return null;
+        const coverImageId =
+          supplier.categoryCovers.find(({ category }) => category === key)?.id ?? null;
+        return { key, supplierName: supplier.name, coverImageId };
+      }),
+    );
+    return cards.filter((card) => card !== null);
+  }
+
+  async categoryDetail(key: string): Promise<SupplyCategoryDetail> {
+    const listing = await this.infra.database.hotelSupplyCategoryListing.findUnique({
+      where: { category: key, supplier: { published: true } },
+      select: {
+        supplier: {
+          select: {
+            id: true,
+            name: true,
+            products: {
+              where: { category: key },
+              orderBy: positionOrder,
+              select: { ...publicProductFields, series: true },
+            },
+          },
+        },
+      },
+    });
+    if (!listing?.supplier.products.length) throw new NotFoundException('该品类暂无上架商品');
+    const { id, name, products } = listing.supplier;
+    return {
+      supplierId: id,
+      supplierName: name,
+      products: products.map(({ series, ...product }) => ({
+        ...publicProductView(product),
+        series,
+      })),
+    };
+  }
 
   async listProducts(query: unknown): Promise<SupplierPage<PublicSupplyProduct>> {
     const { page, q } = parse(listSchema, query);
@@ -239,14 +426,7 @@ export class HotelSuppliersService {
     const [items, total] = await this.infra.database.$transaction([
       this.infra.database.hotelSupplyProduct.findMany({
         where,
-        select: {
-          id: true,
-          supplierId: true,
-          name: true,
-          retailPrice: true,
-          retailUnit: true,
-          images: { where: { position: 0 }, select: { id: true } },
-        },
+        select: publicProductFields,
         orderBy: [{ supplier: { updatedAt: 'desc' } }, positionOrder, { id: 'asc' }],
         skip: (page - 1) * SUPPLIER_PAGE_SIZE,
         take: SUPPLIER_PAGE_SIZE,
@@ -255,11 +435,7 @@ export class HotelSuppliersService {
     ]);
     return {
       total,
-      items: items.map(({ images, retailPrice, ...item }) => ({
-        ...item,
-        retailPrice: retailPrice.toFixed(2),
-        coverImageId: images[0]?.id ?? null,
-      })),
+      items: items.map(publicProductView),
     };
   }
 
@@ -298,15 +474,32 @@ export class HotelSuppliersService {
     };
   }
 
-  async detail(id: string): Promise<SupplierDetail> {
+  async detail(
+    id: string,
+    {
+      category,
+      productId,
+      contactOnly,
+    }: { category?: string; productId?: string; contactOnly: boolean },
+  ): Promise<SupplierDetail> {
     const row = await this.infra.database.hotelSupplier.findUnique({
-      where: { id, published: true },
+      where: {
+        id,
+        published: true,
+        ...(category && { listings: { some: { category } } }),
+      },
       select: {
         ...supplierFields,
-        products: { orderBy: positionOrder, select: productFields },
+        products: {
+          where: { category, id: productId },
+          take: !productId && contactOnly ? 0 : undefined,
+          orderBy: positionOrder,
+          select: productFields,
+        },
       },
     });
     if (!row) throw new NotFoundException('供应商不存在或已下架');
+    if (productId && !row.products.length) throw new NotFoundException('商品不存在或已下架');
     return { ...row, products: row.products.map(productView) };
   }
 
@@ -317,6 +510,7 @@ export class HotelSuppliersService {
         ...supplierFields,
         revision: true,
         published: true,
+        categoryCovers: { select: { id: true, category: true } },
         products: { orderBy: positionOrder, select: productFields },
       },
     });
@@ -337,11 +531,30 @@ export class HotelSuppliersService {
     return photo.webp;
   }
 
+  async categoryCover(id: string, admin = false) {
+    const cover = await this.infra.database.hotelSupplyCategoryCover.findUnique({
+      where: { id, ...(!admin && { supplier: { published: true } }) },
+      select: { category: true, supplierId: true, webp: true },
+    });
+    if (
+      !cover ||
+      (!admin &&
+        !(await this.infra.database.hotelSupplyCategoryListing.findUnique({
+          where: { category: cover.category, supplierId: cover.supplierId },
+          select: { category: true },
+        })))
+    )
+      throw new NotFoundException('品类封面不存在或已下架');
+    return cover.webp;
+  }
+
   async save(actor: AuthRequest['identity'], metadata: unknown, files: { buffer: Buffer }[]) {
-    const { id, revision, products, ...fields } = decodeSave(metadata);
-    const indices = products
-      .flatMap(({ images }) => images)
-      .filter((image): image is number => typeof image === 'number');
+    const { id, revision, products, categoryCovers, ...fields } = decodeSave(metadata);
+    const images = [
+      ...products.flatMap(({ images }) => images),
+      ...(categoryCovers ?? []).map(({ image }) => image),
+    ];
+    const indices = images.filter((image): image is number => typeof image === 'number');
     if (
       indices.length !== files.length ||
       new Set(indices).size !== files.length ||
@@ -366,6 +579,8 @@ export class HotelSuppliersService {
         if (!supplier) throw new ConflictException('供应商资料已更新，请刷新后重试');
 
         await saveProducts(tx, supplier.id, products, photos);
+        if (categoryCovers) await saveCategoryCovers(tx, supplier.id, categoryCovers, photos);
+        await syncCategoryListings(tx, supplier.id, supplier.published);
         await tx.auditLog.create({
           data: {
             actorId: actor.user.id,
@@ -381,7 +596,7 @@ export class HotelSuppliersService {
         });
         return supplier;
       },
-      { timeout: 15000 },
+      { timeout: 30000 },
     );
   }
 
@@ -395,6 +610,7 @@ export class HotelSuppliersService {
         select: { id: true, revision: true, published: true },
       });
       if (!supplier) throw new ConflictException('供应商资料已更新，请刷新后重试');
+      await syncCategoryListings(tx, supplier.id, supplier.published);
       await tx.auditLog.create({
         data: {
           actorId: actor.user.id,

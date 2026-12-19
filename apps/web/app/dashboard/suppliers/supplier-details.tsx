@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import {
   supplierImageUrl,
+  findSupplyCategory,
   type SupplierDetail,
   type SupplierProduct,
   type SupplierProductPricing,
@@ -14,6 +15,7 @@ import { dashboardSuppliers } from '../../guest-intent';
 import Modal from '../../modal';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import { useDashboard } from '../shell';
+import { groupSupplyProducts } from './product-groups';
 
 function ProductGallery({ product }: { product: SupplierProduct }) {
   const [selected, setSelected] = useState(0);
@@ -56,12 +58,18 @@ function ProductGallery({ product }: { product: SupplierProduct }) {
   );
 }
 
-function ProductCard({ product }: { product: SupplierProduct & SupplierProductPricing }) {
+function ProductCard({
+  product,
+  single = false,
+}: {
+  product: SupplierProduct & SupplierProductPricing;
+  single?: boolean;
+}) {
   return (
-    <article className="supply-product">
+    <article className={single ? 'supply-product supply-product-single' : 'supply-product'}>
       <ProductGallery product={product} />
       <div className="supply-product-body">
-        <h3>{product.name}</h3>
+        {!single && <h3>{product.name}</h3>}
         <dl>
           <div>
             <dt>规格</dt>
@@ -97,17 +105,46 @@ function phoneHref(phone: string) {
   return `tel:${base}${extension ? `;ext=${extension.trim()}` : ''}`;
 }
 
-export default function SupplierDetails({ id }: { id: string }) {
+export default function SupplierDetails({
+  id,
+  category,
+  productId,
+}: {
+  id: string;
+  category?: string;
+  productId?: string;
+}) {
   const { isGuest } = useDashboard();
   const [supplier, setSupplier] = useState<SupplierDetail>();
   const [error, setError] = useState('');
   const [locked, setLocked] = useState(false);
   const [reload, setReload] = useState(0);
+  const categoryInfo = category ? findSupplyCategory(category) : undefined;
+  const params = new URLSearchParams({
+    ...(categoryInfo && { category: categoryInfo.key }),
+    ...(productId && { product: productId }),
+  });
+  const detailsUrl = `${dashboardSuppliers}/${id}${params.size ? `?${params}` : ''}`;
+  const contactOnly = Boolean(categoryInfo && !productId);
+  if (contactOnly) params.set('view', 'contact');
+  const apiQuery = params.size ? `?${params}` : '';
 
   useEffect(() => {
+    if (!productId) {
+      const previousLink = /^#product-([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(
+        window.location.hash,
+      )?.[1];
+      if (previousLink) {
+        const oldUrl = new URL(window.location.href);
+        oldUrl.searchParams.set('product', previousLink);
+        oldUrl.hash = '';
+        window.location.replace(oldUrl);
+        return;
+      }
+    }
     if (isGuest) return;
     let active = true;
-    api<SupplierDetail>(`/hotel-suppliers/${encodeURIComponent(id)}`)
+    api<SupplierDetail>(`/hotel-suppliers/${encodeURIComponent(id)}${apiQuery}`)
       .then((data) => {
         if (active) setSupplier(data);
       })
@@ -119,20 +156,34 @@ export default function SupplierDetails({ id }: { id: string }) {
     return () => {
       active = false;
     };
-  }, [id, isGuest, reload]);
+  }, [id, isGuest, apiQuery, productId, reload]);
 
-  const returnTo = encodeURIComponent(`${dashboardSuppliers}/${id}`);
+  const selectedProduct = productId
+    ? supplier?.products.find((product) => product.id === productId)
+    : undefined;
+  const productCategory = selectedProduct?.category
+    ? findSupplyCategory(selectedProduct.category)
+    : categoryInfo;
+  const tags = selectedProduct
+    ? [...new Set([productCategory?.name, selectedProduct.series].filter(Boolean))]
+    : categoryInfo
+      ? [categoryInfo.name]
+      : supplier?.categories;
+  const returnTo = encodeURIComponent(detailsUrl);
+  const back = categoryInfo
+    ? `${dashboardSuppliers}/categories/${categoryInfo.key}`
+    : dashboardSuppliers;
 
   return (
     <>
-      <Link href={dashboardSuppliers} className="supply-back">
+      <Link href={back} className="supply-back">
         <Icon name="arrow" size={17} />
-        返回酒店供应链
+        {categoryInfo ? `返回${categoryInfo.name}` : '返回酒店供应链'}
       </Link>
       {isGuest || locked ? (
         <div className="supply-empty supply-login">
           <Icon name="shield" size={26} />
-          <h1>登录后查看供货详情</h1>
+          <h1>{contactOnly ? '登录后联系供应商' : '登录后查看供货详情'}</h1>
           <div>
             <Link
               className="button small-button"
@@ -160,12 +211,18 @@ export default function SupplierDetails({ id }: { id: string }) {
         <>
           <div className="supply-heading supply-detail-heading">
             <div>
-              <h1>{supplier.name}</h1>
-              <ul className="supply-tags" aria-label="主营品类">
-                {supplier.categories.map((category) => (
-                  <li key={category}>{category}</li>
-                ))}
-              </ul>
+              <h1>{selectedProduct?.name ?? supplier.name}</h1>
+              {selectedProduct && <p className="supply-detail-company">{supplier.name}</p>}
+              {tags?.length ? (
+                <ul
+                  className="supply-tags"
+                  aria-label={selectedProduct ? '商品品类和系列' : '主营品类'}
+                >
+                  {tags.map((tag) => (
+                    <li key={tag}>{tag}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
             <aside className="supply-contact" aria-label="联系供应商">
               <h2>联系供应商</h2>
@@ -174,14 +231,19 @@ export default function SupplierDetails({ id }: { id: string }) {
             </aside>
           </div>
 
-          <section className="supply-section" aria-labelledby="supply-products-title">
-            <h2 id="supply-products-title">主推产品</h2>
-            <div className="supply-products">
-              {supplier.products.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-          </section>
+          {selectedProduct && <ProductCard product={selectedProduct} single />}
+          {!productId &&
+            !contactOnly &&
+            groupSupplyProducts(supplier.products).map(([key, { title, products }]) => (
+              <section key={key} className="supply-section supply-series">
+                <h2>{title || '主推产品'}</h2>
+                <div className="supply-products">
+                  {products.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </div>
+              </section>
+            ))}
 
           {(supplier.terms.length > 0 || supplier.partners || supplier.notes) && (
             <div className="supply-info">

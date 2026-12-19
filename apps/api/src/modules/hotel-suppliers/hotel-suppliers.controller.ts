@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Header,
@@ -12,14 +13,16 @@ import {
   Req,
   StreamableFile,
   UploadedFiles,
+  UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import {
   SUPPLIER_IMAGE_MAX_BYTES,
-  SUPPLIER_MAX_IMAGES,
-  SUPPLIER_MAX_PRODUCTS,
+  SUPPLIER_UPLOAD_MAX_IMAGES,
+  SUPPLIER_WORKBOOK_MAX_BYTES,
+  findSupplyCategory,
 } from '../../../../../packages/contracts/src/hotel-suppliers';
 import {
   CsrfGuard,
@@ -29,8 +32,7 @@ import {
 } from '../identity/security.service';
 import { uuid } from '../validation';
 import { HotelSuppliersService } from './hotel-suppliers.service';
-
-const maxFiles = SUPPLIER_MAX_PRODUCTS * SUPPLIER_MAX_IMAGES;
+import { readSupplierWorkbook, supplierWorkbookTemplate } from './supplier-workbook';
 
 @Controller('public/hotel-suppliers')
 export class PublicHotelSuppliersController {
@@ -38,6 +40,26 @@ export class PublicHotelSuppliersController {
 
   @Get() list(@Query() query: unknown) {
     return this.suppliers.listProducts(query);
+  }
+
+  @Get('categories')
+  @Header('Cache-Control', 'no-store')
+  categories(@Query() query: unknown) {
+    return this.suppliers.listCategories(query);
+  }
+
+  @Get('categories/:key')
+  @Header('Cache-Control', 'no-store')
+  category(@Param('key') key: string) {
+    return this.suppliers.categoryDetail(key);
+  }
+
+  @Get('category-covers/:id')
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async categoryCover(@Param('id') id: string) {
+    const bytes = await this.suppliers.categoryCover(uuid(id));
+    return new StreamableFile(bytes, { type: 'image/webp', disposition: 'inline' });
   }
 
   @Get('images/:id')
@@ -56,8 +78,19 @@ export class HotelSuppliersController {
 
   @Get(':id')
   @Header('Cache-Control', 'private, no-store')
-  detail(@Param('id') id: string) {
-    return this.suppliers.detail(uuid(id));
+  detail(
+    @Param('id') id: string,
+    @Query('category') category?: string,
+    @Query('product') product?: string,
+    @Query('view') view?: string,
+  ) {
+    if (category !== undefined && !findSupplyCategory(category))
+      throw new BadRequestException('品类无效');
+    return this.suppliers.detail(uuid(id), {
+      category,
+      productId: product === undefined ? undefined : uuid(product),
+      contactOnly: view === 'contact',
+    });
   }
 
   @Get('images/:id')
@@ -78,6 +111,38 @@ export class AdminHotelSuppliersController {
     return this.suppliers.adminList(query);
   }
 
+  @Get('template')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async template() {
+    return new StreamableFile(new Uint8Array(await supplierWorkbookTemplate()), {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="hotel-supply-template.xlsx"; filename*=UTF-8''${encodeURIComponent('酒店供应链导入模板.xlsx')}`,
+    });
+  }
+
+  @Post('import')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: SUPPLIER_WORKBOOK_MAX_BYTES, files: 1, fields: 0 },
+    }),
+  )
+  importWorkbook(@UploadedFile() file?: { originalname: string; buffer: Buffer }) {
+    if (!file?.originalname.toLowerCase().endsWith('.xlsx'))
+      throw new BadRequestException('请上传 .xlsx 格式的 Excel 模板');
+    return readSupplierWorkbook(file.buffer);
+  }
+
+  @Get('category-covers/:id')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async categoryCover(@Param('id') id: string) {
+    const bytes = await this.suppliers.categoryCover(uuid(id), true);
+    return new StreamableFile(bytes, { type: 'image/webp', disposition: 'inline' });
+  }
+
   @Get('images/:id')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
@@ -93,13 +158,13 @@ export class AdminHotelSuppliersController {
   @Post('save')
   @HttpCode(200)
   @UseInterceptors(
-    FilesInterceptor('files', maxFiles, {
+    FilesInterceptor('files', SUPPLIER_UPLOAD_MAX_IMAGES, {
       limits: {
-        files: maxFiles,
+        files: SUPPLIER_UPLOAD_MAX_IMAGES,
         fileSize: SUPPLIER_IMAGE_MAX_BYTES,
         fields: 1,
-        fieldSize: 32 * 1024,
-        parts: maxFiles + 2,
+        fieldSize: 8 * 1024 * 1024,
+        parts: SUPPLIER_UPLOAD_MAX_IMAGES + 2,
       },
     }),
   )

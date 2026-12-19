@@ -95,7 +95,7 @@ export default function HotelSuppliersPage() {
   return (
     <PageShell
       title="酒店用品供应商"
-      description="录入供应商与主推产品。上架后，产品会在用户端「酒店用品」里展示。"
+      description="维护供应商和商品。上架后，已分类的商品会在用户端「酒店供应链」展示。"
       actions={
         <Button type="primary" disabled={Boolean(busyId)} onClick={() => setEditing('new')}>
           新增供应商
