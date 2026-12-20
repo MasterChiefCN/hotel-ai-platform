@@ -143,19 +143,20 @@ const publicProductFields = {
   id: true,
   supplierId: true,
   name: true,
-  retailPrice: true,
   retailUnit: true,
   images: { where: { position: 0 }, select: { id: true } },
 } as const satisfies Prisma.HotelSupplyProductSelect;
 
 function publicProductView({
   images,
-  retailPrice,
-  ...item
+  id,
+  supplierId,
+  name,
+  retailUnit,
 }: Prisma.HotelSupplyProductGetPayload<{
   select: typeof publicProductFields;
 }>): PublicSupplyProduct {
-  return { ...item, retailPrice: retailPrice.toFixed(2), coverImageId: images[0]?.id ?? null };
+  return { id, supplierId, name, retailUnit, coverImageId: images[0]?.id ?? null };
 }
 
 function productView(
@@ -388,7 +389,7 @@ export class HotelSuppliersService {
     return cards.filter((card) => card !== null);
   }
 
-  async categoryDetail(key: string): Promise<SupplyCategoryDetail> {
+  async categoryDetail(key: string, includePrices = false): Promise<SupplyCategoryDetail> {
     const listing = await this.infra.database.hotelSupplyCategoryListing.findUnique({
       where: { category: key, supplier: { published: true } },
       select: {
@@ -399,7 +400,11 @@ export class HotelSuppliersService {
             products: {
               where: { category: key },
               orderBy: positionOrder,
-              select: { ...publicProductFields, series: true },
+              select: {
+                ...publicProductFields,
+                series: true,
+                retailPrice: includePrices,
+              },
             },
           },
         },
@@ -410,9 +415,12 @@ export class HotelSuppliersService {
     return {
       supplierId: id,
       supplierName: name,
-      products: products.map(({ series, ...product }) => ({
+      products: products.map((product) => ({
         ...publicProductView(product),
-        series,
+        series: product.series,
+        ...(includePrices && {
+          retailPrice: product.retailPrice.toFixed(2),
+        }),
       })),
     };
   }

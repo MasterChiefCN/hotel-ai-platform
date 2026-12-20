@@ -60,6 +60,10 @@ test('Excel 批量上架后按品类和系列浏览，商品卡片打开单品�
     });
     expect(setup.ok(), await setup.text()).toBe(true);
 
+    await guest.goto(web);
+    const footer = guest.getByRole('navigation', { name: '页脚导航' });
+    await expect(footer.getByRole('link', { name: '套餐订阅' })).toBeVisible();
+    await expect(footer.getByRole('link', { name: '酒店供应链' })).toHaveCount(0);
     await guest.goto(catalogue);
     await expect(guest.getByRole('heading', { name: '暂无上架品类' })).toBeVisible();
     await manager.goto(admin + '/#hotel-suppliers');
@@ -141,8 +145,11 @@ test('Excel 批量上架后按品类和系列浏览，商品卡片打开单品�
       .locator('section')
       .filter({ has: guest.getByRole('heading', { name: '雪松系列', exact: true }) });
     await expect(series.getByRole('link')).toHaveCount(2);
+    const guestProduct = series.getByRole('link', { name: /雪松沐浴露/ });
+    await expect(guestProduct).toContainText('建议售价 登录后查看 / 件');
+    await expect(guestProduct).not.toContainText('¥13.50');
     await expect(guest.getByText('挂耳咖啡')).toHaveCount(0);
-    await series.getByRole('link', { name: /雪松沐浴露/ }).click();
+    await guestProduct.click();
     await expect(guest.getByRole('heading', { name: '登录后查看供货详情' })).toBeVisible();
     const singleItemUrl = guest.url();
 
@@ -153,6 +160,8 @@ test('Excel 批量上架后按品类和系列浏览，商品卡片打开单品�
     await expect(buyer.getByText('供货价', { exact: true })).toBeVisible();
     await expect(buyer.getByText('雪松洗发液', { exact: true })).toHaveCount(0);
     await buyer.getByRole('link', { name: '返回日用品' }).click();
+    const buyerProduct = buyer.getByRole('link', { name: /雪松沐浴露/ });
+    await expect(buyerProduct).toContainText('建议售价 ¥13.50 / 件');
     await buyer.getByRole('link', { name: '联系供应商', exact: true }).click();
     await expect(buyer.getByRole('link', { name: '400-000-3100' })).toBeVisible();
     await expect(buyer.getByRole('article')).toHaveCount(0);

@@ -69,7 +69,6 @@ export interface PublicSupplyProduct {
   id: string;
   supplierId: string;
   name: string;
-  retailPrice: string;
   retailUnit: string;
   coverImageId: string | null;
 }
@@ -83,7 +82,10 @@ export interface SupplyCategoryCard {
 export interface SupplyCategoryDetail {
   supplierId: string;
   supplierName: string;
-  products: (PublicSupplyProduct & { series: string })[];
+  products: (PublicSupplyProduct & {
+    series: string;
+    retailPrice?: string;
+  })[];
 }
 
 export interface AdminSupplierListItem {

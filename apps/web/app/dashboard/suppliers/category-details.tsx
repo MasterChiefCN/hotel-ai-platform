@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { api, messageOf } from '../../../../../packages/client/src';
+import { api, ApiError, messageOf } from '../../../../../packages/client/src';
 import {
   findSupplyCategory,
   supplierImageUrl,
@@ -15,17 +15,30 @@ import { useDashboard } from '../shell';
 import { groupSupplyProducts } from './product-groups';
 
 export default function CategoryDetails({ categoryKey }: { categoryKey: string }) {
-  const { isGuest } = useDashboard();
+  const { isGuest, user } = useDashboard();
+  const signedIn = Boolean(user);
   const category = findSupplyCategory(categoryKey)!;
   const [data, setData] = useState<SupplyCategoryDetail>();
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    if (!signedIn && !isGuest) return;
     let active = true;
-    api<SupplyCategoryDetail>(`/public/hotel-suppliers/categories/${categoryKey}`)
+    const path = `/hotel-suppliers/categories/${categoryKey}`;
+    const loadPublic = () => api<SupplyCategoryDetail>(`/public${path}`);
+    const load = signedIn
+      ? api<SupplyCategoryDetail>(path).catch((cause: unknown) => {
+          if (cause instanceof ApiError && cause.status === 401) return loadPublic();
+          throw cause;
+        })
+      : loadPublic();
+    load
       .then((value) => {
-        if (active) setData(value);
+        if (active) {
+          setData(value);
+          setError('');
+        }
       })
       .catch((cause: unknown) => {
         if (active) setError(messageOf(cause));
@@ -33,7 +46,7 @@ export default function CategoryDetails({ categoryKey }: { categoryKey: string }
     return () => {
       active = false;
     };
-  }, [categoryKey, reload]);
+  }, [categoryKey, isGuest, reload, signedIn]);
 
   const supplierPath = data && `${dashboardSuppliers}/${data.supplierId}?category=${categoryKey}`;
 
@@ -89,7 +102,13 @@ export default function CategoryDetails({ categoryKey }: { categoryKey: string }
                       <h3>{product.name}</h3>
                       <div className="supply-card-bottom">
                         <p>
-                          建议售价 <strong>¥{product.retailPrice}</strong> / {product.retailUnit}
+                          建议售价{' '}
+                          <strong>
+                            {signedIn && product.retailPrice !== undefined
+                              ? `¥${product.retailPrice}`
+                              : '登录后查看'}
+                          </strong>{' '}
+                          / {product.retailUnit}
                         </p>
                       </div>
                     </div>
