@@ -134,8 +134,7 @@ describe('酒店用品供应商', () => {
             id: products[0]!.id,
             supplierId: id,
             name: product.name,
-            retailPrice: '2.90',
-            retailUnit: '份',
+            retailUnit: product.retailUnit,
             coverImageId: cover,
           },
         ],
@@ -327,9 +326,24 @@ describe('酒店用品供应商', () => {
     await guest.get(publicPath + '/categories/bedding').expect(404);
     const listing = await guest.get(publicPath + `/categories/${category}`).expect(200);
     expect(listing.body.products).toHaveLength(6);
-    expect(listing.body.products[1]).toMatchObject({ name: '样品 2', series: '清新系列' });
+    expect(listing.body.products[1]).toMatchObject({
+      name: '样品 2',
+      series: '清新系列',
+      retailUnit: product.retailUnit,
+    });
     expect(listing.body.products[0].coverImageId).not.toBe(cover.id);
     expect(listing.body.products[0]).not.toHaveProperty('supplyPrice');
+    expect(listing.body.products[0]).not.toHaveProperty('retailPrice');
+    const pricePath = userPath + `/categories/${category}`;
+    await guest.get(pricePath).expect(401);
+    const priced = await user
+      .get(pricePath)
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200);
+    expect(priced.body.products[0]).toEqual({
+      ...listing.body.products[0],
+      retailPrice: product.retailPrice,
+    });
     await guest
       .get(publicPath + '/categories')
       .query({ q: '清新系列' })
@@ -370,6 +384,7 @@ describe('酒店用品供应商', () => {
     const { id: competitorId } = competing.body as { id: string };
     expect((await visibility(competitorId, 1, true)).status).toBe(409);
     expect((await visibility(id, 1, false)).status).toBe(200);
+    await user.get(pricePath).expect(404);
     await guest.get(publicPath + `/category-covers/${cover.id}`).expect(404);
     await guest.get(publicPath + '/categories').expect(200, []);
     expect((await visibility(competitorId, 1, true)).status).toBe(200);

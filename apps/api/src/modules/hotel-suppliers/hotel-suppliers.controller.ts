@@ -38,7 +38,9 @@ import { readSupplierWorkbook, supplierWorkbookTemplate } from './supplier-workb
 export class PublicHotelSuppliersController {
   constructor(@Inject(HotelSuppliersService) private readonly suppliers: HotelSuppliersService) {}
 
-  @Get() list(@Query() query: unknown) {
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(@Query() query: unknown) {
     return this.suppliers.listProducts(query);
   }
 
@@ -75,6 +77,12 @@ export class PublicHotelSuppliersController {
 @UseGuards(SessionGuard)
 export class HotelSuppliersController {
   constructor(@Inject(HotelSuppliersService) private readonly suppliers: HotelSuppliersService) {}
+
+  @Get('categories/:key')
+  @Header('Cache-Control', 'private, no-store')
+  category(@Param('key') key: string) {
+    return this.suppliers.categoryDetail(key, true);
+  }
 
   @Get(':id')
   @Header('Cache-Control', 'private, no-store')
