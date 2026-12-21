@@ -1627,6 +1627,137 @@
 }
 
 /* Listing Studio Specifics */
+.ota-listing-workspace [data-listing-editor] {
+  scroll-margin-top: 20px;
+}
+
+.ota-listing-workspace .ota-listing-block.is-enabled:focus-within {
+  border-color: #bf9351;
+}
+
+@media (min-width: 761px) {
+  .ota-listing-workspace > .ota-result-panel {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+  }
+
+  .ota-listing-workspace .ota-canvas-frame {
+    max-height: max(180px, calc(100dvh - 320px));
+  }
+}
+
+.ota-proof {
+  --paper: #f4efe4;
+  --title: #0b2232;
+  --accent: #b89552;
+  position: relative;
+  margin: 14px auto 0;
+  max-width: 480px;
+  max-height: max(200px, calc(100dvh - 200px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.ota-proof.couple {
+  --paper: #fff2ec;
+  --title: #7a2f25;
+  --accent: #d97861;
+}
+
+.ota-proof.fashion {
+  --paper: #f4e8df;
+  --title: #201817;
+  --accent: #b97055;
+}
+
+.ota-page .ota-proof button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 14px;
+  width: 100%;
+  padding: 28px 6%;
+  min-height: 165px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  background: transparent;
+  color: var(--title);
+  text-align: center;
+  line-height: 1.8;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.ota-page .ota-proof button:first-child {
+  color: #fffaf0;
+  background: var(--title);
+}
+
+.ota-proof button:hover,
+.ota-proof button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.ota-proof button[aria-current='location'] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.ota-proof strong {
+  font:
+    600 22px/1.5 'Songti SC',
+    SimSun,
+    serif;
+  letter-spacing: 0.08em;
+}
+
+.ota-proof strong::after {
+  content: '';
+  display: block;
+  width: 32px;
+  height: 2px;
+  background: var(--accent);
+  margin: 12px auto 0;
+}
+
+.ota-proof small {
+  font-size: 12px;
+  color: var(--title);
+  opacity: 0.76;
+}
+
+.ota-proof-photos {
+  display: flex;
+  gap: 5px;
+}
+
+.ota-proof-photos > * {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  object-fit: cover;
+  aspect-ratio: 1;
+}
+
+.ota-proof-photos > :only-child {
+  aspect-ratio: 1.7;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ota-proof {
+    scroll-behavior: smooth;
+  }
+}
+
 .ota-listing-section {
   display: grid;
   gap: 14px;
