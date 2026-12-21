@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../../../../packages/client/src';
 import {
   listingMaterialIds,
@@ -31,6 +31,7 @@ import {
   sanitizeListingForm,
 } from './helpers';
 import ListingAdvice from './listing-advice';
+import ListingPreview, { type ListingTarget } from './listing-preview';
 
 function ResultImage({ materialId, format }: { materialId: string; format: 'jpg' | 'png' }) {
   const [url, setUrl] = useState('');
@@ -187,7 +188,30 @@ export default function ListingStudio({
   ): ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const editor = useRef<HTMLDivElement>(null);
+  const [destination, setDestination] = useState<ListingTarget | null>(null);
+  const [view, setView] = useState<{ key: string; preview: boolean }>();
   const listing = form.listing!;
+
+  function locate(target: ListingTarget) {
+    if (target !== 'overview' && collapsed[target]) {
+      setCollapsed((prev) => ({ ...prev, [target]: false }));
+    }
+    setMobile('input');
+    setDestination(target);
+  }
+
+  useLayoutEffect(() => {
+    if (!destination) return;
+    const block = editor.current?.querySelector<HTMLElement>(
+      `[data-listing-editor="${destination}"]`,
+    );
+    block?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    block
+      ?.querySelector<HTMLInputElement>('.ota-field-block input')
+      ?.focus({ preventScroll: true });
+    setDestination(null);
+  }, [destination]);
   const availableStyles =
     catalog.templates.find((t) => t.scene === 'listing')?.config.styles ??
     (['business', 'couple', 'fashion'] as ListingForm['style'][]);
@@ -226,6 +250,12 @@ export default function ListingStudio({
   const photoSlots = listingPhotoSlots(listing);
   const output = revision?.output;
   const rendered = revision?.renders.find((r) => r.status === 'SUCCEEDED' && r.format === format);
+  const lastRender = revision?.renders[0];
+  const renderError =
+    lastRender?.status === 'FAILED'
+      ? (RENDER_ERRORS[lastRender.errorCode ?? ''] ??
+        '排版未完成，可重新提交排版；不会重新调用AI。')
+      : undefined;
   const activeAdvice = output?.listing
     ? {
         listing: output.listing,
@@ -251,6 +281,17 @@ export default function ListingStudio({
   const allCollapsed =
     enabledSections.length > 0 && enabledSections.every((s) => !!collapsed[s.type]);
   const hasOutputReady = !!(activeAdvice || rendered || revision?.formatError);
+  const resultKey = rendered?.materialId ?? (activeAdvice ? revision?.id : undefined);
+  const viewKey = resultKey && `${resultKey}:${listingDirty}`;
+  const hasDraft = !!(
+    listing.title.trim() ||
+    listing.description.trim() ||
+    photoSlots.length ||
+    enabledSections.length
+  );
+  const canPreview = hasDraft && !running && !activeRender && !revision?.formatError;
+  const showPreview =
+    canPreview && (!viewKey || (view?.key === viewKey ? view.preview : !!rendered && listingDirty));
 
   return (
     <>
@@ -269,11 +310,11 @@ export default function ListingStudio({
       </div>
 
       <div className="ota-workspace ota-listing-workspace" data-mobile={mobile}>
-        <div className="panel ota-input-panel">
+        <div className="panel ota-input-panel" ref={editor}>
           <fieldset disabled={busy || running} className="ota-fields">
             <legend className="sr-only">详情页长图设置</legend>
 
-            <div className="ota-listing-section">
+            <div className="ota-listing-section" data-listing-editor="overview">
               <div className="ota-field-head">
                 <h2 className="ota-sub-heading">1. 版式风格与酒店概览</h2>
                 <span className="ota-field-hint">{LISTING_STYLES[listing.style].desc}</span>
@@ -435,6 +476,7 @@ export default function ListingStudio({
                           isExpanded ? 'is-expanded' : ''
                         }`}
                         key={id}
+                        data-listing-editor={block ? id : undefined}
                       >
                         <div
                           className="ota-block-header"
@@ -770,9 +812,18 @@ export default function ListingStudio({
           </fieldset>
         </div>
 
-        <div className="panel ota-result-panel" aria-live="polite">
+        <div className="panel ota-result-panel" aria-live={showPreview ? 'off' : 'polite'}>
           <div className="ota-line ota-result-head">
             <h2>长图与文案版本</h2>
+            {viewKey && canPreview && (
+              <button
+                type="button"
+                className="ota-mini-btn"
+                onClick={() => setView({ key: viewKey, preview: !showPreview })}
+              >
+                {!showPreview ? '编辑预览' : rendered ? '查看成品' : '查看文案建议'}
+              </button>
+            )}
           </div>
 
           {revision?.generation && (
@@ -817,7 +868,16 @@ export default function ListingStudio({
             </div>
           )}
 
-          {activeAdvice && (
+          {showPreview && (
+            <>
+              <p className="ota-help">
+                编辑预览 · 点击对应板块可定位编辑，最终效果以排版成品为准。
+              </p>
+              <ListingPreview listing={listing} references={references} onLocate={locate} />
+            </>
+          )}
+
+          {activeAdvice && !showPreview && (
             <ListingAdvice
               listing={activeAdvice.listing}
               original={activeAdvice.original}
@@ -830,35 +890,38 @@ export default function ListingStudio({
 
           {revision && (
             <div className="ota-long-result">
-              {listingDirty && (
+              {listingDirty && (!showPreview || rendered) && (
                 <p role="status" className="ota-warning">
                   预览待更新：文字、选图或风格已修改，点击“生成排版”保存并更新成品。
                 </p>
               )}
               {activeRender && <p role="status">正在排版，刷新后可继续查看。</p>}
-              {rendered?.materialId ? (
+              {renderError && !rendered && (
+                <p role="status" className="ota-warning">
+                  {renderError}
+                </p>
+              )}
+              {!showPreview && rendered?.materialId && (
                 <ResultImage
                   key={rendered.materialId}
                   materialId={rendered.materialId}
                   format={rendered.format}
                 />
-              ) : (
+              )}
+              {!showPreview && !rendered?.materialId && !renderError && (
                 <div className="ota-empty">
                   <Brand linked={false} />
                   <p>
-                    {revision.renders[0]?.status === 'FAILED'
-                      ? (RENDER_ERRORS[revision.renders[0]?.errorCode ?? ''] ??
-                        '排版未完成，可重新提交排版；不会重新调用AI。')
-                      : revision.source === 'EDIT' || revision.source === 'DRAFT'
-                        ? '资料已保存，点击“生成排版”查看真实成品。'
-                        : '采用建议或核对左侧资料后，点击“生成排版”查看真实成品。'}
+                    {revision.source === 'EDIT' || revision.source === 'DRAFT'
+                      ? '资料已保存，点击“生成排版”查看真实成品。'
+                      : '采用建议或核对左侧资料后，点击“生成排版”查看真实成品。'}
                   </p>
                 </div>
               )}
             </div>
           )}
 
-          {!revision && (
+          {!revision && !showPreview && (
             <div className="ota-empty">
               <Brand linked={false} />
               <div className="ota-empty-checklist">
