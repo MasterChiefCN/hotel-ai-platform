@@ -28,6 +28,8 @@ import {
 } from './modules/identity/security.service';
 import { VerificationService } from './modules/identity/verification.service';
 import { RecoveryService } from './modules/identity/recovery.service';
+import { AdminAuthController } from './modules/identity/admin-auth.controller';
+import { PhoneService, SmsTransport } from './modules/identity/phone.service';
 import {
   SocialLoginController,
   AdminSocialLoginController,
@@ -118,6 +120,7 @@ import { HotelSuppliersService } from './modules/hotel-suppliers/hotel-suppliers
     StorageController,
     LocalDownloadController,
     IdentityController,
+    AdminAuthController,
     HomeCasesController,
     PublicHotelSuppliersController,
     HotelSuppliersController,
@@ -157,6 +160,8 @@ import { HotelSuppliersService } from './modules/hotel-suppliers/hotel-suppliers
     SecurityService,
     VerificationService,
     RecoveryService,
+    PhoneService,
+    SmsTransport,
     SocialLoginService,
     WechatLoginTransport,
     MailService,

@@ -4199,7 +4199,7 @@ test('微信后台扫码验证、注册关联、已有账号关联和自动登�
   await page.screenshot({ path: testInfo.outputPath('auth-login-390.png'), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${web}/register`);
-  await expect(page.getByRole('link', { name: '微信扫码注册 / 登录', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: '微信扫码注册', exact: true })).toBeVisible();
   await expect(page.locator('#home-access form')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('auth-register-1440.png'), fullPage: true });
   await page.goto(`${web}/login`);
@@ -5113,7 +5113,7 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(
-      page.getByText('用户名、邮箱或密码错误，或账号已停用', { exact: true }),
+      page.getByText('用户名、邮箱、手机号或密码错误，或账号已停用', { exact: true }),
     ).toBeVisible();
     await page.getByLabel('密码', { exact: true }).fill('Browser-2026!');
     await page.getByRole('button', { name: '登录', exact: true }).click();

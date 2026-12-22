@@ -16,6 +16,7 @@ import { OpenAiTransport } from '../../packages/providers/src/transport';
 import { WechatTransport } from '../../packages/payments/src/wechat';
 import { RecoveryMailer } from '../../packages/mail/src/recovery';
 import { WechatLoginTransport } from '../../apps/api/src/modules/identity/wechat.transport';
+import { SmsTransport } from '../../apps/api/src/modules/identity/phone.service';
 import { readTestMail } from './mailbox';
 import { DeepSeekSearchTransport } from '../../packages/agent/src/search-transport';
 import { keyedHash } from '../../packages/security/src';
@@ -30,6 +31,7 @@ export async function testApplication(
     storageProbe?: CosConnectionProbe;
     wechatTransport?: WechatTransport;
     wechatLoginTransport?: WechatLoginTransport;
+    smsTransport?: SmsTransport;
     searchTransport?: DeepSeekSearchTransport;
   } = {},
 ) {
@@ -84,6 +86,7 @@ export async function testApplication(
     builder.overrideProvider(WechatTransport).useValue(options.wechatTransport);
   if (options.wechatLoginTransport)
     builder.overrideProvider(WechatLoginTransport).useValue(options.wechatLoginTransport);
+  if (options.smsTransport) builder.overrideProvider(SmsTransport).useValue(options.smsTransport);
   if (options.storageProbe)
     builder.overrideProvider(CosConnectionProbe).useValue(options.storageProbe);
   const storage = new StorageManager(db.database, env);

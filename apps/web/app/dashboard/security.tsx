@@ -1,14 +1,19 @@
 'use client';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { api, messageOf } from '../../../../packages/client/src';
 import { date, ErrorNotice, Icon, Skeleton } from '../ui';
 import { formatRelativeTime } from './billing/usage';
-import WechatAccount from './wechat-account';
+import WechatAccount, { wechatBindHref } from './wechat-account';
+import WechatIcon from '../wechat-icon';
+import { emptyPhoneProof, PhoneVerificationFields } from '../phone-verification';
 import {
   isValidNewPassword,
   newPasswordHint,
   newPasswordInputProps,
   newPasswordMinLength,
+  type AuthOptions,
+  type PhoneChallengeView,
   type SessionView,
   type UserView,
   type VerificationChallenge,
@@ -71,8 +76,6 @@ export default function AccountSecurity({
   onRefresh(): void;
 }) {
   const idPrefix = useId();
-  const emailPanelRef = useRef<HTMLDivElement>(null);
-  const bindEmailInputRef = useRef<HTMLInputElement>(null);
 
   const [sessions, setSessions] = useState<SessionView[]>([]);
   const [wechat, setWechat] = useState<WechatIdentityView>();
@@ -80,6 +83,10 @@ export default function AccountSecurity({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [phoneProof, setPhoneProof] = useState(emptyPhoneProof);
+  const [phonePassword, setPhonePassword] = useState('');
+  const [phoneAvailable, setPhoneAvailable] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [proof, setProof] = useState('');
   const [code, setCode] = useState('');
@@ -91,6 +98,18 @@ export default function AccountSecurity({
   const [showNew, setShowNew] = useState(false);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    api<AuthOptions>('/auth/options')
+      .then((options) => {
+        if (active) setPhoneAvailable(Boolean(options.phoneBindingAvailable));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -138,12 +157,16 @@ export default function AccountSecurity({
     }
   }
 
-  function openEmailBinding() {
-    setEmailOpen(true);
-    requestAnimationFrame(() => {
-      emailPanelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      bindEmailInputRef.current?.focus();
-    });
+  async function sendPhoneCode(phone: string) {
+    let token: string | undefined;
+    await run(async () => {
+      const result = await api<PhoneChallengeView>('/auth/phone/code', 'POST', {
+        phone,
+        password: phonePassword,
+      });
+      token = result.verificationToken;
+    }, '短信验证码已提交发送').catch(() => {});
+    return token;
   }
 
   const bindEmailId = `${idPrefix}-bind-email`;
@@ -192,29 +215,34 @@ export default function AccountSecurity({
                 {user.platformRole === 'ADMIN' ? '平台管理员' : '普通用户'}
               </span>
             </div>
-            <p className="st-identity-meta st-num">
-              注册时间 {date(user.createdAt)} · 使用用户名或已验证邮箱登录
-            </p>
+            <p className="st-identity-meta st-num">注册时间 {date(user.createdAt)}</p>
           </div>
         </div>
 
         <div className="st-health-pills">
-          {user.email ? (
+          {user.phoneVerifiedAt && (
+            <span className="st-pill st-pill-green">
+              <i className="st-dot" aria-hidden="true" />
+              手机号已验证
+            </span>
+          )}
+          {user.emailVerifiedAt && (
             <span className="st-pill st-pill-green">
               <i className="st-dot" aria-hidden="true" />
               邮箱已验证
             </span>
-          ) : (
-            <button type="button" className="st-pill-action" onClick={openEmailBinding}>
-              <i className="st-dot" aria-hidden="true" />
-              待绑定邮箱 →
-            </button>
           )}
-          {wechat && (
-            <span className={`st-pill ${wechat.linked ? 'st-pill-green' : ''}`}>
+          {wechat?.linked && (
+            <span className="st-pill st-pill-green">
               <i className="st-dot" aria-hidden="true" />
-              {wechat.linked ? '微信已关联' : '未关联微信'}
+              微信已关联
             </span>
+          )}
+          {wechat?.available && !wechat.linked && (
+            <Link className="st-pill st-pill-wechat-link" href={wechatBindHref}>
+              <WechatIcon />
+              绑定微信，下次扫码登录
+            </Link>
           )}
           {!loading && (
             <a href="#settings-sessions" className="st-pill st-num">
@@ -257,35 +285,34 @@ export default function AccountSecurity({
                     <div className="st-row-copy">
                       <div className="st-row-title">
                         <strong>邮箱地址</strong>
-                        {user.email ? (
+                        {user.emailVerifiedAt ? (
                           <span className="badge green">已验证</span>
                         ) : (
                           <span className="badge">未绑定</span>
                         )}
                       </div>
-                      <p className="st-row-desc">
-                        {user.email
-                          ? `${user.email} · 可用于登录与密码找回`
-                          : '平台启用邮件服务后，可在这里验证并绑定邮箱。'}
-                      </p>
+                      {user.email && (
+                        <p className="st-row-desc">
+                          {user.email}
+                          {user.emailVerifiedAt && ' · 可用于登录与密码找回'}
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  {!user.email && (
-                    <button
-                      type="button"
-                      className="outline small-button"
-                      aria-expanded={emailOpen}
-                      aria-controls={emailPanelId}
-                      onClick={() => setEmailOpen((open) => !open)}
-                    >
-                      {emailOpen ? '收起' : '绑定邮箱'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="outline small-button"
+                    aria-expanded={emailOpen}
+                    aria-controls={emailPanelId}
+                    onClick={() => setEmailOpen((open) => !open)}
+                  >
+                    {emailOpen ? '收起' : user.emailVerifiedAt ? '更换邮箱' : '绑定邮箱'}
+                  </button>
                 </div>
 
-                {!user.email && emailOpen && (
-                  <div id={emailPanelId} ref={emailPanelRef} className="st-binding-panel">
+                {emailOpen && (
+                  <div id={emailPanelId} className="st-binding-panel">
                     <div className="st-steps" aria-label="绑定邮箱步骤">
                       <span className={`st-step ${proof ? 'is-done' : 'is-active'}`}>
                         <span className="st-step-num" aria-hidden="true">
@@ -325,7 +352,6 @@ export default function AccountSecurity({
                         <div className="st-field">
                           <label htmlFor={bindEmailId}>绑定邮箱</label>
                           <input
-                            ref={bindEmailInputRef}
                             id={bindEmailId}
                             type="email"
                             required
@@ -419,6 +445,73 @@ export default function AccountSecurity({
                 )}
               </div>
 
+              {(phoneAvailable || user.phone) && (
+                <div className="st-setting-row">
+                  <div className="st-row-top">
+                    <div className="st-row-copy">
+                      <strong>手机号</strong>
+                      <p className="st-row-desc">
+                        {user.phone
+                          ? user.phone.slice(0, -8) + '****' + user.phone.slice(-4)
+                          : '绑定后可用于登录，开启短信找回时可重置密码。'}
+                      </p>
+                    </div>
+                    {phoneAvailable && (
+                      <button
+                        type="button"
+                        className="outline small-button"
+                        aria-expanded={phoneOpen}
+                        onClick={() => setPhoneOpen(!phoneOpen)}
+                      >
+                        {phoneOpen ? '收起' : user.phone ? '更换手机号' : '绑定手机号'}
+                      </button>
+                    )}
+                  </div>
+                  {phoneOpen && (
+                    <form
+                      className="st-binding-panel"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void run(async () => {
+                          await api('/auth/phone/verify', 'POST', {
+                            verificationToken: phoneProof.phoneVerificationToken,
+                            code: phoneProof.phoneCode,
+                          });
+                          setPhoneOpen(false);
+                          setPhonePassword('');
+                          setPhoneProof(emptyPhoneProof);
+                        }, '手机号已验证').catch(() => {});
+                      }}
+                    >
+                      <label htmlFor={idPrefix + '-phone-password'}>当前密码</label>
+                      <input
+                        id={idPrefix + '-phone-password'}
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={phonePassword}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setPhonePassword(event.target.value);
+                          setPhoneProof({ ...emptyPhoneProof, phone: phoneProof.phone });
+                        }}
+                      />
+                      <PhoneVerificationFields
+                        value={phoneProof}
+                        onChange={setPhoneProof}
+                        onSend={sendPhoneCode}
+                        busy={busy}
+                      />
+                      <button
+                        className="small-button"
+                        disabled={busy || !phoneProof.phoneVerificationToken}
+                      >
+                        确认手机号
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
               <WechatAccount onStatusChange={setWechat} />
             </div>
           </section>

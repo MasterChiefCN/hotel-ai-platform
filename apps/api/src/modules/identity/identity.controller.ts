@@ -222,6 +222,18 @@ export class IdentityController {
   ) {
     return this.identity.bind(req, body);
   }
+  @Post('phone/code') @HttpCode(200) @UseGuards(SessionGuard) phoneCode(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+  ) {
+    return this.identity.phoneCode(req, body);
+  }
+  @Post('phone/verify') @HttpCode(200) @UseGuards(SessionGuard) bindPhone(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+  ) {
+    return this.identity.bindPhone(req, body);
+  }
   @Post('password') @HttpCode(200) @UseGuards(SessionGuard) async password(
     @Req() req: AuthRequest,
     @Res({ passthrough: true }) res: Response,

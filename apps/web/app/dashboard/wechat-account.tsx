@@ -6,6 +6,8 @@ import type { WechatIdentityView } from '../../../../packages/contracts/src/soci
 import { date, ErrorNotice } from '../ui';
 import WechatIcon from '../wechat-icon';
 
+export const wechatBindHref = '/login/wechat?bind=1';
+
 export default function WechatAccount({
   onStatusChange,
 }: {
@@ -66,7 +68,7 @@ export default function WechatAccount({
           </div>
         </div>
         {value && !value.linked && value.available && (
-          <Link className="button outline small-button" href="/login/wechat?bind=1">
+          <Link className="button outline small-button" href={wechatBindHref}>
             关联微信
           </Link>
         )}

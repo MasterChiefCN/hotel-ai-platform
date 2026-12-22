@@ -578,6 +578,130 @@
   color: var(--muted);
 }
 
+.auth form.auth-register-form {
+  gap: 11px;
+}
+
+.auth-register-form .auth-field {
+  min-width: 0;
+  gap: 4px;
+}
+
+.auth-register-form .auth-email-group {
+  gap: 11px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.auth .auth-register-form .auth-email-row {
+  flex-wrap: nowrap;
+}
+
+.auth .auth-register-form .auth-email-row input {
+  flex: 1 1 0;
+}
+
+.auth-register-phone {
+  display: grid;
+  min-width: 0;
+}
+
+.auth .auth-register-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding-block: 8px;
+}
+
+.auth .auth-register-form button.auth-email-send {
+  min-height: 42px;
+  padding-inline: 9px;
+  font-size: 12px;
+}
+
+.auth-register-field-head {
+  position: relative;
+}
+
+.auth-register-field-label,
+.auth-field-help {
+  display: inline-flex;
+  align-items: center;
+}
+
+.auth .auth-field-help-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.auth-field-help-button > span {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.auth .auth-field-help-button:hover,
+.auth .auth-field-help-button[aria-expanded='true'] {
+  color: var(--ink);
+}
+
+.auth-field-help-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.auth-field-tooltip {
+  position: absolute;
+  z-index: 5;
+  bottom: 100%;
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: min(16rem, 100%);
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: white;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px #0002;
+}
+
+.auth-register-alternatives {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  margin-top: 10px;
+  justify-content: center;
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-register-alternatives .auth-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.auth-register-alternatives .auth-inline-link,
+.auth .auth-register-alternatives .text-button {
+  min-height: 28px;
+  padding: 0;
+  font-size: 12px;
+}
+
 .auth-secondary-row {
   display: flex;
   align-items: center;

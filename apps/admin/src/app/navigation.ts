@@ -18,6 +18,7 @@ export type AdminModuleKey =
   | 'storage'
   | 'smtp'
   | 'social-login'
+  | 'auth-management'
   | 'platform-settings';
 
 export type AdminGroupName = '工作台' | 'AI 能力与内容' | '用户与商业化' | '系统设置';
@@ -162,6 +163,13 @@ export const ADMIN_MODULES: readonly AdminModuleMeta[] = [
     group: '系统设置',
     icon: 'lock',
     keywords: 'social wechat oauth login 微信 第三方 登录 关联',
+  },
+  {
+    key: 'auth-management',
+    label: '注册与账号安全',
+    group: '系统设置',
+    icon: 'lock',
+    keywords: 'auth sms 注册 手机 短信 登录 日志 找回 密码',
   },
   {
     key: 'platform-settings',

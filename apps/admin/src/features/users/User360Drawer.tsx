@@ -16,7 +16,7 @@ import {
 import { CopyableId } from '../../design-system/components/CopyableId';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { WorkDrawer } from '../../design-system/components/WorkDrawer';
-import { formatBeijingTime, formatPriceYuan } from '../../shared/format';
+import { formatBeijingTime, formatPriceYuan, formatUserContacts } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { SubscriptionGiftForm } from '../billing/SubscriptionGiftForm';
 
@@ -180,7 +180,7 @@ export function User360Drawer({
                   {isSelf && <span className="current-account">当前登录账号</span>}
                 </Space>
                 <div className="settings-note" style={{ marginTop: 6 }}>
-                  <CopyableId value={user.id} /> · {user.email ?? '未绑定邮箱'} · 注册于{' '}
+                  <CopyableId value={user.id} /> · {formatUserContacts(user)} · 注册于{' '}
                   {formatBeijingTime(user.createdAt, false)}
                 </div>
               </div>

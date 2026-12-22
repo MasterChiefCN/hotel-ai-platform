@@ -98,6 +98,7 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await page.goto(origin + '/dashboard/agent');
     const modal = page.getByRole('dialog', { name: '酒店资料与偏好', exact: true });
     await expect(modal.getByRole('heading', { name: '先让助手认识你的酒店' })).toBeVisible();
+    await expect(modal.getByRole('tablist', { name: '资料分组' })).toHaveCount(0);
     await modal.getByRole('button', { name: '下一步', exact: true }).click();
     await expect(modal.getByText('请填写或选择酒店名称', { exact: true })).toBeVisible();
     const name = modal.getByLabel(/^酒店名称/);
@@ -165,7 +166,29 @@ test('酒店资料强制引导、草稿续填、分区编辑、保存断连恢�
     await page.screenshot({ path: info.outputPath('agent-profile-desktop.png') });
     await modal.getByLabel(/^酒店名称/).fill('澄屿庭院酒店');
     await expect(modal.locator('.memory-summary h3')).toHaveText('澄屿庭院酒店');
-    await modal.getByRole('tab', { name: '创作偏好', exact: true }).click();
+    await page.setViewportSize({ width: 1440, height: 680 });
+    const scrollBody = modal.locator('.memory-scroll');
+    const hotelTab = modal.getByRole('tab', { name: '酒店资料', exact: true });
+    const creativeTab = modal.getByRole('tab', { name: '创作偏好', exact: true });
+    const brandTab = modal.getByRole('tab', { name: '品牌素材', exact: true });
+    const readScrollTop = () => scrollBody.evaluate((element) => element.scrollTop);
+    async function scrollToBottom() {
+      await scrollBody.evaluate((element) => (element.scrollTop = element.scrollHeight));
+      await expect.poll(readScrollTop).toBeGreaterThan(0);
+    }
+    await scrollToBottom();
+    await brandTab.click();
+    await expect.poll(readScrollTop).toBe(0);
+    await hotelTab.click();
+    await expect(modal.getByLabel(/^酒店名称/)).toHaveValue('澄屿庭院酒店');
+    await scrollToBottom();
+    await creativeTab.click();
+    await expect.poll(readScrollTop).toBe(0);
+    await scrollToBottom();
+    await hotelTab.click();
+    await expect.poll(readScrollTop).toBe(0);
+    await creativeTab.click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await modal.getByRole('button', { name: '温暖亲切', exact: true }).click();
     await modal.getByLabel(/^禁用词与其他偏好/).fill('避免夸张口号');
     // The server commits, but the save response is lost. The UI must read back the real result.

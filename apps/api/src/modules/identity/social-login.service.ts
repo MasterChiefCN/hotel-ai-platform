@@ -31,6 +31,12 @@ import { IdentityService } from './identity.service';
 import { cookie, SecurityService, SESSION_COOKIE, type AuthRequest } from './security.service';
 import { VerificationService } from './verification.service';
 import { WechatLoginTransport } from './wechat.transport';
+import { accountIdentifier, PhoneService, requireMainlandPhone } from './phone.service';
+import {
+  checkRegistrationEmail,
+  registrationPolicy,
+  registrationRules,
+} from './registration-policy';
 
 export const WECHAT_FLOW_COOKIE = 'hotel_wechat_flow';
 const token = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
@@ -51,6 +57,7 @@ export class SocialLoginService {
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(VerificationService) private readonly verification: VerificationService,
     @Inject(WechatLoginTransport) private readonly transport: WechatLoginTransport,
+    @Inject(PhoneService) private readonly phone: PhoneService,
   ) {}
   private get key() {
     return this.infra.env.CHANNEL_ENCRYPTION_KEY;
@@ -367,14 +374,17 @@ export class SocialLoginService {
   }
   async flow(req: Request) {
     const flow = await this.read(req);
-    const [s, policy, smtp, user] = await Promise.all([
+    const [s, policy, smtp, user, registration, sms] = await Promise.all([
       this.settings(),
       this.infra.database.platformSettings.findUniqueOrThrow({ where: { id: 'default' } }),
       this.infra.database.smtpSettings.findUnique({ where: { id: 'default' } }),
       flow.pendingUserId
         ? this.infra.database.user.findUnique({ where: { id: flow.pendingUserId } })
         : null,
+      registrationPolicy(this.infra.database),
+      this.phone.settings(),
     ]);
+    const rules = registrationRules(registration, 'WECHAT', Boolean(smtp?.enabled));
     const invalid =
       flow.expiresAt <= new Date() ||
       flow.configRevision !== s.revision ||
@@ -385,7 +395,12 @@ export class SocialLoginService {
       purpose: flow.purpose,
       expiresAt: flow.expiresAt,
       linked: Boolean(flow.externalIdentityId),
-      emailRequired: Boolean(smtp?.enabled),
+      emailRequired: rules.email,
+      phoneRequired: rules.phone,
+      registrationAvailable:
+        rules.enabled &&
+        (!rules.phone || Boolean(sms?.enabled)) &&
+        (!rules.email || Boolean(smtp?.enabled)),
       email: flow.email ?? user?.email ?? null,
       mode: flow.mode,
       error: invalid ? 'EXPIRED' : flow.error,
@@ -610,7 +625,7 @@ export class SocialLoginService {
   private async passwordUser(identifier: string, value: string) {
     await this.security.limit('social-login-identifier', identifier, 15, 900);
     const user = await this.infra.database.user.findFirst({
-      where: identifier.includes('@') ? { email: identifier } : { username: identifier },
+      where: accountIdentifier(identifier),
     });
     this.dummyPassword ??= hashPassword(randomToken());
     const valid = await verifyPassword(user?.passwordHash ?? (await this.dummyPassword), value);
@@ -656,11 +671,20 @@ export class SocialLoginService {
   async registrationCode(req: Request, input: unknown) {
     const { email } = parse(z.object({ email: emailSchema }).strict(), input);
     await this.security.limit('social-register-mail-ip', req.ip ?? '', 30, 3600);
-    const { flow, policy } = await this.infra.database.$transaction((tx) =>
-      this.checked(tx, req, ['IDENTIFIED', 'EMAIL']),
-    );
-    if (flow.purpose !== 'LOGIN' || flow.externalIdentityId || !policy.emailRequired)
+    const { flow, policy, registration } = await this.infra.database.$transaction(async (tx) => ({
+      ...(await this.checked(tx, req, ['IDENTIFIED', 'EMAIL'])),
+      registration: await registrationPolicy(tx),
+    }));
+    const rules = registrationRules(registration, 'WECHAT', policy.emailRequired);
+    if (
+      flow.purpose !== 'LOGIN' ||
+      flow.externalIdentityId ||
+      !rules.enabled ||
+      !rules.email ||
+      !policy.emailRequired
+    )
       throw new BadRequestException('当前不需要邮件注册验证');
+    checkRegistrationEmail(registration, email);
     if (await this.infra.database.user.findUnique({ where: { email } }))
       throw new ConflictException('邮箱已被使用');
     const challenge = await this.verification.issue(email, 'WECHAT', flow.policyVersion, {
@@ -669,7 +693,11 @@ export class SocialLoginService {
     try {
       await this.infra.database.$transaction(async (tx) => {
         const current = await this.checked(tx, req, ['IDENTIFIED', 'EMAIL']);
-        if (!current.policy.emailRequired || current.flow.id !== flow.id)
+        if (
+          !current.policy.emailRequired ||
+          current.flow.id !== flow.id ||
+          registration.revision !== (await registrationPolicy(tx)).revision
+        )
           throw new BadRequestException(unavailable);
         await tx.oAuthTransaction.update({
           where: { id: flow.id },
@@ -691,6 +719,25 @@ export class SocialLoginService {
     }
     return challenge;
   }
+  async phoneRegistrationCode(req: Request, input: unknown) {
+    const { phone } = parse(z.object({ phone: z.string().max(20) }).strict(), input);
+    const contact = requireMainlandPhone(phone);
+    const { flow, policy, registration } = await this.infra.database.$transaction(async (tx) => ({
+      ...(await this.checked(tx, req, ['IDENTIFIED', 'EMAIL'])),
+      registration: await registrationPolicy(tx),
+    }));
+    const rules = registrationRules(registration, 'WECHAT', policy.emailRequired);
+    if (flow.purpose !== 'LOGIN' || flow.externalIdentityId || !rules.enabled || !rules.phone)
+      throw new BadRequestException('当前不开放微信手机注册');
+    if (await this.infra.database.user.findUnique({ where: { phone: contact } }))
+      throw new ConflictException('手机号已有账号，请关联原账号');
+    return this.phone.issue(
+      contact,
+      'WECHAT',
+      flow.id + ':' + registration.revision + ':' + policy.authPolicyVersion,
+      req.ip ?? '',
+    );
+  }
   async register(req: Request, input: unknown) {
     const data = parse(
       z
@@ -700,22 +747,27 @@ export class SocialLoginService {
           email: emailSchema.optional(),
           verificationToken: token.optional(),
           code: code.optional(),
+          phone: z.string().max(20).optional(),
+          phoneVerificationToken: token.optional(),
+          phoneCode: code.optional(),
         })
         .strict(),
       input,
     );
     await this.security.limit('social-register-ip', req.ip ?? '', 20, 3600);
-    const { flow, policy } = await this.infra.database.$transaction((tx) =>
-      this.checked(tx, req, ['IDENTIFIED']),
-    );
-    if (flow.purpose !== 'LOGIN' || flow.externalIdentityId)
+    const { flow, policy, registration } = await this.infra.database.$transaction(async (tx) => ({
+      ...(await this.checked(tx, req, ['IDENTIFIED'])),
+      registration: await registrationPolicy(tx),
+    }));
+    const rules = registrationRules(registration, 'WECHAT', policy.emailRequired);
+    if (flow.purpose !== 'LOGIN' || flow.externalIdentityId || !rules.enabled)
       throw new BadRequestException(unavailable);
     const mail =
-      policy.emailRequired && data.verificationToken && data.code
+      rules.email && data.verificationToken && data.code
         ? await this.verification.check(data.verificationToken, data.code, 'WECHAT')
         : null;
     if (
-      policy.emailRequired &&
+      rules.email &&
       (!mail ||
         mail.id !== flow.verificationId ||
         flow.mode !== 'REGISTER' ||
@@ -723,16 +775,36 @@ export class SocialLoginService {
         mail.credentialHash !== this.mailHash(flow, 'REGISTER', mail.email))
     )
       throw new BadRequestException('请完成本次微信注册的邮箱验证');
+    if (mail) checkRegistrationEmail(registration, mail.email);
+    if (rules.phone && (!data.phone || !data.phoneVerificationToken || !data.phoneCode))
+      throw new BadRequestException('请完成手机号验证');
+    const phone = rules.phone
+      ? await this.phone.check(data.phoneVerificationToken!, data.phoneCode!, 'WECHAT')
+      : null;
+    if (phone && phone.phone !== requireMainlandPhone(data.phone!))
+      throw new BadRequestException('验证码与手机号不匹配');
     const hashed = await hashPassword(data.password);
     return this.infra.database.$transaction(async (tx) => {
       const current = await this.checked(tx, req, ['IDENTIFIED']);
       if (
         current.policy.emailRequired !== policy.emailRequired ||
+        registration.revision !== (await registrationPolicy(tx)).revision ||
         current.flow.id !== flow.id ||
         current.flow.verificationId !== flow.verificationId
       )
         throw new BadRequestException(unavailable);
       if (mail) await this.verification.consume(tx, mail.id, current.policy.authPolicyVersion);
+      if (phone) {
+        const sms = await tx.smsSettings.findUnique({ where: { id: 'default' } });
+        if (!sms?.enabled) throw new BadRequestException('短信服务已停用');
+        await this.phone.consume(
+          tx,
+          phone.id,
+          flow.id + ':' + registration.revision + ':' + policy.authPolicyVersion,
+        );
+        if (await tx.user.findUnique({ where: { phone: phone.phone } }))
+          throw new ConflictException('手机号已有账号，请关联原账号');
+      }
       const user = await this.identity.createUser(
         tx,
         data.username,
@@ -740,13 +812,14 @@ export class SocialLoginService {
         mail?.email ?? null,
         false,
         cookie(req, PROMOTION_COOKIE),
+        phone?.phone,
       );
       return this.complete(
         tx,
         req,
         { ...current.flow, credentialHash: null },
         user,
-        current.policy.emailRequired,
+        Boolean(mail),
         true,
       );
     });

@@ -183,6 +183,7 @@ export default function MemoryEditor({
     [logoUnavailable, setLogoUnavailable] = useState(false);
   const form = useRef<HTMLFormElement>(null),
     lock = useRef(false);
+  const contentScroll = useRef<HTMLDivElement>(null);
   const p = { ...profile, sellingPoints: lines(sellingPoints) };
   const c = {
     ...preferences,
@@ -657,7 +658,7 @@ export default function MemoryEditor({
     ['hotel', '酒店资料'],
     ['preferences', '创作偏好'],
     ['brand', '品牌素材'],
-  ];
+  ] as const;
   const stepTitles = ['酒店是谁', '面向谁', '创作偏好'];
   const content: ReactNode = required ? (
     step === 0 ? (
@@ -814,7 +815,11 @@ export default function MemoryEditor({
               role="tab"
               aria-selected={tab === key}
               aria-controls="memory-edit-panel"
-              onClick={() => setTab(key!)}
+              onClick={() => {
+                if (tab === key) return;
+                if (contentScroll.current) contentScroll.current.scrollTop = 0;
+                setTab(key);
+              }}
             >
               {label}
             </button>
@@ -832,7 +837,7 @@ export default function MemoryEditor({
           } else void save('complete');
         }}
       >
-        <div className="memory-scroll">
+        <div ref={contentScroll} className="memory-scroll">
           {error && <ErrorNotice message={error} />}
           {conflict && (
             <div className="memory-inline-notice">

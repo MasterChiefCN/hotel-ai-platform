@@ -23,12 +23,15 @@ import {
   type AuthRequest,
 } from './security.service';
 import { SocialLoginService, WECHAT_FLOW_COOKIE } from './social-login.service';
+import { InfrastructureService } from '../../infrastructure.service';
+import { recordAuthActivity } from '../../../../../packages/security/src/auth-activity';
 
 @Controller('auth')
 @UseGuards(CsrfGuard)
 export class SocialLoginController {
   constructor(
     @Inject(SocialLoginService) private readonly social: SocialLoginService,
+    @Inject(InfrastructureService) private readonly infra: InfrastructureService,
     @Inject(SecurityService) private readonly security: SecurityService,
   ) {}
   private qr(
@@ -42,16 +45,27 @@ export class SocialLoginController {
     });
     return result.qr;
   }
-  private respond(
+  private async respond(
     req: Request,
     res: Response,
-    result: Awaited<ReturnType<SocialLoginService['register']>>,
+    pending: ReturnType<SocialLoginService['register']>,
   ) {
-    if ('token' in result) {
+    try {
+      const result = await pending;
+      if (!('token' in result)) return result;
+      await recordAuthActivity(
+        this.infra.database,
+        'LOGIN',
+        'WECHAT',
+        result.user.username,
+        'SUCCEEDED',
+      );
       this.security.setSession(req, res, result.token, result.expiresAt);
       return { user: result.user };
+    } catch (error) {
+      await recordAuthActivity(this.infra.database, 'LOGIN', 'WECHAT', '', 'FAILED', 'AUTH_FAILED');
+      throw error;
     }
-    return result;
   }
   @Post('wechat/start') async start(
     @Req() req: Request,
@@ -82,8 +96,17 @@ export class SocialLoginController {
     @Query() query: unknown,
   ) {
     const result = await this.social.callback(req, query);
-    if (result.session)
+    if (result.session) {
+      await recordAuthActivity(
+        this.infra.database,
+        'LOGIN',
+        'WECHAT',
+        result.session.user.username,
+        'SUCCEEDED',
+      );
       this.security.setSession(req, res, result.session.token, result.session.expiresAt);
+    } else if (result.redirect.includes('error='))
+      await recordAuthActivity(this.infra.database, 'LOGIN', 'WECHAT', '', 'FAILED', 'AUTH_FAILED');
     res.setHeader('Cache-Control', 'no-store');
     return res.redirect(303, result.redirect);
   }
@@ -98,17 +121,23 @@ export class SocialLoginController {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ) {
-    return this.respond(req, res, await this.social.link(req, body));
+    return this.respond(req, res, this.social.link(req, body));
   }
   @Post('wechat/register-code') registrationCode(@Req() req: Request, @Body() body: unknown) {
     return this.social.registrationCode(req, body);
+  }
+  @Post('wechat/register-phone-code') phoneRegistrationCode(
+    @Req() req: Request,
+    @Body() body: unknown,
+  ) {
+    return this.social.phoneRegistrationCode(req, body);
   }
   @Post('wechat/register') async register(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ) {
-    return this.respond(req, res, await this.social.register(req, body));
+    return this.respond(req, res, this.social.register(req, body));
   }
   @Get('identities/wechat') @UseGuards(SessionGuard) identity(@Req() req: AuthRequest) {
     return this.social.identityView(req.identity);
