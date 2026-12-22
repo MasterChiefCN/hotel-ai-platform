@@ -46,10 +46,16 @@ export interface AuthOptions {
   registrationTrialEnabled?: boolean;
   phoneBindingAvailable?: boolean;
   smsPasswordResetAvailable?: boolean;
+  loginMethods?: Record<'PHONE' | 'EMAIL', boolean>;
   registration?: Record<
     'PHONE' | 'EMAIL' | 'WECHAT',
     { enabled: boolean; phone: boolean; email: boolean }
   >;
+}
+export interface LoginMethodsView {
+  revision: number;
+  phoneLoginEnabled: boolean;
+  emailLoginEnabled: boolean;
 }
 export interface PlatformGuestSettingsView {
   guestModeEnabled: boolean;

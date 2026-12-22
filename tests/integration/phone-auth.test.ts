@@ -18,6 +18,7 @@ describe('大陆手机号和注册开关', () => {
   const primary = '13800138000';
   const secondary = '13900139000';
   const adminActivity = '/api/v1/admin/auth/activity';
+  const loginMethodsPath = '/admin/auth/login-methods';
   const agent = () => request.agent(fixture.app.getHttpServer());
 
   async function write(
@@ -50,6 +51,17 @@ describe('大陆手机号和注册开关', () => {
     const current = (await admin.get('/api/v1/admin/auth/registration').expect(200)).body;
     delete current.id;
     return write(admin, '/admin/auth/registration', { ...current, ...settings }, 200, 'put');
+  }
+
+  async function loginMethods(phoneLoginEnabled: boolean, emailLoginEnabled: boolean) {
+    const { revision } = (await admin.get('/api/v1' + loginMethodsPath).expect(200)).body;
+    return write(
+      admin,
+      loginMethodsPath,
+      { revision, phoneLoginEnabled, emailLoginEnabled },
+      200,
+      'put',
+    );
   }
 
   beforeAll(async () => {
@@ -101,6 +113,7 @@ describe('大陆手机号和注册开关', () => {
       200,
       'put',
     );
+    await loginMethods(true, true);
     await policy({ phoneEnabled: true, emailEnabled: false, wechatEnabled: false });
   });
 
@@ -168,8 +181,12 @@ describe('大陆手机号和注册开关', () => {
     });
     expect(legacy.body.user.username).toBe('legacy_user');
     await write(legacyMember, '/auth/password/recovery', { email: 'legacy@example.test' });
-    await fixture.recoveryMailer.tick();
-    expect(fixture.messages.some((email) => email.to === 'legacy@example.test')).toBe(true);
+    await expect
+      .poll(async () => {
+        await fixture.recoveryMailer.tick();
+        return fixture.messages.some((email) => email.to === 'legacy@example.test');
+      })
+      .toBe(true);
     await fixture.database.authRateLimit.deleteMany();
     const recovery = await write(agent(), '/auth/password/recovery', { phone: secondary });
     const resetCode = changes.at(-1)!.code;
@@ -183,6 +200,47 @@ describe('大陆手机号和注册开关', () => {
     await client.get('/api/v1/auth/me').expect(401);
     await write(agent(), '/auth/login', { identifier: secondary, password: fixturePassword }, 401);
     await write(agent(), '/auth/login', { identifier: secondary, password });
+  });
+
+  it('手机号和邮箱登录分别控制，关闭登录会暂停对应注册而保留用户名和已有会话', async () => {
+    await fixture.database.authRateLimit.deleteMany();
+    await policy({ phoneEnabled: true, emailEnabled: true });
+    await loginMethods(false, true);
+    const options = async () => (await agent().get('/api/v1/auth/options').expect(200)).body;
+    expect((await options()).loginMethods).toEqual({ PHONE: false, EMAIL: true });
+    expect((await options()).registration.PHONE.enabled).toBe(false);
+    expect((await options()).registration.EMAIL.enabled).toBe(true);
+    await write(agent(), '/auth/register-code', { method: 'PHONE', phone: primary }, 400);
+    const phoneCredentials = { identifier: secondary, password };
+    const emailCredentials = { identifier: 'legacy@example.test', password: fixturePassword };
+    const phoneError = await write(agent(), '/auth/login', phoneCredentials, 401);
+    await write(agent(), '/auth/login', { ...emailCredentials, method: 'EMAIL' });
+
+    const saved = await loginMethods(true, false);
+    await legacyMember.get('/api/v1' + loginMethodsPath).expect(403);
+    await write(admin, loginMethodsPath, { ...saved.body, revision: 0 }, 409, 'put');
+    expect((await options()).loginMethods).toEqual({ PHONE: true, EMAIL: false });
+    expect((await options()).registration.EMAIL.enabled).toBe(false);
+    expect((await options()).registration.PHONE.enabled).toBe(true);
+    await write(agent(), '/auth/register-code', { email: 'blocked@example.test' }, 400);
+    await write(agent(), '/auth/login', { ...phoneCredentials, method: 'PHONE' });
+    const emailError = await write(agent(), '/auth/login', emailCredentials, 401);
+    expect(emailError.body.message).toBe(phoneError.body.message);
+    await write(agent(), '/auth/login', { ...phoneCredentials, method: 'EMAIL' }, 401);
+    await write(legacyMember, '/auth/login', {
+      identifier: 'legacy_user',
+      password: fixturePassword,
+      method: 'PHONE',
+    });
+    await loginMethods(false, false);
+    await legacyMember.get('/api/v1/auth/me').expect(200);
+    await write(agent(), '/auth/login', {
+      identifier: 'legacy_user',
+      password: fixturePassword,
+      method: 'USERNAME',
+    });
+    await loginMethods(true, true);
+    expect((await options()).registration.EMAIL.enabled).toBe(true);
   });
 
   it('只有管理员可查脱敏日志，投递和登录结果可筛选', async () => {

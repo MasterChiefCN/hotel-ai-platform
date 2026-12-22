@@ -21,6 +21,19 @@ import { PhoneService, requireMainlandPhone } from './phone.service';
 import { registrationPolicy, registrationRules } from './registration-policy';
 import { CsrfGuard, PlatformGuard, SessionGuard, type AuthRequest } from './security.service';
 
+const loginMethodsSelect = {
+  loginMethodsRevision: true,
+  phoneLoginEnabled: true,
+  emailLoginEnabled: true,
+} as const;
+const loginMethodsSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    phoneLoginEnabled: z.boolean(),
+    emailLoginEnabled: z.boolean(),
+  })
+  .strict();
+
 const policySchema = z
   .object({
     revision: z.number().int().nonnegative(),
@@ -69,6 +82,38 @@ export class AdminAuthController {
   @Get('registration')
   async registration() {
     return registrationPolicy(this.infra.database);
+  }
+
+  @Get('login-methods')
+  async loginMethods() {
+    const { loginMethodsRevision, ...methods } =
+      await this.infra.database.platformSettings.findUniqueOrThrow({
+        where: { id: 'default' },
+        select: loginMethodsSelect,
+      });
+    return { revision: loginMethodsRevision, ...methods };
+  }
+
+  @Put('login-methods')
+  async saveLoginMethods(@Req() req: AuthRequest, @Body() input: unknown) {
+    const { revision, ...methods } = parse(loginMethodsSchema, input);
+    return this.infra.database.$transaction(async (tx) => {
+      const result = await tx.platformSettings.updateMany({
+        where: { id: 'default', loginMethodsRevision: revision },
+        data: { ...methods, loginMethodsRevision: { increment: 1 } },
+      });
+      if (!result.count) throw new ConflictException('配置已变化，请刷新后重试');
+      await tx.auditLog.create({
+        data: {
+          actorId: req.identity.user.id,
+          action: 'login-methods.update',
+          targetType: 'PlatformSettings',
+          targetId: 'default',
+          detail: methods,
+        },
+      });
+      return { revision: revision + 1, ...methods };
+    });
   }
 
   @Put('registration')

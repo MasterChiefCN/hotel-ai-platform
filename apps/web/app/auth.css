@@ -718,6 +718,15 @@
 }
 
 /* 微信入口、切换与底部说明 */
+.auth-login-switch {
+  margin: 8px 0 0;
+  text-align: center;
+}
+
+.auth .auth-login-switch button {
+  min-height: 32px;
+}
+
 .wechat-login-entry {
   margin-top: 20px;
   text-align: center;

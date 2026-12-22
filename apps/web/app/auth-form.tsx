@@ -48,6 +48,12 @@ const SHELL_COPY = {
   },
 } as const;
 
+const loginIdentifiers = {
+  PHONE: '手机号或用户名',
+  EMAIL: '邮箱或用户名',
+  USERNAME: '用户名',
+} as const;
+
 function FieldRulesHint({ id, label, rules }: { id: string; label: string; rules: string }) {
   const area = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
@@ -121,6 +127,7 @@ export default function AuthForm({
   const [email, setEmail] = useState('');
   const [phoneProof, setPhoneProof] = useState(emptyPhoneProof);
   const [chosenMethod, setChosenMethod] = useState<'PHONE' | 'EMAIL'>();
+  const [chosenLoginMethod, setChosenLoginMethod] = useState<'PHONE' | 'EMAIL'>();
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -132,6 +139,14 @@ export default function AuthForm({
   const [pendingPlan, setPendingPlan] = useState(false);
   const [returnTo, setReturnTo] = useState<string>();
   const registration = options?.registration;
+  const phoneLogin = options?.loginMethods?.PHONE ?? false;
+  const emailLogin = options?.loginMethods?.EMAIL ?? true;
+  const loginMethod =
+    phoneLogin && (!emailLogin || chosenLoginMethod !== 'EMAIL')
+      ? 'PHONE'
+      : emailLogin
+        ? 'EMAIL'
+        : 'USERNAME';
   const method =
     chosenMethod && registration?.[chosenMethod].enabled
       ? chosenMethod
@@ -240,7 +255,12 @@ export default function AuthForm({
           ...(needsEmail ? { email, verificationToken: challenge, code } : {}),
           ...(needsPhone ? phoneProof : {}),
         });
-      else await api<LoginResult>('/auth/login', 'POST', { identifier: username, password });
+      else
+        await api<LoginResult>('/auth/login', 'POST', {
+          identifier: username,
+          password,
+          method: loginMethod,
+        });
       const savedReturnTo = takeGuestReturnTo();
       router.replace(
         mode === 'setup'
@@ -352,7 +372,7 @@ export default function AuthForm({
                     </div>
                   ) : (
                     <label htmlFor={usernameId}>
-                      {mode === 'login' ? '用户名或邮箱 / 手机号' : '用户名'}
+                      {mode === 'login' ? loginIdentifiers[loginMethod] : '用户名'}
                     </label>
                   )}
                   {mode === 'setup' && <UsernameStatusBadge value={username} />}
@@ -365,7 +385,9 @@ export default function AuthForm({
                     setChallenge(undefined);
                   }}
                   autoComplete="username"
-                  placeholder={mode === 'login' ? '输入用户名、邮箱或手机号' : '设置用户名'}
+                  placeholder={
+                    mode === 'login' ? `输入${loginIdentifiers[loginMethod]}` : '设置用户名'
+                  }
                   required
                   pattern={mode === 'login' ? undefined : '[a-zA-Z][a-zA-Z0-9_]{2,31}'}
                   maxLength={mode === 'login' ? 254 : 32}
@@ -490,6 +512,25 @@ export default function AuthForm({
                 </button>
               </div>
             </form>
+          )}
+
+          {mode === 'login' && phoneLogin && emailLogin && (
+            <p className="auth-login-switch">
+              <button
+                type="button"
+                className="text-button auth-inline-link"
+                disabled={busy}
+                onClick={() => {
+                  setChosenLoginMethod(loginMethod === 'PHONE' ? 'EMAIL' : 'PHONE');
+                  setUsername('');
+                  setPassword('');
+                  setVisible(false);
+                  setError('');
+                }}
+              >
+                {loginMethod === 'PHONE' ? '使用邮箱登录' : '使用手机号登录'}
+              </button>
+            </p>
           )}
 
           {embedded && mode === 'login' && options && !options.wechatLoginAvailable && (

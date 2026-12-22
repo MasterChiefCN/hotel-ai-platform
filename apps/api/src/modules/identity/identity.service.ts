@@ -85,6 +85,12 @@ export class IdentityService {
     };
     for (const method of Object.values(methods))
       method.enabled &&= (!method.phone || Boolean(sms?.enabled)) && (!method.email || smtpEnabled);
+    const loginMethods = {
+      PHONE: policy?.phoneLoginEnabled ?? false,
+      EMAIL: policy?.emailLoginEnabled ?? true,
+    };
+    methods.PHONE.enabled &&= loginMethods.PHONE;
+    methods.EMAIL.enabled &&= loginMethods.EMAIL;
     methods.WECHAT.enabled &&= wechat;
     return {
       setupRequired: !policy?.initializedAt,
@@ -92,6 +98,7 @@ export class IdentityService {
       passwordResetAvailable: Boolean(policy?.initializedAt && smtp),
       wechatLoginAvailable: wechat,
       registration: methods,
+      loginMethods,
       registrationRevision: registration.revision,
       phoneBindingAvailable: Boolean(policy?.initializedAt && sms?.enabled),
       smsPasswordResetAvailable: Boolean(
@@ -362,7 +369,8 @@ export class IdentityService {
       const current = await registrationPolicy(tx);
       if (
         current.revision !== registration.revision ||
-        policy.emailRequired !== options.emailVerificationRequired
+        policy.emailRequired !== options.emailVerificationRequired ||
+        !(method === 'PHONE' ? policy.phoneLoginEnabled : policy.emailLoginEnabled)
       )
         throw new ConflictException('注册方式已变化，请刷新后重试');
       if (proof) await this.verification.consume(tx, proof.id, policy.authPolicyVersion);
@@ -395,6 +403,7 @@ export class IdentityService {
         .object({
           identifier: z.string().trim().toLowerCase().min(1).max(254),
           password: z.string().min(1).max(128),
+          method: z.enum(['PHONE', 'EMAIL', 'USERNAME']).optional(),
         })
         .strict(),
       input,
@@ -411,7 +420,29 @@ export class IdentityService {
       user?.passwordHash ?? (await this.dummyPassword),
       data.password,
     );
-    if (!user || !valid || user.status !== 'ACTIVE') {
+    const result =
+      user && valid && user.status === 'ACTIVE'
+        ? await this.infra.database.$transaction(async (tx) => {
+            const policy = await this.lockPolicy(tx);
+            const method = where.phone ? 'PHONE' : where.email ? 'EMAIL' : 'USERNAME';
+            if (
+              ((method === 'PHONE' || data.method === 'PHONE') && !policy.phoneLoginEnabled) ||
+              ((method === 'EMAIL' || data.method === 'EMAIL') && !policy.emailLoginEnabled) ||
+              (data.method && method !== 'USERNAME' && method !== data.method)
+            )
+              return null;
+            const freshUser = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
+            if (
+              freshUser.status !== 'ACTIVE' ||
+              freshUser.passwordHash !== user.passwordHash ||
+              (where.phone && (freshUser.phone !== user.phone || !freshUser.phoneVerifiedAt)) ||
+              (where.email && freshUser.email !== user.email)
+            )
+              return null;
+            return this.createSession(tx, freshUser, policy.authPolicyVersion, false, userAgent);
+          })
+        : null;
+    if (!result) {
       await recordAuthActivity(
         this.infra.database,
         'LOGIN',
@@ -420,21 +451,8 @@ export class IdentityService {
         'FAILED',
         'INVALID_CREDENTIALS',
       );
-      throw new UnauthorizedException('用户名、邮箱、手机号或密码错误，或账号已停用');
+      throw new UnauthorizedException('登录失败，请检查账号和密码后重试。');
     }
-    const result = await this.infra.database.$transaction(async (tx) => {
-      const policy = await this.lockPolicy(tx);
-      if (!policy.initializedAt) throw new BadRequestException('请先完成平台初始化');
-      const freshUser = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-      if (
-        freshUser.status !== 'ACTIVE' ||
-        freshUser.passwordHash !== user.passwordHash ||
-        (where.phone && freshUser.phone !== user.phone) ||
-        (where.email && freshUser.email !== user.email)
-      )
-        throw new UnauthorizedException('账号状态或密码已变化，请重试');
-      return this.createSession(tx, freshUser, policy.authPolicyVersion, false, userAgent);
-    });
     await recordAuthActivity(this.infra.database, 'LOGIN', purpose, destination, 'SUCCEEDED');
     return result;
   }
