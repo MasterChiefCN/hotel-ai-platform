@@ -15,16 +15,30 @@ import {
   tokenHash,
   verifyPassword,
 } from '../../../../../packages/security/src';
+import { recordAuthActivity } from '../../../../../packages/security/src/auth-activity';
 import { emailSchema, parse, passwordSchema, usernameSchema, userSelect } from '../validation';
 import { SecurityService, type AuthRequest } from './security.service';
 import { VerificationService } from './verification.service';
 import { bindPromotion, readPromotionCode } from '../../../../../packages/promotion/src/referral';
 import { issueRegistrationTrial } from '../../../../../packages/billing/src/registration-trials';
+import { accountIdentifier, PhoneService, requireMainlandPhone } from './phone.service';
+import {
+  checkRegistrationEmail,
+  registrationPolicy,
+  registrationRules,
+} from './registration-policy';
 
 const credentialsSchema = z.object({ username: usernameSchema, password: passwordSchema });
 const registrationSchema = credentialsSchema
   .extend({
     email: emailSchema.optional(),
+    phone: z.string().max(20).optional(),
+    method: z.enum(['PHONE', 'EMAIL']).optional(),
+    phoneVerificationToken: z.string().length(43).optional(),
+    phoneCode: z
+      .string()
+      .regex(/^\d{6}$/)
+      .optional(),
     verificationToken: z.string().length(43).optional(),
     code: z
       .string()
@@ -43,9 +57,10 @@ export class IdentityService {
     @Inject(InfrastructureService) private readonly infra: InfrastructureService,
     @Inject(SecurityService) private readonly security: SecurityService,
     @Inject(VerificationService) private readonly verification: VerificationService,
+    @Inject(PhoneService) private readonly phone: PhoneService,
   ) {}
   async options() {
-    const [policy, smtp, social, trial] = await Promise.all([
+    const [policy, smtp, social, trial, registration, sms] = await Promise.all([
       this.infra.database.platformSettings.findUnique({ where: { id: 'default' } }),
       this.infra.database.smtpSettings.findUnique({
         where: { id: 'default' },
@@ -56,13 +71,31 @@ export class IdentityService {
         where: { id: 'default' },
         select: { planId: true },
       }),
+      registrationPolicy(this.infra.database),
+      this.phone.settings(),
     ]);
+    const smtpEnabled = Boolean(smtp?.enabled);
+    const wechat = Boolean(
+      policy?.initializedAt && social?.enabled && social.testedAt && social.encryptedSecret,
+    );
+    const methods = {
+      PHONE: registrationRules(registration, 'PHONE', smtpEnabled),
+      EMAIL: registrationRules(registration, 'EMAIL', smtpEnabled),
+      WECHAT: registrationRules(registration, 'WECHAT', smtpEnabled),
+    };
+    for (const method of Object.values(methods))
+      method.enabled &&= (!method.phone || Boolean(sms?.enabled)) && (!method.email || smtpEnabled);
+    methods.WECHAT.enabled &&= wechat;
     return {
       setupRequired: !policy?.initializedAt,
       emailVerificationRequired: Boolean(smtp?.enabled),
       passwordResetAvailable: Boolean(policy?.initializedAt && smtp),
-      wechatLoginAvailable: Boolean(
-        policy?.initializedAt && social?.enabled && social.testedAt && social.encryptedSecret,
+      wechatLoginAvailable: wechat,
+      registration: methods,
+      registrationRevision: registration.revision,
+      phoneBindingAvailable: Boolean(policy?.initializedAt && sms?.enabled),
+      smsPasswordResetAvailable: Boolean(
+        policy?.initializedAt && sms?.enabled && sms.recoveryEnabled,
       ),
       guestModeEnabled: Boolean(policy?.initializedAt && policy.guestModeEnabled),
       registrationTrialEnabled: Boolean(policy?.initializedAt && trial?.planId),
@@ -82,6 +115,7 @@ export class IdentityService {
     email: string | null,
     administrator = false,
     referral?: string,
+    phone?: string,
   ) {
     const user = await tx.user.create({
       data: {
@@ -89,6 +123,8 @@ export class IdentityService {
         passwordHash,
         email,
         emailVerifiedAt: email ? new Date() : null,
+        phone,
+        phoneVerifiedAt: phone ? new Date() : null,
         platformRole: administrator ? 'ADMIN' : 'USER',
       },
     });
@@ -240,36 +276,107 @@ export class IdentityService {
     });
   }
   async registrationCode(input: unknown, ip: string) {
-    const { email } = parse(z.object({ email: emailSchema }).strict(), input);
+    const { email, phone, method } = parse(
+      z
+        .object({
+          email: emailSchema.optional(),
+          phone: z.string().max(20).optional(),
+          method: z.enum(['EMAIL', 'PHONE']).default('EMAIL'),
+        })
+        .strict()
+        .refine((value) => Boolean(value.email) !== Boolean(value.phone)),
+      input,
+    );
     await this.security.limit('registration-code-ip', ip, 30, 3600);
     const options = await this.options();
-    if (options.setupRequired || !options.emailVerificationRequired)
-      throw new BadRequestException('当前不需要邮件注册验证');
-    if (await this.infra.database.user.findUnique({ where: { email } }))
-      throw new ConflictException('邮箱已被使用');
     const policy = await this.infra.database.platformSettings.findUniqueOrThrow({
       where: { id: 'default' },
     });
-    return this.verification.issue(email, 'REGISTER', policy.authPolicyVersion);
+    const registration = await registrationPolicy(this.infra.database);
+    if (registration.revision !== options.registrationRevision)
+      throw new ConflictException('注册方式已变化，请刷新后重试');
+    const rules = registrationRules(registration, method, options.emailVerificationRequired);
+    if (options.setupRequired || !options.registration[method].enabled)
+      throw new BadRequestException('此注册方式未开放');
+    if (phone) {
+      if (!rules.phone) throw new BadRequestException('当前不需要手机验证');
+      const contact = requireMainlandPhone(phone);
+      if (await this.infra.database.user.findUnique({ where: { phone: contact } }))
+        throw new ConflictException('手机号已被使用，请登录原账号');
+      return this.phone.issue(
+        contact,
+        'REGISTER',
+        method + ':' + registration.revision + ':' + policy.authPolicyVersion,
+        ip,
+      );
+    }
+    if (!email || !options.emailVerificationRequired)
+      throw new BadRequestException('当前不需要邮件注册验证');
+    checkRegistrationEmail(registration, email);
+    if (await this.infra.database.user.findUnique({ where: { email } }))
+      throw new ConflictException('邮箱已被使用');
+    return this.verification.issue(email, 'REGISTER', policy.authPolicyVersion, {
+      credentialHash: registration.revision
+        ? tokenHash(method + ':' + registration.revision)
+        : undefined,
+    });
   }
   async register(input: unknown, ip: string, userAgent?: string, referral?: string) {
     const data = parse(registrationSchema, input);
     await this.security.limit('register-ip', ip, 20, 3600);
     const options = await this.options();
+    const method = data.method ?? (data.phone ? 'PHONE' : 'EMAIL');
+    const registration = await registrationPolicy(this.infra.database);
+    if (registration.revision !== options.registrationRevision)
+      throw new ConflictException('注册方式已变化，请刷新后重试');
+    const rules = options.registration[method];
     if (options.setupRequired) throw new BadRequestException('请先完成平台初始化');
-    if (options.emailVerificationRequired && (!data.email || !data.verificationToken || !data.code))
+    if (!rules.enabled) throw new BadRequestException('此注册方式未开放');
+    const needsEmail =
+      rules.email ||
+      Boolean(data.email && options.emailVerificationRequired && registration.revision);
+    if (needsEmail && (!data.email || !data.verificationToken || !data.code))
       throw new BadRequestException('请填写邮箱并完成邮件验证码验证');
-    const proof = options.emailVerificationRequired
+    if (rules.phone && (!data.phone || !data.phoneVerificationToken || !data.phoneCode))
+      throw new BadRequestException('请完成手机号验证');
+    const proof = needsEmail
       ? await this.verification.check(data.verificationToken!, data.code!, 'REGISTER')
       : null;
-    if (proof && proof.email !== data.email) throw new BadRequestException('验证码与邮箱不匹配');
+    if (proof) {
+      checkRegistrationEmail(registration, proof.email);
+      if (
+        proof.email !== data.email ||
+        (registration.revision &&
+          proof.credentialHash !== tokenHash(method + ':' + registration.revision))
+      )
+        throw new BadRequestException('验证码与邮箱或注册方式不匹配');
+    }
+    const phoneProof = rules.phone
+      ? await this.phone.check(data.phoneVerificationToken!, data.phoneCode!, 'REGISTER')
+      : null;
+    if (phoneProof && phoneProof.phone !== requireMainlandPhone(data.phone!))
+      throw new BadRequestException('验证码与手机号不匹配');
     const passwordHash = await hashPassword(data.password);
     return this.infra.database.$transaction(async (tx) => {
       const policy = await this.lockPolicy(tx);
-      if (policy.emailRequired !== options.emailVerificationRequired)
+      const current = await registrationPolicy(tx);
+      if (
+        current.revision !== registration.revision ||
+        policy.emailRequired !== options.emailVerificationRequired
+      )
         throw new ConflictException('注册方式已变化，请刷新后重试');
-      if (policy.emailRequired)
-        await this.verification.consume(tx, proof!.id, policy.authPolicyVersion);
+      if (proof) await this.verification.consume(tx, proof.id, policy.authPolicyVersion);
+      if (phoneProof) {
+        const sms = await tx.smsSettings.findUnique({ where: { id: 'default' } });
+        if (!sms?.enabled) throw new ConflictException('短信服务已停用');
+        await this.phone.consume(
+          tx,
+          phoneProof.id,
+          method + ':' + current.revision + ':' + policy.authPolicyVersion,
+        );
+        if (await tx.user.findUnique({ where: { phone: phoneProof.phone } }))
+          throw new ConflictException('手机号已被使用，请登录原账号');
+      }
       const user = await this.createUser(
         tx,
         data.username,
@@ -277,14 +384,9 @@ export class IdentityService {
         proof?.email ?? null,
         false,
         referral,
+        phoneProof?.phone,
       );
-      return this.createSession(
-        tx,
-        user,
-        policy.authPolicyVersion,
-        policy.emailRequired,
-        userAgent,
-      );
+      return this.createSession(tx, user, policy.authPolicyVersion, Boolean(proof), userAgent);
     });
   }
   async login(input: unknown, ip: string, userAgent?: string) {
@@ -299,27 +401,42 @@ export class IdentityService {
     );
     await this.security.limit('login-ip', ip, 150, 900);
     await this.security.limit('login-identifier', data.identifier, 15, 900);
-    const user = await this.infra.database.user.findFirst({
-      where: data.identifier.includes('@')
-        ? { email: data.identifier }
-        : { username: data.identifier },
-    });
+    const where = accountIdentifier(data.identifier);
+    const destination = (where.phone as string | undefined) ?? data.identifier;
+    const purpose = where.phone ? 'PHONE_PASSWORD' : where.email ? 'EMAIL_PASSWORD' : 'PASSWORD';
+    const user = await this.infra.database.user.findFirst({ where });
     if (user) await this.security.limit('login-account', user.id, 15, 900);
     this.dummyPassword ??= hashPassword(randomToken());
     const valid = await verifyPassword(
       user?.passwordHash ?? (await this.dummyPassword),
       data.password,
     );
-    if (!user || !valid || user.status !== 'ACTIVE')
-      throw new UnauthorizedException('用户名、邮箱或密码错误，或账号已停用');
-    return this.infra.database.$transaction(async (tx) => {
+    if (!user || !valid || user.status !== 'ACTIVE') {
+      await recordAuthActivity(
+        this.infra.database,
+        'LOGIN',
+        purpose,
+        destination,
+        'FAILED',
+        'INVALID_CREDENTIALS',
+      );
+      throw new UnauthorizedException('用户名、邮箱、手机号或密码错误，或账号已停用');
+    }
+    const result = await this.infra.database.$transaction(async (tx) => {
       const policy = await this.lockPolicy(tx);
       if (!policy.initializedAt) throw new BadRequestException('请先完成平台初始化');
       const freshUser = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-      if (freshUser.status !== 'ACTIVE' || freshUser.passwordHash !== user.passwordHash)
+      if (
+        freshUser.status !== 'ACTIVE' ||
+        freshUser.passwordHash !== user.passwordHash ||
+        (where.phone && freshUser.phone !== user.phone) ||
+        (where.email && freshUser.email !== user.email)
+      )
         throw new UnauthorizedException('账号状态或密码已变化，请重试');
       return this.createSession(tx, freshUser, policy.authPolicyVersion, false, userAgent);
     });
+    await recordAuthActivity(this.infra.database, 'LOGIN', purpose, destination, 'SUCCEEDED');
+    return result;
   }
   async bindCode(req: AuthRequest, input: unknown, admin = false) {
     if (admin && req.identity.user.platformRole !== 'ADMIN')
@@ -338,16 +455,22 @@ export class IdentityService {
       if (!(await verifyPassword(req.identity.user.passwordHash, password!)))
         throw new UnauthorizedException('当前密码错误');
     }
-    if (req.identity.user.email && req.identity.user.emailVerifiedAt)
-      throw new BadRequestException('当前账号已绑定邮箱；更换邮箱将在后续版本提供');
-    if (req.identity.user.email && req.identity.user.email !== email)
+    if (req.identity.user.emailVerifiedAt && (admin || req.identity.user.email === email))
+      throw new BadRequestException('当前账号已绑定且验证此邮箱');
+    if (
+      req.identity.user.email &&
+      !req.identity.user.emailVerifiedAt &&
+      req.identity.user.email !== email
+    )
       throw new BadRequestException('请先验证当前账号已有的邮箱');
     const existing = await this.infra.database.user.findUnique({ where: { email } });
     if (existing && existing.id !== req.identity.user.id)
       throw new ConflictException('邮箱已被使用');
     return this.verification.issue(email, 'BIND', req.identity.session.authPolicyVersion, {
       userId: req.identity.user.id,
-      credentialHash: tokenHash(req.identity.user.passwordHash),
+      credentialHash: admin
+        ? tokenHash(req.identity.user.passwordHash)
+        : this.contactBinding(req.identity.user),
       adminBinding: admin,
     });
   }
@@ -360,10 +483,21 @@ export class IdentityService {
       const policy = await this.lockPolicy(tx);
       await this.verification.consume(tx, proof.id, policy.authPolicyVersion);
       const user = await tx.user.findUniqueOrThrow({ where: { id: proof.userId! } });
-      if (user.status !== 'ACTIVE' || proof.credentialHash !== tokenHash(user.passwordHash))
+      const session = await tx.session.findUnique({ where: { id: req.identity.session.id } });
+      const initialAdminProof =
+        !user.emailVerifiedAt && proof.credentialHash === tokenHash(user.passwordHash);
+      if (
+        user.status !== 'ACTIVE' ||
+        !session ||
+        session.revokedAt ||
+        session.expiresAt <= new Date() ||
+        (!initialAdminProof && proof.credentialHash !== this.contactBinding(user))
+      )
         throw new UnauthorizedException('账号状态或密码已变化，请重新验证');
-      if (user.email && (user.emailVerifiedAt || user.email !== proof.email))
+      if (user.email && !user.emailVerifiedAt && user.email !== proof.email)
         throw new ConflictException('账号已绑定其他邮箱');
+      const owner = await tx.user.findUnique({ where: { email: proof.email } });
+      if (owner && owner.id !== user.id) throw new ConflictException('邮箱已被使用');
       await tx.user.update({
         where: { id: user.id },
         data: { email: proof.email, emailVerifiedAt: new Date() },
@@ -387,6 +521,64 @@ export class IdentityService {
       });
     });
     return { message: '邮箱验证成功' };
+  }
+  private contactBinding(user: User) {
+    return tokenHash(JSON.stringify([user.id, user.passwordHash, user.email, user.phone]));
+  }
+  async phoneCode(req: AuthRequest, input: unknown) {
+    const data = parse(
+      z.object({ phone: z.string().max(20), password: z.string().min(1).max(128) }).strict(),
+      input,
+    );
+    const phone = requireMainlandPhone(data.phone);
+    const user = req.identity.user;
+    await this.security.limit('bind-phone-user', user.id, 10, 3600);
+    if (!(await verifyPassword(user.passwordHash, data.password)))
+      throw new UnauthorizedException('当前密码错误');
+    if (await this.infra.database.user.findUnique({ where: { phone } }))
+      throw new ConflictException('手机号已绑定');
+    return this.phone.issue(phone, 'BIND', this.contactBinding(user), req.ip ?? '');
+  }
+  async bindPhone(req: AuthRequest, input: unknown) {
+    const data = parse(proofSchema, input);
+    const proof = await this.phone.check(data.verificationToken, data.code, 'BIND');
+    await this.infra.database.$transaction(async (tx) => {
+      await this.lockPolicy(tx);
+      const [user, session, sms] = await Promise.all([
+        tx.user.findUniqueOrThrow({ where: { id: req.identity.user.id } }),
+        tx.session.findUnique({ where: { id: req.identity.session.id } }),
+        tx.smsSettings.findUnique({ where: { id: 'default' } }),
+      ]);
+      if (!sms?.enabled) throw new BadRequestException('手机绑定暂时不可用');
+      if (
+        !session ||
+        session.revokedAt ||
+        session.expiresAt <= new Date() ||
+        user.status !== 'ACTIVE'
+      )
+        throw new UnauthorizedException('账号状态已变化，请重新登录');
+      await this.phone.consume(tx, proof.id, this.contactBinding(user));
+      if (await tx.user.findUnique({ where: { phone: proof.phone } }))
+        throw new ConflictException('手机号已绑定');
+      await tx.user.update({
+        where: { id: user.id },
+        data: { phone: proof.phone, phoneVerifiedAt: new Date() },
+      });
+      await tx.session.updateMany({
+        where: { userId: user.id, id: { not: session.id }, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: user.phone ? 'user.change-phone' : 'user.bind-phone',
+          targetType: 'User',
+          targetId: user.id,
+          detail: {},
+        },
+      });
+    });
+    return { message: '手机号验证成功' };
   }
   async changePassword(req: AuthRequest, input: unknown) {
     const data = parse(

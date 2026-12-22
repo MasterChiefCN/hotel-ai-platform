@@ -52,6 +52,8 @@ model User {
   status             UserStatus             @default(ACTIVE)
   platformRole       String                 @default("USER") @db.VarChar(30)
   emailVerifiedAt    DateTime?              @db.Timestamptz(3)
+  phone              String?                @unique @db.VarChar(14)
+  phoneVerifiedAt    DateTime?              @db.Timestamptz(3)
   createdAt          DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
   sessions           Session[]
@@ -244,6 +246,58 @@ model EmailVerification {
 
   @@index([email, purpose, sentAt])
   @@index([expiresAt])
+}
+
+model RegistrationPolicy {
+  id                 String   @id @default("default")
+  revision           Int      @default(1)
+  enabled            Boolean  @default(true)
+  phoneEnabled       Boolean  @default(false)
+  emailEnabled       Boolean  @default(true)
+  wechatEnabled      Boolean  @default(true)
+  requireBoth        Boolean  @default(false)
+  requireEmail       Boolean  @default(false)
+  emailDomains       String[]
+  wechatVerification String   @default("PHONE") @db.VarChar(10)
+}
+
+model SmsSettings {
+  id                   String  @id @default("default")
+  revision             Int     @default(1)
+  enabled              Boolean @default(false)
+  recoveryEnabled      Boolean @default(false)
+  secretId             String
+  encryptedSecret      String
+  appId                String
+  signName             String
+  registrationTemplate String
+  bindingTemplate      String
+  recoveryTemplate     String
+}
+
+model PhoneChallenge {
+  id         String    @id @db.Char(64)
+  phone      String    @db.VarChar(14)
+  purpose    String    @db.VarChar(20)
+  binding    String    @db.VarChar(128)
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
+model AuthActivity {
+  id          String   @id @default(uuid()) @db.Uuid
+  category    String   @db.VarChar(12)
+  purpose     String   @db.VarChar(32)
+  destination String   @db.VarChar(150)
+  outcome     String   @db.VarChar(20)
+  reason      String?  @db.VarChar(100)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([category, createdAt])
 }
 
 model PlatformSettings {

@@ -18,6 +18,8 @@ export const userSelect = {
   status: true,
   platformRole: true,
   emailVerifiedAt: true,
+  phone: true,
+  phoneVerifiedAt: true,
   createdAt: true,
 } as const;
 

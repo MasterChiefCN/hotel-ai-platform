@@ -18,15 +18,16 @@ import {
 import { ErrorNotice, Icon } from '../ui';
 
 const RECOVERY_PILLARS: readonly AuthPillar[] = [
-  { title: '邮箱所有权校验', description: '向已验证邮箱发送一次性 6 位验证码，10 分钟内有效' },
+  { title: '联系方式验证', description: '向已验证邮箱或手机号发送一次性验证码，10 分钟内有效' },
   { title: '旧设备自动失效', description: '重置密码成功后将立即吊销全部历史会话与待用凭证' },
-  { title: '无邮箱找回通道', description: '未曾绑定验证邮箱的账号请联系平台管理员协助重置' },
+  { title: '无法接收验证码', description: '可以改用已绑定的另一种联系方式找回密码' },
 ];
 
 export default function RecoveryForm() {
   const idPrefix = useId();
   const [options, setOptions] = useState<AuthOptions>();
-  const [email, setEmail] = useState('');
+  const [contact, setContact] = useState('');
+  const [chosenMethod, setChosenMethod] = useState<'EMAIL' | 'SMS'>();
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -39,6 +40,20 @@ export default function RecoveryForm() {
   const [notice, setNotice] = useState('');
   const [done, setDone] = useState(false);
   const [revision, setRevision] = useState(0);
+  const sms =
+    chosenMethod === 'SMS' || (!chosenMethod && Boolean(options?.smsPasswordResetAvailable));
+  const available = sms ? options?.smsPasswordResetAvailable : options?.passwordResetAvailable;
+  const contactName = sms ? '手机号' : '邮箱';
+
+  function chooseMethod(method: 'EMAIL' | 'SMS') {
+    setChosenMethod(method);
+    setContact('');
+    setChallenge('');
+    setCode('');
+    setNotice('');
+    setError('');
+    setCooldown(0);
+  }
 
   useEffect(() => {
     api<AuthOptions>('/auth/options')
@@ -59,7 +74,11 @@ export default function RecoveryForm() {
     setBusy(true);
     setError('');
     try {
-      const result = await api<RecoveryChallenge>('/auth/password/recovery', 'POST', { email });
+      const result = await api<RecoveryChallenge>(
+        '/auth/password/recovery',
+        'POST',
+        sms ? { phone: contact } : { email: contact },
+      );
       setChallenge(result.verificationToken);
       setCode('');
       setCooldown(60);
@@ -86,6 +105,7 @@ export default function RecoveryForm() {
         code,
         newPassword: password,
         confirmPassword: confirm,
+        ...(sms ? { method: 'SMS' } : {}),
       });
       setPassword('');
       setConfirm('');
@@ -109,7 +129,7 @@ export default function RecoveryForm() {
 
   const steps = [
     {
-      label: '验证绑定邮箱',
+      label: '验证绑定' + contactName,
       state: done || challenge ? 'done' : 'active',
     },
     {
@@ -126,14 +146,14 @@ export default function RecoveryForm() {
     <AuthSplitShell
       eyebrow="账号安全中心"
       headline="安全找回登录密码。"
-      summary="通过已绑定并验证的邮箱核验身份，快速恢复账号访问权限。"
+      summary="通过已绑定并验证的手机号或邮箱核验身份。"
       pillars={RECOVERY_PILLARS}
     >
       <AuthSteps steps={steps} ariaLabel="找回密码进度" />
 
       <div className="auth-card-head">
         <h1>{done ? '密码已重置' : '找回密码'}</h1>
-        <p className="auth-description">通过已绑定并验证的邮箱重置密码。</p>
+        <p className="auth-description">通过已绑定并验证的{contactName}重置密码。</p>
       </div>
 
       {error && (
@@ -147,9 +167,9 @@ export default function RecoveryForm() {
           {notice}
         </p>
       )}
-      {!notice && options && !options.passwordResetAvailable && !done && (
+      {!notice && options && !available && !done && (
         <p className="auth-info-banner" role="status">
-          平台尚未配置邮件找回，请联系管理员。
+          {sms ? '平台尚未配置短信找回，请联系管理员。' : '平台尚未配置邮件找回，请联系管理员。'}
         </p>
       )}
 
@@ -165,26 +185,47 @@ export default function RecoveryForm() {
         </div>
       ) : (
         <>
+          {options?.smsPasswordResetAvailable && options.passwordResetAvailable && (
+            <div className="auth-secondary-row" aria-label="找回密码方式">
+              <button
+                type="button"
+                className="outline"
+                disabled={busy || sms}
+                onClick={() => chooseMethod('SMS')}
+              >
+                手机号找回
+              </button>
+              <button
+                type="button"
+                className="outline"
+                disabled={busy || !sms}
+                onClick={() => chooseMethod('EMAIL')}
+              >
+                邮箱找回
+              </button>
+            </div>
+          )}
           <form onSubmit={submit}>
             <div className="auth-field">
-              <label htmlFor={emailId}>已验证邮箱</label>
+              <label htmlFor={emailId}>已验证{contactName}</label>
               <input
                 id={emailId}
-                type="email"
-                autoComplete="email"
-                maxLength={254}
-                placeholder="输入绑定的邮箱地址"
+                type={sms ? 'tel' : 'email'}
+                autoComplete={sms ? 'tel' : 'email'}
+                maxLength={sms ? 14 : 254}
+                pattern={sms ? String.raw`(?:\+86)?1[3-9][0-9]{9}` : undefined}
+                placeholder={'输入绑定的' + contactName}
                 required
-                value={email}
+                value={contact}
                 disabled={Boolean(challenge) || busy}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => setContact(e.target.value)}
               />
             </div>
 
             {challenge && (
               <>
                 <div className="auth-field">
-                  <label htmlFor={codeId}>邮件验证码</label>
+                  <label htmlFor={codeId}>{sms ? '短信' : '邮件'}验证码</label>
                   <input
                     id={codeId}
                     className="auth-code-input"
@@ -250,7 +291,7 @@ export default function RecoveryForm() {
               </>
             )}
 
-            <button type="submit" disabled={busy || !options?.passwordResetAvailable}>
+            <button type="submit" disabled={busy || !available}>
               {busy ? '处理中…' : challenge ? '重置密码' : '发送重置验证码'}
             </button>
 
@@ -279,7 +320,7 @@ export default function RecoveryForm() {
                     setError('');
                   }}
                 >
-                  更换邮箱
+                  更换{contactName}
                 </button>
               </div>
             )}
@@ -289,7 +330,7 @@ export default function RecoveryForm() {
             <Link href="/login">返回登录</Link>
           </p>
           <p className="auth-note">
-            验证码 10 分钟内有效。未绑定验证邮箱或无法收信，请联系管理员。
+            验证码 10 分钟内有效。无法接收验证码时，可尝试另一种找回方式。
           </p>
         </>
       )}

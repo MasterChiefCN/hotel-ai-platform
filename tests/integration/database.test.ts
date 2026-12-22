@@ -247,7 +247,7 @@ describe('PostgreSQL 数据完整性', () => {
     const result = await query(
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
-    expect(result.rows[0]?.count).toBe(113);
+    expect(result.rows[0]?.count).toBe(117);
   });
 
   it('拒绝视频工具不存在的时长价格和负数积分', async () => {

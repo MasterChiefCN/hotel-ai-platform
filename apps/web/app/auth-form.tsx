@@ -1,9 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { ErrorNotice, Icon } from './ui';
 import WechatIcon from './wechat-icon';
+import { emptyPhoneProof, PhoneVerificationFields } from './phone-verification';
 import { hasPendingPlan } from './subscription-intent';
 import {
   dashboardHome,
@@ -25,6 +26,7 @@ import {
   usernameHint,
   type AuthOptions,
   type LoginResult,
+  type PhoneChallengeView,
   type VerificationChallenge,
 } from '../../../packages/contracts/src/identity';
 
@@ -46,6 +48,60 @@ const SHELL_COPY = {
   },
 } as const;
 
+function FieldRulesHint({ id, label, rules }: { id: string; label: string; rules: string }) {
+  const area = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !area.current?.contains(event.target)) setOpen(false);
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [open]);
+
+  return (
+    <span
+      ref={area}
+      className="auth-field-help"
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') setOpen(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse' && !area.current?.querySelector(':focus-visible'))
+          setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className="text-button auth-field-help-button"
+        aria-label={label}
+        aria-describedby={id}
+        aria-controls={id}
+        aria-expanded={open}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(':focus-visible')) setOpen(true);
+        }}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span aria-hidden="true">!</span>
+      </button>
+      <span id={id} role="tooltip" className="auth-field-tooltip" hidden={!open}>
+        {rules}
+      </span>
+    </span>
+  );
+}
+
 export default function AuthForm({
   mode,
   embedded = false,
@@ -63,6 +119,8 @@ export default function AuthForm({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
+  const [phoneProof, setPhoneProof] = useState(emptyPhoneProof);
+  const [chosenMethod, setChosenMethod] = useState<'PHONE' | 'EMAIL'>();
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -73,6 +131,30 @@ export default function AuthForm({
   const [revision, setRevision] = useState(0);
   const [pendingPlan, setPendingPlan] = useState(false);
   const [returnTo, setReturnTo] = useState<string>();
+  const registration = options?.registration;
+  const method =
+    chosenMethod && registration?.[chosenMethod].enabled
+      ? chosenMethod
+      : registration?.PHONE.enabled
+        ? 'PHONE'
+        : 'EMAIL';
+  const allowForm = mode !== 'register' || !registration || registration[method].enabled;
+  const needsEmail =
+    mode === 'register' && (registration?.[method].email ?? options?.emailVerificationRequired);
+  const needsPhone = mode === 'register' && registration?.[method].phone;
+  const showWechat =
+    mode === 'register'
+      ? (registration?.WECHAT.enabled ?? options?.wechatLoginAvailable)
+      : mode === 'login' && options?.wechatLoginAvailable;
+
+  function chooseMethod(value: 'PHONE' | 'EMAIL') {
+    setChosenMethod(value);
+    setChallenge(undefined);
+    setCode('');
+    setPhoneProof(emptyPhoneProof);
+    setNotice('');
+    setError('');
+  }
 
   useEffect(() => {
     if (mode === 'login' || mode === 'register') {
@@ -113,10 +195,30 @@ export default function AuthForm({
     setBusy(true);
     setError('');
     try {
-      const result = await api<VerificationChallenge>('/auth/register-code', 'POST', { email });
+      const result = await api<VerificationChallenge>('/auth/register-code', 'POST', {
+        email,
+        method,
+      });
       setChallenge(result.verificationToken);
       setCooldown(60);
       setNotice('验证码已发送，10 分钟内有效。重新发送需等待 60 秒。');
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendPhoneCode(phone: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<PhoneChallengeView>('/auth/register-code', 'POST', {
+        phone,
+        method,
+      });
+      setNotice('短信验证码已提交发送，10 分钟内有效。');
+      return result.verificationToken;
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -134,9 +236,9 @@ export default function AuthForm({
         await api('/auth/register', 'POST', {
           username,
           password,
-          ...(options?.emailVerificationRequired
-            ? { email, verificationToken: challenge, code }
-            : {}),
+          method,
+          ...(needsEmail ? { email, verificationToken: challenge, code } : {}),
+          ...(needsPhone ? phoneProof : {}),
         });
       else await api<LoginResult>('/auth/login', 'POST', { identifier: username, password });
       const savedReturnTo = takeGuestReturnTo();
@@ -159,7 +261,9 @@ export default function AuthForm({
     mode === 'setup' ? '欢迎使用智宿AI' : mode === 'register' ? '创建你的账号' : '欢迎回来';
   const shellCopy = SHELL_COPY[mode];
   const usernameId = `${idPrefix}-username`;
+  const usernameHintId = `${usernameId}-hint`;
   const passwordId = `${idPrefix}-password`;
+  const passwordHintId = `${passwordId}-hint`;
   const emailId = `${idPrefix}-email`;
   const codeId = `${idPrefix}-code`;
 
@@ -209,64 +313,122 @@ export default function AuthForm({
               {notice}
             </p>
           )}
-          <form onSubmit={submit}>
-            <div className="auth-field">
-              <div className="auth-field-head">
-                <label htmlFor={usernameId}>{mode === 'login' ? '用户名或邮箱' : '用户名'}</label>
-                {mode !== 'login' && <UsernameStatusBadge value={username} />}
+          {!allowForm && !showWechat && (
+            <p className="auth-info-banner" role="status">
+              暂不开放注册，已有账号可以继续登录。
+            </p>
+          )}
+          {allowForm && (
+            <form
+              className={mode === 'register' ? 'auth-register-form' : undefined}
+              onSubmit={submit}
+            >
+              {needsPhone && (
+                <PhoneVerificationFields
+                  key={method}
+                  value={phoneProof}
+                  onChange={setPhoneProof}
+                  onSend={sendPhoneCode}
+                  busy={busy}
+                  compact
+                />
+              )}
+              <div className="auth-field">
+                <div
+                  className={
+                    mode === 'register'
+                      ? 'auth-field-head auth-register-field-head'
+                      : 'auth-field-head'
+                  }
+                >
+                  {mode === 'register' ? (
+                    <div className="auth-register-field-label">
+                      <label htmlFor={usernameId}>用户名</label>
+                      <FieldRulesHint
+                        id={usernameHintId}
+                        label="查看用户名要求"
+                        rules={usernameHint}
+                      />
+                    </div>
+                  ) : (
+                    <label htmlFor={usernameId}>
+                      {mode === 'login' ? '用户名或邮箱 / 手机号' : '用户名'}
+                    </label>
+                  )}
+                  {mode === 'setup' && <UsernameStatusBadge value={username} />}
+                </div>
+                <input
+                  id={usernameId}
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    setChallenge(undefined);
+                  }}
+                  autoComplete="username"
+                  placeholder={mode === 'login' ? '输入用户名、邮箱或手机号' : '设置用户名'}
+                  required
+                  pattern={mode === 'login' ? undefined : '[a-zA-Z][a-zA-Z0-9_]{2,31}'}
+                  maxLength={mode === 'login' ? 254 : 32}
+                  aria-describedby={mode === 'login' ? undefined : usernameHintId}
+                />
+                {mode === 'setup' && <small id={usernameHintId}>{usernameHint}</small>}
               </div>
-              <input
-                id={usernameId}
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  setChallenge(undefined);
-                }}
-                autoComplete="username"
-                placeholder={mode === 'login' ? '输入用户名或邮箱' : '设置用户名'}
-                required
-                pattern={mode === 'login' ? undefined : '[a-zA-Z][a-zA-Z0-9_]{2,31}'}
-                maxLength={mode === 'login' ? 254 : 32}
-                aria-describedby={mode === 'login' ? undefined : 'auth-username-hint'}
-              />
-              {mode !== 'login' && <small id="auth-username-hint">{usernameHint}</small>}
-            </div>
 
-            <div className="auth-field">
-              <div className="auth-field-head">
-                <label htmlFor={passwordId}>密码</label>
-                {mode === 'login' && (
-                  <Link className="auth-inline-link" href="/forgot-password">
-                    忘记密码？
-                  </Link>
+              <div className="auth-field">
+                <div
+                  className={
+                    mode === 'register'
+                      ? 'auth-field-head auth-register-field-head'
+                      : 'auth-field-head'
+                  }
+                >
+                  {mode === 'register' ? (
+                    <div className="auth-register-field-label">
+                      <label htmlFor={passwordId}>密码</label>
+                      <FieldRulesHint
+                        id={passwordHintId}
+                        label="查看密码要求"
+                        rules={newPasswordHint}
+                      />
+                    </div>
+                  ) : (
+                    <label htmlFor={passwordId}>密码</label>
+                  )}
+                  {mode === 'login' && (
+                    <Link className="auth-inline-link" href="/forgot-password">
+                      忘记密码？
+                    </Link>
+                  )}
+                </div>
+                <span className="password-input">
+                  <input
+                    id={passwordId}
+                    type={visible ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (mode === 'login') setChallenge(undefined);
+                    }}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    {...(mode === 'login' ? { maxLength: 128 } : newPasswordInputProps)}
+                    required
+                    placeholder={mode === 'login' ? '输入密码' : '设置密码'}
+                    aria-describedby={mode === 'login' ? undefined : passwordHintId}
+                  />
+                  <AuthPasswordToggle visible={visible} onToggle={() => setVisible((v) => !v)} />
+                </span>
+                {mode === 'setup' && (
+                  <>
+                    <small id={passwordHintId}>{newPasswordHint}</small>
+                    <PasswordChecklist password={password} />
+                  </>
                 )}
               </div>
-              <span className="password-input">
-                <input
-                  id={passwordId}
-                  type={visible ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (mode === 'login') setChallenge(undefined);
-                  }}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  {...(mode === 'login' ? { maxLength: 128 } : newPasswordInputProps)}
-                  required
-                  placeholder={mode === 'login' ? '输入密码' : '设置密码'}
-                  aria-describedby={mode === 'login' ? undefined : 'auth-password-hint'}
-                />
-                <AuthPasswordToggle visible={visible} onToggle={() => setVisible((v) => !v)} />
-              </span>
-              {mode !== 'login' && <small id="auth-password-hint">{newPasswordHint}</small>}
-              {mode !== 'login' && <PasswordChecklist password={password} />}
-            </div>
 
-            {mode === 'register' && options?.emailVerificationRequired && (
-              <div className="auth-email-group">
-                <div className="auth-field">
-                  <label htmlFor={emailId}>邮箱</label>
-                  <div className="auth-email-row">
+              {needsEmail && (
+                <div className="auth-email-group">
+                  <div className="auth-field">
+                    <label htmlFor={emailId}>邮箱</label>
                     <input
                       id={emailId}
                       type="email"
@@ -279,80 +441,111 @@ export default function AuthForm({
                       }}
                       required
                     />
-                    <button
-                      type="button"
-                      className="outline auth-email-send"
-                      disabled={busy || !email || cooldown > 0}
-                      onClick={sendCode}
-                    >
-                      {cooldown ? `${cooldown} 秒后重新发送` : '发送邮箱验证码'}
-                    </button>
+                  </div>
+                  <div className="auth-field">
+                    <label htmlFor={codeId}>邮件验证码</label>
+                    <div className="auth-email-row">
+                      <input
+                        id={codeId}
+                        className="auth-code-input"
+                        inputMode="numeric"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        autoComplete="one-time-code"
+                        placeholder="6 位验证码"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="outline auth-email-send"
+                        disabled={busy || !email || cooldown > 0}
+                        onClick={sendCode}
+                      >
+                        {cooldown ? `${cooldown} 秒后重发` : '发送邮箱验证码'}
+                      </button>
+                    </div>
                   </div>
                 </div>
-                <div className="auth-field">
-                  <label htmlFor={codeId}>邮件验证码</label>
-                  <input
-                    id={codeId}
-                    className="auth-code-input"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    autoComplete="one-time-code"
-                    placeholder="输入 6 位数字验证码"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="auth-submit-group">
-              <button
-                type="submit"
-                disabled={
-                  busy ||
-                  !options ||
-                  (mode === 'register' && options.emailVerificationRequired && !challenge)
-                }
-              >
-                {busy
-                  ? '处理中…'
-                  : mode === 'setup'
-                    ? '创建管理员并进入控制台'
-                    : mode === 'register'
-                      ? '注册并进入控制台'
-                      : '登录'}
-              </button>
-              {mode === 'register' && options?.emailVerificationRequired && !challenge && (
-                <p className="auth-submit-hint">请先发送并填写 6 位邮箱验证码</p>
               )}
-            </div>
-          </form>
 
-          {embedded && options && !options.wechatLoginAvailable && (
+              <div className="auth-submit-group">
+                <button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    !options ||
+                    (needsEmail && !challenge) ||
+                    (needsPhone && !phoneProof.phoneVerificationToken)
+                  }
+                >
+                  {busy
+                    ? '处理中…'
+                    : mode === 'setup'
+                      ? '创建管理员并进入控制台'
+                      : mode === 'register'
+                        ? '注册并进入控制台'
+                        : '登录'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {embedded && mode === 'login' && options && !options.wechatLoginAvailable && (
             <button type="button" className="home-wechat-unavailable" disabled>
               <WechatIcon /> 微信登录 <span>未启用</span>
             </button>
           )}
-          {(mode === 'login' || mode === 'register') && options?.wechatLoginAvailable && (
-            <div className="wechat-login-entry">
-              <p className="auth-divider">{mode === 'login' ? '其他登录方式' : '或使用微信'}</p>
-              <Link
-                className="button outline wechat-button"
-                href={wechatHref}
-                scroll={!embedded}
-                onClick={() => {
-                  if (returnTo) rememberGuestReturnTo(returnTo);
-                }}
-              >
-                <WechatIcon /> {mode === 'login' ? '微信登录' : '微信扫码注册 / 登录'}
-              </Link>
-              <p className="fine-print muted">
-                {mode === 'login'
-                  ? '首次微信登录需关联平台账号'
-                  : '扫码后可选择关联已有账号或新建账号'}
-              </p>
+          {(showWechat ||
+            (mode === 'register' &&
+              (method === 'PHONE'
+                ? registration?.EMAIL.enabled
+                : registration?.PHONE.enabled))) && (
+            <div
+              className={mode === 'register' ? 'auth-register-alternatives' : 'wechat-login-entry'}
+              role={mode === 'register' ? 'group' : undefined}
+              aria-label={mode === 'register' ? '其他注册方式' : undefined}
+            >
+              {mode === 'register' ? (
+                <span>其他注册方式</span>
+              ) : (
+                <p className="auth-divider">其他登录方式</p>
+              )}
+              {showWechat && (
+                <Link
+                  className={
+                    mode === 'register' ? 'auth-inline-link' : 'button outline wechat-button'
+                  }
+                  href={wechatHref}
+                  scroll={!embedded}
+                  onClick={() => {
+                    if (returnTo) rememberGuestReturnTo(returnTo);
+                  }}
+                >
+                  <WechatIcon /> {mode === 'login' ? '微信登录' : '微信扫码注册'}
+                </Link>
+              )}
+              {mode === 'register' && method === 'PHONE' && registration?.EMAIL.enabled && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => chooseMethod('EMAIL')}
+                >
+                  邮箱注册
+                </button>
+              )}
+              {mode === 'register' && method === 'EMAIL' && registration?.PHONE.enabled && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => chooseMethod('PHONE')}
+                >
+                  手机号注册
+                </button>
+              )}
             </div>
           )}
 
@@ -380,21 +573,17 @@ export default function AuthForm({
             </p>
           )}
 
-          {!embedded && mode !== 'login' && (
-            <p className="auth-note">
-              {mode === 'setup'
-                ? '初始化完成后，此入口将自动关闭。'
-                : options?.emailVerificationRequired
-                  ? '平台已开启邮件验证，请验证邮箱后继续。'
-                  : '默认无需邮箱，创建账号即可进入控制台。'}
-            </p>
+          {!embedded && mode === 'setup' && (
+            <p className="auth-note">初始化完成后，此入口将自动关闭。</p>
           )}
         </>
       )}
     </>
   );
   return embedded ? (
-    <div className="auth home-auth">{fields}</div>
+    <div className={mode === 'register' ? 'auth home-auth home-auth-register' : 'auth home-auth'}>
+      {fields}
+    </div>
   ) : (
     <AuthSplitShell
       eyebrow={shellCopy.eyebrow}

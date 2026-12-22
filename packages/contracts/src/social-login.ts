@@ -20,6 +20,8 @@ export interface WechatFlowView {
   expiresAt: string;
   linked: boolean;
   emailRequired: boolean;
+  phoneRequired?: boolean;
+  registrationAvailable?: boolean;
   email: string | null;
   mode: string | null;
   error: string | null;

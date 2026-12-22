@@ -2,10 +2,32 @@ import type { PrismaClient } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import type { Environment } from '../../config/src';
 import { decryptSecret } from '../../security/src';
+import { recordAuthActivity } from '../../security/src/auth-activity';
 import { renderPlatformMail, type PlatformMail } from './templates';
 import { mailLogoBase64, mailLogoCid } from './brand';
 
 export async function sendPlatformMail(
+  db: PrismaClient,
+  env: Environment,
+  to: string,
+  message: PlatformMail | { subject: string; text: string },
+  allowDisabled = false,
+) {
+  const purpose = 'template' in message ? message.template : 'SMTP_TEST';
+  try {
+    await deliverMail(db, env, to, message, allowDisabled);
+  } catch (error) {
+    const reason =
+      error instanceof Error && ['MAIL_UNAVAILABLE', 'MAIL_REJECTED'].includes(error.message)
+        ? error.message
+        : 'MAIL_DELIVERY_FAILED';
+    await recordAuthActivity(db, 'EMAIL', purpose, to, 'FAILED', reason);
+    throw error;
+  }
+  await recordAuthActivity(db, 'EMAIL', purpose, to, 'ACCEPTED');
+}
+
+async function deliverMail(
   db: PrismaClient,
   env: Environment,
   to: string,

@@ -18,6 +18,8 @@ export interface UserView {
   username: string;
   email: string | null;
   emailVerifiedAt: string | null;
+  phone?: string | null;
+  phoneVerifiedAt?: string | null;
   displayName: string | null;
   status: 'ACTIVE' | 'DISABLED';
   platformRole: 'USER' | 'ADMIN';
@@ -42,6 +44,12 @@ export interface AuthOptions {
   wechatLoginAvailable?: boolean;
   guestModeEnabled?: boolean;
   registrationTrialEnabled?: boolean;
+  phoneBindingAvailable?: boolean;
+  smsPasswordResetAvailable?: boolean;
+  registration?: Record<
+    'PHONE' | 'EMAIL' | 'WECHAT',
+    { enabled: boolean; phone: boolean; email: boolean }
+  >;
 }
 export interface PlatformGuestSettingsView {
   guestModeEnabled: boolean;
@@ -51,6 +59,48 @@ export interface VerificationChallenge {
   verificationToken: string;
   expiresIn: number;
   email: string;
+}
+export interface PhoneChallengeView {
+  verificationToken: string;
+  expiresIn: number;
+  phone: string;
+}
+export interface RegistrationPolicyView {
+  revision: number;
+  enabled: boolean;
+  phoneEnabled: boolean;
+  emailEnabled: boolean;
+  wechatEnabled: boolean;
+  requireBoth: boolean;
+  requireEmail: boolean;
+  emailDomains: string[];
+  wechatVerification: 'PHONE' | 'EMAIL' | 'LEGACY';
+}
+export interface SmsSettingsView {
+  revision: number;
+  enabled: boolean;
+  recoveryEnabled: boolean;
+  hasSecret: boolean;
+  secretId?: string;
+  appId?: string;
+  signName?: string;
+  registrationTemplate?: string;
+  bindingTemplate?: string;
+  recoveryTemplate?: string;
+}
+export interface AuthActivityPage {
+  items: {
+    id: string;
+    category: 'LOGIN' | 'SMS' | 'EMAIL';
+    purpose: string;
+    destination: string;
+    outcome: 'SUCCEEDED' | 'ACCEPTED' | 'FAILED';
+    reason: string | null;
+    createdAt: string;
+  }[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 export interface RecoveryChallenge extends VerificationChallenge {
   message: string;

@@ -159,26 +159,25 @@
   color: var(--st-green);
 }
 
+.st-health-pills .st-pill-wechat-link {
+  color: var(--st-green);
+  background: var(--st-green-soft);
+}
+
+.st-health-pills .st-pill-wechat-link:hover {
+  border-color: var(--st-green);
+}
+
+.st-pill-wechat-link svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
 .st-pill-amber {
   background: var(--st-amber-soft);
   color: var(--st-amber);
   border-color: var(--st-amber-border);
-}
-
-.st-page button.st-pill-action {
-  min-height: 30px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--st-amber-soft);
-  color: var(--st-amber);
-  border: 1px solid var(--st-amber-border);
-}
-
-.st-page button.st-pill-action:not(:disabled):hover {
-  background: #fef3c7;
-  border-color: #f59e0b;
 }
 
 /* Two-Column Layout: Sticky TOC + Single-Column Setting Flow */

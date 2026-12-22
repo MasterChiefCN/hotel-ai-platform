@@ -1,4 +1,11 @@
 import { yuan } from '../../../../packages/contracts/src/billing';
+import type { UserView } from '../../../../packages/contracts/src/identity';
+
+export function formatUserContacts(user: Pick<UserView, 'phone' | 'phoneVerifiedAt' | 'email'>) {
+  const phone = user.phoneVerifiedAt && user.phone?.match(/^(?:\+86)?(1[3-9]\d)\d{4}(\d{4})$/);
+  const maskedPhone = phone ? `${phone[1]}****${phone[2]}` : undefined;
+  return [maskedPhone, user.email].filter(Boolean).join(' · ') || '未绑定手机号或邮箱';
+}
 
 export function formatBeijingTime(value: string | Date, withSeconds = true): string {
   return new Date(value).toLocaleString('zh-CN', {

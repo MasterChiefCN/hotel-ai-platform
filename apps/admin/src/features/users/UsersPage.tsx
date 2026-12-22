@@ -11,7 +11,7 @@ import { FilterBar } from '../../design-system/components/FilterBar';
 import { PageShell } from '../../design-system/components/PageShell';
 import { StatusBadge } from '../../design-system/components/StatusBadge';
 import { Icon } from '../../design-system/icons';
-import { formatBeijingTime } from '../../shared/format';
+import { formatBeijingTime, formatUserContacts } from '../../shared/format';
 import { toast } from '../../shared/toast';
 import { User360Drawer } from './User360Drawer';
 
@@ -172,7 +172,7 @@ export function UsersPage({
                   </span>
                   <span>
                     <strong>{row.username}</strong>
-                    <small>{row.email ?? '未绑定邮箱'}</small>
+                    <small>{formatUserContacts(row)}</small>
                   </span>
                 </button>
               ),

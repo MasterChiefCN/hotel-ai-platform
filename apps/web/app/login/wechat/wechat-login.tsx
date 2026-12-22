@@ -23,6 +23,7 @@ import {
 } from '../../auth-shell';
 import { ErrorNotice, Icon, Skeleton } from '../../ui';
 import WechatIcon from '../../wechat-icon';
+import { emptyPhoneProof, PhoneVerificationFields } from '../../phone-verification';
 import {
   peekGuestReturnTo,
   rememberGuestReturnTo,
@@ -150,7 +151,12 @@ export default function WechatLogin({
   const bindIntent = useRef(false);
   const [flow, setFlow] = useState<WechatFlowView>();
   const [qr, setQr] = useState<WechatQr>();
-  const [mode, setMode] = useState<'link' | 'register'>('link');
+  const [chosenMode, setMode] = useState<'link' | 'register'>();
+  const mode =
+    flow?.purpose === 'BIND' || flow?.registrationAvailable === false
+      ? 'link'
+      : (chosenMode ?? (homeMode === 'register' ? 'register' : 'link'));
+  const [phoneProof, setPhoneProof] = useState(emptyPhoneProof);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
@@ -339,6 +345,24 @@ export default function WechatLogin({
     }
   }
 
+  async function sendPhoneCode(phone: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ verificationToken: string }>(
+        '/auth/wechat/register-phone-code',
+        'POST',
+        { phone },
+      );
+      setNotice('短信验证码已提交发送，10 分钟内有效。');
+      return result.verificationToken;
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -350,6 +374,7 @@ export default function WechatLogin({
           username,
           password,
           ...(flow?.emailRequired ? { email, verificationToken: challenge, code } : {}),
+          ...(flow?.phoneRequired ? phoneProof : {}),
         });
       else await api<WechatResult>('/auth/wechat/link', 'POST', { identifier: username, password });
       if (home) window.sessionStorage.removeItem(HOME_MODE_KEY);
@@ -605,26 +630,29 @@ export default function WechatLogin({
       <div className="wechat-link-panel">
         {flow?.purpose !== 'BIND' && (
           <div className="wechat-tabs" role="tablist" aria-label="账号关联方式">
-            {(['link', 'register'] as const).map((value) => (
-              <button
-                key={value}
-                role="tab"
-                type="button"
-                aria-selected={mode === value}
-                disabled={busy}
-                onClick={() => {
-                  setMode(value);
-                  setError('');
-                  setNotice('');
-                  setChallenge(undefined);
-                  setCode('');
-                  setPassword('');
-                  setVisible(false);
-                }}
-              >
-                {value === 'link' ? '关联已有账号' : '注册并关联'}
-              </button>
-            ))}
+            {(['link', 'register'] as const)
+              .filter((value) => value === 'link' || flow?.registrationAvailable !== false)
+              .map((value) => (
+                <button
+                  key={value}
+                  role="tab"
+                  type="button"
+                  aria-selected={mode === value}
+                  disabled={busy}
+                  onClick={() => {
+                    setMode(value);
+                    setError('');
+                    setNotice('');
+                    setChallenge(undefined);
+                    setPhoneProof(emptyPhoneProof);
+                    setCode('');
+                    setPassword('');
+                    setVisible(false);
+                  }}
+                >
+                  {value === 'link' ? '关联已有账号' : '注册并关联'}
+                </button>
+              ))}
           </div>
         )}
 
@@ -641,7 +669,7 @@ export default function WechatLogin({
               {mode === 'link'
                 ? flow?.purpose === 'BIND'
                   ? '仅支持绑定至当前已登录账号'
-                  : '输入已有的智宿AI 用户名/邮箱与密码完成核验'
+                  : '输入已有的智宿AI 用户名、邮箱或手机号与密码完成核验'
                 : '设置智宿AI 登录用户名与密码，完成后自动进入控制台'}
             </p>
 
@@ -654,13 +682,13 @@ export default function WechatLogin({
             {mode === 'link' ? (
               <>
                 <div className="auth-field">
-                  <label htmlFor={linkUserId}>用户名或邮箱</label>
+                  <label htmlFor={linkUserId}>用户名或邮箱 / 手机号</label>
                   <input
                     id={linkUserId}
                     required
                     autoComplete="username"
                     maxLength={254}
-                    placeholder="输入用户名或已验证邮箱"
+                    placeholder="输入用户名、已验证邮箱或手机号"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                   />
@@ -689,6 +717,14 @@ export default function WechatLogin({
               </>
             ) : (
               <>
+                {flow?.phoneRequired && (
+                  <PhoneVerificationFields
+                    value={phoneProof}
+                    onChange={setPhoneProof}
+                    onSend={sendPhoneCode}
+                    busy={busy}
+                  />
+                )}
                 <div className="auth-field">
                   <label htmlFor={regUserId}>
                     用户名
@@ -784,7 +820,11 @@ export default function WechatLogin({
               <button
                 type="submit"
                 disabled={
-                  busy || (mode === 'register' && Boolean(flow?.emailRequired) && !challenge)
+                  busy ||
+                  (mode === 'register' &&
+                    (flow?.registrationAvailable === false ||
+                      (flow?.emailRequired && !challenge) ||
+                      (flow?.phoneRequired && !phoneProof.phoneVerificationToken)))
                 }
               >
                 {busy ? '处理中…' : mode === 'register' ? '注册并关联' : '验证并关联'}

@@ -294,6 +294,14 @@
   border-radius: 2px;
 }
 
+.home-access:has(.home-auth-register) {
+  padding: clamp(16px, 1.75vw, 23px);
+}
+
+.home-auth-register .home-auth-switch {
+  margin-bottom: 13px;
+}
+
 .home-auth.auth form {
   gap: 14px;
 }
