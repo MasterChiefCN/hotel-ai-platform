@@ -58,10 +58,14 @@ describe('全新安装基线', () => {
       '202612190001_supply_categories_and_series',
       '202612190002_check_in_streak',
       '202612220001_phone_identity',
+      '202612220002_login_methods',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;
     expect(tables).toHaveLength(117);
+    expect(
+      await fixture.database.platformSettings.findUnique({ where: { id: 'default' } }),
+    ).toMatchObject({ phoneLoginEnabled: false, emailLoginEnabled: true, loginMethodsRevision: 0 });
     expect(tables.map((t) => t.tablename)).toEqual(
       expect.arrayContaining([
         'PromotionCode',

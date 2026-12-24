@@ -50,13 +50,12 @@ test('后台技能直接保存和覆盖、任务计划、用户技能选择和�
       return context.newPage();
     }
     async function login(page: Page, origin: string) {
+      const isAdmin = origin.endsWith('3001');
       await page.goto(origin + '/login');
-      await page.getByLabel('用户名或邮箱').fill('proposal_browser');
+      await page.getByLabel(isAdmin ? '用户名或邮箱' : '邮箱或用户名').fill('proposal_browser');
       await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
-      await page
-        .getByRole('button', { name: origin.endsWith('3001') ? '登录后台' : '登录', exact: true })
-        .click();
-      if (origin.endsWith('3001'))
+      await page.getByRole('button', { name: isAdmin ? '登录后台' : '登录', exact: true }).click();
+      if (isAdmin)
         await expect(page.getByRole('button', { name: '登录后台', exact: true })).not.toBeVisible();
       else await expect(page).toHaveURL(origin + '/dashboard/agent');
     }

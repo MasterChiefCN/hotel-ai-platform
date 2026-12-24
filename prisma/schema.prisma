@@ -304,6 +304,9 @@ model PlatformSettings {
   id                 String         @id @default("default") @db.VarChar(20)
   initializedAt      DateTime?      @db.Timestamptz(3)
   authPolicyVersion  Int            @default(1)
+  phoneLoginEnabled   Boolean        @default(false)
+  emailLoginEnabled   Boolean        @default(true)
+  loginMethodsRevision Int           @default(0)
   generationRevision Int            @default(0)
   generationLimits   Json           @default("{\"textMaxOutputTokens\":4096,\"textContextTokens\":null,\"textPromptChars\":20000,\"textInputChars\":2500,\"textResultChars\":200000,\"imagePromptChars\":8000,\"imageDescriptionChars\":2500,\"imageInstructionChars\":1200,\"systemPromptChars\":2500,\"templatePromptChars\":3000,\"historyTurns\":6,\"historyChars\":18000,\"historyReplyChars\":4000,\"conversationMessages\":80,\"conversationMessageChars\":24000,\"toolResultChars\":10000,\"toolArgumentChars\":16000,\"contextSnippetChars\":4000,\"contextOverflow\":\"reject\"}")
   textModelId        String?        @db.Uuid

@@ -72,7 +72,7 @@ test('对话内创作建议：编辑、刷新、批准响应丢失恢复、聊�
   const page = await context.newPage();
   try {
     await page.goto('http://127.0.0.1:3000/login');
-    await page.getByLabel('用户名或邮箱').fill('proposal_browser');
+    await page.getByLabel('邮箱或用户名').fill('proposal_browser');
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     const agentLink = page
@@ -195,7 +195,7 @@ test('套餐到期且有签到余额时，智能助手提示保留积分并打�
     });
     const page = await context.newPage();
     await page.goto('http://127.0.0.1:3000/login');
-    await page.getByLabel('用户名或邮箱').fill('proposal_browser');
+    await page.getByLabel('邮箱或用户名').fill('proposal_browser');
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     const draft = page.getByLabel('创作需求', { exact: true });

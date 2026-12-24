@@ -3,6 +3,7 @@ import { Alert, Button, Card, Input, Select, Space, Spin, Switch, Table, Tabs } 
 import { api, messageOf } from '../../../../../packages/client/src';
 import type {
   AuthActivityPage,
+  LoginMethodsView,
   RegistrationPolicyView,
   SmsSettingsView,
 } from '../../../../../packages/contracts/src/identity';
@@ -16,6 +17,11 @@ const registrationFlags = [
   ['emailEnabled', '邮箱注册'],
   ['requireBoth', '同时验证手机号和邮箱'],
   ['requireEmail', '注册时必须验证邮箱'],
+] as const;
+
+const loginFlags = [
+  ['phoneLoginEnabled', '手机号登录'],
+  ['emailLoginEnabled', '邮箱登录'],
 ] as const;
 
 const smsFields = [
@@ -209,6 +215,7 @@ function Activity() {
 
 export default function AuthManagementPage() {
   const [registration, setRegistration] = useState<RegistrationPolicyView>();
+  const [login, setLogin] = useState<LoginMethodsView>();
   const [sms, setSms] = useState<SmsSettingsView>();
   const [domains, setDomains] = useState('');
   const [secret, setSecret] = useState('');
@@ -222,11 +229,13 @@ export default function AuthManagementPage() {
     setError('');
     setLoading(true);
     try {
-      const [policy, config] = await Promise.all([
+      const [policy, methods, config] = await Promise.all([
         api<RegistrationPolicyView>('/admin/auth/registration'),
+        api<LoginMethodsView>('/admin/auth/login-methods'),
         api<SmsSettingsView>('/admin/auth/sms'),
       ]);
       setRegistration(policy);
+      setLogin(methods);
       setDomains(policy.emailDomains.join('\n'));
       setSms(config);
     } catch (reason) {
@@ -256,6 +265,7 @@ export default function AuthManagementPage() {
   const policyContent = registration && (
     <Card>
       <Space direction="vertical" size={18} style={{ width: '100%' }}>
+        <p>手机号或邮箱登录关闭时，对应的注册入口会暂停。关闭注册后，已开放的登录方式仍可使用。</p>
         {registrationFlags.map(([key, label]) => (
           <Space key={key}>
             <Switch
@@ -322,6 +332,36 @@ export default function AuthManagementPage() {
           }
         >
           保存注册策略
+        </Button>
+      </Space>
+    </Card>
+  );
+
+  const loginContent = login && (
+    <Card>
+      <Space direction="vertical" size={18} style={{ width: '100%' }}>
+        <p>两项都开启时，首页默认显示手机号或用户名登录。用户名始终可用。</p>
+        {loginFlags.map(([key, label]) => (
+          <Space key={key}>
+            <Switch
+              aria-label={label}
+              checked={login[key]}
+              disabled={busy}
+              onChange={(checked) => setLogin({ ...login, [key]: checked })}
+            />
+            <span>{label}</span>
+          </Space>
+        ))}
+        <Button
+          type="primary"
+          loading={busy}
+          onClick={() =>
+            void save(async () => {
+              setLogin(await api<LoginMethodsView>('/admin/auth/login-methods', 'PUT', login));
+            }, '登录方式已保存')
+          }
+        >
+          保存登录方式
         </Button>
       </Space>
     </Card>
@@ -413,17 +453,18 @@ export default function AuthManagementPage() {
   );
 
   return (
-    <PageShell title="注册与账号安全" description="管理新用户注册方式、短信服务和认证记录。">
+    <PageShell title="注册与账号安全" description="管理注册和登录方式、短信服务及认证记录。">
       {error && <Alert type="error" message={error} />}
       {notice && <Alert type="success" message={notice} />}
       {loading ? (
         <Spin />
-      ) : !registration || !sms ? (
+      ) : !registration || !login || !sms ? (
         <Button onClick={() => void load()}>重新读取</Button>
       ) : (
         <Tabs
           items={[
             { key: 'policy', label: '注册策略', children: policyContent },
+            { key: 'login', label: '登录方式', children: loginContent },
             { key: 'sms', label: '短信服务', children: smsContent },
             { key: 'activity', label: '登录与发送记录', children: <Activity /> },
           ]}

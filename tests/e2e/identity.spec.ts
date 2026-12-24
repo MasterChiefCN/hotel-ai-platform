@@ -149,11 +149,12 @@ async function register(page: Page, username: string, destination: 'agent' | 'bi
 }
 async function login(page: Page, identifier: string) {
   await page.goto(`${web}/login`);
-  await page.getByLabel('用户名或邮箱').fill(identifier);
+  await page.getByLabel('邮箱或用户名').fill(identifier);
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 async function logout(page: Page) {
+  const isAdmin = new URL(page.url()).origin === admin;
   const response = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === '/api/v1/auth/logout' &&
@@ -162,7 +163,7 @@ async function logout(page: Page) {
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
   expect((await response).ok()).toBe(true);
   // 等待服务端会话吊销和登录界面就绪，再导航或切换账号。
-  await expect(page.getByLabel('用户名或邮箱')).toBeVisible();
+  await expect(page.getByLabel(isAdmin ? '用户名或邮箱' : '邮箱或用户名')).toBeVisible();
 }
 async function mailCode(page: Page, email: string) {
   const inbox = (await (await readApi(page.request, 'http://127.0.0.1:43401')).json()) as {
@@ -272,6 +273,47 @@ test('管理员权限与状态调整直接执行，无重复密码输入或确�
     await expect(page.locator('input[autocomplete="current-password"]')).toHaveCount(0);
   }
   adminState = await page.context().storageState();
+});
+
+test('后台可独立保存登录方式，首页读取实际配置', async ({ page, browser }) => {
+  expect(adminState).toBeDefined();
+  await page.context().addCookies(adminState!.cookies);
+  await page.goto(admin + '/#auth-management');
+  await page.getByRole('tab', { name: '登录方式', exact: true }).click();
+  const phoneLogin = page.getByRole('switch', { name: '手机号登录', exact: true });
+  const saveLogin = page.getByRole('button', { name: /保存登录方式/ });
+  await expect(phoneLogin).not.toBeChecked();
+
+  async function save() {
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/admin/auth/login-methods') &&
+          response.request().method() === 'PUT',
+      ),
+      saveLogin.click(),
+    ]);
+    expect(saved.status()).toBe(200);
+    await expect(page.getByText('登录方式已保存', { exact: true })).toBeVisible();
+  }
+
+  const user = await browser.newPage();
+  try {
+    await phoneLogin.click();
+    await save();
+    await user.goto(web + '/login');
+    await expect(user.getByLabel('手机号或用户名', { exact: true })).toBeVisible();
+    await user.getByRole('button', { name: '使用邮箱登录', exact: true }).click();
+    await expect(user.getByLabel('邮箱或用户名', { exact: true })).toBeVisible();
+  } finally {
+    await user.close();
+    if ((await phoneLogin.getAttribute('aria-checked')) === 'true') {
+      await phoneLogin.click();
+      await save();
+    }
+  }
+  await page.getByRole('tab', { name: '注册策略', exact: true }).click();
+  await expect(page.getByRole('switch', { name: '手机号注册', exact: true })).not.toBeChecked();
 });
 
 test('推广中心在手机上生成海报并无感进入原注册页', async ({ page, browser }) => {
@@ -3583,7 +3625,7 @@ test('官网公开价格、控制台生成入口、窄屏导航及订阅窗口',
   await page.screenshot({ path: testInfo.outputPath('pricing-mobile.png'), fullPage: true });
   await page.goto(`${web}/dashboard/visual-factory`);
   await expect(page).toHaveURL(`${web}/?auth=login#home-access`);
-  await page.getByLabel('用户名或邮箱').fill('regular_user');
+  await page.getByLabel('邮箱或用户名').fill('regular_user');
   await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: '显示密码' }).click();
   await expect(page.getByLabel('密码', { exact: true })).toHaveAttribute('type', 'text');
@@ -5109,11 +5151,11 @@ test('用户端及后台找回密码、确认校验、新密码登录和旧设�
     await expect(page.getByRole('heading', { name: '密码已重置' })).toBeVisible();
     expect((await readApi(oldDevice.request, `${web}/api/v1/auth/me`)).status()).toBe(401);
     await page.getByRole('link', { name: '返回登录' }).click();
-    await page.getByLabel('用户名或邮箱').fill('recovery-browser@example.test');
+    await page.getByLabel('邮箱或用户名').fill('recovery-browser@example.test');
     await page.getByLabel('密码', { exact: true }).fill(fixturePassword);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(
-      page.getByText('用户名、邮箱、手机号或密码错误，或账号已停用', { exact: true }),
+      page.getByText('登录失败，请检查账号和密码后重试。', { exact: true }),
     ).toBeVisible();
     await page.getByLabel('密码', { exact: true }).fill('Browser-2026!');
     await page.getByRole('button', { name: '登录', exact: true }).click();

@@ -222,6 +222,11 @@ describe('PostgreSQL 数据完整性', () => {
           [legacyRedemptionId, userA, legacyProductId],
         );
       }
+      if (file === '202612220002_login_methods')
+        await query(
+          `UPDATE "User" SET "phone" = '+8613800138000', "phoneVerifiedAt" = now() WHERE id = $1`,
+          [userA],
+        );
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
@@ -248,6 +253,18 @@ describe('PostgreSQL 数据完整性', () => {
       'SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()',
     );
     expect(result.rows[0]?.count).toBe(117);
+  });
+
+  it('升级时保留已验证手机号用户的登录入口', async () => {
+    const result = await query(
+      `SELECT "phoneLoginEnabled", "emailLoginEnabled", "loginMethodsRevision"
+       FROM "PlatformSettings" WHERE id = 'default'`,
+    );
+    expect(result.rows[0]).toEqual({
+      phoneLoginEnabled: true,
+      emailLoginEnabled: true,
+      loginMethodsRevision: 0,
+    });
   });
 
   it('拒绝视频工具不存在的时长价格和负数积分', async () => {
