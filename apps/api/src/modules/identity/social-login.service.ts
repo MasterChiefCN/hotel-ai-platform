@@ -25,6 +25,7 @@ import {
   verifyPassword,
 } from '../../../../../packages/security/src';
 import { queueRecoveryMail } from '../../../../../packages/mail/src/recovery';
+import { sessionExpired } from '../../../../../packages/security/src/session';
 import { normalizeBaseUrl } from '../../../../../packages/providers/src/transport';
 import { emailSchema, parse, passwordSchema, usernameSchema, uuid } from '../validation';
 import { IdentityService } from './identity.service';
@@ -77,7 +78,7 @@ export class SocialLoginService {
     if (
       !session ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session) ||
       session.userId !== actor.user.id ||
       session.user.status !== 'ACTIVE' ||
       session.user.passwordHash !== actor.user.passwordHash ||
@@ -235,7 +236,7 @@ export class SocialLoginService {
       !session ||
       session.userId !== flow.pendingUserId ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session) ||
       session.user.status !== 'ACTIVE' ||
       session.user.platformRole !== 'ADMIN' ||
       tokenHash(session.user.passwordHash) !== flow.credentialHash ||
@@ -310,7 +311,7 @@ export class SocialLoginService {
         !session ||
         session.userId !== flow.pendingUserId ||
         session.revokedAt ||
-        session.expiresAt <= new Date() ||
+        sessionExpired(session) ||
         session.user.status !== 'ACTIVE' ||
         tokenHash(session.user.passwordHash) !== flow.credentialHash ||
         session.authPolicyVersion !== policy.authPolicyVersion
@@ -333,7 +334,7 @@ export class SocialLoginService {
         const current = await tx.session.findUnique({
           where: { tokenHash: tokenHash(cookie(req, SESSION_COOKIE)) },
         });
-        if (current && !current.revokedAt && current.expiresAt > new Date())
+        if (current && !current.revokedAt && !sessionExpired(current))
           throw new BadRequestException('请先退出当前账号，或在账号设置中关联微信');
       }
       if (
@@ -579,7 +580,7 @@ export class SocialLoginService {
           if (
             !session ||
             session.revokedAt ||
-            session.expiresAt <= new Date() ||
+            sessionExpired(session) ||
             session.userId !== flow.pendingUserId
           )
             throw new BadRequestException(unavailable);

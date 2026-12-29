@@ -724,7 +724,8 @@ export default function AccountSecurity({
                                 <span className="st-session-rel">{relative}</span> ·{' '}
                               </>
                             )}
-                            最近活动 {date(session.lastSeenAt)} · 到期 {date(session.expiresAt)}
+                            最近活动 {date(session.lastSeenAt)} ·{' '}
+                            {session.expiresAt ? `到期 ${date(session.expiresAt)}` : '长期有效'}
                             （北京时间）
                           </small>
                         </span>

@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { decryptSecret, encryptSecret } from '../../../../../packages/security/src';
+import { sessionExpired } from '../../../../../packages/security/src/session';
 import {
   normalizeBaseUrl,
   OpenAiTransport,
@@ -231,7 +232,7 @@ export class ChannelsService {
       !session ||
       session.userId !== actor.userId ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session) ||
       session.authPolicyVersion !== settings?.authPolicyVersion ||
       session.user.status !== 'ACTIVE' ||
       session.user.platformRole !== 'ADMIN'

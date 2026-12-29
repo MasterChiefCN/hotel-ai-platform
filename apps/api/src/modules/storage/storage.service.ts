@@ -9,6 +9,7 @@ import type { Prisma, StorageSettings } from '@prisma/client';
 import { z } from 'zod';
 import { InfrastructureService } from '../../infrastructure.service';
 import { encryptSecret } from '../../../../../packages/security/src';
+import { sessionExpired } from '../../../../../packages/security/src/session';
 import {
   cosConfiguration,
   cosCredentialsSchema,
@@ -52,7 +53,7 @@ export class StorageService {
       !session ||
       session.userId !== identity.user.id ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session) ||
       session.authPolicyVersion !== policy.authPolicyVersion ||
       session.user.status !== 'ACTIVE' ||
       session.user.platformRole !== 'ADMIN' ||

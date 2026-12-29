@@ -129,6 +129,8 @@ User 是业务数据和计费归属边界。每个用户一个 CreditAccount，S
 - 套餐仅 CNY，周期固定 720 小时；当前套餐配置存于 Plan。Order 和 SubscriptionPeriod 保存各自锁定的权益，续订不会修改本期。Order 新增幂等标识、支付/退款时刻、有效窗口和同用户周期/订阅外键。
 - 模型能力和价格 JSON 通过共享 Zod 校验。套餐可在`Plan.entitlements` JSON 中保存 `schemaVersion: 1` 和有序的 `displayBenefits` 文案。套餐配置缺少 `displayBenefits` 时回退到系统默认清单。生成网关使用请求提交时锁定的费率及实际用量计价。
 
+`202612290001_persistent_sessions` 允许 `Session.expiresAt` 为空以表示长期会话。迁移保留旧记录的截止日期，避免恢复已经过期的登录。有效旧会话通过认证时由 API 更新为长期会话。升级需同步更新 API、Worker 和前端。
+
 ## 全新安装基线
 
 使用单份202611170001_initial基线，在空数据库执行pnpm db:migrate后再执行pnpm db:seed。初始化只创建下架套餐，不创建默认管理员、渠道凭据或付费订阅；重复执行不会重复创建套餐。

@@ -60,7 +60,7 @@ export class SocialLoginController {
         result.user.username,
         'SUCCEEDED',
       );
-      this.security.setSession(req, res, result.token, result.expiresAt);
+      this.security.setSession(req, res, result.token);
       return { user: result.user };
     } catch (error) {
       await recordAuthActivity(this.infra.database, 'LOGIN', 'WECHAT', '', 'FAILED', 'AUTH_FAILED');
@@ -104,7 +104,7 @@ export class SocialLoginController {
         result.session.user.username,
         'SUCCEEDED',
       );
-      this.security.setSession(req, res, result.session.token, result.session.expiresAt);
+      this.security.setSession(req, res, result.session.token);
     } else if (result.redirect.includes('error='))
       await recordAuthActivity(this.infra.database, 'LOGIN', 'WECHAT', '', 'FAILED', 'AUTH_FAILED');
     res.setHeader('Cache-Control', 'no-store');

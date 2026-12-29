@@ -59,6 +59,7 @@ describe('全新安装基线', () => {
       '202612190002_check_in_streak',
       '202612220001_phone_identity',
       '202612220002_login_methods',
+      '202612290001_persistent_sessions',
     ]);
     const tables = await fixture.database.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;

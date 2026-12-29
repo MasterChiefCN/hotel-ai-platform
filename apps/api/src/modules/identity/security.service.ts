@@ -13,10 +13,13 @@ import { randomInt } from 'node:crypto';
 import { InfrastructureService } from '../../infrastructure.service';
 import { keyedHash, randomToken, safeEqual, tokenHash } from '../../../../../packages/security/src';
 import { PROMOTION_COOKIE } from '../../../../../packages/promotion/src/referral';
+import { sessionExpired, sessionValidity } from '../../../../../packages/security/src/session';
 
 export type AuthRequest = Request & { identity: { user: User; session: Session } };
 export const SESSION_COOKIE = 'hotel_session';
 const CSRF_COOKIE = 'hotel_csrf';
+// 浏览器限制持久 Cookie 的保存时间，服务端会话本身没有固定期限。
+const sessionCookieMaxAge = 400 * 86400000;
 
 export function cookie(req: Request, name: string): string {
   const part = req.headers.cookie
@@ -68,9 +71,9 @@ export class SecurityService {
       path: '/api/v1',
     };
   }
-  setSession(req: Request, res: Response, token: string, expires: Date, adminHandoff = false) {
+  setSession(req: Request, res: Response, token: string, adminHandoff = false) {
     const options = adminHandoff ? this.adminSessionCookieOptions() : this.cookieOptions(req);
-    res.cookie(SESSION_COOKIE, token, { ...options, expires });
+    res.cookie(SESSION_COOKIE, token, { ...options, maxAge: sessionCookieMaxAge });
     res.clearCookie(CSRF_COOKIE, options);
     if (cookie(req, PROMOTION_COOKIE)) res.clearCookie(PROMOTION_COOKIE, options);
   }
@@ -157,7 +160,7 @@ export class SecurityService {
       );
     if (!this.validCsrf(req, token)) throw new ForbiddenException('CSRF 凭证无效，请刷新后重试');
   }
-  async authenticate(req: AuthRequest) {
+  async authenticate(req: AuthRequest, res?: Response) {
     const token = cookie(req, SESSION_COOKIE);
     if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) throw new UnauthorizedException('请先登录');
     const session = await this.infra.database.session.findUnique({
@@ -167,20 +170,37 @@ export class SecurityService {
     const policy = await this.infra.database.platformSettings.findUnique({
       where: { id: 'default' },
     });
+    const now = new Date();
     if (
       !session ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session, now) ||
       session.user.status !== 'ACTIVE' ||
       session.authPolicyVersion !== policy?.authPolicyVersion
     )
       throw new UnauthorizedException('会话已失效，请重新登录');
-    req.identity = { user: session.user, session };
-    if (Date.now() - session.lastSeenAt.getTime() > 60000)
-      await this.infra.database.session.updateMany({
-        where: { id: session.id, revokedAt: null },
-        data: { lastSeenAt: new Date() },
+    // 旧会话首次访问立即升级。后续随最近活动记录刷新同一凭证，保留 CSRF 绑定。
+    if (session.expiresAt || now.getTime() - session.lastSeenAt.getTime() > 60000) {
+      const updated = await this.infra.database.session.updateMany({
+        where: {
+          id: session.id,
+          tokenHash: session.tokenHash,
+          authPolicyVersion: session.authPolicyVersion,
+          revokedAt: null,
+          ...sessionValidity(now),
+        },
+        data: { lastSeenAt: now, expiresAt: null },
       });
+      if (!updated.count) throw new UnauthorizedException('会话已失效，请重新登录');
+      session.expiresAt = null;
+      session.lastSeenAt = now;
+      if (res && !res.headersSent)
+        res.cookie(SESSION_COOKIE, token, {
+          ...this.cookieOptions(req),
+          maxAge: sessionCookieMaxAge,
+        });
+    }
+    req.identity = { user: session.user, session };
   }
   async limit(scope: string, value: string, maximum: number, seconds: number) {
     const key = keyedHash(this.infra.env.CHANNEL_ENCRYPTION_KEY, `rate:${scope}`, value);
@@ -212,7 +232,8 @@ export class CsrfGuard implements CanActivate {
 export class SessionGuard implements CanActivate {
   constructor(@Inject(SecurityService) private readonly security: SecurityService) {}
   async canActivate(context: ExecutionContext) {
-    await this.security.authenticate(context.switchToHttp().getRequest<AuthRequest>());
+    const http = context.switchToHttp();
+    await this.security.authenticate(http.getRequest<AuthRequest>(), http.getResponse<Response>());
     return true;
   }
 }

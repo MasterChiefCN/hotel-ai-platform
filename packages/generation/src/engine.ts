@@ -13,6 +13,7 @@ import {
 } from '../../billing/src/credits';
 import { BillingError } from '../../billing/src/calendar';
 import { decryptSecret, encryptSecret } from '../../security/src';
+import { sessionExpired } from '../../security/src/session';
 import { OpenAiTransport, UpstreamError } from '../../providers/src/transport';
 import { StorageManager } from '../../storage/src/manager';
 import { creditAmountSchema } from '../../contracts/src/credit-schemas';
@@ -149,7 +150,7 @@ export class GenerationEngine {
       !session ||
       session.userId !== userId ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session) ||
       session.user.status !== 'ACTIVE' ||
       session.authPolicyVersion !== policy.authPolicyVersion ||
       (admin && session.user.platformRole !== 'ADMIN')

@@ -227,6 +227,13 @@ describe('PostgreSQL 数据完整性', () => {
           `UPDATE "User" SET "phone" = '+8613800138000', "phoneVerifiedAt" = now() WHERE id = $1`,
           [userA],
         );
+      if (file === '202612290001_persistent_sessions')
+        await query(
+          `INSERT INTO "Session" (id, "userId", "tokenHash", "expiresAt")
+           VALUES ($1, $2, repeat('a', 64), now() - interval '1 day'),
+                  ($3, $2, repeat('b', 64), now() + interval '1 day')`,
+          [randomUUID(), userA, randomUUID()],
+        );
       const sql = await readFile(`prisma/migrations/${file}/migration.sql`, 'utf8');
       if (pg) await pg.query(sql);
       else await embedded!.exec(sql);
@@ -265,6 +272,19 @@ describe('PostgreSQL 数据完整性', () => {
       emailLoginEnabled: true,
       loginMethodsRevision: 0,
     });
+  });
+
+  it('升级保留旧会话原期限，允许新会话不设到期时间', async () => {
+    const legacy = await query(
+      `SELECT "expiresAt" < now() AS expired FROM "Session" ORDER BY "expiresAt"`,
+    );
+    expect(legacy.rows).toEqual([{ expired: true }, { expired: false }]);
+    const persistent = await query(
+      `INSERT INTO "Session" (id, "userId", "tokenHash") VALUES ($1, $2, repeat('c', 64))
+       RETURNING "expiresAt"`,
+      [randomUUID(), userA],
+    );
+    expect(persistent.rows[0]).toEqual({ expiresAt: null });
   });
 
   it('拒绝视频工具不存在的时长价格和负数积分', async () => {

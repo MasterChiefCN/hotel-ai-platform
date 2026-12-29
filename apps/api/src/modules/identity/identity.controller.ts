@@ -30,6 +30,7 @@ import {
   type AuthRequest,
 } from './security.service';
 import { PROMOTION_COOKIE } from '../../../../../packages/promotion/src/referral';
+import { sessionValidity } from '../../../../../packages/security/src/session';
 
 const adminHandoffCookie = 'hotel_admin_handoff';
 const adminHandoffPath = '/api/v1/auth/admin-console/redeem';
@@ -49,7 +50,7 @@ export class IdentityController {
     res: Response,
     result: Awaited<ReturnType<IdentityService['register']>>,
   ) {
-    this.security.setSession(req, res, result.token, result.expiresAt);
+    this.security.setSession(req, res, result.token);
     return { user: result.user };
   }
   @Get('options') options() {
@@ -85,7 +86,7 @@ export class IdentityController {
       cookie(req, SESSION_COOKIE),
       req.get('user-agent'),
     );
-    if (session) this.security.setSession(req, res, session.token, session.expiresAt, true);
+    if (session) this.security.setSession(req, res, session.token, true);
     res.redirect(303, '/');
   }
   private adminHandoffCookieOptions() {
@@ -169,7 +170,7 @@ export class IdentityController {
   }
   @Get('sessions') @UseGuards(SessionGuard) async sessions(@Req() req: AuthRequest) {
     const sessions = await this.infra.database.session.findMany({
-      where: { userId: req.identity.user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      where: { userId: req.identity.user.id, revokedAt: null, ...sessionValidity() },
       select: {
         id: true,
         createdAt: true,
