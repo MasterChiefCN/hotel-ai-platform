@@ -116,7 +116,7 @@ export interface SessionView {
   id: string;
   createdAt: string;
   lastSeenAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
   userAgent: string | null;
   current: boolean;
   authMethod?: 'PASSWORD' | 'WECHAT';

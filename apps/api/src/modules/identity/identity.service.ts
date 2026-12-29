@@ -16,6 +16,7 @@ import {
   verifyPassword,
 } from '../../../../../packages/security/src';
 import { recordAuthActivity } from '../../../../../packages/security/src/auth-activity';
+import { sessionExpired, sessionValidity } from '../../../../../packages/security/src/session';
 import { emailSchema, parse, passwordSchema, usernameSchema, userSelect } from '../validation';
 import { SecurityService, type AuthRequest } from './security.service';
 import { VerificationService } from './verification.service';
@@ -161,15 +162,13 @@ export class IdentityService {
     mfa: boolean,
     userAgent?: string,
     externalIdentityId?: string,
-    handoff?: { expiresAt: Date; sourceSessionId: string },
+    handoff?: { sourceSessionId: string },
   ) {
     const token = randomToken();
-    const expiresAt = handoff?.expiresAt ?? new Date(Date.now() + 7 * 86400000);
     await tx.session.create({
       data: {
         userId: user.id,
         tokenHash: tokenHash(token),
-        expiresAt,
         userAgent: userAgent?.slice(0, 300),
         authPolicyVersion: policyVersion,
         emailMfaVerified: mfa,
@@ -182,7 +181,7 @@ export class IdentityService {
       where: {
         userId: user.id,
         revokedAt: null,
-        expiresAt: { gt: new Date() },
+        ...sessionValidity(),
         ...(handoff && { id: { not: handoff.sourceSessionId } }),
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -196,7 +195,6 @@ export class IdentityService {
       });
     return {
       token,
-      expiresAt,
       user: await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: userSelect }),
     };
   }
@@ -205,10 +203,10 @@ export class IdentityService {
     const code = randomToken();
     const now = new Date();
     const updated = await this.infra.database.session.updateMany({
-      where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
+      where: { id: session.id, revokedAt: null, ...sessionValidity(now) },
       data: {
         adminHandoffHash: tokenHash(code),
-        adminHandoffExpiresAt: new Date(Math.min(+session.expiresAt, +now + 60_000)),
+        adminHandoffExpiresAt: new Date(+now + 60_000),
       },
     });
     if (!updated.count) throw new UnauthorizedException('会话已失效，请重新登录');
@@ -237,7 +235,7 @@ export class IdentityService {
           adminHandoffHash: hash,
           adminHandoffExpiresAt: { gt: now },
           authPolicyVersion: policy.authPolicyVersion,
-          expiresAt: { gt: now },
+          ...sessionValidity(now),
           revokedAt: null,
         },
         data: { adminHandoffHash: null, adminHandoffExpiresAt: null },
@@ -250,7 +248,7 @@ export class IdentityService {
               tokenHash: tokenHash(currentToken),
               userId: source.userId,
               authPolicyVersion: policy.authPolicyVersion,
-              expiresAt: { gt: now },
+              ...sessionValidity(now),
               revokedAt: null,
             },
           })
@@ -263,7 +261,7 @@ export class IdentityService {
         source.emailMfaVerified,
         userAgent,
         source.externalIdentityId ?? undefined,
-        { expiresAt: source.expiresAt, sourceSessionId: source.id },
+        { sourceSessionId: source.id },
       );
     });
   }
@@ -508,7 +506,7 @@ export class IdentityService {
         user.status !== 'ACTIVE' ||
         !session ||
         session.revokedAt ||
-        session.expiresAt <= new Date() ||
+        sessionExpired(session) ||
         (!initialAdminProof && proof.credentialHash !== this.contactBinding(user))
       )
         throw new UnauthorizedException('账号状态或密码已变化，请重新验证');
@@ -568,12 +566,7 @@ export class IdentityService {
         tx.smsSettings.findUnique({ where: { id: 'default' } }),
       ]);
       if (!sms?.enabled) throw new BadRequestException('手机绑定暂时不可用');
-      if (
-        !session ||
-        session.revokedAt ||
-        session.expiresAt <= new Date() ||
-        user.status !== 'ACTIVE'
-      )
+      if (!session || session.revokedAt || sessionExpired(session) || user.status !== 'ACTIVE')
         throw new UnauthorizedException('账号状态已变化，请重新登录');
       await this.phone.consume(tx, proof.id, this.contactBinding(user));
       if (await tx.user.findUnique({ where: { phone: proof.phone } }))

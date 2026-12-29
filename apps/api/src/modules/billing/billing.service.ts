@@ -10,6 +10,7 @@ import {
 import { Prisma, type Plan } from '@prisma/client';
 import { z } from 'zod';
 import { creditsString, parseCredits } from '../../../../../packages/contracts/src/credits';
+import { sessionExpired } from '../../../../../packages/security/src/session';
 import {
   planFeaturesSchema,
   readPlanFeatures,
@@ -322,7 +323,7 @@ export class BillingService {
       !session ||
       session.userId !== req.identity.user.id ||
       session.revokedAt ||
-      session.expiresAt <= new Date() ||
+      sessionExpired(session) ||
       session.authPolicyVersion !== policy.authPolicyVersion ||
       session.user.status !== 'ACTIVE' ||
       session.user.passwordHash !== req.identity.user.passwordHash ||

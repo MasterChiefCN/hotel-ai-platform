@@ -1088,6 +1088,7 @@ test('账号安全展示设备会话并可退出其他设备', async ({ page, br
     await expect(page.getByText('当前设备', { exact: true })).toBeVisible();
     await expect(page.locator('.session')).toHaveCount(2);
     await expect(page.locator('.session').first()).toContainText('当前设备');
+    await expect(page.locator('.session').first()).toContainText('长期有效');
     await expect(page.locator('.settings-sessions-panel')).toContainText('2 台有效设备');
     await expect(page.locator('.settings-profile-panel')).toContainText('普通用户');
     await expect(page.locator('.settings-profile-panel')).toContainText('注册时间');

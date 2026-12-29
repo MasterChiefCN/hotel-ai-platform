@@ -143,6 +143,45 @@ describe('账号、SMTP 策略和两级用户权限（真实 API + 数据库 + S
       .send({})
       .expect(403);
   });
+  it('长期会话随访问刷新浏览器凭证，旧会话仅在原期限内可升级', async () => {
+    const device = agent();
+    const login = await post(
+      device,
+      '/auth/login',
+      { identifier: 'member_one', password: fixturePassword },
+      'post',
+      200,
+    );
+    const cookie = (login.headers['set-cookie'] as unknown as string[]).find((value) =>
+      value.startsWith('hotel_session='),
+    )!;
+    expect(cookie).toContain('Max-Age=34560000');
+    const session = (await device.get('/api/v1/auth/sessions').expect(200)).body.find(
+      (item: { current: boolean }) => item.current,
+    );
+    expect(session.expiresAt).toBeNull();
+    const update = (data: { expiresAt?: Date; lastSeenAt?: Date }) =>
+      fixture.database.session.update({ where: { id: session.id }, data });
+    await update({ expiresAt: new Date(Date.now() + 60_000) });
+    const upgraded = await device.get('/api/v1/auth/me').expect(200);
+    expect(upgraded.headers['set-cookie']).toContainEqual(
+      expect.stringContaining(cookie.split(';')[0]!),
+    );
+    expect(upgraded.headers['set-cookie']).toContainEqual(
+      expect.stringContaining('Max-Age=34560000'),
+    );
+    expect(
+      (await fixture.database.session.findUniqueOrThrow({ where: { id: session.id } })).expiresAt,
+    ).toBeNull();
+    await update({ lastSeenAt: new Date(Date.now() - 8 * 86400000) });
+    const renewed = await device.get('/api/v1/auth/me').expect(200);
+    expect(renewed.headers['set-cookie']).toContainEqual(
+      expect.stringContaining('Max-Age=34560000'),
+    );
+    expect((await device.get('/api/v1/auth/me').expect(200)).headers['set-cookie']).toBeUndefined();
+    await post(device, '/auth/logout', {}, 'post', 200);
+    await device.get('/api/v1/auth/me').expect(401);
+  });
   it('会话仅保存哈希，支持设备吊销、过期和退出', async () => {
     const device = agent();
     await post(

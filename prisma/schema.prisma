@@ -158,7 +158,7 @@ model Session {
   id                    String            @id @default(uuid()) @db.Uuid
   userId                String            @db.Uuid
   tokenHash             String            @unique
-  expiresAt             DateTime          @db.Timestamptz(3)
+  expiresAt             DateTime?         @db.Timestamptz(3)
   revokedAt             DateTime?         @db.Timestamptz(3)
   createdAt             DateTime          @default(now()) @db.Timestamptz(3)
   lastSeenAt            DateTime          @default(now()) @db.Timestamptz(3)

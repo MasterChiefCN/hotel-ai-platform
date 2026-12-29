@@ -8,6 +8,7 @@ import { lockAccount } from '../../billing/src/credits';
 import { confirmOrder, synchronize } from '../../billing/src/subscriptions';
 import { flagPromotionRefund, recordPromotionPayment } from '../../promotion/src/ledger';
 import { encryptSecret, decryptSecret } from '../../security/src';
+import { sessionExpired } from '../../security/src/session';
 import { WechatClient, WechatError, WechatTransport, transactionSchema } from './wechat';
 
 export type PaymentIdentity = { user: User; session: Session };
@@ -24,7 +25,7 @@ export async function paymentActor(tx: Tx, identity: PaymentIdentity, admin = fa
     !session ||
     session.userId !== identity.user.id ||
     session.revokedAt ||
-    session.expiresAt <= new Date() ||
+    sessionExpired(session) ||
     session.authPolicyVersion !== policy.authPolicyVersion ||
     session.user.status !== 'ACTIVE' ||
     session.user.passwordHash !== identity.user.passwordHash ||

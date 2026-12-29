@@ -86,7 +86,7 @@ describe('生产配置下的反代入口、Cookie 与无安装码初始化', () 
         .expect(403);
     }
   });
-  it('管理员可使用一次性凭证跨域进入后台，兑换要求用户端来源并继承会话期限', async () => {
+  it('管理员可使用一次性凭证跨域进入后台，兑换要求用户端来源并签发长期会话', async () => {
     const proof = await csrf('web');
     const login = await api()
       .post('/api/v1/auth/login')
@@ -143,7 +143,9 @@ describe('生产配置下的反代入口、Cookie 与无安装码初始化', () 
       v.startsWith('hotel_session='),
     )!;
     expect(adminCookie).toMatch(/;\s*secure(?:;|$)/i);
-    expect(adminCookie).toContain(loginCookie.match(/Expires=[^;]+/)![0]);
+    expect(loginCookie).toContain('Max-Age=34560000');
+    expect(adminCookie).toContain('Max-Age=34560000');
+    expect(await fixture.database.session.count({ where: { expiresAt: { not: null } } })).toBe(0);
     expect(adminCookie).not.toContain(sourceCookie);
     const adminSession = adminCookie.split(';')[0]!;
     await api().get('/api/v1/admin/users').set('Cookie', adminSession).expect(200);

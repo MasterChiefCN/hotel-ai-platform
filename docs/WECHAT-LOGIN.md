@@ -41,7 +41,7 @@
 - 官方扫码页为 https://open.weixin.qq.com/connect/qrconnect，snsapi_login，self_redirect=false；参数已对照微信当前官方 wxLogin.js 的 iframe 构造方式。业务后端固定调用 api.weixin.qq.com/sns/oauth2/access_token。
 - 请求层固定官方 HTTPS 主机、校验全部 DNS 地址并固定连接 IP/TLS servername，15 秒总期限、16 KiB 响应上限、拒绝重定向。错误只保存 AUTH_FAILED 等固定类型，不返回 URL、Secret、code 或上游正文。
 - 首期用 provider + AppID + OpenID 唯一定位。OpenID 原文与可选 UnionID 认证加密，查找使用包含 AppID 的用途隔离 HMAC。UnionID 缺失不影响使用，不做跨应用自动合并。昵称和头像不是平台凭据，页面只显示通用“微信用户”。
-- 微信 access_token/refresh_token 仅在换码响应处理中出现，不保存、不下发、不用于平台会话续期。正式登录使用现有随机 HttpOnly/SameSite=Lax Cookie、7 天会话、最多 20 设备；Session 记录 PASSWORD/WECHAT 来源及同用户关联外键。
+- 微信 access_token/refresh_token 仅在换码响应处理中出现，不保存、不下发、不用于平台会话续期。正式登录使用随机 HttpOnly/SameSite=Lax Cookie 和长期会话，最多保留 20 个设备。Session 记录 PASSWORD/WECHAT 来源及同用户关联外键。
 - state 和浏览器随机值均为 256 位，数据库只保存摘要。事务绑定原浏览器 Session Cookie 摘要、用途、配置 revision、认证策略及 10 分钟期限。切换平台账号、会话变化、过期或重新发起都会阻止旧流程完成。
 - 登录、主动关联、配置测试用途隔离。独立 WECHAT 邮件证明仅供注册，绑定具体事务和邮箱，不能挪用 REGISTER/BIND/RESET_PASSWORD 凭据。已有账号关联及扫码登录不创建或消费邮件证明。注册验证码仍为 5 次尝试、10 分钟有效及共享限流/邮件冷却。
 - 换码前认领 EXCHANGING 状态；网络调用在事务外，返回后重新校验。重复回调不重复换码。换码失败或未知结果要求重新扫码，不自动重试一次性 code。
